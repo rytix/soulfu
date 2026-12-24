@@ -8,3 +8,7 @@
 pub mod message;
 /// How the pages of a book turn
 pub mod page;
+/// Letters, kanji and lines of text
+pub mod text;
+/// The pieces that windows are made of
+pub mod widgets;

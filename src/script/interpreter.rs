@@ -4,9 +4,6 @@
 
 use crate::prelude::*;
 
-pub const EMACS_SIZE: i32 = 2048;
-pub const EMACS_HORIZ_SIZE: i32 = 74;
-pub const EMACS_BAD_SIZE: i32 = 13;
 pub const SYS_INVALID: i32 = 0;
 pub const SYS_PLAYERDEVICE: i32 = 1;
 pub const SYS_NUMJOYSTICK: i32 = 2;
@@ -691,45 +688,6 @@ impl Game {
         self.script.autoaim_velocity_xyz[Y] = random_velocity_xyz[Y] * inverse + precise_velocity_xyz[Y] * percent;
         self.script.autoaim_velocity_xyz[Z] = precise_velocity_xyz[Z];
         // Don't do randomized z vel...  Makes it too hard...
-    }
-
-    /// Emacs helper...  Copies a line of text into the buffer
-    pub fn emacs_copy(&mut self, mut call_address: Ptr) {
-        if self.script.emacs_buffer_write == 0 {
-            self.script.emacs_buffer_size = 0;
-        }
-        if self.script.emacs_buffer_write == 0 {
-            self.script.emacs_return_count = 0;
-        }
-        while self.mem[call_address] != 0 && self.script.emacs_buffer_size < EMACS_SIZE {
-            self.mem[EMACS_BUFFER + self.script.emacs_buffer_size as u32] = self.mem[call_address];
-            call_address += 1;
-            self.script.emacs_buffer_size += 1;
-        }
-        if self.script.emacs_buffer_size < EMACS_SIZE {
-            self.mem[EMACS_BUFFER + self.script.emacs_buffer_size as u32] = 0;
-            self.script.emacs_buffer_size += 1;
-            self.script.emacs_return_count += 1;
-        }
-        self.script.emacs_buffer_write = self.script.emacs_buffer_size;
-    }
-
-    /// Emacs helper...  Deletes a line of text
-    pub fn emacs_delete(&mut self, call_address: Ptr) {
-        let mut keep_going = true;
-        while self.mem[call_address] != 0 && keep_going {
-            keep_going = self.sdf_insert_data(call_address, NULL, -1);
-        }
-        if self.mem[call_address] == 0 && keep_going {
-            self.sdf_insert_data(call_address, NULL, -1);
-        }
-    }
-
-    /// Emacs helper...  Pastes contents of buffer into file
-    pub fn emacs_paste(&mut self, call_address: Ptr) {
-        if self.script.emacs_buffer_size > 0 {
-            self.sdf_insert_data(call_address, EMACS_BUFFER, self.script.emacs_buffer_size);
-        }
     }
 
     /// This function fills in script_matrix from a bone's position...  Used to

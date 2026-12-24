@@ -50,6 +50,21 @@ cargo run --release -- --pack
 + Because of that, it doesn't call Windows or OpenGL by itself. It makes its pictures on the processor, with all of its cores: `src/graphics/raster.rs` draws triangles, and `src/graphics/gl.rs` has the functions of OpenGL that the original game used. Windows with more than 5 million pixels, like 4K, get a picture with half of the width and height.
 + The libraries [nadir-platform](https://crates.io/crates/nadir-platform) (window, input and sound), [nadir-gfx](https://crates.io/crates/nadir-gfx) (puts the picture in the window) and [winsafe](https://crates.io/crates/winsafe) (the pointer) talk to Windows, in `src/platform/windows.rs`. They do have `unsafe` code inside.
 
+### Where things are
+| In `src` | What's there |
+| --- | --- |
+| `main.rs`, `game.rs`, `engine.rs` | starting the game, its whole state and the main loop |
+| `base/` | the game's memory, files, the log and random numbers |
+| `assets/` | `datafile.sdf`, and loading the pictures, models and sounds that are in it |
+| `script/` | the compiler and the interpreter of the scripts in `datadir` |
+| `world/` | characters, particles, items, damage, the map and its rooms |
+| `graphics/` | drawing: triangles, models, shadows, water and the sky |
+| `ui/` | text, messages and the pieces of the windows |
+| `platform/` | the window, keyboard, mouse, gamepads and sound |
+| `network.rs` | playing over the network |
+| `editor/` | the development tools: the model, room, text, music and kanji editors |
+| `playtest/` | lets the tests play the game |
+
 ### Testing the game
 ```
 cargo test
