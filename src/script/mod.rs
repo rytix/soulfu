@@ -8,5 +8,9 @@
 pub mod compiler;
 /// Runs the instructions
 pub mod interpreter;
+/// What the scripts do with texts
+pub mod strings;
 /// What the scripts ask for with `SystemSet()` and `SystemGet()`
 pub mod system;
+/// The variables of the scripts, and the properties of the objects
+pub mod variables;

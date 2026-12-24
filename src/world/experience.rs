@@ -136,3 +136,24 @@ impl Game {
         65535
     }
 }
+
+// ---- what the scripts ask for
+
+impl Game {
+    /// Gives some experience to a character, or to all of its enemies (characters on different team).  With
+    /// EXPERIENCE_GET_NEEDED it returns how much the character needs for its next level.
+    pub fn give_experience(&mut self, target: i32, kind: u8, amount: i16, to_enemies: bool) -> i32 {
+        if !to_enemies {
+            return self.experience_function_character(target as u16, kind, amount, true) as i32;
+        }
+        if (target as u16) < MAX_CHARACTER && self.object.main_character_on[target as usize] != 0 {
+            let team = self.mem[Character::nth(target as u32).team()];
+            for i in 0..MAX_CHARACTER {
+                if self.object.main_character_on[i as usize] != 0 && self.mem[Character::nth(i as u32).team()] != team {
+                    self.experience_function_character(i, kind, amount, false);
+                }
+            }
+        }
+        0
+    }
+}

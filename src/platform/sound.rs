@@ -660,6 +660,61 @@ impl Game {
     }
 }
 
+// ---- what the scripts ask for
+
+impl Game {
+    /// Turns the volume of a sound down, as the players want.
+    fn effect_volume(&self, volume: u8) -> u8 {
+        ((volume as i32 * self.sound.master_sfx_volume as i32) >> 8) as u8
+    }
+
+    /// Plays a sound, where the current object is.
+    pub fn play_object_sound(&mut self, file: Ptr, pitch_skip: u16, volume: i32) {
+        let mut falloff_volume = volume as u8;
+        let mut pan = 128;
+        if self.current_character().is_some() || self.current_particle().is_some() {
+            // We're dealing with a character or particle, so do volume falloff with distance...
+            let object = self.current_object();
+            let x = self.mem.get(object.x()) - self.mem.f32(TARGET_XYZ);
+            let y = self.mem.get(object.y()) - self.mem.f32(TARGET_XYZ + 4);
+            let z = self.mem.get(object.z()) - self.mem.f32(TARGET_XYZ + 8);
+
+            // Should be full volume at 50 feet...
+            let loudest = volume as f32;
+            falloff_volume = (loudest * 2500.0 / (x * x + y * y + z * z)).max(0.0).min(loudest) as i32 as u8;
+
+            // Now figger pan based on side dot...
+            let side = self.display.camera_side_xyz[X] * x + self.display.camera_side_xyz[Y] * y;
+            pan = (128.0 + side * 5.0).max(0.0).min(255.0) as i32 as u8;
+        }
+        self.play_sound(0, file, self.effect_volume(falloff_volume), pan, pitch_skip, NULL);
+    }
+
+    /// Plays a sound in a fully specified way
+    pub fn play_mega_sound(&mut self, file: Ptr, pitch_skip: u16, volume: u8, pan: u8, loop_data: Ptr) {
+        let music_tempo = self.sound.music_tempo;
+        self.sound.music_tempo = 1378; // Duration in 16th seconds...
+        self.play_sound(0, file, self.effect_volume(volume), pan, pitch_skip, loop_data);
+        self.sound.music_tempo = music_tempo;
+    }
+
+    /// Changes the volume of an infinite looped sound, if it isn't louder already.  The low 6 bits are its
+    /// channel, and the others are the volume.
+    pub fn distance_sound(&mut self, channel_and_volume: i32) {
+        // !!!BAD!!!
+        // !!!BAD!!!  Finish me...  Distance check for new_volume...  Left and right are always the same...
+        // !!!BAD!!!
+        let channel = channel_and_volume as u8 & (MAX_CHANNEL - 1);
+        let volume = channel_and_volume >> 6;
+        for side in [LEFT, RIGHT] {
+            let new_volume = &mut self.sound.channel_new_volume[channel as usize][side];
+            if (*new_volume as i32) < volume {
+                *new_volume = volume as u8;
+            }
+        }
+    }
+}
+
 // ---- output
 
 /// The part of the sound system that is shared with the audio thread: a ring of samples (left

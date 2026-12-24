@@ -26,3 +26,5 @@ pub mod records;
 pub mod room;
 /// Saved games
 pub mod save;
+/// Finding somebody to attack, and aiming
+pub mod targeting;

@@ -15,3 +15,5 @@ pub mod ddd;
 pub mod decode;
 /// PCX pictures
 pub mod pcx;
+/// Uses the files that were changed while the game runs
+pub mod update;

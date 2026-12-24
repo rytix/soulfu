@@ -414,4 +414,14 @@ impl Game {
         let file = self.engine.language_file[self.engine.user_language as usize];
         self.engine.user_language_phrases = if file != NULL { self.sdf_read_unsigned_int(file) as i32 } else { 0 };
     }
+
+    /// Gives a string from the current .LAN file...  Multilingual support...
+    pub fn language_text(&self, number: i32) -> Ptr {
+        if number > 0 && number <= self.engine.user_language_phrases {
+            let file = self.engine.language_file[self.engine.user_language as usize];
+            file + (self.sdf_read_unsigned_int(file + number as u32 * 4) & 0x00FFFFFF)
+        } else {
+            BAD_STRING
+        }
+    }
 }

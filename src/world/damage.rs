@@ -214,4 +214,44 @@ impl Game {
         let (kind, amount, wound) = ((damage >> 16) as u8, (damage >> 8) as u16 & 255, damage as u16 & 255);
         self.damage_character(character as u16, kind, amount, wound, team);
     }
+
+    /// The current object, a character or a particle, damages its target.
+    pub fn damage_target(&mut self, kind: u8, amount: u16, wound: u16) {
+        let object = self.current_object();
+        let mut team = self.mem[object.team()];
+        let number = self.mem.get(object.target());
+        if number >= MAX_CHARACTER || self.object.main_character_on[number as usize] == 0 {
+            return;
+        }
+
+        // Looks like target is valid...  Find out who the attacker is...
+        let mut attacker = MAX_CHARACTER;
+        let mut from_particle = false;
+        if let Some(part) = self.current_particle() {
+            // Thing doin' damage is a particle...  Its owner is doing attack...
+            attacker = self.mem.get(part.owner());
+            from_particle = self.mem.get(part.flags()) & PART_ATTACK_SPIN_ON != 0;
+        } else if let Some(ch) = self.current_character() {
+            // Thing doin' damage is a character...
+            attacker = ch.number();
+            if attacker == number {
+                // Character is hurting itself...  We'll allow that as non-friendly fire...
+                team = if team == TEAM_GOOD { TEAM_MONSTER } else { TEAM_GOOD };
+            }
+        }
+
+        // And where the attack comes from...
+        let target = Character::nth(number as u32);
+        if attacker < MAX_CHARACTER && self.object.main_character_on[attacker as usize] != 0 {
+            let from = if from_particle { object } else { Object::at(Character::nth(attacker as u32).ptr()) };
+            let x = self.mem.get(target.x()) - self.mem.get(from.x());
+            let y = self.mem.get(target.y()) - self.mem.get(from.y());
+            self.damage.global_attacker = attacker;
+            self.damage.global_attack_spin = (atan2(y, x) * (65535.0 / (2.0 * PI))) as i32 as i16 as u16;
+        } else {
+            self.damage.global_attacker = MAX_CHARACTER;
+            self.damage.global_attack_spin = self.mem.get(target.spin()) + 32768;
+        }
+        self.damage_character(number, kind, amount, wound, team);
+    }
 }

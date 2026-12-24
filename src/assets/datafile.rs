@@ -1106,7 +1106,38 @@ impl Game {
 
 // ---- what the scripts ask for
 
+const FILE_EXPORT: i32 = 1;
+const FILE_IMPORT: i32 = 2;
+const FILE_DELETE: i32 = 3;
+const FILE_MAKENEW: i32 = 4;
+const FILE_SIZE: i32 = 5;
+
 impl Game {
+    /// Finds the data of a file, by its name, like "TEST.TXT"...  Returns NULL if not found...  It can also do
+    /// one of the FILE_ things with it before, and with FILE_SIZE it returns the size instead.
+    /// Used for dynamic file opening (for tools)...
+    /// Very slow...  Should not be used for game things...
+    pub fn file_open(&mut self, name: Ptr, mode: i32) -> Ptr {
+        match mode {
+            FILE_EXPORT => {
+                self.sdf_export_file(name, NULL);
+            }
+            FILE_IMPORT => {
+                self.sdf_add_file(name, NULL);
+            }
+            FILE_DELETE => self.sdf_delete_file(name),
+            FILE_MAKENEW => {
+                self.sdf_new_file(name);
+            }
+            _ => {}
+        }
+        match self.sdf_find_index(name) {
+            NULL => NULL,
+            index if mode == FILE_SIZE => self.sdf_read_unsigned_int(index + 4) & 0x00ffffff,
+            index => self.sdf_index_get_data(index),
+        }
+    }
+
     /// Where a file is in the index, by its number.  Not every place there has a file.
     fn sdf_entry(&self, number: i32) -> Option<Ptr> {
         (number < self.datafile.sdf_num_files).then(|| self.datafile.sdf_index + ((number as u32) << 4))

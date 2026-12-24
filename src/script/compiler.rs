@@ -143,6 +143,7 @@ pub const VAR_STRING: u8 = b'S'; // For property extensions only
 pub const VAR_TEXT: u8 = b'T'; // For property extensions only
 pub const VAR_BYTE: u8 = b'B'; // For property extensions only
 pub const VAR_WORD: u8 = b'W'; // For property extensions only
+pub const VAR_FILE: u8 = b'P'; // For property extensions only...  The data of a file
 pub const MAX_VARIABLE: u8 = 32; // I00 - I31, F00 - F31...
 
 pub struct CompilerState {

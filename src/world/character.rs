@@ -2638,3 +2638,50 @@ impl Game {
         }
     }
 }
+
+// ---- what the scripts ask for
+
+impl Game {
+    /// Knocks the rider off its mount...  The current character is one of them.
+    pub fn dismount(&mut self) {
+        // Make sure we're dealin' with a character...
+        let Some(ch) = self.current_character() else { return };
+
+        // Figger if mount is kickin' rider off, or if rider is jumpin' off...
+        let mut rider = self.mem.get(ch.rider());
+        let mut mount = ch.number();
+        if rider >= MAX_CHARACTER {
+            // Self.rider is invalid, so current char must be the rider jumpin' off the mount...
+            (rider, mount) = (mount, self.mem.get(ch.mount()));
+        }
+        if [rider, mount].iter().any(|i| *i >= MAX_CHARACTER || self.object.main_character_on[*i as usize] == 0) {
+            return;
+        }
+
+        for number in [rider, mount] {
+            let ch = Character::nth(number as u32);
+            self.mem[ch.event()] = EVENT_DISMOUNTED;
+            let script = self.object.main_character_script_start[number as usize];
+            self.run_script_function(script, FAST_FUNCTION_EVENT, ch.ptr());
+        }
+        let (rider, mount) = (Character::nth(rider as u32), Character::nth(mount as u32));
+        for ch in [rider, mount] {
+            self.mem.set(ch.rider(), 65535);
+            self.mem.set(ch.mount(), 65535);
+        }
+
+        // Set actions & velocities for rider...
+        self.mem[rider.action()] = ACTION_JUMP_BEGIN;
+        self.mem[rider.default_action()] = ACTION_JUMP;
+        let flags = self.mem.get(rider.flags());
+        if flags & CHAR_IN_WATER != 0 {
+            // Rider is in water, so make sure we don't get stuck unable to dismount...
+            self.mem.set(rider.no_collision_timer(), 30);
+        }
+        // Make sure rider isn't flag'd to stand on platform (in case mount is also a platform)
+        self.mem.set(rider.flags(), (flags | CHAR_FALL_ON) & !CHAR_ON_PLATFORM);
+        self.mem.set(rider.velocity_x(), 0.0);
+        self.mem.set(rider.velocity_y(), 0.0);
+        self.mem.set(rider.velocity_z(), 0.65);
+    }
+}

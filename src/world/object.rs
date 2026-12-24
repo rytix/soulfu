@@ -466,7 +466,7 @@ impl Game {
 
             // Copy the type (auto-promote file pointer properties on 64-bit)
             if type_ == b'I' && (self.mem.strcmp(tag, "IMAGE") == 0 || self.mem.strcmp(tag, "IMAGE2") == 0) {
-                type_ = b'P';
+                type_ = VAR_FILE;
             }
             self.object.property_type[self.object.obj_num_property as usize] = type_;
 
@@ -597,6 +597,49 @@ impl Game {
 // ---- what the scripts ask for
 
 impl Game {
+    /// The data of a character, if it's in the room.
+    pub fn character_by_number(&self, number: i32) -> Ptr {
+        if number < MAX_CHARACTER as i32 && self.object.main_character_on[number as usize] != 0 {
+            Character::nth(number as u32).ptr()
+        } else {
+            NULL
+        }
+    }
+
+    /// The data of a particle, if there's one with that number.
+    pub fn particle_by_number(&self, number: i32) -> Ptr {
+        if number < MAX_PARTICLE as i32 && self.object.main_particle_on[number as usize] != 0 {
+            Particle::nth(number as u32).ptr()
+        } else {
+            NULL
+        }
+    }
+
+    /// Creates a new object, in the middle of the script of another one, and returns a pointer to its data.
+    pub fn spawn(&mut self, kind: u8, [x, y, z]: [f32; 3], script: Ptr) -> Ptr {
+        let current_object = self.script.current_object_data;
+        let current_item = self.script.current_object_item;
+        let object = self.obj_spawn(kind, x, y, z, script, 65535);
+        self.script.current_object_data = current_object;
+        self.script.current_object_item = current_item;
+
+        // Set the current frame to be the first frame of the current action...
+        if let Some(ch) = Character::from_ptr(object).filter(|_| kind == CHARACTER) {
+            let rdy = self.model_slot_get_ptr(ch.base_model().ptr());
+            if rdy != NULL {
+                let mut frame = self.mem.u16(rdy + 6 + self.mem[ch.action()] as u32 * 2);
+                if frame == 65535 {
+                    // Desired action from Spawn() not found, so default to stand action...
+                    self.mem[ch.action()] = ACTION_STAND;
+                    self.mem[ch.default_action()] = ACTION_STAND;
+                    frame = self.mem.u16(rdy + 6 + ACTION_STAND as u32 * 2);
+                }
+                self.mem.set(ch.frame(), frame);
+            }
+        }
+        object
+    }
+
     /// Destroys the current object, or its target, or everything else that a `POOF_` thing says.
     ///
     /// The original kept the number of the character, or how many windows there were, in the same variable

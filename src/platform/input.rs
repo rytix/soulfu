@@ -791,6 +791,15 @@ impl Game {
             _ => 0,
         }
     }
+
+    /// Whether a character is one of the player characters
+    pub fn is_local_player(&self, character: i32) -> bool {
+        character < MAX_CHARACTER as i32
+            && (0..MAX_LOCAL_PLAYER as u32).any(|i| {
+                self.input.player_device_type[i as usize] != 0
+                    && self.mem.u16(LOCAL_PLAYER_CHARACTER + i * 2) == character as u16
+            })
+    }
 }
 
 #[cfg(test)]
