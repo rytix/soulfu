@@ -34,8 +34,11 @@ enum Input {
 
 struct Playtest {
     inputs: VecDeque<(u32, Input)>,
+    /// Frames whose picture is looked at too
+    pictures: Vec<u32>,
     /// Where the summaries go
     frames: File,
+    frames_path: String,
     seed: u32,
     frame: u32,
     ticks: u32,
@@ -81,6 +84,7 @@ fn hash(from: u64, bytes: &[u8]) -> u64 {
 /// - `600 button 0 1`: mouse button goes down
 /// - `600 pad 1 3 1`: button 3 of gamepad 1 goes down
 /// - `600 axis 1 0 -32768`: left stick of gamepad 1 goes to the left (0) or up (1)
+/// - `600 picture`: the picture is drawn too, and saved next to the summaries
 /// - `600 end`: the window is closed
 ///
 /// `seed 5` picks the dice.  Lines that start with # are comments.
@@ -88,7 +92,9 @@ pub fn start(inputs: &str, frames: &str) -> Result<(), String> {
     let text = std::fs::read_to_string(inputs).map_err(|e| format!("{inputs}: {e}"))?;
     let mut playtest = Playtest {
         inputs: VecDeque::new(),
+        pictures: vec![],
         frames: File::create(frames).map_err(|e| format!("{frames}: {e}"))?,
+        frames_path: frames.into(),
         seed: 1,
         frame: 0,
         ticks: 0,
@@ -119,6 +125,10 @@ impl Playtest {
             return Some(());
         }
         let input = match *words.get(1)? {
+            "picture" => {
+                self.pictures.push(number(0)? as u32);
+                return Some(());
+            }
             "key" => {
                 let down = number(3)? != 0;
                 let character = Some(number(4)? as u8).filter(|character| down && *character != 0);
@@ -216,11 +226,17 @@ impl Game {
         for (i, data) in characters.map(|i| (i, character_ptr(i))).chain(particles.map(|i| (i, particle_ptr(i)))) {
             state = hash(hash(state, &i.to_le_bytes()), self.mem.slice(data, 24));
         }
+        let picture = with(|playtest| {
+            let path = format!("{}.{}.bmp", playtest.frames_path, playtest.frame);
+            playtest.pictures.contains(&playtest.frame).then_some(path)
+        });
+        let picture = picture.map(|path| drawing::save_picture(&path).expect("can't save the picture"));
         let random = self.random.next_random;
-        with(|playtest| {
+        let next_picture = with(|playtest| {
             let Playtest { frame, calls, drawing, sound, .. } = *playtest;
             let line = format!(
-                "{frame} calls {calls} gl {drawing:016x} state {state:016x} random {random} sound {sound:016x}\n"
+                "{frame} calls {calls} gl {drawing:016x} state {state:016x} random {random} sound {sound:016x}{}\n",
+                picture.map_or(String::new(), |picture| format!(" picture {picture:016x}"))
             );
             playtest.frames.write_all(line.as_bytes()).expect("can't write the frames");
             playtest.ticks += FRAME_TIMES[frame as usize % FRAME_TIMES.len()];
@@ -228,6 +244,8 @@ impl Game {
             playtest.calls = 0;
             playtest.drawing = HASH;
             playtest.listen();
+            playtest.pictures.contains(&playtest.frame)
         });
+        gl::skip(!next_picture);
     }
 }

@@ -2,218 +2,751 @@
 // Copyright (C) 2007 Aaron Bishop
 // Free software under the GNU General Public License, version 3 or later.  See main.rs.
 
-//! Minimal safe bindings for the fixed function OpenGL 1.x calls the renderer uses.
+//! The drawing functions that the renderer uses.  They have the names and the behavior of OpenGL
+//! 1.x, which the original game was made for, but there's no OpenGL behind them: this keeps the
+//! state and moves the corners of the triangles to where they belong, and `raster.rs` draws them.
 //!
-//! These entry points are exported directly by `opengl32.dll`, so no function loader is needed.
-//! Calls made without a current context are ignored by the driver.
-
-#![allow(dead_code)]
+//! Only what the game needs is here.
 
 use crate::playtest::{self, drawing};
+use crate::raster::{double_size, Blend, Canvas, Corner, Far, Level, Paint, Stencil, Texture, GRID};
+use std::cell::RefCell;
+use std::sync::Arc;
 
 macro_rules! constants {
     ($($name:ident = $value:expr;)*) => { $(pub const $name: u32 = $value;)* };
 }
 
 constants! {
-    POINTS = 0x0000; LINES = 0x0001; LINE_LOOP = 0x0002; TRIANGLE_STRIP = 0x0005; TRIANGLE_FAN = 0x0006; QUADS = 0x0007;
-    GEQUAL = 0x0206; LEQUAL = 0x0203; GREATER = 0x0204; NOTEQUAL = 0x0205; ALWAYS = 0x0207;
-    ONE = 1; SRC_ALPHA = 0x0302; ONE_MINUS_SRC_ALPHA = 0x0303; DST_COLOR = 0x0306;
+    LINES = 0x0001; LINE_LOOP = 0x0002; TRIANGLE_STRIP = 0x0005; TRIANGLE_FAN = 0x0006; QUADS = 0x0007;
+    LEQUAL = 0x0203; GREATER = 0x0204; NOTEQUAL = 0x0205; ALWAYS = 0x0207;
+    ONE = 1; SRC_ALPHA = 0x0302; ONE_MINUS_SRC_ALPHA = 0x0303;
     CW = 0x0900; CCW = 0x0901;
-    CULL_FACE = 0x0B44; LIGHTING = 0x0B50; FOG = 0x0B60; DEPTH_TEST = 0x0B71; STENCIL_TEST = 0x0B90; ALPHA_TEST = 0x0BC0; BLEND = 0x0BE2; TEXTURE_2D = 0x0DE1;
-    FOG_START = 0x0B63; FOG_END = 0x0B64; FOG_MODE = 0x0B65; FOG_COLOR = 0x0B66;
-    DEPTH_RANGE = 0x0B70; VIEWPORT = 0x0BA2; MODELVIEW_MATRIX = 0x0BA6; PROJECTION_MATRIX = 0x0BA7;
-    PERSPECTIVE_CORRECTION_HINT = 0x0C50; MAX_TEXTURE_SIZE = 0x0D33; MAX_CLIP_PLANES = 0x0D32;
-    FASTEST = 0x1101; NICEST = 0x1102; UNSIGNED_BYTE = 0x1401;
+    CULL_FACE = 0x0B44; LIGHTING = 0x0B50; DEPTH_TEST = 0x0B71; STENCIL_TEST = 0x0B90; ALPHA_TEST = 0x0BC0; BLEND = 0x0BE2; TEXTURE_2D = 0x0DE1;
+    MODELVIEW_MATRIX = 0x0BA6; PROJECTION_MATRIX = 0x0BA7;
     MODELVIEW = 0x1700; PROJECTION = 0x1701; TEXTURE = 0x1702;
-    RGB = 0x1907; RGBA = 0x1908; FLAT = 0x1D00; SMOOTH = 0x1D01;
+    FLAT = 0x1D00; SMOOTH = 0x1D01;
     KEEP = 0x1E00; INCR = 0x1E02; DECR = 0x1E03;
-    VENDOR = 0x1F00; RENDERER = 0x1F01; VERSION = 0x1F02; EXTENSIONS = 0x1F03;
     NEAREST = 0x2600; LINEAR = 0x2601; LINEAR_MIPMAP_LINEAR = 0x2703;
     TEXTURE_MAG_FILTER = 0x2800; TEXTURE_MIN_FILTER = 0x2801; TEXTURE_WRAP_S = 0x2802; TEXTURE_WRAP_T = 0x2803; CLAMP = 0x2900;
-    CLIP_PLANE0 = 0x3000;
     DEPTH_BUFFER_BIT = 0x0100; STENCIL_BUFFER_BIT = 0x0400; COLOR_BUFFER_BIT = 0x4000;
 }
 
-macro_rules! wrappers {
-    ($($safe:ident $raw:ident ($($arg:ident: $ty:ty),*);)*) => {
-        #[link(name = "opengl32")]
-        extern "system" { $(fn $raw($($arg: $ty),*);)* }
-        $(#[inline] pub fn $safe($($arg: $ty),*) {
+/// Textures can't be larger than this.
+pub const MAX_TEXTURE_SIZE: u32 = 4096;
+
+type Matrix = [f32; 16];
+const IDENTITY: Matrix = [1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 1.0];
+
+/// A corner that's in front of the camera, but not on the picture yet.
+#[derive(Clone, Copy, Default)]
+struct Vertex {
+    /// What's visible is between -w and w
+    place: [f32; 4],
+    tex: [f32; 2],
+    color: [f32; 4],
+}
+
+struct Gl {
+    canvas: Option<Canvas>,
+    /// 1, or 2 if each pixel of the picture is for 2 by 2 pixels of the window
+    zoom: i32,
+    /// FALSE if nobody will look at this frame
+    visible: bool,
+
+    /// For the model view, the projection and textures.  The last one isn't used for drawing,
+    /// because the game never changes it.
+    stacks: [Vec<Matrix>; 3],
+    mode: usize,
+    /// The projection times the model view, unless one of them changed
+    combined: Option<Matrix>,
+    viewport: [i32; 4],
+    depth_range: [f32; 2],
+
+    texture_on: bool,
+    blend_on: bool,
+    depth_on: bool,
+    stencil_on: bool,
+    alpha_on: bool,
+    cull_on: bool,
+    blend: Blend,
+    depth_write: bool,
+    color_write: bool,
+    alpha_above: f32,
+    stencil: Stencil,
+    /// TRUE if clockwise triangles are the visible ones
+    clockwise: bool,
+    smooth: bool,
+    clear_color: u32,
+    clear_stencil: u8,
+
+    /// The first one has number 1
+    textures: Vec<Option<Arc<Texture>>>,
+    texture: usize,
+
+    /// The shape that's being made
+    shape: u32,
+    vertices: Vec<Vertex>,
+    tex: [f32; 2],
+    color: [f32; 4],
+}
+
+thread_local! {
+    static GL: RefCell<Gl> = RefCell::new(Gl {
+        canvas: None,
+        zoom: 1,
+        visible: true,
+        stacks: std::array::from_fn(|_| vec![IDENTITY]),
+        mode: 0,
+        combined: None,
+        viewport: [0; 4],
+        depth_range: [0.0, 1.0],
+        texture_on: false,
+        blend_on: false,
+        depth_on: false,
+        stencil_on: false,
+        alpha_on: false,
+        cull_on: false,
+        blend: Blend::Mix,
+        depth_write: true,
+        color_write: true,
+        alpha_above: 0.0,
+        stencil: Stencil { skip: None, add: 0 },
+        clockwise: false,
+        smooth: true,
+        clear_color: 0xFF000000,
+        clear_stencil: 0,
+        textures: vec![],
+        texture: 0,
+        shape: LINES,
+        vertices: vec![],
+        tex: [0.0; 2],
+        color: [1.0; 4],
+    });
+}
+
+fn with<T>(f: impl FnOnce(&mut Gl) -> T) -> T {
+    GL.with_borrow_mut(f)
+}
+
+// ---- the picture
+
+/// Windows with more pixels than this get a picture that has half of the width and height.
+const MANY_PIXELS: u32 = 5_000_000;
+
+/// Starts with a new picture, for a window of this size.  Gives the number of threads that will draw
+/// it.
+pub fn resize(w: u32, h: u32) -> usize {
+    with(|gl| {
+        let canvas = gl.canvas.get_or_insert_with(|| Canvas::new(0, 0));
+        gl.zoom = if w * h > MANY_PIXELS { 2 } else { 1 };
+        let smaller = |size: u32| size.div_ceil(gl.zoom as u32) as usize;
+        canvas.resize(smaller(w), smaller(h));
+        canvas.threads()
+    })
+}
+
+/// Gives the width and height of the picture.
+pub fn size() -> (usize, usize) {
+    with(|gl| gl.canvas.as_ref().map_or((0, 0), Canvas::size))
+}
+
+/// Finishes the picture, and shows it from top to bottom.  The function gets the number of the
+/// first row, and the colors of a few rows, with red in the lowest byte.
+pub fn show<E>(function: impl FnMut(usize, &[u32]) -> Result<(), E>) -> Result<(), E> {
+    with(|gl| {
+        let Some(canvas) = &mut gl.canvas else { return Ok(()) };
+        canvas.finish();
+        canvas.show(function)
+    })
+}
+
+/// Throws away what was drawn since the last time.  If the next picture won't be needed either, then
+/// drawing it doesn't take any time.
+pub fn skip(next_too: bool) {
+    with(|gl| {
+        gl.visible = !next_too;
+        if let Some(canvas) = &mut gl.canvas {
+            canvas.forget();
+        }
+    });
+}
+
+// ---- functions
+
+macro_rules! functions {
+    ($($(#[$doc:meta])* $name:ident $original:ident ($($arg:ident: $ty:ty),*) |$gl:ident| $body:expr;)*) => {
+        $($(#[$doc])* pub fn $name($($arg: $ty),*) {
             if playtest::active() {
-                return drawing::call(stringify!($raw), &[$($arg.into()),*]);
+                drawing::call(stringify!($original), &[$($arg.into()),*]);
             }
-            unsafe { $raw($($arg),*) }
+            with(|$gl| $body);
         })*
     };
 }
 
-wrappers! {
-    matrix_mode glMatrixMode(mode: u32);
-    load_identity glLoadIdentity();
-    push_matrix glPushMatrix();
-    pop_matrix glPopMatrix();
-    scalef glScalef(x: f32, y: f32, z: f32);
-    translatef glTranslatef(x: f32, y: f32, z: f32);
-    rotatef glRotatef(angle: f32, x: f32, y: f32, z: f32);
-    ortho glOrtho(left: f64, right: f64, bottom: f64, top: f64, near: f64, far: f64);
-    frustum glFrustum(left: f64, right: f64, bottom: f64, top: f64, near: f64, far: f64);
-    viewport glViewport(x: i32, y: i32, w: i32, h: i32);
-    depth_range glDepthRange(near: f64, far: f64);
-    enable glEnable(cap: u32);
-    disable glDisable(cap: u32);
-    begin glBegin(mode: u32);
-    end glEnd();
-    vertex2f glVertex2f(x: f32, y: f32);
-    vertex3f glVertex3f(x: f32, y: f32, z: f32);
-    tex_coord2f glTexCoord2f(s: f32, t: f32);
-    color3ub glColor3ub(r: u8, g: u8, b: u8);
-    color4ub glColor4ub(r: u8, g: u8, b: u8, a: u8);
-    bind_texture glBindTexture(target: u32, texture: u32);
-    tex_parameteri glTexParameteri(target: u32, name: u32, value: i32);
-    clear glClear(mask: u32);
-    clear_color glClearColor(r: f32, g: f32, b: f32, a: f32);
-    clear_stencil glClearStencil(value: i32);
-    depth_mask glDepthMask(on: bool);
-    depth_func glDepthFunc(func: u32);
-    color_mask glColorMask(r: bool, g: bool, b: bool, a: bool);
-    blend_func glBlendFunc(src: u32, dst: u32);
-    alpha_func glAlphaFunc(func: u32, reference: f32);
-    stencil_op glStencilOp(fail: u32, zfail: u32, zpass: u32);
-    stencil_func glStencilFunc(func: u32, reference: i32, mask: u32);
-    stencil_mask glStencilMask(mask: u32);
-    front_face glFrontFace(mode: u32);
-    shade_model glShadeModel(mode: u32);
-    hint glHint(target: u32, mode: u32);
-    line_width glLineWidth(width: f32);
-    point_size glPointSize(size: f32);
-    fogf glFogf(name: u32, value: f32);
-}
+functions! {
+    matrix_mode glMatrixMode(mode: u32) |gl| gl.mode = (mode - MODELVIEW) as usize;
+    load_identity glLoadIdentity() |gl| *gl.matrix() = IDENTITY;
+    push_matrix glPushMatrix() |gl| {
+        let matrix = *gl.matrix();
+        gl.stacks[gl.mode].push(matrix);
+    };
+    pop_matrix glPopMatrix() |gl| {
+        gl.combined = None;
+        if gl.stacks[gl.mode].len() > 1 {
+            gl.stacks[gl.mode].pop();
+        }
+    };
+    scalef glScalef(x: f32, y: f32, z: f32) |gl| {
+        let mut by = IDENTITY;
+        (by[0], by[5], by[10]) = (x, y, z);
+        gl.multiply(by);
+    };
+    translatef glTranslatef(x: f32, y: f32, z: f32) |gl| {
+        let mut by = IDENTITY;
+        (by[12], by[13], by[14]) = (x, y, z);
+        gl.multiply(by);
+    };
+    rotatef glRotatef(angle: f32, x: f32, y: f32, z: f32) |gl| gl.multiply(rotation(angle, [x, y, z]));
+    ortho glOrtho(left: f64, right: f64, bottom: f64, top: f64, near: f64, far: f64) |gl| {
+        let mut by = IDENTITY;
+        by[0] = (2.0 / (right - left)) as f32;
+        by[5] = (2.0 / (top - bottom)) as f32;
+        by[10] = (-2.0 / (far - near)) as f32;
+        by[12] = (-(right + left) / (right - left)) as f32;
+        by[13] = (-(top + bottom) / (top - bottom)) as f32;
+        by[14] = (-(far + near) / (far - near)) as f32;
+        gl.multiply(by);
+    };
+    frustum glFrustum(left: f64, right: f64, bottom: f64, top: f64, near: f64, far: f64) |gl| {
+        let mut by = [0.0; 16];
+        by[0] = (2.0 * near / (right - left)) as f32;
+        by[5] = (2.0 * near / (top - bottom)) as f32;
+        by[8] = ((right + left) / (right - left)) as f32;
+        by[9] = ((top + bottom) / (top - bottom)) as f32;
+        by[10] = (-(far + near) / (far - near)) as f32;
+        by[11] = -1.0;
+        by[14] = (-2.0 * far * near / (far - near)) as f32;
+        gl.multiply(by);
+    };
+    viewport glViewport(x: i32, y: i32, w: i32, h: i32) |gl| gl.viewport = [x, y, w, h];
+    depth_range glDepthRange(near: f64, far: f64) |gl| gl.depth_range = [near as f32, far as f32];
 
-#[link(name = "opengl32")]
-extern "system" {
-    fn glFogfv(name: u32, values: *const f32);
-    fn glClipPlane(plane: u32, equation: *const f64);
-    fn glLoadMatrixf(matrix: *const f32);
-    fn glMultMatrixf(matrix: *const f32);
-    fn glGetFloatv(name: u32, values: *mut f32);
-    fn glGetIntegerv(name: u32, values: *mut i32);
-    fn glGetString(name: u32) -> *const std::ffi::c_char;
-    fn glGenTextures(count: i32, textures: *mut u32);
-    fn glDeleteTextures(count: i32, textures: *const u32);
-    fn glTexImage2D(
-        target: u32,
-        level: i32,
-        internal: i32,
-        w: i32,
-        h: i32,
-        border: i32,
-        format: u32,
-        kind: u32,
-        pixels: *const u8,
-    );
-}
+    enable glEnable(what: u32) |gl| gl.turn(what, true);
+    disable glDisable(what: u32) |gl| gl.turn(what, false);
+    begin glBegin(shape: u32) |gl| {
+        gl.shape = shape;
+        gl.vertices.clear();
+    };
+    end glEnd() |gl| gl.draw_shape();
+    vertex2f glVertex2f(x: f32, y: f32) |gl| gl.vertex([x, y, 0.0]);
+    vertex3f glVertex3f(x: f32, y: f32, z: f32) |gl| gl.vertex([x, y, z]);
+    tex_coord2f glTexCoord2f(s: f32, t: f32) |gl| gl.tex = [s, t];
+    color3ub glColor3ub(r: u8, g: u8, b: u8) |gl| gl.color = [r, g, b, 255].map(|part| part as f32 / 255.0);
+    color4ub glColor4ub(r: u8, g: u8, b: u8, a: u8) |gl| gl.color = [r, g, b, a].map(|part| part as f32 / 255.0);
 
-pub fn fog_color(color: [f32; 4]) {
-    if playtest::active() {
-        return drawing::call("glFogfv", &color.map(Into::into));
-    }
-    unsafe { glFogfv(FOG_COLOR, color.as_ptr()) }
-}
+    clear glClear(what: u32) |gl| gl.clear(what);
+    clear_color glClearColor(r: f32, g: f32, b: f32, a: f32) |gl| {
+        gl.clear_color = u32::from_le_bytes([r, g, b, a].map(|part| (part * 255.0 + 0.5) as u8));
+    };
+    clear_stencil glClearStencil(value: i32) |gl| gl.clear_stencil = value as u8;
+    depth_mask glDepthMask(on: bool) |gl| gl.depth_write = on;
+    /// All or nothing.
+    color_mask glColorMask(r: bool, g: bool, b: bool, a: bool) |gl| gl.color_write = r && g && b && a;
+    depth_func glDepthFunc(func: u32) |_gl| assert_eq!(func, LEQUAL);
+    blend_func glBlendFunc(new: u32, old: u32) |gl| {
+        gl.blend = match (new, old) {
+            (SRC_ALPHA, ONE) => Blend::Add,
+            (SRC_ALPHA, ONE_MINUS_SRC_ALPHA) => Blend::Mix,
+            _ => unimplemented!("glBlendFunc({new}, {old})"),
+        };
+    };
+    alpha_func glAlphaFunc(func: u32, limit: f32) |gl| {
+        assert_eq!(func, GREATER);
+        gl.alpha_above = limit;
+    };
+    stencil_op glStencilOp(fail: u32, zfail: u32, zpass: u32) |gl| {
+        assert_eq!((fail, zfail), (KEEP, KEEP));
+        gl.stencil.add = match zpass {
+            INCR => 1,
+            DECR => -1,
+            _ => 0,
+        };
+    };
+    stencil_func glStencilFunc(func: u32, value: i32, mask: u32) |gl| {
+        assert_eq!(mask, 255);
+        gl.stencil.skip = match func {
+            ALWAYS => None,
+            NOTEQUAL => Some(value as u8),
+            _ => unimplemented!("glStencilFunc({func})"),
+        };
+    };
+    stencil_mask glStencilMask(mask: u32) |_gl| assert_eq!(mask, 255);
+    front_face glFrontFace(mode: u32) |gl| gl.clockwise = mode == CW;
+    shade_model glShadeModel(mode: u32) |gl| gl.smooth = mode == SMOOTH;
 
-pub fn clip_plane(plane: u32, equation: [f64; 4]) {
-    if playtest::active() {
-        let [a, b, c, d] = equation.map(Into::into);
-        return drawing::call("glClipPlane", &[plane.into(), a, b, c, d]);
-    }
-    unsafe { glClipPlane(plane, equation.as_ptr()) }
+    bind_texture glBindTexture(_target: u32, texture: u32) |gl| gl.texture = texture as usize;
+    delete_texture glDeleteTextures(texture: u32) |gl| {
+        if let Some(texture) = gl.textures.get_mut((texture as usize).wrapping_sub(1)) {
+            *texture = None;
+        }
+    };
+    tex_parameteri glTexParameteri(_target: u32, name: u32, value: i32) |gl| {
+        let Some(texture) = gl.bound_texture() else { return };
+        let value = value as u32;
+        match name {
+            TEXTURE_MAG_FILTER => texture.smooth = value == LINEAR,
+            TEXTURE_MIN_FILTER => {
+                texture.far = match value {
+                    NEAREST => Far::Rough,
+                    LINEAR => Far::Smooth,
+                    _ => Far::Mipmaps,
+                };
+            }
+            TEXTURE_WRAP_S => texture.clamp[0] = value == CLAMP,
+            TEXTURE_WRAP_T => texture.clamp[1] = value == CLAMP,
+            _ => unimplemented!("glTexParameteri({name})"),
+        }
+    };
 }
 
 pub fn load_matrix(matrix: &[f32; 16]) {
     if playtest::active() {
-        return drawing::call("glLoadMatrixf", &matrix.map(Into::into));
+        drawing::call("glLoadMatrixf", &matrix.map(Into::into));
     }
-    unsafe { glLoadMatrixf(matrix.as_ptr()) }
+    with(|gl| *gl.matrix() = *matrix);
 }
 
 pub fn mult_matrix(matrix: &[f32; 16]) {
     if playtest::active() {
-        return drawing::call("glMultMatrixf", &matrix.map(Into::into));
+        drawing::call("glMultMatrixf", &matrix.map(Into::into));
     }
-    unsafe { glMultMatrixf(matrix.as_ptr()) }
+    with(|gl| gl.multiply(*matrix));
 }
 
-/// Reads one of the matrix state variables.
+/// Gives [`MODELVIEW_MATRIX`] or [`PROJECTION_MATRIX`].
 pub fn get_matrix(name: u32) -> [f32; 16] {
-    if playtest::active() {
-        return drawing::get_matrix(name);
-    }
-    let mut matrix = [0.0; 16];
-    unsafe { glGetFloatv(name, matrix.as_mut_ptr()) }
-    matrix
+    with(|gl| *gl.stacks[(name - MODELVIEW_MATRIX) as usize].last().unwrap())
 }
 
-/// Reads a state variable that has two numbers.
-pub fn get_floats2(name: u32) -> [f32; 2] {
-    if playtest::active() {
-        return drawing::depth_range();
-    }
-    let mut values = [0.0; 16];
-    unsafe { glGetFloatv(name, values.as_mut_ptr()) }
-    [values[0], values[1]]
+pub fn get_depth_range() -> [f32; 2] {
+    with(|gl| gl.depth_range)
 }
 
-/// Reads up to four integers of state.
-pub fn get_integers(name: u32) -> [i32; 4] {
-    if playtest::active() {
-        return match name {
-            VIEWPORT => drawing::viewport(),
-            MAX_TEXTURE_SIZE => [4096, 0, 0, 0],
-            _ => [6, 0, 0, 0],
-        };
-    }
-    // The largest state the driver writes for a single name is 16 values.
-    let mut values = [0; 16];
-    unsafe { glGetIntegerv(name, values.as_mut_ptr()) }
-    [values[0], values[1], values[2], values[3]]
+pub fn get_viewport() -> [i32; 4] {
+    with(|gl| gl.viewport)
 }
 
-pub fn get_string(name: u32) -> String {
-    if playtest::active() {
-        return String::new();
-    }
-    let text = unsafe { glGetString(name) };
-    if text.is_null() {
-        return String::new();
-    }
-    unsafe { std::ffi::CStr::from_ptr(text) }.to_string_lossy().into_owned()
-}
-
+/// Gives the number of a new texture.
 pub fn gen_texture() -> u32 {
     if playtest::active() {
-        return drawing::gen_texture();
+        drawing::call("glGenTextures", &[]);
     }
-    let mut texture = 0;
-    unsafe { glGenTextures(1, &mut texture) }
-    texture
+    with(|gl| {
+        gl.textures.push(Some(Arc::default()));
+        gl.textures.len() as u32
+    })
 }
 
-pub fn delete_texture(texture: u32) {
-    if playtest::active() {
-        return drawing::call("glDeleteTextures", &[texture.into()]);
-    }
-    unsafe { glDeleteTextures(1, &texture) }
-}
-
-/// Uploads tightly packed 8 bit pixels with 3 (RGB) or 4 (RGBA) channels.
+/// Sets the picture of a texture.  It has 3 (RGB) or 4 (RGBA) bytes per pixel, and each row starts at
+/// a multiple of 4 bytes.
 pub fn tex_image(level: i32, channels: u32, w: i32, h: i32, pixels: &[u8]) {
-    let needed = w.max(0) as usize * h.max(0) as usize * channels as usize;
-    // Rows are read with the default 4 byte alignment, so round each row up.
-    let row = (w.max(0) as usize * channels as usize + 3) & !3;
-    assert!(pixels.len() >= needed.max(row * h.max(0) as usize), "texture data too small");
     if playtest::active() {
-        return drawing::tex_image(level, channels, w, h, &pixels[..needed]);
+        drawing::tex_image(level, channels, w, h, pixels);
     }
-    let format = if channels == 4 { RGBA } else { RGB };
-    unsafe { glTexImage2D(TEXTURE_2D, level, channels as i32, w, h, 0, format, UNSIGNED_BYTE, pixels.as_ptr()) }
+    let picture = Level::new(w.max(0) as usize, h.max(0) as usize, channels as usize, pixels);
+    with(|gl| {
+        let Some(texture) = gl.bound_texture() else { return };
+        let level = level as usize;
+        if texture.levels.len() <= level {
+            texture.levels.resize_with(level + 1, Level::default);
+        }
+        texture.levels[level] = picture;
+    });
+}
+
+// ---- how it works
+
+fn rotation(angle: f32, axis: [f32; 3]) -> Matrix {
+    let length = axis.iter().fold(0.0, |sum, v| sum + v * v) as f64;
+    let [x, y, z] = axis.map(|v| v / length.sqrt() as f32);
+    let angle = angle as f64 * std::f64::consts::PI / 180.0;
+    let (c, s) = (angle.cos() as f32, angle.sin() as f32);
+    let d = 1.0 - c;
+    [
+        x * x * d + c,
+        y * x * d + z * s,
+        x * z * d - y * s,
+        0.0,
+        x * y * d - z * s,
+        y * y * d + c,
+        y * z * d + x * s,
+        0.0,
+        x * z * d + y * s,
+        y * z * d - x * s,
+        z * z * d + c,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        1.0,
+    ]
+}
+
+/// The first matrix is what happens last.
+fn multiplied(last: &Matrix, first: &Matrix) -> Matrix {
+    std::array::from_fn(|i| {
+        let (column, row) = (i / 4, i % 4);
+        (0..4).fold(0.0, |sum, k| sum + last[k * 4 + row] * first[column * 4 + k])
+    })
+}
+
+impl Gl {
+    /// The one that changes now.
+    fn matrix(&mut self) -> &mut Matrix {
+        self.combined = None;
+        self.stacks[self.mode].last_mut().unwrap()
+    }
+
+    fn multiply(&mut self, by: Matrix) {
+        let matrix = self.matrix();
+        *matrix = multiplied(matrix, &by);
+    }
+
+    fn turn(&mut self, what: u32, on: bool) {
+        match what {
+            TEXTURE_2D => self.texture_on = on,
+            BLEND => self.blend_on = on,
+            DEPTH_TEST => self.depth_on = on,
+            STENCIL_TEST => self.stencil_on = on,
+            ALPHA_TEST => self.alpha_on = on,
+            CULL_FACE => self.cull_on = on,
+            LIGHTING if !on => {}
+            _ => unimplemented!("glEnable({what})"),
+        }
+    }
+
+    fn bound_texture(&mut self) -> Option<&mut Texture> {
+        // If it was used in this frame, then that keeps the old one
+        self.textures.get_mut(self.texture.wrapping_sub(1))?.as_mut().map(Arc::make_mut)
+    }
+
+    fn clear(&mut self, what: u32) {
+        if let Some(canvas) = self.canvas.as_mut().filter(|_| self.visible) {
+            canvas.clear(
+                (what & COLOR_BUFFER_BIT != 0 && self.color_write).then_some(self.clear_color),
+                what & DEPTH_BUFFER_BIT != 0 && self.depth_write,
+                (what & STENCIL_BUFFER_BIT != 0).then_some(self.clear_stencil),
+            );
+        }
+    }
+
+    /// Everything that was turned on.
+    fn paint(&self, height: i32) -> Paint {
+        let texture = self.textures.get(self.texture.wrapping_sub(1)).cloned().flatten();
+        let [x, y, w, h] = self.viewport;
+        Paint {
+            texture: texture.filter(|_| self.texture_on),
+            blend: self.blend_on.then_some(self.blend),
+            depth_test: self.depth_on,
+            depth_write: self.depth_write,
+            stencil: self.stencil_on.then_some(self.stencil),
+            alpha_above: self.alpha_on.then_some(self.alpha_above),
+            color_write: self.color_write,
+            // The viewport counts from the bottom, in pixels of the window
+            area: [x, height - y - h, x + w, height - y].map(|edge| edge / self.zoom),
+        }
+    }
+
+    fn vertex(&mut self, [x, y, z]: [f32; 3]) {
+        if !self.visible {
+            return;
+        }
+        let m = self.combined.get_or_insert_with(|| {
+            let [model_view, projection, _] = &self.stacks;
+            multiplied(projection.last().unwrap(), model_view.last().unwrap())
+        });
+        let place = std::array::from_fn(|i| m[i] * x + m[i + 4] * y + m[i + 8] * z + m[i + 12]);
+        self.vertices.push(Vertex { place, tex: self.tex, color: self.color });
+    }
+
+    fn draw_shape(&mut self) {
+        let Some(canvas) = self.canvas.as_ref().filter(|_| self.visible) else { return };
+        let paint = self.paint(canvas.size().1 as i32 * self.zoom);
+        self.canvas.as_mut().unwrap().set_paint(paint);
+        let vertices = std::mem::take(&mut self.vertices);
+        let count = vertices.len();
+        match self.shape {
+            // If it's flat, then the last corner of each triangle decides about the color
+            TRIANGLE_STRIP => {
+                for i in 2..count {
+                    // Every other one is the other way around
+                    let (a, b) = (i - 2 + i % 2, i - 1 - i % 2);
+                    self.triangle([vertices[a], vertices[b], vertices[i]], vertices[i].color);
+                }
+            }
+            TRIANGLE_FAN => {
+                for i in 2..count {
+                    self.triangle([vertices[0], vertices[i - 1], vertices[i]], vertices[i].color);
+                }
+            }
+            QUADS => {
+                for quad in vertices.as_chunks::<4>().0 {
+                    self.triangle([quad[0], quad[1], quad[2]], quad[3].color);
+                    self.triangle([quad[0], quad[2], quad[3]], quad[3].color);
+                }
+            }
+            LINES => {
+                for ends in vertices.as_chunks::<2>().0 {
+                    self.line(*ends);
+                }
+            }
+            LINE_LOOP => {
+                for i in 0..count {
+                    self.line([vertices[i], vertices[(i + 1) % count]]);
+                }
+            }
+            shape => unimplemented!("glBegin({shape})"),
+        }
+        // Keeps the memory for the next one
+        self.vertices = vertices;
+        self.vertices.clear();
+    }
+
+    fn triangle(&mut self, mut corners: [Vertex; 3], color: [f32; 4]) {
+        if !self.smooth {
+            corners.iter_mut().for_each(|corner| corner.color = color);
+        }
+        if corners.iter().all(Vertex::is_near) {
+            return self.fan(&corners);
+        }
+        // Cut off what can't be drawn.  Each side can add a corner
+        let mut polygon = corners.to_vec();
+        for side in 0..SIDES {
+            let mut inside = Vec::with_capacity(polygon.len() + 1);
+            for (i, corner) in polygon.iter().enumerate() {
+                let before = &polygon[(i + polygon.len() - 1) % polygon.len()];
+                if (before.distance(side) < 0.0) != (corner.distance(side) < 0.0) {
+                    inside.push(before.cut(corner, side));
+                }
+                if corner.distance(side) >= 0.0 {
+                    inside.push(*corner);
+                }
+            }
+            polygon = inside;
+            if polygon.len() < 3 {
+                return;
+            }
+        }
+        self.fan(&polygon);
+    }
+
+    /// Draws a polygon that can be seen, if it's turned the right way.
+    fn fan(&mut self, polygon: &[Vertex]) {
+        let first = self.corner(&polygon[0]);
+        let mut before = self.corner(&polygon[1]);
+        for vertex in &polygon[2..] {
+            let next = self.corner(vertex);
+            let corners = [first, before, next];
+            before = next;
+            let size = double_size(&corners);
+            // Only the front is visible
+            if size == 0 || self.cull_on && (size > 0) != self.clockwise {
+                continue;
+            }
+            self.canvas.as_mut().unwrap().triangle(corners);
+        }
+    }
+
+    fn line(&mut self, mut ends: [Vertex; 2]) {
+        if !self.smooth {
+            ends[0].color = ends[1].color;
+        }
+        for side in 0..SIDES {
+            match ends.map(|end| end.distance(side) < 0.0) {
+                [true, true] => return,
+                [true, false] => ends[0] = ends[0].cut(&ends[1], side),
+                [false, true] => ends[1] = ends[0].cut(&ends[1], side),
+                [false, false] => {}
+            }
+        }
+        let ends = ends.map(|end| self.corner(&end));
+        self.canvas.as_mut().unwrap().line(ends);
+    }
+
+    /// Finds out where on the picture a corner is.
+    fn corner(&self, vertex: &Vertex) -> Corner {
+        let [x, y, z, w] = vertex.place;
+        let over_w = 1.0 / w;
+        let [left, bottom, width, height] = self.viewport.map(|value| value as f32);
+        let window_height = (self.canvas.as_ref().map_or(0, |canvas| canvas.size().1) as i32 * self.zoom) as f32;
+        let grid = |pixels: f32| (pixels * (GRID / self.zoom) as f32 + 0.5).floor() as i32;
+        let [near, far] = self.depth_range;
+        Corner {
+            x: grid(left + (x * over_w + 1.0) * 0.5 * width),
+            y: grid(window_height - bottom - (y * over_w + 1.0) * 0.5 * height),
+            depth: near + (z * over_w + 1.0) * 0.5 * (far - near),
+            over_w,
+            tex: vertex.tex.map(|value| value * over_w),
+            color: vertex.color.map(|value| value * over_w),
+        }
+    }
+}
+
+/// Things are cut off at the near and far ends of what's visible.  On the other sides there's some
+/// room, because everything outside of the picture is left out anyway.
+const SIDES: usize = 7;
+const ROOM: f32 = 4.0;
+
+impl Vertex {
+    /// How far inside of a side it is.  Negative if it's outside.
+    fn distance(&self, side: usize) -> f32 {
+        let [x, y, z, w] = self.place;
+        match side {
+            // Nothing can be divided by zero
+            0 => w - 1.0e-6,
+            1 => w + z,
+            2 => w - z,
+            3 => w * ROOM + x,
+            4 => w * ROOM - x,
+            5 => w * ROOM + y,
+            _ => w * ROOM - y,
+        }
+    }
+
+    /// TRUE if nothing has to be cut off.
+    fn is_near(&self) -> bool {
+        (0..SIDES).all(|side| self.distance(side) >= 0.0)
+    }
+
+    /// The place between two corners where a side is.
+    fn cut(&self, other: &Vertex, side: usize) -> Vertex {
+        // Always from the inside to the outside, so that triangles next to each other fit together
+        let (inside, outside) = if self.distance(side) < 0.0 { (other, self) } else { (self, other) };
+        let (a, b) = (inside.distance(side), outside.distance(side));
+        let part = a / (a - b);
+        let between = |a: f32, b: f32| a + (b - a) * part;
+        Vertex {
+            place: std::array::from_fn(|i| between(inside.place[i], outside.place[i])),
+            tex: std::array::from_fn(|i| between(inside.tex[i], outside.tex[i])),
+            color: std::array::from_fn(|i| between(inside.color[i], outside.color[i])),
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const SIZE: i32 = 100;
+
+    /// Starts with a black picture that goes from 0 to 100, with y up.
+    fn start() {
+        resize(SIZE as u32, SIZE as u32);
+        viewport(0, 0, SIZE, SIZE);
+        matrix_mode(PROJECTION);
+        load_identity();
+        ortho(0.0, SIZE as f64, 0.0, SIZE as f64, -1.0, 1.0);
+        matrix_mode(MODELVIEW);
+        load_identity();
+        clear_color(0.0, 0.0, 0.0, 1.0);
+        clear(COLOR_BUFFER_BIT | DEPTH_BUFFER_BIT | STENCIL_BUFFER_BIT);
+    }
+
+    /// The red part of each pixel, from top to bottom.
+    fn picture() -> Vec<u8> {
+        let mut picture = vec![];
+        let result: Result<(), ()> = show(|_, colors| {
+            picture.extend(colors.iter().map(|color| *color as u8));
+            Ok(())
+        });
+        assert_eq!((result, picture.len()), (Ok(()), (SIZE * SIZE) as usize));
+        picture
+    }
+
+    fn square(from: f32, to: f32, z: f32) {
+        begin(QUADS);
+        for (x, y) in [(from, from), (to, from), (to, to), (from, to)] {
+            vertex3f(x, y, z);
+        }
+        end();
+    }
+
+    #[test]
+    fn neighbors_have_no_gaps_and_no_overlap() {
+        for middle in [[50.0, 50.0], [33.3, 71.9], [0.51, 99.2], [12.625, 12.125]] {
+            start();
+            enable(BLEND);
+            blend_func(SRC_ALPHA, ONE);
+            color4ub(10, 10, 10, 255);
+            begin(TRIANGLE_FAN);
+            vertex2f(middle[0], middle[1]);
+            // Around the edge of the picture, and a bit outside
+            for i in 0..=36 {
+                let (y, x) = (i as f32 * 10.0).to_radians().sin_cos();
+                vertex2f(50.0 + x * 80.0, 50.0 + y * 80.0);
+            }
+            end();
+            assert!(picture().iter().all(|color| *color == 10), "{middle:?}");
+        }
+    }
+
+    #[test]
+    fn the_floor_goes_on_behind_the_camera() {
+        start();
+        matrix_mode(PROJECTION);
+        load_identity();
+        frustum(-1.0, 1.0, -1.0, 1.0, 1.0, 1.0e6);
+        color3ub(200, 0, 0);
+        begin(QUADS);
+        for (x, z) in [(-1.0e5, 1.0e5), (1.0e5, 1.0e5), (1.0e5, -1.0e5), (-1.0e5, -1.0e5)] {
+            vertex3f(x, -10.0, z);
+        }
+        end();
+        let picture = picture();
+        let (sky, floor) = picture.split_at(picture.len() / 2);
+        assert!(sky.iter().all(|color| *color == 0));
+        assert!(floor.iter().all(|color| *color == 200));
+    }
+
+    #[test]
+    fn only_the_nearest_thing_is_visible() {
+        start();
+        enable(DEPTH_TEST);
+        color3ub(100, 0, 0);
+        square(20.0, 80.0, 0.5);
+        color3ub(200, 0, 0);
+        square(0.0, 100.0, 0.0);
+        // Its back is turned to us
+        enable(CULL_FACE);
+        front_face(CW);
+        color3ub(255, 0, 0);
+        square(0.0, 100.0, 0.9);
+        let picture = picture();
+        let at = |x: usize, y: usize| picture[y * SIZE as usize + x];
+        assert_eq!([at(19, 50), at(20, 50), at(79, 50), at(80, 50)], [200, 100, 100, 200]);
+        assert_eq!([at(50, 19), at(50, 20), at(50, 79), at(50, 80)], [200, 100, 100, 200]);
+    }
+
+    #[test]
+    fn shadows_darken_only_once() {
+        start();
+        // Count something without showing it
+        enable(STENCIL_TEST);
+        color_mask(false, false, false, false);
+        stencil_op(KEEP, KEEP, INCR);
+        stencil_func(ALWAYS, 0, 255);
+        square(10.0, 60.0, 0.0);
+        square(40.0, 90.0, 0.0);
+        color_mask(true, true, true, true);
+        stencil_op(KEEP, KEEP, KEEP);
+        stencil_func(NOTEQUAL, 0, 255);
+        color3ub(50, 0, 0);
+        square(0.0, 100.0, 0.0);
+        let picture = picture();
+        let marked = picture.iter().filter(|color| **color == 50).count();
+        assert_eq!(marked, 50 * 50 * 2 - 20 * 20);
+        assert_eq!(picture.iter().filter(|color| **color == 0).count(), 100 * 100 - marked);
+    }
 }

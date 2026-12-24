@@ -3,18 +3,21 @@
 // Free software under the GNU General Public License, version 3 or later.  See main.rs.
 
 //! Everything that talks to the operating system: the window, input devices and sound output.
+//!
+//! Calling Windows directly would need code that the compiler can't check, and there's none of that
+//! in this game.  The libraries `nadir-platform` (window, input and sound), `nadir-gfx` (puts the
+//! picture in the window) and `winsafe` (the pointer) do it.
 
-use crate::playtest;
-use crate::scancode::{self, scancode_from};
 use crate::sound::Mixer;
-use crate::win32::*;
-use std::cell::RefCell;
-use std::mem::size_of;
-use std::ptr::{null, null_mut};
-use std::sync::atomic::{AtomicBool, Ordering};
+use crate::{gl, playtest, scancode};
+use nadir_core::{GamepadAxis, GamepadButton, IRect, IVec2, MouseButton, UVec2};
+use nadir_gfx::{
+    bytes_of, BlendMode, Device, GfxError, PassTarget, PipelineDesc, PipelineId, Sampler, ShaderSource, TextureDesc,
+    TextureFormat, TextureId, Topology,
+};
+use nadir_platform::{AudioOutputConfig, AudioRender, AudioStream, GamepadId, WindowConfig};
 use std::sync::{Arc, Mutex};
-use std::thread::JoinHandle;
-use std::time::{Duration, Instant};
+use winsafe::{co, HwndPlace, HWND, POINT, SIZE};
 
 /// What the player did, in the order it happened.
 #[derive(Debug, PartialEq)]
@@ -25,6 +28,8 @@ pub enum Event {
         down: bool,
         character: Option<u8>,
     },
+    /// Something was typed with more than one key, or with one that isn't on most keyboards.
+    Typed(u8),
     /// Pointer position in pixels.
     MouseMoved {
         x: f32,
@@ -45,17 +50,15 @@ pub enum Event {
 pub struct WindowOptions {
     pub width: u32,
     pub height: u32,
-    pub color_bits: u8,
-    pub depth_bits: u8,
-    pub stencil: bool,
     pub full_screen: bool,
 }
 
 #[derive(Default)]
 pub struct Platform {
-    display: Option<Display>,
+    window: Option<Window>,
+    queue: Queue,
     gamepads: Gamepads,
-    audio: Option<Audio>,
+    audio: Option<AudioStream>,
 }
 
 impl Platform {
@@ -64,31 +67,32 @@ impl Platform {
         if playtest::active() {
             return (1920, 1080);
         }
-        // Fails harmlessly if it was already set
-        unsafe { SetProcessDpiAwarenessContext(DPI_AWARENESS_PER_MONITOR_V2) };
-        unsafe { (GetSystemMetrics(SM_CXSCREEN) as u32, GetSystemMetrics(SM_CYSCREEN) as u32) }
+        // Real pixels, even if everything is enlarged.  Fails harmlessly if it was already set
+        let _ = winsafe::SetProcessDPIAware();
+        (winsafe::GetSystemMetrics(co::SM::CXSCREEN) as u32, winsafe::GetSystemMetrics(co::SM::CYSCREEN) as u32)
     }
 
-    /// Opens the game window and makes its OpenGL context current.  Returns the window's size.
+    /// Opens the game window.  Returns the window's size.
     pub fn open_window(&mut self, options: &WindowOptions) -> Result<(u32, u32), String> {
         if playtest::active() {
             return Ok((options.width, options.height));
         }
-        self.display = None;
-        let desktop = self.desktop_size();
-        let display = Display::open(options, desktop)?;
-        let size = display.size();
-        self.display = Some(display);
-        Ok(size)
+        self.window = None;
+        let window = Window::open(options)?;
+        let size = window.system.window_size();
+        self.window = Some(window);
+        Ok((size.x.max(1), size.y.max(1)))
     }
 
     /// Shows the finished frame.
     pub fn swap_buffers(&mut self) {
-        if let Some(display) = &self.display {
-            unsafe { SwapBuffers(display.dc) };
+        if let Some(window) = &mut self.window {
+            if let Err(e) = window.show_picture() {
+                panic!("the picture can't be shown: {e}");
+            }
         }
         // Keeps the window alive while the game is loading
-        pump();
+        self.pump();
     }
 
     /// Moves the pointer to a pixel of the window.
@@ -96,10 +100,10 @@ impl Platform {
         if playtest::active() {
             return;
         }
-        let Some(display) = &self.display else { return };
-        let mut point = POINT { x, y };
-        if unsafe { ClientToScreen(display.window, &mut point) != 0 && SetCursorPos(point.x, point.y) != 0 } {
-            QUEUE.with_borrow_mut(|queue| queue.warped_to = Some((x, y)));
+        let Some(handle) = self.window.as_ref().and_then(|window| window.handle.as_ref()) else { return };
+        let place = handle.ClientToScreen(POINT::with(x, y));
+        if place.and_then(|place| winsafe::SetCursorPos(place.x, place.y)).is_ok() {
+            self.queue.warped_to = Some((x, y));
         }
     }
 
@@ -108,8 +112,27 @@ impl Platform {
         if playtest::active() {
             return playtest::take_events();
         }
-        pump();
-        QUEUE.with_borrow_mut(|queue| std::mem::take(&mut queue.events))
+        self.pump();
+        std::mem::take(&mut self.queue.events)
+    }
+
+    /// Finds out what happened in the window.
+    fn pump(&mut self) {
+        let Some(window) = &mut self.window else { return };
+        window.hide_pointer();
+        let mut events = vec![];
+        window.system.pump_events(&mut events);
+        let caps_lock = winsafe::GetKeyState(co::VK::CAPITAL).1;
+        events.into_iter().for_each(|event| self.queue.add(event, caps_lock));
+
+        // Windows forgets to mention one of the shift keys when both were held
+        for (scancode, key) in
+            [(scancode::SCANCODE_LSHIFT, co::VK::LSHIFT), (scancode::SCANCODE_RSHIFT, co::VK::RSHIFT)]
+        {
+            if !winsafe::GetKeyState(key).0 {
+                self.queue.release_shift(scancode);
+            }
+        }
     }
 
     /// TRUE while a mouse button is held.
@@ -117,7 +140,7 @@ impl Platform {
         if playtest::active() {
             return playtest::mouse_button_down(button);
         }
-        QUEUE.with_borrow(|queue| queue.buttons_down.get(button) == Some(&true))
+        self.queue.buttons_down.get(button) == Some(&true)
     }
 
     /// Current state of the game controllers.
@@ -125,7 +148,10 @@ impl Platform {
         if playtest::active() {
             return playtest::gamepads();
         }
-        self.gamepads.read()
+        match &mut self.window {
+            Some(window) => self.gamepads.read(&mut window.system),
+            None => Default::default(),
+        }
     }
 
     /// Starts playing the mixer's output.
@@ -134,21 +160,10 @@ impl Platform {
             playtest::open_audio(mixer);
             return Ok(());
         }
-        self.audio = Some(Audio::open(mixer)?);
+        let config = AudioOutputConfig { sample_rate: 22050, channels: 2, latency_ms: 60 };
+        self.audio = Some(nadir_platform::open_audio(&config, Box::new(Speaker(mixer))).map_err(|e| e.to_string())?);
         Ok(())
     }
-}
-
-// ---- window
-
-struct Display {
-    window: Handle,
-    dc: Handle,
-    context: Handle,
-}
-
-fn wide(text: &str) -> Vec<u16> {
-    text.encode_utf16().chain([0]).collect()
 }
 
 /// Shows an error in a window of its own, because the game doesn't have a console.
@@ -157,129 +172,144 @@ pub fn show_error(text: &str) {
         // Nobody is there to close it
         return;
     }
-    const MB_ICONERROR: u32 = 0x10;
-    unsafe { MessageBoxW(null_mut(), wide(text).as_ptr(), wide("SoulFu").as_ptr(), MB_ICONERROR) };
+    nadir_platform::show_error_dialog("SoulFu", text);
 }
 
-impl Display {
-    fn open(options: &WindowOptions, desktop: (u32, u32)) -> Result<Display, String> {
-        let error = |what: &str| format!("{what} failed: {}", std::io::Error::last_os_error());
-        let (class, title) = (wide("SoulFu"), wide("SoulFu"));
-        let (desktop_w, desktop_h) = (desktop.0 as i32, desktop.1 as i32);
-        let (style, area) = if options.full_screen {
-            (WS_POPUP, RECT { left: 0, top: 0, right: desktop_w, bottom: desktop_h })
-        } else {
-            let mut area = RECT { left: 0, top: 0, right: options.width as i32, bottom: options.height as i32 };
-            unsafe { AdjustWindowRect(&mut area, WS_OVERLAPPEDWINDOW, 0) };
-            let (w, h) = (area.right - area.left, area.bottom - area.top);
-            let (left, top) = (((desktop_w - w) / 2).max(0), ((desktop_h - h) / 2).max(0));
-            (WS_OVERLAPPEDWINDOW, RECT { left, top, right: left + w, bottom: top + h })
-        };
-        unsafe {
-            let instance = GetModuleHandleW(null());
-            let icon = window_icon();
-            // Registering a second time fails, but then the first one is still there
-            RegisterClassExW(&WNDCLASSEXW {
-                cbSize: size_of::<WNDCLASSEXW>() as u32,
-                style: CS_OWNDC,
-                lpfnWndProc: Some(window_proc),
-                cbClsExtra: 0,
-                cbWndExtra: 0,
-                hInstance: instance,
-                hIcon: icon,
-                hCursor: LoadCursorW(null_mut(), IDC_ARROW),
-                hbrBackground: null_mut(),
-                lpszMenuName: null(),
-                lpszClassName: class.as_ptr(),
-                hIconSm: icon,
-            });
-            let window = CreateWindowExW(
-                0,
-                class.as_ptr(),
-                title.as_ptr(),
-                style,
-                area.left,
-                area.top,
-                area.right - area.left,
-                area.bottom - area.top,
-                null_mut(),
-                null_mut(),
-                instance,
-                null(),
-            );
-            if window.is_null() {
-                return Err(error("CreateWindowEx"));
-            }
-            // From here on, dropping this cleans up
-            let mut display = Display { window, dc: GetDC(window), context: null_mut() };
+// ---- window
 
-            // The renderer uses the old fixed function pipeline, so the oldest way of making a
-            // context is also the right one
-            let format = PIXELFORMATDESCRIPTOR {
-                nSize: size_of::<PIXELFORMATDESCRIPTOR>() as u16,
-                nVersion: 1,
-                dwFlags: PFD_DRAW_TO_WINDOW | PFD_SUPPORT_OPENGL | PFD_DOUBLEBUFFER,
-                cColorBits: options.color_bits,
-                cDepthBits: options.depth_bits,
-                cStencilBits: if options.stencil { 8 } else { 0 },
-                ..Default::default()
-            };
-            let index = ChoosePixelFormat(display.dc, &format);
-            if index == 0 || SetPixelFormat(display.dc, index, &format) == 0 {
-                return Err(error("SetPixelFormat"));
-            }
-            display.context = wglCreateContext(display.dc);
-            if display.context.is_null() || wglMakeCurrent(display.dc, display.context) == 0 {
-                return Err(error("wglCreateContext"));
-            }
+const TITLE: &str = "SoulFu";
 
+struct Window {
+    // The first ones need the last one until the end
+    device: Device,
+    pipeline: PipelineId,
+    /// The picture that's shown, and its size
+    picture: Option<(TextureId, UVec2)>,
+    /// To find out where it is
+    handle: Option<HWND>,
+    full_screen: bool,
+    system: nadir_platform::Platform,
+}
+
+/// Covers the whole window with one large triangle.
+const VERTEX_SHADER: &str = "#version 330 core
+out vec2 place;
+void main() {
+    vec2 corner = vec2(gl_VertexID == 1 ? 2.0 : 0.0, gl_VertexID == 2 ? 2.0 : 0.0);
+    place = vec2(corner.x, 1.0 - corner.y);
+    gl_Position = vec4(corner * 2.0 - 1.0, 0.0, 1.0);
+}
+";
+
+const PICTURE_SHADER: &str = "#version 330 core
+uniform sampler2D picture;
+in vec2 place;
+out vec4 color;
+void main() {
+    color = vec4(texture(picture, place).rgb, 1.0);
+}
+";
+
+impl Window {
+    fn open(options: &WindowOptions) -> Result<Window, String> {
+        let config = WindowConfig {
+            title: TITLE.into(),
+            size: UVec2::new(options.width, options.height),
+            min_size: UVec2::new(160, 120),
+            resizable: true,
+            fullscreen: options.full_screen,
             // Wait for the monitor between frames
-            let swap_interval = wglGetProcAddress(c"wglSwapIntervalEXT".as_ptr().cast());
-            if !swap_interval.is_null() {
-                let swap_interval: extern "system" fn(i32) -> i32 = std::mem::transmute(swap_interval);
-                swap_interval(1);
-            }
-            ShowWindow(window, SW_SHOW);
-            SetForegroundWindow(window);
-            Ok(display)
+            vsync: true,
+        };
+        let system = nadir_platform::Platform::new(&config).map_err(|e| e.to_string())?;
+        let mut device = Device::new(system.gpu_surface()).map_err(|e| e.to_string())?;
+        let pipeline = PipelineDesc {
+            label: "picture",
+            shader: ShaderSource { glsl_vs: VERTEX_SHADER, glsl_fs: PICTURE_SHADER, msl: "" },
+            vertex_layouts: &[],
+            uniform_blocks: &[],
+            textures: &["picture"],
+            blend: BlendMode::Opaque,
+            topology: Topology::Triangles,
+            target_format: TextureFormat::Rgba8Srgb,
+        };
+        let pipeline = device.create_pipeline(&pipeline).map_err(|e| e.to_string())?;
+        let handle = find_window();
+        if let Some(handle) = handle.as_ref().filter(|_| !options.full_screen) {
+            // It looks fine without this too
+            let _ = place_window(handle, options.width as i32, options.height as i32);
         }
+        Ok(Window { device, pipeline, picture: None, handle, full_screen: options.full_screen, system })
     }
 
-    fn size(&self) -> (u32, u32) {
-        let mut area = RECT::default();
-        unsafe { GetClientRect(self.window, &mut area) };
-        (area.right.max(1) as u32, area.bottom.max(1) as u32)
+    /// Shows what was drawn.
+    fn show_picture(&mut self) -> Result<(), GfxError> {
+        let (w, h) = gl::size();
+        let size = UVec2::new(w as u32, h as u32);
+        if w == 0 || h == 0 {
+            return Ok(());
+        }
+        let texture = match self.picture {
+            Some((texture, old_size)) if old_size == size => texture,
+            _ => {
+                if let Some((old, _)) = self.picture.take() {
+                    self.device.destroy(old);
+                }
+                let desc = TextureDesc { label: "picture", size, format: TextureFormat::Rgba8Srgb };
+                let texture = self.device.create_texture(&desc, None)?;
+                self.picture = Some((texture, size));
+                texture
+            }
+        };
+        self.device.begin_frame(self.system.gpu_surface())?;
+        gl::show(|top, colors| {
+            let rows = (colors.len() / w) as i32;
+            let area = IRect::from_min_size(IVec2::new(0, top as i32), IVec2::new(w as i32, rows));
+            self.device.update_texture(texture, area, bytes_of(colors))
+        })?;
+        let sampler = if size == self.system.window_size() { Sampler::NearestClamp } else { Sampler::LinearClamp };
+        {
+            let mut pass = self.device.begin_pass(PassTarget::Surface, None)?;
+            pass.set_pipeline(self.pipeline)?;
+            pass.set_texture(0, texture, sampler)?;
+            pass.draw(0..3, 0..1)?;
+        }
+        self.device.end_frame(self.system.gpu_surface())
+    }
+
+    /// The game draws its own pointer, but only inside of the window.
+    fn hide_pointer(&mut self) {
+        let inside = || {
+            let handle = self.handle.as_ref()?;
+            let place = handle.ScreenToClient(winsafe::GetCursorPos().ok()?).ok()?;
+            let area = handle.GetClientRect().ok()?;
+            Some((area.left..area.right).contains(&place.x) && (area.top..area.bottom).contains(&place.y))
+        };
+        let visible = !self.full_screen && inside() == Some(false);
+        self.system.set_cursor_visible(visible);
     }
 }
 
-impl Drop for Display {
-    fn drop(&mut self) {
-        unsafe {
-            if !self.context.is_null() {
-                wglMakeCurrent(null_mut(), null_mut());
-                wglDeleteContext(self.context);
-            }
-            ReleaseDC(self.window, self.dc);
-            DestroyWindow(self.window);
+/// The window that this thread just opened.
+fn find_window() -> Option<HWND> {
+    let mut found = None;
+    let _ = winsafe::EnumThreadWindows(winsafe::GetCurrentThreadId(), |window| {
+        if window.IsWindowVisible() && window.GetWindowText().is_ok_and(|title| title == TITLE) {
+            found = Some(window);
         }
-    }
+        found.is_none()
+    });
+    found
 }
 
-/// The 32x32 true color picture in Chest.ico, for the title bar and task switcher.
-fn window_icon() -> Handle {
-    let file = include_bytes!("../Chest.ico");
-    let count = u16::from_le_bytes([file[4], file[5]]) as usize;
-    let number = |bytes: &[u8]| u32::from_le_bytes([bytes[0], bytes[1], bytes[2], bytes[3]]);
-    file[6..]
-        .as_chunks::<16>()
-        .0
-        .iter()
-        .take(count)
-        .find(|entry| entry[0] == 32 && entry[6] == 32)
-        .and_then(|entry| file.get(number(&entry[12..]) as usize..)?.get(..number(&entry[8..]) as usize))
-        .map_or(null_mut(), |image| unsafe {
-            CreateIconFromResourceEx(image.as_ptr(), image.len() as u32, 1, 0x0003_0000, 32, 32, 0)
-        })
+/// Puts a window in the middle of the main monitor, with this many pixels inside of its frame.
+fn place_window(window: &HWND, w: i32, h: i32) -> winsafe::SysResult<()> {
+    let (outside, inside) = (window.GetWindowRect()?, window.GetClientRect()?);
+    let w = w + (outside.right - outside.left) - (inside.right - inside.left);
+    let h = h + (outside.bottom - outside.top) - (inside.bottom - inside.top);
+    let middle = |metric: co::SM, size: i32| ((winsafe::GetSystemMetrics(metric) - size) / 2).max(0);
+    let place = POINT::with(middle(co::SM::CXSCREEN, w), middle(co::SM::CYSCREEN, h));
+    window.SetWindowPos(HwndPlace::None, place, SIZE::with(w, h), co::SWP::NOZORDER | co::SWP::NOACTIVATE)
 }
 
 // ---- keyboard and mouse
@@ -287,162 +317,81 @@ fn window_icon() -> Handle {
 #[derive(Default)]
 struct Queue {
     events: Vec<Event>,
-    keys_down: Vec<usize>,
+    /// Left and right
+    shift_down: [bool; 2],
     buttons_down: [bool; 3],
     /// Where we just put the pointer: arriving there isn't a movement.
     warped_to: Option<(i32, i32)>,
 }
 
-thread_local! {
-    static QUEUE: RefCell<Queue> = RefCell::default();
-}
-
-/// Handles waiting window messages.
-fn pump() {
-    let mut message = MSG { hwnd: null_mut(), message: 0, wParam: 0, lParam: 0, time: 0, pt: POINT::default() };
-    unsafe {
-        while PeekMessageW(&mut message, null_mut(), 0, 0, PM_REMOVE) != 0 {
-            DispatchMessageW(&message);
-        }
-    }
-
-    // Windows forgets to mention one of the shift keys when both were held
-    for (scancode, key) in [(scancode::SCANCODE_LSHIFT, VK_LSHIFT), (scancode::SCANCODE_RSHIFT, VK_RSHIFT)] {
-        if unsafe { GetKeyState(key as i32) } >= 0 {
-            QUEUE.with_borrow_mut(|queue| queue.key_up(scancode));
-        }
-    }
-}
-
-unsafe extern "system" fn window_proc(window: Handle, message: u32, w: usize, l: isize) -> isize {
-    // The queue must not be borrowed while calling Windows, which may call us again
-    let push = |event: Event| QUEUE.with_borrow_mut(|queue| queue.events.push(event));
-    let button = |button: usize, down: bool| {
-        let any_down = QUEUE.with_borrow_mut(|queue| {
-            queue.buttons_down[button] = down;
-            queue.events.push(Event::MouseButton { button, down });
-            queue.buttons_down.contains(&true)
-        });
-        // Keep hearing about the mouse when it's dragged out of the window
-        if any_down {
-            SetCapture(window);
-        } else {
-            ReleaseCapture();
-        }
-        0
-    };
-    match message {
-        WM_CLOSE => push(Event::Quit),
-        WM_ERASEBKGND => return 1,
-        WM_SIZE if w != SIZE_MINIMIZED => {
-            let (width, height) = ((l & 0xFFFF) as i32, (l >> 16 & 0xFFFF) as i32);
-            if width > 0 && height > 0 {
-                push(Event::Resized { w: width, h: height });
-            }
-        }
-        WM_KEYDOWN | WM_SYSKEYDOWN => {
-            key_down(w as u32, l);
-            // Alt+F4 and such
-            if message == WM_SYSKEYDOWN {
-                return DefWindowProcW(window, message, w, l);
-            }
-        }
-        WM_KEYUP | WM_SYSKEYUP => {
-            if let Some(scancode) = message_scancode(w as u32, l) {
-                QUEUE.with_borrow_mut(|queue| queue.key_up(scancode));
-            }
-        }
-        WM_KILLFOCUS => QUEUE.with_borrow_mut(Queue::release_all),
-        // Alt and F10 are ordinary keys here, and people with gamepads don't touch the keyboard
-        WM_SYSCOMMAND if matches!(w & 0xFFF0, SC_KEYMENU | SC_SCREENSAVE | SC_MONITORPOWER) => {}
-        WM_MOUSEMOVE => {
-            let (x, y) = (l as i16 as i32, (l >> 16) as i16 as i32);
-            QUEUE.with_borrow_mut(|queue| {
-                if queue.warped_to.take() != Some((x, y)) {
-                    queue.events.push(Event::MouseMoved { x: x as f32, y: y as f32 });
-                }
-            });
-        }
-        WM_LBUTTONDOWN => return button(0, true),
-        WM_LBUTTONUP => return button(0, false),
-        WM_MBUTTONDOWN => return button(1, true),
-        WM_MBUTTONUP => return button(1, false),
-        WM_RBUTTONDOWN => return button(2, true),
-        WM_RBUTTONUP => return button(2, false),
-        // The game draws its own cursor
-        WM_SETCURSOR if l & 0xFFFF == HTCLIENT => {
-            SetCursor(null_mut());
-            return 1;
-        }
-        _ => return DefWindowProcW(window, message, w, l),
-    }
-    0
-}
-
-/// Which key a keyboard message is about.
-fn message_scancode(key: u32, l: isize) -> Option<usize> {
-    let mut code = (l >> 16 & 0x1FF) as u32;
-    if code & 0xFF == 0 {
-        // Made up by a program, like an on-screen keyboard
-        let mapped = unsafe { MapVirtualKeyW(key, MAPVK_VK_TO_VSC_EX) };
-        code = mapped & 0xFF | if mapped & 0xFF00 != 0 { 0x100 } else { 0 };
-    }
-    scancode_from(code)
-}
-
-fn key_down(key: u32, l: isize) {
-    let Some(scancode) = message_scancode(key, l) else { return };
-    let keypad = (scancode::SCANCODE_KP_FIRST..=scancode::SCANCODE_KP_LAST).contains(&scancode);
-    let character = if keypad { None } else { typed_character(key, (l >> 16 & 0xFF) as u32) };
-    QUEUE.with_borrow_mut(|queue| {
-        if !queue.keys_down.contains(&scancode) {
-            queue.keys_down.push(scancode);
-        }
-        queue.events.push(Event::Key { scancode, down: true, character });
-    });
-}
-
-/// The ASCII character a key types on the player's keyboard layout.
-fn typed_character(key: u32, scancode: u32) -> Option<u8> {
-    if key == VK_DELETE {
-        return Some(127);
-    }
-    let mut state = [0u8; 256];
-    unsafe { GetKeyboardState(state.as_mut_ptr()) };
-    // Caps lock never did anything, and Ctrl+C is still a C.  Ctrl+Alt is how AltGr looks
-    state[VK_CAPITAL] = 0;
-    if state[VK_MENU] & 0x80 == 0 {
-        for control in [VK_CONTROL, VK_LCONTROL, VK_RCONTROL] {
-            state[control] = 0;
-        }
-    }
-    let mut text = [0u16; 8];
-    let length = unsafe { ToUnicode(key, scancode, state.as_ptr(), text.as_mut_ptr(), 8, TOUNICODE_KEEP_STATE) };
-    match (length, text[0]) {
-        (1, c @ (8 | 13 | 32..=126)) => Some(c as u8),
-        _ => None,
-    }
-}
-
 impl Queue {
-    fn key_up(&mut self, scancode: usize) {
-        if let Some(i) = self.keys_down.iter().position(|key| *key == scancode) {
-            self.keys_down.remove(i);
-            self.events.push(Event::Key { scancode, down: false, character: None });
+    /// Translates something that happened in the window.
+    fn add(&mut self, event: nadir_platform::Event, caps_lock: bool) {
+        use nadir_platform::Event as System;
+        match event {
+            System::CloseRequested => self.events.push(Event::Quit),
+            System::Resized(size) => self.events.push(Event::Resized { w: size.x as i32, h: size.y as i32 }),
+            System::Key { key, pressed, .. } => {
+                // Both use the numbers of USB keyboards
+                let scancode = key.usage() as usize;
+                if let Some(shift) = shift(scancode) {
+                    self.shift_down[shift] = pressed;
+                }
+                let character = match scancode {
+                    scancode::SCANCODE_RETURN => Some(13),
+                    scancode::SCANCODE_BACKSPACE => Some(8),
+                    scancode::SCANCODE_DELETE => Some(127),
+                    _ => None,
+                };
+                let character = character.filter(|_| pressed);
+                self.events.push(Event::Key { scancode, down: pressed, character });
+            }
+            System::Text(character) => self.text(character, caps_lock),
+            System::MouseMoved(place) => {
+                if self.warped_to.take() != Some((place.x as i32, place.y as i32)) {
+                    self.events.push(Event::MouseMoved { x: place.x, y: place.y });
+                }
+            }
+            System::MouseButton { button, pressed } => {
+                let button = match button {
+                    MouseButton::Left => 0,
+                    MouseButton::Middle => 1,
+                    MouseButton::Right => 2,
+                    _ => return,
+                };
+                self.buttons_down[button] = pressed;
+                self.events.push(Event::MouseButton { button, down: pressed });
+            }
+            _ => {}
         }
     }
 
-    /// Nobody tells us about keys that are let go in other windows.
-    fn release_all(&mut self) {
-        for scancode in std::mem::take(&mut self.keys_down) {
-            self.events.push(Event::Key { scancode, down: false, character: None });
+    /// Something was typed.  It comes right after its key.
+    fn text(&mut self, text: char, caps_lock: bool) {
+        let Some(mut text) = u8::try_from(text).ok().filter(|text| (32..=126).contains(text)) else { return };
+        // Caps lock never did anything
+        if caps_lock && text.is_ascii_alphabetic() {
+            text ^= 32;
         }
-        for button in 0..self.buttons_down.len() {
-            if std::mem::take(&mut self.buttons_down[button]) {
-                self.events.push(Event::MouseButton { button, down: false });
-            }
+        match self.events.last_mut() {
+            // The number keypad doesn't type into the game
+            Some(Event::Key {
+                scancode: scancode::SCANCODE_KP_FIRST..=scancode::SCANCODE_KP_LAST, down: true, ..
+            }) => {}
+            Some(Event::Key { character: character @ None, down: true, .. }) => *character = Some(text),
+            _ => self.events.push(Event::Typed(text)),
         }
     }
+
+    fn release_shift(&mut self, scancode: usize) {
+        if shift(scancode).is_some_and(|shift| std::mem::take(&mut self.shift_down[shift])) {
+            self.events.push(Event::Key { scancode, down: false, character: None });
+        }
+    }
+}
+
+fn shift(scancode: usize) -> Option<usize> {
+    [scancode::SCANCODE_LSHIFT, scancode::SCANCODE_RSHIFT].iter().position(|shift| *shift == scancode)
 }
 
 // ---- game controllers
@@ -458,7 +407,7 @@ pub const PAD_BUTTON_RIGHT_TRIGGER: u32 = 29;
 
 pub const MAX_GAMEPAD: usize = 4;
 
-#[derive(Clone, Copy, Default)]
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct Gamepad {
     /// Bit 1 is button 1.
     pub buttons: u32,
@@ -467,268 +416,143 @@ pub struct Gamepad {
     pub right: [f32; 2],
 }
 
-/// XInput has four controllers.  Other kinds are only used when there are none of those, because
-/// Windows lists every XInput controller a second time as a plain joystick.
-#[derive(Default)]
-struct Gamepads {
-    pads: [Option<Gamepad>; MAX_GAMEPAD],
-    /// TRUE if these are plain joysticks.
-    plain: bool,
-    last_search: Option<Instant>,
-}
-
-/// XInput button bits, and the button numbers they get.
-const XINPUT_BUTTONS: [(u16, u32); 14] = [
-    (0x1000, 1),
-    (0x2000, 2),
-    (0x4000, 3),
-    (0x8000, 4),
-    (0x0100, 5),
-    (0x0200, 6),
-    (0x0020, 7),
-    (0x0010, 8),
-    (0x0040, 9),
-    (0x0080, 10),
-    (0x0001, PAD_BUTTON_UP),
-    (0x0002, PAD_BUTTON_DOWN),
-    (0x0004, PAD_BUTTON_LEFT),
-    (0x0008, PAD_BUTTON_RIGHT),
+/// The game's button numbers.
+const GAMEPAD_BUTTONS: [(GamepadButton, u32); 14] = [
+    (GamepadButton::A, 1),
+    (GamepadButton::B, 2),
+    (GamepadButton::X, 3),
+    (GamepadButton::Y, 4),
+    (GamepadButton::LeftBumper, 5),
+    (GamepadButton::RightBumper, 6),
+    (GamepadButton::Back, 7),
+    (GamepadButton::Start, 8),
+    (GamepadButton::LeftStick, 9),
+    (GamepadButton::RightStick, 10),
+    (GamepadButton::DPadUp, PAD_BUTTON_UP),
+    (GamepadButton::DPadDown, PAD_BUTTON_DOWN),
+    (GamepadButton::DPadLeft, PAD_BUTTON_LEFT),
+    (GamepadButton::DPadRight, PAD_BUTTON_RIGHT),
 ];
 
-fn read_xinput(user: u32) -> Option<Gamepad> {
-    let mut state = XINPUT_STATE::default();
-    if unsafe { XInputGetState(user, &mut state) } != 0 {
-        return None;
-    }
-    let mut buttons = 0;
-    for (bit, button) in XINPUT_BUTTONS {
-        buttons |= ((state.wButtons & bit != 0) as u32) << button;
-    }
-    buttons |= ((state.bLeftTrigger > 133) as u32) << PAD_BUTTON_LEFT_TRIGGER;
-    buttons |= ((state.bRightTrigger > 133) as u32) << PAD_BUTTON_RIGHT_TRIGGER;
-    let axis = |value: i16| (value as f32 / 32767.0).max(-1.0);
-    Some(Gamepad {
-        buttons,
-        left: [axis(state.sThumbLX), -axis(state.sThumbLY)],
-        right: [axis(state.sThumbRX), -axis(state.sThumbRY)],
-    })
-}
-
-fn read_joystick(joystick: u32) -> Option<Gamepad> {
-    let mut info = JOYINFOEX { dwSize: size_of::<JOYINFOEX>() as u32, dwFlags: JOY_RETURNALL, ..Default::default() };
-    if unsafe { joyGetPosEx(joystick, &mut info) } != 0 {
-        return None;
-    }
-    // The hat's angle in hundredths of degrees, clockwise from up
-    let mut buttons = (info.dwButtons & 0x7FFFF) << 1 & 0xFFFFF;
-    if info.dwPOV < 36000 {
-        let direction = (info.dwPOV + 2250) / 4500 % 8;
-        buttons |= (matches!(direction, 7 | 0 | 1) as u32) << PAD_BUTTON_UP;
-        buttons |= (matches!(direction, 1..=3) as u32) << PAD_BUTTON_RIGHT;
-        buttons |= (matches!(direction, 3..=5) as u32) << PAD_BUTTON_DOWN;
-        buttons |= (matches!(direction, 5..=7) as u32) << PAD_BUTTON_LEFT;
-    }
-    let axis = |value: u32| (value as f32 - 32767.5) / 32767.5;
-    Some(Gamepad { buttons, left: [axis(info.axes[0]), axis(info.axes[1])], right: [0.0; 2] })
+/// Who has which controller.  Players keep theirs if somebody else's is unplugged.
+#[derive(Default)]
+struct Gamepads {
+    pads: [Option<GamepadId>; MAX_GAMEPAD],
 }
 
 impl Gamepads {
-    fn read(&mut self) -> [Option<Gamepad>; MAX_GAMEPAD] {
-        // Asking about controllers that aren't there is slow, so look for new ones now and then
-        let search = self.last_search.is_none_or(|time| time.elapsed() > Duration::from_secs(2));
-        if search {
-            self.last_search = Some(Instant::now());
-            self.pads = std::array::from_fn(|i| read_xinput(i as u32));
-            self.plain = self.pads.iter().all(Option::is_none);
-        }
-        for (i, pad) in self.pads.iter_mut().enumerate() {
-            if self.plain && search || pad.is_some() {
-                *pad = if self.plain { read_joystick(i as u32) } else { read_xinput(i as u32) };
+    fn read(&mut self, system: &mut nadir_platform::Platform) -> [Option<Gamepad>; MAX_GAMEPAD] {
+        let mut events = vec![];
+        system.poll_gamepads(&mut events);
+        events.iter().for_each(|event| self.plug(event));
+        self.pads.map(|pad| {
+            let state = system.gamepad_state(pad?)?;
+            Some(gamepad(|button| state.pressed(button), |axis| state.axis(axis)))
+        })
+    }
+
+    fn plug(&mut self, event: &nadir_platform::Event) {
+        match event {
+            nadir_platform::Event::GamepadConnected(id) => {
+                if let Some(free) = self.pads.iter_mut().find(|pad| pad.is_none()) {
+                    *free = Some(*id);
+                }
             }
+            nadir_platform::Event::GamepadDisconnected(id) => {
+                self.pads.iter_mut().filter(|pad| **pad == Some(*id)).for_each(|pad| *pad = None);
+            }
+            _ => {}
         }
-        self.pads
+    }
+}
+
+fn gamepad(pressed: impl Fn(GamepadButton) -> bool, axis: impl Fn(GamepadAxis) -> f32) -> Gamepad {
+    let mut buttons = 0;
+    for (button, number) in GAMEPAD_BUTTONS {
+        buttons |= (pressed(button) as u32) << number;
+    }
+    buttons |= ((axis(GamepadAxis::LeftTrigger) > 0.52) as u32) << PAD_BUTTON_LEFT_TRIGGER;
+    buttons |= ((axis(GamepadAxis::RightTrigger) > 0.52) as u32) << PAD_BUTTON_RIGHT_TRIGGER;
+    Gamepad {
+        buttons,
+        left: [axis(GamepadAxis::LeftX), axis(GamepadAxis::LeftY)],
+        right: [axis(GamepadAxis::RightX), axis(GamepadAxis::RightY)],
     }
 }
 
 // ---- sound
 
-/// A thread that keeps the sound card supplied.
-struct Audio {
-    stop: Arc<AtomicBool>,
-    thread: Option<JoinHandle<()>>,
-}
+/// Gives the mixer's output to the sound card, whenever it wants more.
+struct Speaker(Arc<Mutex<Mixer>>);
 
-const AUDIO_BLOCKS: usize = 4;
-/// Samples per block, counting left and right.
-const AUDIO_BLOCK_SIZE: usize = 1024;
-
-impl Audio {
-    fn open(mixer: Arc<Mutex<Mixer>>) -> Result<Audio, String> {
-        let stop = Arc::new(AtomicBool::new(false));
-        let (stopped, (opened, result)) = (stop.clone(), std::sync::mpsc::channel());
-        let thread = std::thread::spawn(move || match WaveOut::open() {
-            Ok(mut out) => {
-                let _ = opened.send(Ok(()));
-                while !stopped.load(Ordering::Relaxed) {
-                    out.refill(&mixer);
-                }
-            }
-            Err(e) => {
-                let _ = opened.send(Err(e));
-            }
-        });
-        result.recv().unwrap_or_else(|_| Err("audio thread died".into()))?;
-        Ok(Audio { stop, thread: Some(thread) })
-    }
-}
-
-impl Drop for Audio {
-    fn drop(&mut self) {
-        self.stop.store(true, Ordering::Relaxed);
-        if let Some(thread) = self.thread.take() {
-            let _ = thread.join();
-        }
-    }
-}
-
-struct WaveOut {
-    out: Handle,
-    /// Signaled whenever a block has finished playing.
-    event: Handle,
-    /// Windows holds pointers to both of these while a block is queued, so they never move.
-    headers: Box<[WAVEHDR]>,
-    samples: Box<[[i16; AUDIO_BLOCK_SIZE]]>,
-}
-
-const HEADER_SIZE: u32 = size_of::<WAVEHDR>() as u32;
-
-impl WaveOut {
-    fn open() -> Result<WaveOut, String> {
-        let format = WAVEFORMATEX {
-            wFormatTag: 1,
-            nChannels: 2,
-            nSamplesPerSec: 22050,
-            nAvgBytesPerSec: 22050 * 4,
-            nBlockAlign: 4,
-            wBitsPerSample: 16,
-            cbSize: 0,
-        };
-        let mut samples = vec![[0; AUDIO_BLOCK_SIZE]; AUDIO_BLOCKS].into_boxed_slice();
-        let headers = samples.iter_mut().map(|block| WAVEHDR {
-            lpData: block.as_mut_ptr(),
-            dwBufferLength: AUDIO_BLOCK_SIZE as u32 * 2,
-            dwBytesRecorded: 0,
-            dwUser: 0,
-            dwFlags: 0,
-            dwLoops: 0,
-            lpNext: null_mut(),
-            reserved: 0,
-        });
-        let headers = headers.collect();
-        let mut out = null_mut();
-        unsafe {
-            let event = CreateEventW(null(), 0, 0, null());
-            let error = waveOutOpen(&mut out, WAVE_MAPPER, &format, event as usize, 0, CALLBACK_EVENT);
-            if error != 0 {
-                CloseHandle(event);
-                return Err(format!("waveOutOpen gave error {error}"));
-            }
-            let mut wave = WaveOut { out, event, headers, samples };
-            for header in wave.headers.iter_mut() {
-                waveOutPrepareHeader(out, header, HEADER_SIZE);
-                header.dwFlags |= WHDR_DONE;
-            }
-            Ok(wave)
-        }
-    }
-
-    /// Queues more samples in the blocks that are done, then waits for the next one.
-    fn refill(&mut self, mixer: &Mutex<Mixer>) {
-        for i in 0..AUDIO_BLOCKS {
-            // Windows changes the flags from another thread
-            let header: *mut WAVEHDR = &mut self.headers[i];
-            unsafe {
-                if (&raw const (*header).dwFlags).read_volatile() & WHDR_DONE == 0 {
-                    continue;
-                }
-                if let Ok(mut mixer) = mixer.lock() {
-                    mixer.read(&mut self.samples[i]);
-                }
-                waveOutWrite(self.out, header, HEADER_SIZE);
+impl AudioRender for Speaker {
+    fn render(&mut self, output: &mut [f32], _channels: u16, _sample_rate: u32) {
+        let Ok(mut mixer) = self.0.lock() else { return output.fill(0.0) };
+        let mut samples = [0; 512];
+        for output in output.chunks_mut(samples.len()) {
+            let samples = &mut samples[..output.len()];
+            mixer.read(samples);
+            for (output, sample) in output.iter_mut().zip(samples) {
+                *output = *sample as f32 / 32768.0;
             }
         }
-        unsafe { WaitForSingleObject(self.event, 100) };
     }
-}
 
-impl Drop for WaveOut {
-    fn drop(&mut self) {
-        unsafe {
-            waveOutReset(self.out);
-            for header in self.headers.iter_mut() {
-                waveOutUnprepareHeader(self.out, header, HEADER_SIZE);
-            }
-            waveOutClose(self.out);
-            CloseHandle(self.event);
-        }
-    }
+    fn underrun(&mut self) {}
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::gl;
-
-    #[link(name = "user32")]
-    extern "system" {
-        fn SendMessageW(window: Handle, message: u32, w: usize, l: isize) -> isize;
-    }
-
-    fn small_window(platform: &mut Platform) -> Handle {
-        let options = WindowOptions {
-            width: 320,
-            height: 240,
-            color_bits: 24,
-            depth_bits: 24,
-            stencil: true,
-            full_screen: false,
-        };
-        assert_eq!(platform.open_window(&options), Ok((320, 240)));
-        platform.display.as_ref().unwrap().window
-    }
+    use nadir_core::{Key, Vec2};
+    use nadir_platform::Event as System;
+    use std::time::Duration;
 
     #[test]
-    #[ignore = "opens a window for a moment"]
-    fn messages_become_events() {
-        let mut platform = Platform::default();
-        let window = small_window(&mut platform);
-        platform.take_events();
-        let send = |message, w, l| unsafe { SendMessageW(window, message, w, l) };
-        let at = |x: i32, y: i32| (y << 16 | x & 0xFFFF) as isize;
+    fn events_are_translated() {
+        let mut queue = Queue::default();
+        let key = |key, pressed| System::Key { key, pressed, repeat: false };
+        let button = |button, pressed| System::MouseButton { button, pressed };
+        let happened = [
+            key(Key::W, true),
+            System::Text('w'),
+            key(Key::W, false),
+            key(Key::Up, true),
+            key(Key::Up, false),
+            key(Key::Enter, true),
+            key(Key::Enter, false),
+            key(Key::Numpad4, true),
+            System::Text('4'),
+            key(Key::Numpad4, false),
+            // A slash on a Brazilian keyboard, and a letter that the game doesn't have
+            System::Text('/'),
+            System::Text('ç'),
+            System::MouseMoved(Vec2::new(12.0, 34.0)),
+            button(MouseButton::Right, true),
+            button(MouseButton::Forward, true),
+            System::Resized(UVec2::new(640, 480)),
+        ];
+        happened.into_iter().for_each(|event| queue.add(event, false));
+        assert_eq!(queue.buttons_down, [false, false, true]);
+        queue.add(button(MouseButton::Right, false), false);
+        queue.add(System::CloseRequested, false);
 
-        send(WM_KEYDOWN, 'W' as usize, 0x11 << 16 | 1);
-        send(WM_KEYUP, 'W' as usize, 0x11 << 16 | 1);
-        send(WM_KEYDOWN, 0x26, 0x148 << 16 | 1);
-        send(WM_KILLFOCUS, 0, 0);
-        send(WM_MOUSEMOVE, 0, at(12, 34));
-        send(WM_RBUTTONDOWN, 0, at(12, 34));
-        assert!(platform.mouse_button_down(2) && !platform.mouse_button_down(0));
-        send(WM_MOUSEMOVE, 0, at(-5, 7));
-        send(WM_RBUTTONUP, 0, at(-5, 7));
-        send(WM_CLOSE, 0, 0);
-        let events: Vec<Event> =
-            platform.take_events().into_iter().filter(|event| !matches!(event, Event::Resized { .. })).collect();
         let key = |scancode, down, character| Event::Key { scancode, down, character };
         assert_eq!(
-            events,
+            queue.events,
             [
                 key(scancode::SCANCODE_W, true, Some(b'w')),
                 key(scancode::SCANCODE_W, false, None),
                 key(scancode::SCANCODE_UP, true, None),
                 key(scancode::SCANCODE_UP, false, None),
+                key(scancode::SCANCODE_RETURN, true, Some(13)),
+                key(scancode::SCANCODE_RETURN, false, None),
+                key(scancode::SCANCODE_KP_4, true, None),
+                key(scancode::SCANCODE_KP_4, false, None),
+                Event::Typed(b'/'),
                 Event::MouseMoved { x: 12.0, y: 34.0 },
                 Event::MouseButton { button: 2, down: true },
-                Event::MouseMoved { x: -5.0, y: 7.0 },
+                Event::Resized { w: 640, h: 480 },
                 Event::MouseButton { button: 2, down: false },
                 Event::Quit,
             ]
@@ -736,23 +560,88 @@ mod tests {
     }
 
     #[test]
+    fn caps_lock_and_stuck_shift_keys_are_ignored() {
+        let mut queue = Queue::default();
+        for key in [Key::RightShift, Key::A] {
+            queue.add(System::Key { key, pressed: true, repeat: false }, true);
+        }
+        // With both of them, Windows types a small letter
+        queue.add(System::Text('a'), true);
+        for _ in 0..2 {
+            queue.release_shift(scancode::SCANCODE_LSHIFT);
+            queue.release_shift(scancode::SCANCODE_RSHIFT);
+        }
+        let key = |scancode, down, character| Event::Key { scancode, down, character };
+        assert_eq!(
+            queue.events,
+            [
+                key(scancode::SCANCODE_RSHIFT, true, None),
+                key(scancode::SCANCODE_A, true, Some(b'A')),
+                key(scancode::SCANCODE_RSHIFT, false, None),
+            ]
+        );
+    }
+
+    #[test]
+    fn arriving_where_the_pointer_was_put_is_not_a_movement() {
+        let mut queue = Queue { warped_to: Some((5, 6)), ..Queue::default() };
+        queue.add(System::MouseMoved(Vec2::new(5.0, 6.0)), false);
+        assert_eq!(queue.events, []);
+        queue.add(System::MouseMoved(Vec2::new(5.0, 7.0)), false);
+        assert_eq!(queue.events, [Event::MouseMoved { x: 5.0, y: 7.0 }]);
+    }
+
+    #[test]
+    fn gamepads_are_translated() {
+        let pressed = |button| matches!(button, GamepadButton::A | GamepadButton::Start | GamepadButton::DPadLeft);
+        let axis = |axis| match axis {
+            GamepadAxis::LeftY => -1.0,
+            GamepadAxis::RightX => 0.5,
+            GamepadAxis::RightTrigger => 1.0,
+            _ => 0.0,
+        };
+        let buttons = 1 << 1 | 1 << 8 | 1 << PAD_BUTTON_LEFT | 1 << PAD_BUTTON_RIGHT_TRIGGER;
+        assert_eq!(gamepad(pressed, axis), Gamepad { buttons, left: [0.0, -1.0], right: [0.5, 0.0] });
+    }
+
+    #[test]
+    fn players_keep_their_gamepads() {
+        let mut gamepads = Gamepads::default();
+        let [a, b, c] = [1, 2, 3].map(GamepadId::from_raw);
+        gamepads.plug(&System::GamepadConnected(a));
+        gamepads.plug(&System::GamepadConnected(b));
+        gamepads.plug(&System::GamepadDisconnected(a));
+        assert_eq!(gamepads.pads, [None, Some(b), None, None]);
+        gamepads.plug(&System::GamepadConnected(c));
+        assert_eq!(gamepads.pads, [Some(c), Some(b), None, None]);
+    }
+
+    #[test]
     #[ignore = "plays silence for a moment"]
     fn audio_asks_for_sound() {
         let mut platform = Platform::default();
-        platform.open_audio(Arc::default()).unwrap();
-        std::thread::sleep(Duration::from_millis(300));
+        let mixer: Arc<Mutex<Mixer>> = Arc::default();
+        platform.open_audio(mixer.clone()).unwrap();
+        std::thread::sleep(Duration::from_millis(500));
         platform.audio = None;
+        // Half a second, more or less
+        let samples = mixer.lock().unwrap().played();
+        assert!((5000..30000).contains(&samples), "{samples} samples");
     }
 
     #[test]
     #[ignore = "opens a window for a moment"]
     fn windows_can_be_reopened_and_drawn_on() {
-        for _ in 0..2 {
+        for (w, h) in [(320, 240), (400, 300)] {
             let mut platform = Platform::default();
-            small_window(&mut platform);
+            let size = platform.open_window(&WindowOptions { width: w, height: h, full_screen: false }).unwrap();
+            assert!(platform.window.as_ref().unwrap().handle.is_some());
+            gl::resize(size.0, size.1);
             gl::clear_color(1.0, 0.0, 0.0, 1.0);
+            gl::clear(gl::COLOR_BUFFER_BIT);
             platform.swap_buffers();
-            assert!(!gl::get_string(gl::VERSION).is_empty());
+            platform.warp_mouse(10, 10);
+            platform.take_events();
         }
     }
 }

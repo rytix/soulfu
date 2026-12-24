@@ -1,6 +1,13 @@
 # Made with: cargo test --test playtest -- --record
 file .soulfu/CONFIG.DAT 2384 9b5e8089bf9e7bea
 errors 0
+picture frames.txt.500.bmp 5b2c1e5d10345b91
+picture frames.txt.1000.bmp 0516b48e3ca1a96f
+picture frames.txt.1500.bmp e82071c6aa9bbd85
+picture frames.txt.2000.bmp 1afa61a3ef44e3a8
+picture frames.txt.2500.bmp 6b3b3f822a742ccb
+picture frames.txt.3000.bmp ff8acddb2b9c9737
+picture frames.txt.3500.bmp 9148f719b0f5759a
 a0793079 751c301c 48a606a6 e6444144 c40c7c0c e653be53 db5e3b5e 40c365c3 de433743 e277bc77 67b7b6b7 d71b3c1b 1465ae65 5bf127f1 d5556255 fd71d671
 f3c146c1 4ea464a4 60fdb0fd e7113a11 f4c16ac1 58415841 27168316 9e91dc91 9e62e262 be7f787f 3e6a946a cd288a28 a5cbc3cb 8aa1b6a1 387f9d7f b85eee5e
 eb1fba1f 44405f40 dbb5ffb5 06e41fe4 7c80dd80 69641464 14688868 b9ac2eac e64d3f4d 1289d189 64df7cdf 3a57ad57 ff939b93 9ca7efa7 77d4a1d4 87464646

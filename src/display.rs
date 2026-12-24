@@ -81,7 +81,6 @@ pub struct DisplayState {
     pub texture_bad_mphsmd00: u32,
     pub texture_bad_mphstp00: u32,
     pub texture_bad_mpflor00: u32,
-    pub max_texture_size: u32,
     pub onscreen_draw_count: u16,
     /// The y screen size
     pub screen_y: i32,
@@ -147,7 +146,6 @@ impl Default for DisplayState {
             texture_bad_mphsmd00: 0,
             texture_bad_mphstp00: 0,
             texture_bad_mpflor00: 0,
-            max_texture_size: 256,
             onscreen_draw_count: 0,
             screen_y: 300,
             virtual_y: 300.0,
@@ -1710,9 +1708,7 @@ impl Game {
                 let mut level: u16 = 0;
                 while size_x >= 1 || size_y >= 1 {
                     // Add the image to the texture...
-                    if (size_x as u32) <= self.display.max_texture_size
-                        && (size_y as u32) <= self.display.max_texture_size
-                    {
+                    if (size_x as u32) <= gl::MAX_TEXTURE_SIZE && (size_y as u32) <= gl::MAX_TEXTURE_SIZE {
                         self.display_upload_texture(level as i32, 4, size_x, size_y);
                         level += 1;
                     }
@@ -1771,9 +1767,7 @@ impl Game {
                 let mut level: u16 = 0;
                 while size_x >= 1 || size_y >= 1 {
                     // Add the image to the texture...
-                    if (size_x as u32) <= self.display.max_texture_size
-                        && (size_y as u32) <= self.display.max_texture_size
-                    {
+                    if (size_x as u32) <= gl::MAX_TEXTURE_SIZE && (size_y as u32) <= gl::MAX_TEXTURE_SIZE {
                         self.display_upload_texture(level as i32, 3, size_x, size_y);
                         // !!!BAD!!!
                         // !!!BAD!!! Mip map scaling test export...
@@ -1948,6 +1942,7 @@ impl Game {
     }
 
     pub fn display_handle_resize(&mut self, w: i32, h: i32) {
+        gl::resize(w as u32, h as u32);
         self.display.screen_x = w;
         self.display.screen_y = h;
         self.display.virtual_y = 300.0;
@@ -2566,7 +2561,7 @@ impl Game {
     }
 }
 
-// ---- OpenGL calls that take their arguments from memory
+// ---- drawing functions that take their arguments from memory
 
 impl Game {
     pub fn gl_color3(&self, color: Ptr) {
@@ -2644,8 +2639,8 @@ impl Game {
         if w <= 0.0 || x.abs() > w || y.abs() > w || z.abs() > w {
             return None;
         }
-        let view = gl::get_integers(gl::VIEWPORT).map(|v| v as f32);
-        let depth = gl::get_floats2(gl::DEPTH_RANGE);
+        let view = gl::get_viewport().map(|v| v as f32);
+        let depth = gl::get_depth_range();
         Some([
             view[0] + (x / w + 1.0) * view[2] * 0.5,
             view[1] + (y / w + 1.0) * view[3] * 0.5,
@@ -2676,35 +2671,21 @@ impl Game {
 // ---- the window
 
 impl Game {
-    /// This function opens the window and sets up OpenGL...  Returns FALSE if that's impossible...
-    pub fn display_setup(&mut self, size: (u16, u16), color_depth: u8, z_depth: u8, full_screen: bool) -> bool {
+    /// This function opens the window...  Returns FALSE if that's impossible...
+    pub fn display_setup(&mut self, size: (u16, u16), full_screen: bool) -> bool {
         log!(
             "INFO:   Trying to turn on the display{}",
             if self.display.volumetric_shadows_on { " with volumetric shadows" } else { "" }
         );
-        let mut options = WindowOptions {
-            width: size.0 as u32,
-            height: size.1 as u32,
-            color_bits: if matches!(color_depth, 8 | 15 | 16) { 15 } else { 24 },
-            depth_bits: z_depth,
-            stencil: self.display.volumetric_shadows_on,
-            full_screen,
-        };
-        let mut opened = self.platform.open_window(&options);
-        if let Err(e) = &opened {
-            log!("ERROR:  Couldn't turn on GL, trying 640x480 mode...  {e}");
-            self.display.volumetric_shadows_on = false;
-            options =
-                WindowOptions { width: 640, height: 480, color_bits: 15, depth_bits: 16, stencil: false, ..options };
-            opened = self.platform.open_window(&options);
-        }
-        let (w, h) = match opened {
+        let options = WindowOptions { width: size.0 as u32, height: size.1 as u32, full_screen };
+        let (w, h) = match self.platform.open_window(&options) {
             Ok(size) => size,
             Err(e) => {
-                log!("ERROR:  Even 640x480 didn't work...  {e}");
+                log!("ERROR:  Couldn't open the window...  {e}");
                 return false;
             }
         };
+        let threads = gl::resize(w, h);
 
         // Remember how big our display is...
         self.display.screen_x = w as i32;
@@ -2714,11 +2695,7 @@ impl Game {
         display_viewport(0, 0, self.display.screen_x, self.display.screen_y);
 
         // Log some information
-        log!("INFO:     Vendor        == {}", gl::get_string(gl::VENDOR));
-        log!("INFO:     Renderer      == {}", gl::get_string(gl::RENDERER));
-        log!("INFO:     Version       == {}", gl::get_string(gl::VERSION));
-        self.display.max_texture_size = gl::get_integers(gl::MAX_TEXTURE_SIZE)[0] as u32;
-        log!("INFO:     Max Tex Size  == {}", self.display.max_texture_size);
+        log!("INFO:     Threads       == {threads}");
         log!("INFO:     Resolution    == {w}x{h}");
         self.display_setup_state();
         true

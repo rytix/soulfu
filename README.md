@@ -36,7 +36,7 @@ Install [Rust](https://rustup.rs) with the Visual Studio C++ build tools it asks
 ```
 cargo run --release
 ```
-There are no DLLs or submodules to get: windows, input, sound and OpenGL come straight from the system. The first start also makes `datafile.sdf` from the `datadir` and `language` folders. After changing something in those, make it again with:
+There are no DLLs or submodules to get. The first start also makes `datafile.sdf` from the `datadir` and `language` folders. After changing something in those, make it again with:
 ```
 cargo run --release -- --pack
 ```
@@ -45,11 +45,16 @@ cargo run --release -- --pack
 + The settings are kept in `.soulfu/CONFIG.DAT`, in your user folder. By default, player 1 uses a gamepad: without one, choose the keyboard in the Controls menu.
 + Add `--features devtool` to have the development tools (hold down the C key in the main menu to see the button).
 
+### How it's made
++ The game doesn't have any `unsafe` code, and the compiler doesn't accept it (`unsafe_code = "forbid"` in `Cargo.toml`). Please keep it that way.
++ Because of that, it doesn't call Windows or OpenGL by itself. It makes its pictures on the processor, with all of its cores: `src/raster.rs` draws triangles, and `src/gl.rs` has the functions of OpenGL that the original game used. Windows with more than 5 million pixels, like 4K, get a picture with half of the width and height.
++ The libraries [nadir-platform](https://crates.io/crates/nadir-platform) (window, input and sound), [nadir-gfx](https://crates.io/crates/nadir-gfx) (puts the picture in the window) and [winsafe](https://crates.io/crates/winsafe) (the pointer) talk to Windows, in `src/platform.rs`. They do have `unsafe` code inside.
+
 ### Testing the game
 ```
 cargo test
 ```
-This checks the parts of the engine, and then plays whole games by itself, without opening a window: menus, one and four players, fighting, saving and loading. Every frame has to be the same as in the recorded games: what's drawn, where everybody is, the dice and the sound. In the end there's a list of what passed, which also goes to `target/playtest/relatorio.md` (both are in Portuguese).
+This checks the parts of the engine, and then plays whole games by itself, without opening a window: menus, one and four players, fighting, saving and loading. Every frame has to be the same as in the recorded games: what's drawn, where everybody is, the dice and the sound. Some of the finished pictures are checked too. In the end there's a list of what passed, which also goes to `target/playtest/relatorio.md` (both are in Portuguese).
 
 + `cargo test -- --include-ignored` also opens the real game for a moment, to see if the window, the sound card and closing it work.
 + `cargo test --features devtool` tests the development tools instead.
@@ -57,7 +62,7 @@ This checks the parts of the engine, and then plays whole games by itself, witho
 + If you change how the game works on purpose, or something in `datadir`, the recorded games won't match anymore. Check that the differences are what you wanted, and then `cargo test --test playtest -- --record` makes them the right ones (do it with `--features devtool` too).
 + To add a game, put its keys and clicks in a new `.txt` file in `tests/playtest`, and use `--record`. The format is explained in `src/playtest/mod.rs`.
 
-They don't test real gamepads, how it sounds, or the final picture on the screen.
+They don't test real gamepads, how it sounds, or somebody playing in the real window.
 
 
 ## What has been done till now?

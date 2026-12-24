@@ -682,6 +682,12 @@ impl Default for Mixer {
 }
 
 impl Mixer {
+    /// Samples that were played since the last update, for each side.
+    #[cfg(test)]
+    pub fn played(&self) -> i32 {
+        self.time
+    }
+
     /// Gives the next samples to the sound card, clipped to 16 bits.
     pub fn read(&mut self, output: &mut [i16]) {
         for out in output.iter_mut() {

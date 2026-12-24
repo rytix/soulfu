@@ -20,6 +20,39 @@ dependencies = [
 ]
 
 [[package]]
+name = "nadir-core"
+version = "0.5.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "c16ae02c20fa8b437407284839a183767ee21508478f690a2381a85fb13d0811"
+
+[[package]]
+name = "nadir-gfx"
+version = "0.5.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "3893fb546fb2ab406b8de3b69282671814e364f363fdb629583aa4e375cf922a"
+dependencies = [
+ "nadir-core",
+ "nadir-platform",
+ "nadir-sys",
+]
+
+[[package]]
+name = "nadir-platform"
+version = "0.5.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "23b8996589472303a116c76869b09e3709d3f22e8b046468584ef18ef3af1d59"
+dependencies = [
+ "nadir-core",
+ "nadir-sys",
+]
+
+[[package]]
+name = "nadir-sys"
+version = "0.5.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "2d5564f94bbcbb8379e9442396ee56d7adb9546492bd7f1b8cfe252f9c844489"
+
+[[package]]
 name = "ogg"
 version = "0.8.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -33,6 +66,10 @@ name = "soulfu"
 version = "1.0.0"
 dependencies = [
  "lewton",
+ "nadir-core",
+ "nadir-gfx",
+ "nadir-platform",
+ "winsafe",
  "zune-jpeg",
 ]
 
@@ -41,6 +78,12 @@ name = "tinyvec"
 version = "1.13.3"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "fd3ca314f692efd6c868f8408f53fe444634a845f96c028b97d35f6a1f79f0ee"
+
+[[package]]
+name = "winsafe"
+version = "0.0.29"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "9ef0ffc427f045c0cc9ebffd6f4f91153dcd2a1547b5c3c29ee3f541e16e95c6"
 
 [[package]]
 name = "zune-core"

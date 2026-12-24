@@ -6,7 +6,7 @@
 //!
 //! Each `tests/playtest/*.txt` has the keys and clicks of a game (see `src/playtest/mod.rs`), and the
 //! `.expected` file next to it has what must come out: the drawing, the characters, the dice and the
-//! sound of every frame, and the files that the game wrote.  The first ones were recorded from games
+//! sound of every frame, some of the pictures, and the files that the game wrote.  The first ones were recorded from games
 //! that were equal to those of the original C version.
 //!
 //! - `cargo test --test playtest -- menus` only runs the tests with "menus" in their name
@@ -14,6 +14,8 @@
 //! - `cargo test --test playtest -- --record` accepts what the game does now as the right thing
 //!
 //! The report is also written to `target/playtest/relatorio.md`.
+
+#![forbid(unsafe_code)]
 
 use std::fmt::Write as _;
 use std::path::{Path, PathBuf};
@@ -25,6 +27,10 @@ const GAME: &str = env!("CARGO_BIN_EXE_soulfu");
 const TIME_LIMIT: Duration = Duration::from_secs(300);
 /// What a frame's summary is about, in the order of [`Frame`].
 const PARTS: [&str; 4] = ["desenho", "personagens", "sorteios", "som"];
+/// Every so many frames, the picture is checked too.  The others aren't drawn, to save time.
+const PICTURES: usize = 500;
+/// No game is longer than this.
+const LAST_FRAME: usize = 20000;
 
 fn main() -> ExitCode {
     let arguments: Vec<String> = std::env::args().skip(1).collect();
@@ -365,14 +371,19 @@ fn play(test: &Test, record: bool) -> (Outcome, usize) {
             if !inputs.exists() {
                 continue;
             }
-            let output = format!("frames{part}.txt");
-            let mut game = start_game(&folder, &["--playtest", &inputs.to_string_lossy(), &output])?;
+            let mut inputs = std::fs::read_to_string(inputs).map_err(error)?;
+            for frame in (PICTURES..LAST_FRAME).step_by(PICTURES) {
+                let _ = write!(inputs, "\n{frame} picture");
+            }
+            let (input, output) = (format!("inputs{part}.txt"), format!("frames{part}.txt"));
+            std::fs::write(folder.join(&input), inputs).map_err(error)?;
+            let mut game = start_game(&folder, &["--playtest", &input, &output])?;
             let status = wait_for(&mut game, TIME_LIMIT);
             let text = std::fs::read_to_string(folder.join(&output)).map_err(error)?;
             if part == ".then" {
                 found.second_part = found.frames.len();
             }
-            found.add_frames(&text);
+            found.add_frames(&text, part);
             frames = found.frames.len();
             status
                 .and_then(|status| check_exit(&folder, status))
@@ -381,7 +392,12 @@ fn play(test: &Test, record: bool) -> (Outcome, usize) {
         }
         let _ = std::fs::remove_file(folder.join("datafile.sdf"));
         found.add_files(&folder)?;
-        compare_or_record(&test.name, &found.to_text(), record, |expected| found.difference(expected))
+        let recorded = compare_or_record(&test.name, &found.to_text(), record, |expected| found.difference(expected))?;
+        // Nobody has to look at them
+        for (picture, _) in &found.pictures {
+            let _ = std::fs::remove_file(folder.join(picture));
+        }
+        Ok(recorded)
     };
     let result = outcome(run());
     (result, frames)
@@ -447,6 +463,8 @@ struct Recording {
     hashes: [u64; 4],
     /// The frame where the game was opened again, if it was
     second_part: usize,
+    /// File name and hash
+    pictures: Vec<(String, String)>,
     /// Errors in the log
     errors: usize,
     /// Name, size and hash
@@ -455,11 +473,16 @@ struct Recording {
 
 impl Recording {
     /// Reads the summaries that the game made, see `playtest_frame`.
-    fn add_frames(&mut self, text: &str) {
+    fn add_frames(&mut self, text: &str, part: &str) {
         for line in text.lines() {
             let words: Vec<&str> = line.split_whitespace().collect();
-            // frame calls C gl G state S random R sound S
-            let &[_, _, calls, _, drawing, _, state, _, random, _, sound] = &words[..] else { continue };
+            // frame calls C gl G state S random R sound S, and sometimes picture P
+            let &[frame, _, calls, _, drawing, _, state, _, random, _, sound, ref picture @ ..] = &words[..] else {
+                continue;
+            };
+            if let [_, picture] = picture {
+                self.pictures.push((format!("frames{part}.txt.{frame}.bmp"), picture.to_string()));
+            }
             self.hashes[0] = hash(self.hashes[0], calls.as_bytes());
             for (all, new) in self.hashes.iter_mut().zip([drawing, state, random, sound]) {
                 *all = hash(*all, new.as_bytes());
@@ -475,7 +498,9 @@ impl Recording {
             for entry in std::fs::read_dir(folder.join(place)).map_err(error)? {
                 let entry = entry.map_err(error)?;
                 let name = entry.file_name().to_string_lossy().into_owned();
-                let ours = ["LOGFILE.TXT", "output.txt", "frames.txt", "frames.then.txt"].contains(&name.as_str());
+                let ours = ["LOGFILE.TXT", "output.txt"].contains(&name.as_str())
+                    || name.starts_with("inputs.")
+                    || name.starts_with("frames.");
                 if ours || entry.path().is_dir() {
                     continue;
                 }
@@ -494,6 +519,9 @@ impl Recording {
             let _ = writeln!(text, "file {file}");
         }
         let _ = writeln!(text, "errors {}", self.errors);
+        for (picture, hash) in &self.pictures {
+            let _ = writeln!(text, "picture {picture} {hash}");
+        }
         for frames in self.frames.chunks(16) {
             let frames: Vec<String> =
                 frames.iter().map(|[a, b, c, d]| format!("{a:02x}{b:02x}{c:02x}{d:02x}")).collect();
@@ -509,6 +537,8 @@ impl Recording {
                 recording.files.push(file.into());
             } else if let Some(errors) = line.strip_prefix("errors ") {
                 recording.errors = errors.parse().unwrap_or(0);
+            } else if let Some((picture, hash)) = line.strip_prefix("picture ").and_then(|rest| rest.split_once(' ')) {
+                recording.pictures.push((picture.into(), hash.into()));
             } else {
                 let frames = line.split_whitespace().filter_map(|frame| u32::from_str_radix(frame, 16).ok());
                 recording.frames.extend(frames.map(u32::to_be_bytes));
@@ -532,6 +562,12 @@ impl Recording {
         }
         if self.frames.len() != expected.frames.len() {
             return Some(format!("terminou no quadro {}, e não no {}", self.frames.len(), expected.frames.len()));
+        }
+        if let Some(i) = (0..self.pictures.len()).find(|i| self.pictures.get(*i) != expected.pictures.get(*i)) {
+            return Some(format!("imagem diferente: {}", self.pictures[i].0));
+        }
+        if self.pictures.len() != expected.pictures.len() {
+            return Some(format!("{} imagens, e não {}", self.pictures.len(), expected.pictures.len()));
         }
         let name = |file: &String| file.split(' ').next().unwrap_or_default().to_owned();
         let changed = self.files.iter().filter(|file| !expected.files.contains(file)).map(name);
@@ -609,7 +645,7 @@ impl Report<'_> {
             text += "\nSe a mudança foi de propósito, `cargo test --test playtest -- --record` grava o resultado ";
             text += "atual como o esperado.\n";
         }
-        text += "\nEstes testes não cobrem um gamepad de verdade, o som de ouvido nem a imagem final na tela.\n";
+        text += "\nEstes testes não cobrem um gamepad de verdade, o som de ouvido nem alguém jogando na janela de verdade.\n";
         text
     }
 }

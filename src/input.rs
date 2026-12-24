@@ -625,6 +625,7 @@ impl Game {
         for event in self.platform.take_events() {
             match event {
                 Event::Key { scancode, down, character } => self.input_key(scancode, down, character),
+                Event::Typed(character) => self.input_write_key_buffer(character),
                 Event::MouseMoved { x, y } => {
                     self.input.mouse_idle_timer = 0;
                     self.input.mouse_x = x * self.display.virtual_x / self.display.screen_x as f32;

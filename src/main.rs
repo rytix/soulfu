@@ -13,6 +13,8 @@
 //! You should have received a copy of the GNU General Public License along with this program.  If
 //! not, see <http://www.gnu.org/licenses/>.
 
+// Not even a macro can bring it in.
+#![forbid(unsafe_code)]
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
 mod archive;
@@ -46,6 +48,7 @@ mod platform;
 mod playtest;
 mod prelude;
 mod random;
+mod raster;
 mod render;
 mod room;
 mod scancode;
@@ -55,7 +58,6 @@ mod sound;
 mod tool;
 mod volume;
 mod water;
-mod win32;
 
 use prelude::*;
 use std::path::{Path, PathBuf};
@@ -117,8 +119,6 @@ impl Game {
         }
         let config = self.sdf_index_get_data(index);
         let mut screen_size = (self.mem[config + 68] & (MAX_SCREEN_SIZES - 1) as u8) as usize;
-        let bit_depth = self.mem[config + 69];
-        let z_depth = self.mem[config + 70].clamp(16, 24);
         self.display.volumetric_shadows_on = self.mem[config + 71] & 1 != 0;
         let full_screen = self.mem[config + 72] != 0;
         self.display.mip_map_active = self.mem[config + 98] as _;
@@ -142,7 +142,7 @@ impl Game {
             self.mem[config + 68] = screen_size as u8;
         }
         let [w, h] = self.display.screen_sizes_xy[screen_size];
-        if !self.display_setup((w, h), bit_depth, z_depth, full_screen) {
+        if !self.display_setup((w, h), full_screen) {
             return Err("display_setup() failed".into());
         }
         Ok(())
