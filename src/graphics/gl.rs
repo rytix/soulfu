@@ -32,9 +32,6 @@ constants! {
     DEPTH_BUFFER_BIT = 0x0100; STENCIL_BUFFER_BIT = 0x0400; COLOR_BUFFER_BIT = 0x4000;
 }
 
-/// Textures can't be larger than this.
-pub const MAX_TEXTURE_SIZE: u32 = 4096;
-
 type Matrix = [f32; 16];
 const IDENTITY: Matrix = [1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 1.0];
 

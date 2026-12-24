@@ -4,7 +4,7 @@
 
 //! Drawing.
 
-/// The screen: drawing settings, textures, fading and the camera
+/// The screen: drawing settings, fading and the camera
 pub mod display;
 /// The functions of OpenGL that the original game used
 pub mod gl;
@@ -14,6 +14,8 @@ pub mod raster;
 pub mod render;
 /// The sky
 pub mod skybox;
+/// Loads the pictures of the datafile as textures
+pub mod texture;
 /// Volumetric shadows
 pub mod volume;
 /// Water

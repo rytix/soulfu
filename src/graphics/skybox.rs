@@ -27,8 +27,7 @@ const HIGH: [f32; 3] = [200.0, 200.0, 100.0];
 impl Game {
     /// Remembers a freshly loaded texture if it's part of a skybox.  Returns FALSE for other
     /// textures...
-    pub fn skybox_texture(&mut self, filename: Ptr, texture: u32) -> bool {
-        let name = self.mem.cstr(filename);
+    pub fn skybox_texture(&mut self, name: &[u8], texture: u32) -> bool {
         if !name.starts_with(b"SKYBOX") {
             return false;
         }

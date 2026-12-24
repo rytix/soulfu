@@ -68,8 +68,6 @@ layout! {
     CAMERA_FORE_XYZ: [f32; 3];
     /// The location of the camera's target point (look at)
     TARGET_XYZ: [f32; 3];
-    /// Temporary memory for loading textures onto the card
-    TEMP_TEXTURE_DATA: [u8; 1048576];
     CLIP_EQUATION: [f64; 4];
     /// The alternate text...  Tool tips...
     MOUSE_TEXT: [u8; 256];
