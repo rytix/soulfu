@@ -3,6 +3,7 @@
 // Free software under the GNU General Public License, version 3 or later.  See main.rs.
 
 use crate::prelude::*;
+use crate::world::room_build::RoomPlan;
 
 pub const MAP_ROOM_FLAG_FOUND: u8 = 128;
 pub const MAP_ROOM_FLAG_DUAL_LEVEL: u8 = 64;
@@ -1001,21 +1002,26 @@ impl Game {
             // Actual room...
             let data = map_room(room as u32);
             let seed = self.mem[data + 10] as u16;
-            self.room_uncompress(
+            self.room_uncompress(RoomPlan {
                 srf_file,
-                self.common.roombuffer,
                 wall_file,
-                self.mem.u16(data + 8),
-                data + 24,
-                data + 32,
-                self.mem[data + 30],
+                rotation: self.mem.u16(data + 8),
+                door_walls: data + 24,
+                defeated_objects: data + 32,
                 seed,
-                seed,
-            );
+                object_group: seed,
+            });
         } else {
             // Test room...
-            let group = self.room.global_room_active_group;
-            self.room_uncompress(srf_file, self.common.roombuffer, wall_file, 0, NULL, NULL, 0, 0, group);
+            self.room_uncompress(RoomPlan {
+                srf_file,
+                wall_file,
+                rotation: 0,
+                door_walls: NULL,
+                defeated_objects: NULL,
+                seed: 0,
+                object_group: self.room.global_room_active_group,
+            });
         }
         let backup_object_data = self.script.current_object_data;
         let backup_object_item = self.script.current_object_item;

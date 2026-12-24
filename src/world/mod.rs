@@ -24,8 +24,10 @@ pub mod object;
 pub mod particle;
 /// What characters, particles and windows are made of
 pub mod records;
-/// Rooms: building one from its file, finding the way through it and drawing
+/// Rooms: what's in them, finding the way through them and drawing
 pub mod room;
+/// Builds a room from its file, with its walls, light and heightmap
+pub mod room_build;
 /// Saved games
 pub mod save;
 /// Finding somebody to attack, and aiming

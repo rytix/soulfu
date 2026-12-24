@@ -33,6 +33,12 @@ pub trait Text {
     fn bytes<'a>(&'a self, mem: &'a Mem) -> &'a [u8];
 }
 
+impl Text for [u8] {
+    fn bytes<'a>(&'a self, _: &'a Mem) -> &'a [u8] {
+        self
+    }
+}
+
 impl Text for str {
     fn bytes<'a>(&'a self, _: &'a Mem) -> &'a [u8] {
         self.as_bytes()
