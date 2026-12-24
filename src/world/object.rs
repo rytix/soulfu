@@ -311,22 +311,14 @@ impl Game {
                     self.mem.set_f32(window_ptr(i as u32) + 8, z);
                     self.mem.set_u16(window_ptr(i as u32) + 220, MAX_CHARACTER);
 
-                    // Clear out inventory & equipment...  (Of the character with the same number, as
-                    // the original game does)
-                    let ch = Character::nth(i as u32);
-                    self.mem.fill(ch.item(0).ptr(), 0, 28);
-
-                    // Clear out model assigns...
-                    let mut j: u16 = 256;
-                    while j < 616 {
-                        self.mem.set_u32(ch.ptr() + j as u32, NULL);
-                        j += 24;
-                    }
+                    // Clear out equipment & model assigns, that the last window with this number left...
+                    self.mem.fill(window_ptr(i as u32) + 224, 0, 28);
+                    self.mem.fill(window_ptr(i as u32) + 256, 0, 360);
 
                     self.object.main_window_script_start[i as usize] = script_file_start;
-                    j = self.object.main_unused_window_count;
+                    let unused_count = self.object.main_unused_window_count;
                     self.fast_run_script(script_file_start, FAST_FUNCTION_SPAWN, window_ptr(i as u32));
-                    if self.object.main_unused_window_count > j {
+                    if self.object.main_unused_window_count > unused_count {
                         // Window poofed in its Spawn() script...
                         self.object.main_window_poof_count -= 1;
                     }
@@ -589,5 +581,31 @@ impl Game {
             }
             i += 1;
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn new_windows_start_clean_and_leave_characters_alone() {
+        let mut game = Box::<Game>::default();
+        game.obj_setup();
+        let script = game.mem.malloc(64); // Doesn't have any function
+        let number = game.object.main_unused_window[MAX_WINDOW as usize - 1] as u32;
+        let ch = Character::nth(number);
+
+        // The character has things with it, and the window that was there before had them too
+        for data in [ch.ptr(), window_ptr(number)] {
+            game.mem.fill(data + 224, 7, 28);
+            game.mem.fill(data + 256, 7, 360);
+        }
+        let window = game.obj_spawn(WINDOW, 1.0, 2.0, 3.0, script, 65535);
+        assert_eq!(window, window_ptr(number));
+        assert!(game.mem.slice(ch.item(0).ptr(), 28).iter().all(|byte| *byte == 7));
+        assert!(game.mem.slice(ch.base_model().ptr(), 360).iter().all(|byte| *byte == 7));
+        assert!(game.mem.slice(window + 224, 28).iter().all(|byte| *byte == 0));
+        assert!(game.mem.slice(window + 256, 360).iter().all(|byte| *byte == 0));
     }
 }
