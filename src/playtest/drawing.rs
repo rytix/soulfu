@@ -5,7 +5,7 @@
 //! Writes down which drawing functions were called.
 
 use super::{hash, with, HASH};
-use crate::gl;
+use crate::graphics::gl;
 use std::fs::File;
 use std::io::{BufWriter, Write};
 

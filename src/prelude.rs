@@ -4,26 +4,27 @@
 
 //! What every game module uses.
 
-pub use crate::common::*;
-pub use crate::compiler::*;
-pub use crate::damage::*;
-pub use crate::datafile::*;
-pub use crate::ddd::*;
-pub use crate::defs::*;
-pub use crate::display::*;
-pub use crate::files::*;
+pub use crate::assets::datafile::*;
+pub use crate::assets::ddd::*;
+pub use crate::base::common::*;
+pub use crate::base::defs::*;
+pub use crate::base::files::*;
+pub use crate::base::layout::*;
+pub use crate::base::mem::{Ptr, Text, NULL};
 pub use crate::game::*;
-pub use crate::input::*;
-pub use crate::item::*;
-pub use crate::layout::*;
-pub use crate::map::*;
-pub use crate::mem::{Ptr, Text, NULL};
-pub use crate::message::*;
-pub use crate::object::*;
-pub use crate::render::*;
-pub use crate::room::*;
-pub use crate::scancode::*;
-pub use crate::sound::*;
-pub use crate::water::*;
+pub use crate::graphics::display::*;
+pub(crate) use crate::graphics::gl;
+pub use crate::graphics::render::*;
+pub use crate::graphics::water::*;
+pub use crate::platform::input::*;
+pub use crate::platform::scancode::*;
+pub use crate::platform::sound::*;
+pub use crate::script::compiler::*;
+pub use crate::ui::message::*;
+pub use crate::world::damage::*;
+pub use crate::world::item::*;
+pub use crate::world::map::*;
+pub use crate::world::object::*;
+pub use crate::world::room::*;
 pub use crate::DEVTOOL;
-pub(crate) use crate::{gl, log, playtest};
+pub(crate) use crate::{log, playtest};

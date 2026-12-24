@@ -23,7 +23,7 @@ static LOG: Mutex<Log> = Mutex::new(Log { file: None, errors: Vec::new(), had_er
 
 #[macro_export]
 macro_rules! log {
-    ($($arg:tt)*) => { $crate::logfile::write(&format!($($arg)*)) };
+    ($($arg:tt)*) => { $crate::base::logfile::write(&format!($($arg)*)) };
 }
 
 /// Opens LOGFILE.TXT, replacing the previous one.

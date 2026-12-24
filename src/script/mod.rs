@@ -1,0 +1,10 @@
+// SoulFu - 3D Rogue-like dungeon crawler
+// Copyright (C) 2007 Aaron Bishop
+// Free software under the GNU General Public License, version 3 or later.  See main.rs.
+
+//! The language that most of the game is written in (`datadir/*.SRC`).
+
+/// Turns the source of a script into instructions
+pub mod compiler;
+/// Runs the instructions
+pub mod interpreter;

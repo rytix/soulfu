@@ -726,7 +726,7 @@ impl Game {
     fn input_show_errors(&mut self) {
         let stack = self.mem.enter();
         let text = self.mem.alloca(80);
-        for error in crate::logfile::take_errors() {
+        for error in crate::base::logfile::take_errors() {
             self.mem.set_str(text, &error);
             self.message_add(text, NULL, false);
         }

@@ -1,0 +1,20 @@
+// SoulFu - 3D Rogue-like dungeon crawler
+// Copyright (C) 2007 Aaron Bishop
+// Free software under the GNU General Public License, version 3 or later.  See main.rs.
+
+//! Drawing.
+
+/// The screen: drawing settings, textures, fading and the camera
+pub mod display;
+/// The functions of OpenGL that the original game used
+pub mod gl;
+/// Draws the triangles
+pub mod raster;
+/// Models, and their simple shadows
+pub mod render;
+/// The sky
+pub mod skybox;
+/// Volumetric shadows
+pub mod volume;
+/// Water
+pub mod water;

@@ -4,7 +4,7 @@
 
 //! C style file handles for the save game and export code, addressed by small integers.
 
-use crate::mem::{Ptr, Text};
+use crate::base::mem::{Ptr, Text};
 use crate::Game;
 use std::fs::File;
 use std::io::{Read, Seek, SeekFrom, Write};

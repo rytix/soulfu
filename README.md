@@ -47,8 +47,8 @@ cargo run --release -- --pack
 
 ### How it's made
 + The game doesn't have any `unsafe` code, and the compiler doesn't accept it (`unsafe_code = "forbid"` in `Cargo.toml`). Please keep it that way.
-+ Because of that, it doesn't call Windows or OpenGL by itself. It makes its pictures on the processor, with all of its cores: `src/raster.rs` draws triangles, and `src/gl.rs` has the functions of OpenGL that the original game used. Windows with more than 5 million pixels, like 4K, get a picture with half of the width and height.
-+ The libraries [nadir-platform](https://crates.io/crates/nadir-platform) (window, input and sound), [nadir-gfx](https://crates.io/crates/nadir-gfx) (puts the picture in the window) and [winsafe](https://crates.io/crates/winsafe) (the pointer) talk to Windows, in `src/platform.rs`. They do have `unsafe` code inside.
++ Because of that, it doesn't call Windows or OpenGL by itself. It makes its pictures on the processor, with all of its cores: `src/graphics/raster.rs` draws triangles, and `src/graphics/gl.rs` has the functions of OpenGL that the original game used. Windows with more than 5 million pixels, like 4K, get a picture with half of the width and height.
++ The libraries [nadir-platform](https://crates.io/crates/nadir-platform) (window, input and sound), [nadir-gfx](https://crates.io/crates/nadir-gfx) (puts the picture in the window) and [winsafe](https://crates.io/crates/winsafe) (the pointer) talk to Windows, in `src/platform/windows.rs`. They do have `unsafe` code inside.
 
 ### Testing the game
 ```

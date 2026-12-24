@@ -4,8 +4,8 @@
 
 //! Where the game's global arrays live in memory, and what they start with.
 
-use crate::defs::*;
-use crate::mem::{Mem, Ptr};
+use crate::base::defs::*;
+use crate::base::mem::{Mem, Ptr};
 use std::mem::offset_of;
 
 /// Lays the arrays out one after another and defines their addresses as constants.

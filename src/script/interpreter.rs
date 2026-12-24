@@ -5647,7 +5647,7 @@ impl Game {
                             self.obj_recompile_start();
 
                             // Recompile all of the SRC files that've been updated...
-                            crate::logfile::reset_errors();
+                            crate::base::logfile::reset_errors();
                             self.src_define_setup();
                             self.compiler.compiler_error = false;
                             self.src_stage_compile(SRC_HEADERIZE, SDF_FLAG_WAS_UPDATED);

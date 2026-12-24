@@ -8,8 +8,10 @@
 //! in this game.  The libraries `nadir-platform` (window, input and sound), `nadir-gfx` (puts the
 //! picture in the window) and `winsafe` (the pointer) do it.
 
-use crate::sound::Mixer;
-use crate::{gl, playtest, scancode};
+use crate::graphics::gl;
+use crate::platform::scancode;
+use crate::platform::sound::Mixer;
+use crate::playtest;
 use nadir_core::{GamepadAxis, GamepadButton, IRect, IVec2, MouseButton, UVec2};
 use nadir_gfx::{
     bytes_of, BlendMode, Device, GfxError, PassTarget, PipelineDesc, PipelineId, Sampler, ShaderSource, TextureDesc,

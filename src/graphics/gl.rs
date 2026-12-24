@@ -8,8 +8,8 @@
 //!
 //! Only what the game needs is here.
 
+use crate::graphics::raster::{double_size, Blend, Canvas, Corner, Far, Level, Paint, Stencil, Texture, GRID};
 use crate::playtest::{self, drawing};
-use crate::raster::{double_size, Blend, Canvas, Corner, Far, Level, Paint, Stencil, Texture, GRID};
 use std::cell::RefCell;
 use std::sync::Arc;
 

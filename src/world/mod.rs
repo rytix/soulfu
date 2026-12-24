@@ -1,0 +1,22 @@
+// SoulFu - 3D Rogue-like dungeon crawler
+// Copyright (C) 2007 Aaron Bishop
+// Free software under the GNU General Public License, version 3 or later.  See main.rs.
+
+//! What's in the dungeon, and its rules.
+
+/// Characters: moving, bumping into each other, animation and drawing
+pub mod character;
+/// Attacks
+pub mod damage;
+/// Experience points and levels
+pub mod experience;
+/// Items
+pub mod item;
+/// Which rooms there are, and how they're connected
+pub mod map;
+/// Creates and removes characters, particles and windows
+pub mod object;
+/// Particles: moving, hitting and drawing
+pub mod particle;
+/// Rooms: building one from its file, finding the way through it and drawing
+pub mod room;

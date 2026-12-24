@@ -4,8 +4,8 @@
 
 //! The whole state of the game.
 
-use crate::layout::{init_statics, RUN_STRING, STATICS_END};
-use crate::mem::{Mem, Ptr};
+use crate::base::layout::{init_statics, RUN_STRING, STATICS_END};
+use crate::base::mem::{Mem, Ptr};
 use crate::platform::Platform;
 use crate::prelude::*;
 use std::sync::OnceLock;
@@ -13,29 +13,29 @@ use std::time::Instant;
 
 #[derive(Default)]
 pub struct Game {
-    pub character: crate::character::CharacterState,
-    pub common: crate::common::CommonState,
-    pub compiler: crate::compiler::CompilerState,
-    pub damage: crate::damage::DamageState,
-    pub datafile: crate::datafile::DatafileState,
-    pub ddd: crate::ddd::DddState,
-    pub display: crate::display::DisplayState,
+    pub character: crate::world::character::CharacterState,
+    pub common: crate::base::common::CommonState,
+    pub compiler: crate::script::compiler::CompilerState,
+    pub damage: crate::world::damage::DamageState,
+    pub datafile: crate::assets::datafile::DatafileState,
+    pub ddd: crate::assets::ddd::DddState,
+    pub display: crate::graphics::display::DisplayState,
     pub engine: crate::engine::EngineState,
-    pub experience: crate::experience::ExperienceState,
-    pub input: crate::input::InputState,
-    pub item: crate::item::ItemState,
-    pub map: crate::map::MapState,
-    pub message: crate::message::MessageState,
+    pub experience: crate::world::experience::ExperienceState,
+    pub input: crate::platform::input::InputState,
+    pub item: crate::world::item::ItemState,
+    pub map: crate::world::map::MapState,
+    pub message: crate::ui::message::MessageState,
     pub network: crate::network::NetworkState,
-    pub object: crate::object::ObjectState,
-    pub random: crate::random::RandomState,
-    pub render: crate::render::RenderState,
-    pub room: crate::room::RoomState,
-    pub script: crate::script::ScriptState,
-    pub sound: crate::sound::SoundState,
-    pub tool: crate::tool::ToolState,
-    pub water: crate::water::WaterState,
-    pub skybox: crate::skybox::SkyboxState,
+    pub object: crate::world::object::ObjectState,
+    pub random: crate::base::random::RandomState,
+    pub render: crate::graphics::render::RenderState,
+    pub room: crate::world::room::RoomState,
+    pub script: crate::script::interpreter::ScriptState,
+    pub sound: crate::platform::sound::SoundState,
+    pub tool: crate::editor::tool::ToolState,
+    pub water: crate::graphics::water::WaterState,
+    pub skybox: crate::graphics::skybox::SkyboxState,
     pub files: Files,
     pub platform: Platform,
     /// State of the C library style random number generator.

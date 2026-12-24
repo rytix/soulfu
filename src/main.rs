@@ -17,48 +17,21 @@
 #![forbid(unsafe_code)]
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
-mod archive;
-mod character;
-mod common;
-mod compiler;
-mod damage;
-mod datafile;
-mod ddd;
-mod decode;
-mod defs;
-mod display;
+mod assets;
+mod base;
+mod editor;
 mod engine;
-mod experience;
-mod files;
 mod game;
-mod gl;
-mod input;
-mod item;
-mod layout;
-mod logfile;
-mod map;
-mod mem;
-mod message;
+mod graphics;
 mod network;
-mod object;
-mod page;
-mod particle;
-mod pcx;
 mod platform;
 mod playtest;
 mod prelude;
-mod random;
-mod raster;
-mod render;
-mod room;
-mod scancode;
 mod script;
-mod skybox;
-mod sound;
-mod tool;
-mod volume;
-mod water;
+mod ui;
+mod world;
 
+use base::logfile;
 use prelude::*;
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;

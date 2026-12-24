@@ -1,0 +1,10 @@
+// SoulFu - 3D Rogue-like dungeon crawler
+// Copyright (C) 2007 Aaron Bishop
+// Free software under the GNU General Public License, version 3 or later.  See main.rs.
+
+//! What's drawn over the world: windows, text and messages.
+
+/// Messages for the players, without the bad words
+pub mod message;
+/// How the pages of a book turn
+pub mod page;
