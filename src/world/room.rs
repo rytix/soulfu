@@ -4274,3 +4274,23 @@ impl Game {
             * ROOM_HEIGHTMAP_SCALE
     }
 }
+
+// ---- what the scripts ask for
+
+impl Game {
+    /// Sets one of the 32 textures being used by the currently running room, or by the room editor...
+    /// Can change textures while running, but that'd be weird...
+    pub fn room_set_texture(&mut self, texture: i32, rgb_file: Ptr, for_editor: bool) {
+        if rgb_file == NULL {
+            return;
+        }
+        let texture = texture as u32 & 31;
+        let image = self.mem.u32(rgb_file + 2);
+        if !for_editor {
+            let textures = self.common.roombuffer + self.mem.u32(self.common.roombuffer + SRF_TEXTURE_OFFSET);
+            self.mem.set_u32(textures + texture * 8, image);
+        } else if DEVTOOL {
+            self.room.room_editor_texture[texture as usize] = image;
+        }
+    }
+}

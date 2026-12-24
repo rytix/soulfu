@@ -196,3 +196,22 @@ impl Game {
         }
     }
 }
+
+// ---- what the scripts ask for
+
+impl Game {
+    /// Damages a character.  `damage` is (damage type<<16), (damage amount<<8), and (wound amount)
+    pub fn damage_character_by(&mut self, attacker: i32, character: i32, damage: i32) {
+        self.damage.global_attacker = attacker as u16;
+        let mut team = TEAM_NEUTRAL;
+        if (0..MAX_CHARACTER as i32).contains(&attacker) && self.object.main_character_on[attacker as usize] != 0 {
+            team = self.mem[Character::nth(attacker as u32).team()];
+            if attacker == character {
+                // character is attacking itself...
+                team = if team == TEAM_GOOD { TEAM_MONSTER } else { TEAM_GOOD };
+            }
+        }
+        let (kind, amount, wound) = ((damage >> 16) as u8, (damage >> 8) as u16 & 255, damage as u16 & 255);
+        self.damage_character(character as u16, kind, amount, wound, team);
+    }
+}

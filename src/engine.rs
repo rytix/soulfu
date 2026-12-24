@@ -387,3 +387,31 @@ impl Game {
         }
     }
 }
+
+// ---- what the scripts ask for
+
+impl Game {
+    /// Lets the local players play.
+    pub fn start_game(&mut self) {
+        self.engine.play_game_active = true;
+        log!("INFO:   Starting game");
+        for player in 0..MAX_LOCAL_PLAYER as usize {
+            for button in 0..4 {
+                self.input.player_device_button_pressed[player][button] = false;
+                self.input.player_device_button_unpressed[player][button] = false;
+            }
+        }
+    }
+
+    /// Changes the language of the game.  Without its file it's the first one.
+    pub fn set_language(&mut self, language: i32) {
+        if language < LANGUAGE_MAX {
+            self.engine.user_language = language as u8;
+        }
+        if self.engine.language_file[self.engine.user_language as usize] == NULL {
+            self.engine.user_language = 0;
+        }
+        let file = self.engine.language_file[self.engine.user_language as usize];
+        self.engine.user_language_phrases = if file != NULL { self.sdf_read_unsigned_int(file) as i32 } else { 0 };
+    }
+}

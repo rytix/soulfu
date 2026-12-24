@@ -733,3 +733,86 @@ impl Game {
         self.mem.leave(stack);
     }
 }
+
+// ---- what the scripts ask for
+
+impl Game {
+    /// Sets what a local player plays with (`PLAYER_DEVICE_TYPE`), or one of its buttons.  Returns false
+    /// if the change wasn't accepted, because another player already has that...
+    pub fn set_player_device(&mut self, player: i32, what: i32, value: i32) -> bool {
+        let player = (player & (MAX_LOCAL_PLAYER - 1)) as usize;
+        let mut others = (0..MAX_LOCAL_PLAYER as usize).filter(|i| *i != player);
+        if what == PLAYER_DEVICE_TYPE {
+            // Need to check if the joystick exists, and is already used...
+            if value >= PLAYER_DEVICE_JOYSTICK_1 as i32
+                && (value - 1 > self.input.num_joystick
+                    || others.any(|i| self.input.player_device_type[i] as i32 == value))
+            {
+                return false;
+            }
+            self.input.player_device_type[player] = value as u8;
+        } else if (0..MAX_PLAYER_DEVICE_BUTTON).contains(&what) {
+            // Check for key conflicts for keyboard...
+            if self.input.player_device_type[player] == PLAYER_DEVICE_KEYBOARD
+                && others.any(|i| {
+                    self.input.player_device_type[i] == PLAYER_DEVICE_KEYBOARD
+                        && self.input.player_device_button[i].iter().any(|button| *button as i32 == value)
+                })
+            {
+                return false;
+            }
+            self.input.player_device_button[player][what as usize] = value as u16;
+        }
+        true
+    }
+
+    /// What a local player plays with (`PLAYER_DEVICE_TYPE`), or one of its buttons.
+    pub fn player_device(&self, player: i32, what: i32) -> Option<i32> {
+        let player = (player & (MAX_LOCAL_PLAYER - 1)) as usize;
+        if what == PLAYER_DEVICE_TYPE {
+            return Some(self.input.player_device_type[player] as i32);
+        }
+        self.input.player_device_button[player].get(what as usize).map(|button| *button as i32)
+    }
+
+    /// Used by WSTATUS window to read player inputs for inventory control via joystick/keyboard...
+    pub fn player_input(&self, player: i32, button: i32) -> i32 {
+        let player = (player & (MAX_LOCAL_PLAYER - 1)) as usize;
+        match button as usize {
+            button @ 0..=3 => self.input.player_device_button_pressed_copy[player][button] as i32,
+            PLAYER_DEVICE_BUTTON_ITEMS => self.input.player_device_inventory_toggle[player] as i32,
+            PLAYER_DEVICE_BUTTON_MOVE_UP | PLAYER_DEVICE_BUTTON_MOVE_DOWN => {
+                (self.input.player_device_xy[player][Y] * 100.0) as i32
+            }
+            PLAYER_DEVICE_BUTTON_MOVE_LEFT | PLAYER_DEVICE_BUTTON_MOVE_RIGHT => {
+                (self.input.player_device_xy[player][X] * 100.0) as i32
+            }
+            _ if button == PLAYER_DEVICE_BUTTON_ITEMS_DOWN => self.input.player_device_inventory_down[player] as i32,
+            _ => 0,
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn players_dont_share_devices_or_keys() {
+        let mut game = Box::<Game>::default();
+        game.input.num_joystick = 1;
+        let joystick = PLAYER_DEVICE_JOYSTICK_1 as i32;
+        assert!(game.set_player_device(0, PLAYER_DEVICE_TYPE, joystick));
+        assert!(!game.set_player_device(1, PLAYER_DEVICE_TYPE, joystick), "it's taken");
+        assert!(!game.set_player_device(1, PLAYER_DEVICE_TYPE, joystick + 1), "it isn't connected");
+
+        let keyboard = PLAYER_DEVICE_KEYBOARD as i32;
+        assert!(game.set_player_device(1, PLAYER_DEVICE_TYPE, keyboard));
+        assert!(game.set_player_device(2, PLAYER_DEVICE_TYPE, keyboard));
+        assert!(game.set_player_device(1, PLAYER_DEVICE_BUTTON_LEFT, 65));
+        assert!(!game.set_player_device(2, PLAYER_DEVICE_BUTTON_RIGHT, 65), "the other keyboard has it");
+        assert!(game.set_player_device(0, PLAYER_DEVICE_BUTTON_LEFT, 65), "a joystick has its own buttons");
+        assert_eq!(game.player_device(1, PLAYER_DEVICE_BUTTON_LEFT), Some(65));
+        assert_eq!(game.player_device(1, MAX_PLAYER_DEVICE_BUTTON), None);
+    }
+}

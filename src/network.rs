@@ -22,6 +22,33 @@ pub const NETWORK_ALL_REMOTES_IN_GAME: u8 = 0;
 pub const NETWORK_ALL_REMOTES_IN_ROOM: u8 = 1;
 pub const NETWORK_ALL_REMOTES_IN_NEARBY_ROOMS: i32 = 2;
 pub const NETWORK_SERVER_VIA_TCPIP: i32 = 3;
+pub const NETWORK_SCRIPT_NEWLY_SPAWNED: i32 = 0;
+pub const NETWORK_SCRIPT_EXTRA_DATA: i32 = 1;
+pub const NETWORK_SCRIPT_REMOTE_INDEX: i32 = 2;
+pub const NETWORK_SCRIPT_NETLIST_INDEX: i32 = 3;
+pub const NETWORK_SCRIPT_X: i32 = 4;
+pub const NETWORK_SCRIPT_Y: i32 = 5;
+pub const NETWORK_SCRIPT_Z: i32 = 6;
+pub const NETWORK_SCRIPT_FACING: i32 = 7;
+pub const NETWORK_SCRIPT_ACTION: i32 = 8;
+pub const NETWORK_SCRIPT_TEAM: i32 = 9;
+pub const NETWORK_SCRIPT_POISON: i32 = 10;
+pub const NETWORK_SCRIPT_PETRIFY: i32 = 11;
+pub const NETWORK_SCRIPT_ALPHA: i32 = 12;
+pub const NETWORK_SCRIPT_DEFLECT: i32 = 13;
+pub const NETWORK_SCRIPT_HASTE: i32 = 14;
+pub const NETWORK_SCRIPT_OTHER_ENCHANT: i32 = 15;
+pub const NETWORK_SCRIPT_EQLEFT: i32 = 16;
+pub const NETWORK_SCRIPT_EQRIGHT: i32 = 17;
+pub const NETWORK_SCRIPT_EQCOL01: i32 = 18;
+pub const NETWORK_SCRIPT_EQCOL23: i32 = 19;
+pub const NETWORK_SCRIPT_EQSPEC1: i32 = 20;
+pub const NETWORK_SCRIPT_EQSPEC2: i32 = 21;
+pub const NETWORK_SCRIPT_EQHELM: i32 = 22;
+pub const NETWORK_SCRIPT_EQBODY: i32 = 23;
+pub const NETWORK_SCRIPT_EQLEGS: i32 = 24;
+pub const NETWORK_SCRIPT_CLASS: i32 = 25;
+pub const NETWORK_SCRIPT_MOUNT_INDEX: i32 = 26;
 
 pub struct NetworkState {
     /// Frames since I got a heartbeat from somebody...
@@ -744,6 +771,42 @@ impl Game {
                     log!("INFO:     Got error...  {e}");
                 }
             }
+        }
+    }
+}
+
+impl NetworkState {
+    /// Something about the character that came over the network, for its script.
+    pub fn script_value(&self, what: i32) -> i32 {
+        match what {
+            NETWORK_SCRIPT_NEWLY_SPAWNED => self.network_script_newly_spawned as i32,
+            NETWORK_SCRIPT_EXTRA_DATA => self.network_script_extra_data as i32,
+            NETWORK_SCRIPT_REMOTE_INDEX => self.network_script_remote_index as i32,
+            NETWORK_SCRIPT_NETLIST_INDEX => self.network_script_netlist_index as i32,
+            NETWORK_SCRIPT_X => self.network_script_x as i32,
+            NETWORK_SCRIPT_Y => self.network_script_y as i32,
+            NETWORK_SCRIPT_Z => self.network_script_z as i32,
+            NETWORK_SCRIPT_FACING => self.network_script_facing as i32,
+            NETWORK_SCRIPT_ACTION => self.network_script_action as i32,
+            NETWORK_SCRIPT_TEAM => self.network_script_team as i32,
+            NETWORK_SCRIPT_POISON => self.network_script_poison as i32,
+            NETWORK_SCRIPT_PETRIFY => self.network_script_petrify as i32,
+            NETWORK_SCRIPT_ALPHA => self.network_script_alpha as i32,
+            NETWORK_SCRIPT_DEFLECT => self.network_script_deflect as i32,
+            NETWORK_SCRIPT_HASTE => self.network_script_haste as i32,
+            NETWORK_SCRIPT_OTHER_ENCHANT => self.network_script_other_enchant as i32,
+            NETWORK_SCRIPT_EQLEFT => self.network_script_eqleft as i32,
+            NETWORK_SCRIPT_EQRIGHT => self.network_script_eqright as i32,
+            NETWORK_SCRIPT_EQCOL01 => self.network_script_eqcol01 as i32,
+            NETWORK_SCRIPT_EQCOL23 => self.network_script_eqcol23 as i32,
+            NETWORK_SCRIPT_EQSPEC1 => self.network_script_eqspec1 as i32,
+            NETWORK_SCRIPT_EQSPEC2 => self.network_script_eqspec2 as i32,
+            NETWORK_SCRIPT_EQHELM => self.network_script_eqhelm as i32,
+            NETWORK_SCRIPT_EQBODY => self.network_script_eqbody as i32,
+            NETWORK_SCRIPT_EQLEGS => self.network_script_eqlegs as i32,
+            NETWORK_SCRIPT_CLASS => self.network_script_class as i32,
+            NETWORK_SCRIPT_MOUNT_INDEX => self.network_script_mount_index as i32,
+            _ => 0,
         }
     }
 }

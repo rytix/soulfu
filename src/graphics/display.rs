@@ -1712,3 +1712,34 @@ impl Game {
         self.platform.swap_buffers();
     }
 }
+
+// ---- what the scripts ask for
+
+impl Game {
+    /// Shakes the screen, if somebody here is still playin'.  The amount is from 1 to 1000, and a time of
+    /// 60 is 1 second...
+    pub fn shake_screen(&mut self, amount: i32, time: i32) {
+        let is_playing = (0..MAX_LOCAL_PLAYER as usize).any(|i| {
+            let character = self.mem.u16(LOCAL_PLAYER_CHARACTER + i as u32 * 2);
+            self.input.player_device_type[i] != 0
+                && character < MAX_CHARACTER
+                && self.object.main_character_on[character as usize] != 0
+        });
+        let amount = amount as f32 * 0.001;
+        if is_playing && (amount >= self.display.screen_shake_amount || self.display.screen_shake_timer < 1) {
+            self.display.screen_shake_amount = amount;
+            self.display.screen_shake_timer = time as i16;
+        }
+    }
+
+    /// Starts one of the special screen fades...  255 is a special one for the camera...
+    pub fn start_fade_with_color(&mut self, kind: i32, color: i32) {
+        let [_, r, g, b] = color.to_be_bytes();
+        self.mem.slice_mut(COLOR_TEMP, 4).copy_from_slice(&[r, g, b, 255]);
+        if kind == 255 {
+            self.display_start_fade(FADE_TYPE_FULL, FADE_OUT * 16, 200.0, 150.0, COLOR_TEMP);
+        } else {
+            self.display_start_fade(kind as u8, FADE_OUT, 200.0, 150.0, COLOR_TEMP);
+        }
+    }
+}

@@ -9,6 +9,11 @@ pub const PARTICLE: u8 = 1;
 pub const WINDOW: u8 = 2;
 pub const CHARACTER_SIZE: i32 = 616; // The number of bytes for a character's data
 pub const PARTICLE_SIZE: i32 = 88; // The number of bytes for a particle's data
+pub const GLOBAL_SPAWN_OWNER: i32 = 0;
+pub const GLOBAL_SPAWN_TARGET: i32 = 1;
+pub const GLOBAL_SPAWN_TEAM: i32 = 2;
+pub const GLOBAL_SPAWN_SUBTYPE: i32 = 3;
+pub const GLOBAL_SPAWN_CLASS: i32 = 4;
 pub const MAX_WINDOW: u32 = 16; // The maximum number of windows a machine can have open
 pub const WINDOW_SIZE: i32 = 616; // The number of bytes for a window's data
 pub const MAX_PROPERTY: i32 = 256; // Must be 256...  Or else script props need to have 2 byte extensions...
@@ -572,6 +577,47 @@ impl Game {
                 }
             }
             i += 1;
+        }
+    }
+}
+
+// ---- what the scripts ask for
+
+impl Game {
+    /// Sets something that every new character, particle or window gets.
+    pub fn set_global_spawn(&mut self, what: i32, value: i32) {
+        match what {
+            GLOBAL_SPAWN_OWNER => self.object.global_spawn_owner = value as u16,
+            GLOBAL_SPAWN_TARGET => self.object.global_spawn_target = value as u16,
+            GLOBAL_SPAWN_TEAM => self.object.global_spawn_team = value as u8,
+            GLOBAL_SPAWN_SUBTYPE => self.object.global_spawn_subtype = value as u8,
+            GLOBAL_SPAWN_CLASS => self.object.global_spawn_class = value as u8,
+            _ => {}
+        }
+    }
+
+    /// Switches one character's data with another, basically changing their slot numbers...  Used in the
+    /// morph code to ensure that owners & targets stay the same when the new character is spawn'd...
+    pub fn character_swap(&mut self, first: i32, second: i32) {
+        let numbers = 0..MAX_CHARACTER as i32;
+        if !numbers.contains(&first) || !numbers.contains(&second) {
+            return;
+        }
+        let (first, second) = (first as u32, second as u32);
+        self.swap_bytes(Character::nth(first).ptr(), Character::nth(second).ptr(), CHARACTER_SIZE as u32);
+        self.swap_bytes(MAIN_CHARACTER_SCRIPT_NAME + first * 8, MAIN_CHARACTER_SCRIPT_NAME + second * 8, 8);
+
+        let (first, second) = (first as usize, second as usize);
+        self.object.main_character_script_start.swap(first, second);
+        self.object.main_character_on.swap(first, second);
+        self.object.main_character_reserve_on.swap(first, second);
+    }
+
+    fn swap_bytes(&mut self, first: Ptr, second: Ptr, size: u32) {
+        for i in 0..size {
+            let byte = self.mem[first + i];
+            self.mem[first + i] = self.mem[second + i];
+            self.mem[second + i] = byte;
         }
     }
 }

@@ -8,6 +8,8 @@
 pub mod character;
 /// Attacks
 pub mod damage;
+/// Enchantments, and picking their targets
+pub mod enchant;
 /// Experience points and levels
 pub mod experience;
 /// Items
@@ -22,3 +24,5 @@ pub mod particle;
 pub mod records;
 /// Rooms: building one from its file, finding the way through it and drawing
 pub mod room;
+/// Saved games
+pub mod save;

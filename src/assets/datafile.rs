@@ -1103,3 +1103,71 @@ impl Game {
         HOME_PATH
     }
 }
+
+// ---- what the scripts ask for
+
+impl Game {
+    /// Where a file is in the index, by its number.  Not every place there has a file.
+    fn sdf_entry(&self, number: i32) -> Option<Ptr> {
+        (number < self.datafile.sdf_num_files).then(|| self.datafile.sdf_index + ((number as u32) << 4))
+    }
+
+    /// The name of a file with its extension, as a text for the scripts.
+    pub fn sdf_name_text(&mut self, number: i32) -> Ptr {
+        let Some(index) = self.sdf_entry(number) else {
+            self.mem[SYSTEM_FILE_NAME] = 0;
+            return SYSTEM_FILE_NAME;
+        };
+        let filetype = self.mem[index + 4] & 15;
+        if filetype == SDF_FILE_IS_UNUSED {
+            return UNUSED_FILE_NAME;
+        }
+        let length = (0..8).find(|i| self.mem[index + 8 + i] == 0).unwrap_or(8);
+        self.mem.copy(SYSTEM_FILE_NAME, index + 8, length);
+        self.mem[SYSTEM_FILE_NAME + length] = b'.';
+        self.mem.copy(SYSTEM_FILE_NAME + length + 1, SDF_EXTENSION + filetype as u32 * 4, 4);
+        SYSTEM_FILE_NAME
+    }
+
+    /// The size of a file, as a text for the scripts.
+    pub fn sdf_size_text(&mut self, number: i32) -> Ptr {
+        match self.sdf_entry(number) {
+            Some(index) => {
+                let is_used = self.mem[index + 4] & 15 != SDF_FILE_IS_UNUSED;
+                let size = if is_used { self.sdf_read_unsigned_int(index + 4) & 0x00FFFFFF } else { 0 };
+                self.mem.set_str(SYSTEM_FILE_NAME, &format!("{size:8}"));
+            }
+            None => self.mem[SYSTEM_FILE_NAME] = 0,
+        }
+        SYSTEM_FILE_NAME
+    }
+
+    /// The size of a file, given a pointer to the file's starting data...
+    pub fn sdf_size_by_data(&self, file_start: Ptr) -> i32 {
+        match self.sdf_find_index_by_data(file_start) {
+            65535 => 0,
+            number => {
+                let index = self.datafile.sdf_index + ((number as u32) << 4);
+                self.sdf_read_unsigned_int(index + 4) as i32 & 0x00FFFFFF
+            }
+        }
+    }
+
+    /// Whether a file shouldn't be updated over the network.
+    pub fn sdf_no_update(&self, number: i32) -> bool {
+        self.sdf_entry(number).is_some_and(|index| {
+            let flags = self.mem[index + 4];
+            flags & 15 != SDF_FILE_IS_UNUSED && flags & SDF_FLAG_NO_UPDATE != 0
+        })
+    }
+
+    pub fn sdf_set_no_update(&mut self, number: i32, no_update: bool) {
+        if let Some(index) = self.sdf_entry(number) {
+            if no_update {
+                self.mem[index + 4] |= SDF_FLAG_NO_UPDATE;
+            } else {
+                self.mem[index + 4] &= !SDF_FLAG_NO_UPDATE;
+            }
+        }
+    }
+}

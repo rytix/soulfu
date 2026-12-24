@@ -10,6 +10,31 @@ pub const MAP_ROOM_FLAG_TOWN: u8 = 32;
 pub const MAP_ROOM_FLAG_BOSS: u8 = 16;
 pub const MAP_ROOM_FLAG_VIRTUE: u8 = 8;
 pub const MAP_ROOM_FLAG_OUTSIDE: u8 = 4;
+// What the scripts can ask about a room with SYS_MAPROOM...
+pub const MAP_ROOM_SRF: i32 = 0;
+pub const MAP_ROOM_X: i32 = 1;
+pub const MAP_ROOM_Y: i32 = 2;
+pub const MAP_ROOM_DOOR_X: i32 = 3;
+pub const MAP_ROOM_DOOR_Y: i32 = 4;
+pub const MAP_ROOM_DOOR_Z: i32 = 5;
+pub const MAP_ROOM_ROTATION: i32 = 6;
+pub const MAP_ROOM_SEED: i32 = 7;
+pub const MAP_ROOM_TWSET: i32 = 8;
+pub const MAP_ROOM_LEVEL: i32 = 9;
+pub const MAP_ROOM_FLAGS: i32 = 10;
+pub const MAP_ROOM_DIFFICULTY: i32 = 11;
+pub const MAP_ROOM_AREA: i32 = 12;
+pub const MAP_ROOM_NEXT_ROOM: i32 = 14;
+pub const MAP_ROOM_FROM_ROOM: i32 = 15;
+pub const MAP_ROOM_MULTI_CONNECT: i32 = 16;
+pub const MAP_ROOM_NUMBER: i32 = 17;
+pub const MAP_ROOM_CURRENT: i32 = 18;
+pub const MAP_ROOM_DOOR_PUSHBACK: i32 = 19;
+pub const MAP_ROOM_DOOR_SPIN: i32 = 20;
+pub const MAP_ROOM_LAST_TOWN: i32 = 21;
+pub const MAP_ROOM_REMOVE: i32 = 128;
+pub const MAP_ROOM_UPDATE_FLAGS: i32 = 254;
+pub const MAP_ROOM_ADD: i32 = 255;
 pub const MAX_MAP_ROOM: u16 = 4000;
 pub const MAX_AUTOMAP_ROOM: u16 = 200;
 pub const OVERLAP_DISTANCE: f32 = 200.0;
@@ -856,5 +881,237 @@ impl Game {
 
         display_zbuffer_on();
         self.mem.leave(stack);
+    }
+}
+
+// ---- what the scripts ask for
+
+/// Where the data of a room of the map is.  It has 40 bytes:
+///
+/// 0: its SRF file, 4 and 6: x and y, 8: rotation, 10: seed, 11: textures and walls, 12: level, 13: flags,
+/// 14: the 5 rooms next to it, 24: the walls of the 5 doors to them, 29: which doors are open,
+/// 30: difficulty, 31: area, 32: which of its 64 objects are defeated.
+fn map_room(number: u32) -> Ptr {
+    MAP_ROOM_DATA + number * 40
+}
+
+impl Game {
+    /// Used to add a room to the map...  Called several times to specify all the parameters...
+    pub fn map_set(&mut self, room: i32, parameter: i32, value: i32) {
+        match parameter {
+            MAP_ROOM_SRF => self.map.map_add_srf_file = value as u32,
+            MAP_ROOM_X => self.map.map_add_x = value as f32,
+            MAP_ROOM_Y => self.map.map_add_y = value as f32,
+            MAP_ROOM_ROTATION => self.map.map_add_rotation = value as u16,
+            MAP_ROOM_SEED => self.map.map_add_seed = value as u8,
+            MAP_ROOM_TWSET => self.map.map_add_twset = value as u8,
+            MAP_ROOM_LEVEL => self.map.map_add_level = value as u8,
+            MAP_ROOM_FLAGS => self.map.map_add_flags = value as u8,
+            MAP_ROOM_DIFFICULTY => self.map.map_add_difficulty = value as u8,
+            MAP_ROOM_AREA => self.map.map_add_area = value as u8,
+            MAP_ROOM_FROM_ROOM => self.map.map_add_from_room = value as u16,
+            MAP_ROOM_MULTI_CONNECT => self.map.map_add_multi_connect = value as u8,
+            MAP_ROOM_CURRENT => self.map.map_current_room = value as u16,
+            MAP_ROOM_DOOR_PUSHBACK => self.map.map_room_door_pushback = value as f32 * 0.01,
+            MAP_ROOM_LAST_TOWN => self.map.map_last_town_room = value as u16,
+            // Remove the last room added...
+            MAP_ROOM_REMOVE => self.map_remove_room(),
+            MAP_ROOM_UPDATE_FLAGS => {
+                // Hrmmm...  Here we're actually modifying room data, instead of buffering it for later...
+                if room < self.map.num_map_room as i32 {
+                    self.mem[map_room(room as u32) + 13] = value as u8;
+                }
+            }
+            MAP_ROOM_ADD => {
+                self.map_add_room(
+                    self.map.map_add_srf_file,
+                    self.map.map_add_x,
+                    self.map.map_add_y,
+                    self.map.map_add_rotation,
+                    self.map.map_add_seed,
+                    self.map.map_add_twset,
+                    self.map.map_add_level,
+                    self.map.map_add_flags,
+                    self.map.map_add_difficulty,
+                    self.map.map_add_area,
+                    self.map.map_add_from_room,
+                    self.map.map_add_multi_connect,
+                );
+            }
+            _ => {}
+        }
+    }
+
+    /// Used to get map info...  The room number is only needed for some of the parameters...  Its top
+    /// 16 bits are the number of one of its doors.
+    pub fn map_get(&mut self, room: i32, parameter: i32) -> Option<i32> {
+        match parameter {
+            MAP_ROOM_NUMBER => return Some(self.map.num_map_room as i32),
+            MAP_ROOM_CURRENT => return Some(self.map.map_current_room as i32),
+            // This is set on a call to room_find_wall_center() with pushback set...
+            MAP_ROOM_DOOR_SPIN => return Some(self.map.map_room_door_spin as i32),
+            MAP_ROOM_LAST_TOWN => return Some(self.map.map_last_town_room as i32),
+            _ => {}
+        }
+        let door = room >> 16;
+        let room = room & 65535;
+        if room >= self.map.num_map_room as i32 {
+            return None;
+        }
+        let data = map_room(room as u32);
+        Some(match parameter {
+            MAP_ROOM_SRF => self.model_slot_get_ptr(data) as i32,
+            MAP_ROOM_X => (self.mem.u16(data + 4) as i32 - 32768) * 10,
+            MAP_ROOM_Y => (self.mem.u16(data + 6) as i32 - 32768) * 10,
+            MAP_ROOM_DOOR_X => self.map_door_center(data, door)[X],
+            MAP_ROOM_DOOR_Y => self.map_door_center(data, door)[Y],
+            MAP_ROOM_DOOR_Z => self.map_door_center(data, door)[Z],
+            MAP_ROOM_ROTATION => self.mem.u16(data + 8) as i32,
+            MAP_ROOM_SEED => self.mem[data + 10] as i32,
+            MAP_ROOM_TWSET => self.mem[data + 11] as i32,
+            MAP_ROOM_LEVEL => self.mem[data + 12] as i32,
+            MAP_ROOM_FLAGS | MAP_ROOM_UPDATE_FLAGS => self.mem[data + 13] as i32,
+            MAP_ROOM_DIFFICULTY => self.mem[data + 30] as i32,
+            MAP_ROOM_AREA => self.mem[data + 31] as i32,
+            MAP_ROOM_NEXT_ROOM => self.mem.u16(data + 14 + (((door % 5) as u32) << 1)) as i32,
+            _ => return None,
+        })
+    }
+
+    /// The center of a door of a room, multiplied by 100 to fit to int...
+    fn map_door_center(&mut self, room_data: Ptr, door: i32) -> [i32; 3] {
+        self.mem.set_floats(SCRIPT_MATRIX, &[0.0; 6]);
+        if door < 5 {
+            self.room_find_wall_center(
+                self.model_slot_get_ptr(room_data),
+                self.mem.u16(room_data + 8),
+                self.mem[room_data + (24 + door as u32)] as u16,
+                SCRIPT_MATRIX,
+                SCRIPT_MATRIX + 12,
+                self.map.map_room_door_pushback,
+            );
+        }
+        self.mem.floats::<3>(SCRIPT_MATRIX).map(|place| (place * 100.0) as i32)
+    }
+
+    /// Loads a room into the roombuffer, with its walls and pillars.  Without a room of the map (-1) it's
+    /// a test room, and all of its doors spawn...
+    pub fn map_enter_room(&mut self, srf_file: Ptr, wall_file: Ptr, room: i32) {
+        if (0..self.map.num_map_room as i32).contains(&room) {
+            // Actual room...
+            let data = map_room(room as u32);
+            let seed = self.mem[data + 10] as u16;
+            self.room_uncompress(
+                srf_file,
+                self.common.roombuffer,
+                wall_file,
+                self.mem.u16(data + 8),
+                data + 24,
+                data + 32,
+                self.mem[data + 30],
+                seed,
+                seed,
+            );
+        } else {
+            // Test room...
+            let group = self.room.global_room_active_group;
+            self.room_uncompress(srf_file, self.common.roombuffer, wall_file, 0, NULL, NULL, 0, 0, group);
+        }
+        let backup_object_data = self.script.current_object_data;
+        let backup_object_item = self.script.current_object_item;
+        self.character_update_all();
+        self.script.current_object_data = backup_object_data;
+        self.script.current_object_item = backup_object_item;
+        self.room.global_room_changed = true;
+        self.common.main_timer_length = 32; // Reset the timer to do a few frames...
+    }
+
+    /// Restocks a random object for the given room...
+    pub fn map_restock_room(&mut self, room: i32) {
+        if !(0..self.map.num_map_room as i32).contains(&room) {
+            return;
+        }
+        let data = map_room(room as u32);
+        if self.mem[data + 13] & MAP_ROOM_FLAG_BOSS == 0 {
+            let srf_file = self.model_slot_get_ptr(data);
+            let seed = self.mem[data + 10] as u16;
+            self.room_restock_monsters(srf_file, data + 32, self.mem[data + 30], seed, seed);
+        }
+    }
+
+    /// Records which room objects have been poof'd
+    pub fn map_record_objects(&mut self) {
+        if self.map.map_current_room >= self.map.num_map_room {
+            return;
+        }
+        // One bit for each object.  Whoever is still here wasn't...
+        let defeated = map_room(self.map.map_current_room as u32) + 32;
+        self.mem.fill(defeated, 255, 8);
+        for i in 0..MAX_CHARACTER {
+            if self.object.main_character_on[i as usize] == 0 {
+                continue;
+            }
+            let ch = Character::nth(i as u32);
+            let object = self.mem[ch.room_object()];
+            if object >= 64 {
+                continue;
+            }
+            // The helpers of the players go with them
+            let owner = self.mem.get(ch.owner());
+            let is_helper = (0..MAX_LOCAL_PLAYER as u32).any(|i| self.mem.u16(LOCAL_PLAYER_CHARACTER + i * 2) == owner);
+            if self.mem[ch.team()] != TEAM_GOOD || !is_helper {
+                self.mem[defeated + (object >> 3) as u32] &= !(1 << (object & 7));
+                self.mem[ch.room_object()] = 255;
+            }
+        }
+    }
+
+    /// Used to make the map remember that a door is open...
+    pub fn map_open_door(&mut self, door: i32) {
+        if self.map.map_current_room >= self.map.num_map_room || !(0..5).contains(&door) {
+            return;
+        }
+        let data = map_room(self.map.map_current_room as u32);
+        self.mem[data + 29] |= 1 << door;
+        let next_room = self.mem.u16(data + 14 + door as u32 * 2);
+        if next_room < self.map.num_map_room {
+            // It's the same door on the other side...
+            let data = map_room(next_room as u32);
+            let other_side = (0..5).find(|i| self.mem.u16(data + 14 + i * 2) == self.map.map_current_room);
+            if let Some(door) = other_side {
+                self.mem[data + 29] |= 1 << door;
+            }
+        }
+    }
+
+    /// Used to find if a door is open in the current room...
+    pub fn map_door_is_open(&self, door: i32) -> bool {
+        self.map.map_current_room < self.map.num_map_room
+            && (0..5).contains(&door)
+            && self.mem[map_room(self.map.map_current_room as u32) + 29] >> door & 1 != 0
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_door_opens_on_both_sides() {
+        let mut game = Box::<Game>::default();
+        game.map.num_map_room = 2;
+        for i in 0..5 {
+            game.mem.set_u16(map_room(0) + 14 + i * 2, 65535);
+            game.mem.set_u16(map_room(1) + 14 + i * 2, 65535);
+        }
+        // The third door of the first room is the second one of the other
+        game.mem.set_u16(map_room(0) + 14 + 2 * 2, 1);
+        game.mem.set_u16(map_room(1) + 14 + 2, 0);
+        game.map_open_door(2);
+        game.map_open_door(5);
+
+        assert_eq!([0, 1, 2, 3, 4].map(|door| game.map_door_is_open(door)), [false, false, true, false, false]);
+        game.map.map_current_room = 1;
+        assert_eq!([0, 1, 2, 3, 4].map(|door| game.map_door_is_open(door)), [false, true, false, false, false]);
     }
 }

@@ -24,7 +24,6 @@ pub use crate::script::compiler::*;
 pub use crate::ui::message::*;
 pub use crate::ui::text::*;
 pub use crate::world::damage::*;
-pub use crate::world::item::*;
 pub use crate::world::map::*;
 pub use crate::world::object::*;
 pub use crate::world::records::*;

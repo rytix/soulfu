@@ -5,7 +5,7 @@
 //! What the room editor's script (`datadir/WROOMER.SRC`) asks for.
 
 use crate::prelude::*;
-use crate::script::interpreter::*;
+use crate::script::system::*;
 
 impl Game {
     /// `SystemSet()` for the room editor.  Most of them have the room's file and a new value.

@@ -5,7 +5,7 @@
 //! What the model editor's script (`datadir/WMODELER.SRC`) asks for.
 
 use crate::prelude::*;
-use crate::script::interpreter::*;
+use crate::script::system::*;
 
 impl Game {
     /// `SystemSet()` for the model editor.  Most of them have the file, the frame and a new value.

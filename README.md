@@ -56,8 +56,8 @@ cargo run --release -- --pack
 | `main.rs`, `game.rs`, `engine.rs` | starting the game, its whole state and the main loop |
 | `base/` | the game's memory, files, the log and random numbers |
 | `assets/` | `datafile.sdf`, and loading the pictures, models and sounds that are in it |
-| `script/` | the compiler and the interpreter of the scripts in `datadir` |
-| `world/` | characters, particles, items, damage, the map and its rooms. `records.rs` has the names of everything that characters, particles and windows are made of, as in `datadir/DEFINE.TXT` |
+| `script/` | the compiler and the interpreter of the scripts in `datadir`. `system.rs` has everything that they ask for with `SystemSet()` and `SystemGet()` |
+| `world/` | characters, particles, items, damage, the map and its rooms, saved games. `records.rs` has the names of everything that characters, particles and windows are made of, as in `datadir/DEFINE.TXT` |
 | `graphics/` | drawing: triangles, models, shadows, water and the sky |
 | `ui/` | text, messages and the pieces of the windows |
 | `platform/` | the window, keyboard, mouse, gamepads and sound |

@@ -3,6 +3,8 @@
 // Free software under the GNU General Public License, version 3 or later.  See main.rs.
 
 use crate::prelude::*;
+use crate::script::interpreter::MODEL_LEFT_FILE;
+use crate::script::system::*;
 
 pub const MAX_ITEM_TYPE: i32 = 256;
 
@@ -171,5 +173,109 @@ impl Game {
             }
         }
         false
+    }
+}
+
+// ---- what the scripts ask for
+
+impl Game {
+    /// Registers something about an item type.
+    pub fn item_registry_set(&mut self, kind: i32, item_type: i32, value: i32) {
+        let item_type = (item_type % MAX_ITEM_TYPE) as usize;
+        match kind {
+            // The script file (.RUN)
+            SYS_ITEMREGISTRYSCRIPT => self.item.item_type_script[item_type] = value as u32,
+            // The image files (.RGB)
+            SYS_ITEMREGISTRYICON => self.item.item_type_icon[item_type] = value as u32,
+            SYS_ITEMREGISTRYOVERLAY => self.item.item_type_overlay[item_type] = value as u32,
+            // What it costs in a shop
+            SYS_ITEMREGISTRYPRICE => self.item.item_type_price[item_type] = value as i16,
+            SYS_ITEMREGISTRYFLAGS => self.item.item_type_flags[item_type] = value as u16,
+            // What a character needs to use it
+            SYS_ITEMREGISTRYSTR => self.item.item_type_str[item_type] = value as u8,
+            SYS_ITEMREGISTRYDEX => self.item.item_type_dex[item_type] = value as u8,
+            SYS_ITEMREGISTRYINT => self.item.item_type_int[item_type] = value as u8,
+            SYS_ITEMREGISTRYMANA => self.item.item_type_mana[item_type] = value as u8,
+            // The number displayed over top the item's icon
+            SYS_ITEMREGISTRYAMMO => self.item.item_type_ammo[item_type] = value as u8,
+            _ => {}
+        }
+    }
+
+    /// Returns something about an item type.
+    pub fn item_registry_get(&self, kind: i32, item_type: i32) -> i32 {
+        let item_type = (item_type % MAX_ITEM_TYPE) as usize;
+        match kind {
+            SYS_ITEMREGISTRYSCRIPT => self.item.item_type_script[item_type] as i32,
+            SYS_ITEMREGISTRYICON => self.item.item_type_icon[item_type] as i32,
+            SYS_ITEMREGISTRYOVERLAY => self.item.item_type_overlay[item_type] as i32,
+            SYS_ITEMREGISTRYPRICE => self.item.item_type_price[item_type] as i32,
+            SYS_ITEMREGISTRYFLAGS => self.item.item_type_flags[item_type] as i32,
+            SYS_ITEMREGISTRYSTR => self.item.item_type_str[item_type] as i32,
+            SYS_ITEMREGISTRYDEX => self.item.item_type_dex[item_type] as i32,
+            SYS_ITEMREGISTRYINT => self.item.item_type_int[item_type] as i32,
+            SYS_ITEMREGISTRYMANA => self.item.item_type_mana[item_type] as i32,
+            SYS_ITEMREGISTRYAMMO => self.item.item_type_ammo[item_type] as i32,
+            _ => 1,
+        }
+    }
+
+    /// Runs a function of an item type, for whoever is running the current script.
+    pub fn item_run_function(&mut self, item_type: u16, function: u32) {
+        let script = self.item.item_type_script[(item_type & 255) as usize];
+        if script != NULL {
+            self.item.global_item_index = item_type;
+            self.run_script_function(script, function, self.script.current_object_data);
+        }
+    }
+
+    /// The item type of the weapon that the current character has in `weapon_setup_grip`.
+    pub fn weapon_in_grip(&self) -> u16 {
+        let grip = ((self.item.weapon_setup_grip as i32 - MODEL_LEFT_FILE) / 24) as u32 & 3;
+        self.mem[self.current_object().weapon(grip)] as u16
+    }
+
+    /// Calls the ModelSetup callback for the weapon in the grip...
+    pub fn weapon_model_setup(&mut self) {
+        let weapon = self.weapon_in_grip();
+        self.item.global_item_index = weapon;
+
+        // Clear out the current ModelAssign() thing...
+        self.mem.set_u32(self.script.current_object_data + self.item.weapon_setup_grip as u32, 0);
+        self.item_run_function(weapon, FAST_FUNCTION_MODELSETUP);
+    }
+
+    /// Finds a random XYZ location at which to spawn an enchantment effect particle.  Should only be
+    /// called during a weapon item's Refresh() function...
+    pub fn weapon_find_refresh_xyz(&mut self) {
+        self.item.weapon_refresh_xyz = [0.0, 0.0, -500.0];
+        if let Some(ch) = self.current_character() {
+            self.item_find_random_xyz(ch.number(), self.item.global_item_bone_name);
+        }
+    }
+
+    /// Alters the color of the current character's weapon slot, so that it goes from one color to the
+    /// other and back in some clock ticks.  With 0 ticks it's just the first color.  Should only be
+    /// called during a weapon item's Refresh() function...
+    pub fn weapon_flash(&mut self, first_color: i32, second_color: i32, ticks: i32) {
+        let bone = self.item.global_item_bone_name;
+        if bone != LEFT_BONE && bone != RIGHT_BONE {
+            return;
+        }
+        let mut color = first_color;
+        if ticks > 0 {
+            let angle = ((self.engine.main_game_frame % ticks as u32) << 12) / ticks as u32;
+            let first = (self.common.sine_table[(angle & 4095) as usize] + 1.0) * 0.5; // from 0.0 to 1.0...
+            let second = 1.0 - first;
+            color = 0;
+            for shift in [0, 8, 16] {
+                let first_part = ((first_color >> shift & 255) as f32 * first) as i32 as u8 as i32;
+                let second_part = ((second_color >> shift & 255) as f32 * second) as i32 as u8 as i32;
+                color |= (first_part + second_part) << shift;
+            }
+        }
+        // The color of the left or right model...
+        let model = self.current_object().model(10 + bone as u32).ptr();
+        self.mem.set_i32(model + 20, color);
     }
 }

@@ -4,10 +4,10 @@
 
 //! What the scripts of the editors ask for with `SystemSet()` and `SystemGet()`.
 //!
-//! The ones that the game uses too are in the interpreter, which sends here what it doesn't know.
+//! The ones that the game uses too are in `script/system.rs`, which sends here what it doesn't know.
 
 use crate::prelude::*;
-use crate::script::interpreter::*;
+use crate::script::system::*;
 
 impl Game {
     /// `SystemSet()` for what only the editors use.
