@@ -331,11 +331,11 @@ impl Game {
             SYS_MESSAGERESET => self.message_reset(),
 
             // Sound
-            SYS_SFXVOLUME => self.sound.master_sfx_volume = value as u8,
-            SYS_MUSICVOLUME => self.sound.master_music_volume = value as u8,
+            SYS_SFXVOLUME => self.sound.effect_volume = value as u8,
+            SYS_MUSICVOLUME => self.sound.music_volume = value as u8,
             SYS_FLIPPAN => {
                 // TRUE if the left & right speakers are backwards...
-                self.sound.sound_flip_pan = value as u8;
+                self.sound.flip_sides = value as u8 == 1;
             }
 
             // The screen and the camera
@@ -593,8 +593,8 @@ impl Game {
             SYS_MESSAGESIZE => self.message.line_size as i32,
 
             // Sound
-            SYS_SFXVOLUME => self.sound.master_sfx_volume as i32,
-            SYS_MUSICVOLUME => self.sound.master_music_volume as i32,
+            SYS_SFXVOLUME => self.sound.effect_volume as i32,
+            SYS_MUSICVOLUME => self.sound.music_volume as i32,
 
             // The screen and the camera
             SYS_SCREENPARAMS => match sub_number {

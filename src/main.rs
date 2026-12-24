@@ -28,6 +28,7 @@ mod platform;
 mod playtest;
 mod prelude;
 mod script;
+mod sound;
 mod ui;
 mod world;
 

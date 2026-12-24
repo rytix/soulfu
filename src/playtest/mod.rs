@@ -11,9 +11,9 @@
 
 pub mod drawing;
 
-use crate::platform::sound::Mixer;
 use crate::platform::{Event, Gamepad, MAX_GAMEPAD};
 use crate::prelude::*;
+use crate::sound::Mixer;
 use std::cell::{Cell, RefCell};
 use std::collections::VecDeque;
 use std::fs::File;

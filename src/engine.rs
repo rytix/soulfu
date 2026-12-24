@@ -368,8 +368,7 @@ impl Game {
             // Reset our input...  Do once per display
             self.input_reset_window_key_pressed();
             self.input_read();
-            self.fill_music();
-            self.fill_sound_buffer();
+            self.sound.update(&self.mem);
             // !!!BAD!!!
             // !!!BAD!!!
             // !!!BAD!!!

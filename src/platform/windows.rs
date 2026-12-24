@@ -10,8 +10,8 @@
 
 use crate::graphics::gl;
 use crate::platform::scancode;
-use crate::platform::sound::Mixer;
 use crate::playtest;
+use crate::sound::Mixer;
 use nadir_core::{GamepadAxis, GamepadButton, IRect, IVec2, MouseButton, UVec2};
 use nadir_gfx::{
     bytes_of, BlendMode, Device, GfxError, PassTarget, PipelineDesc, PipelineId, Sampler, ShaderSource, TextureDesc,
@@ -627,7 +627,7 @@ mod tests {
         std::thread::sleep(Duration::from_millis(500));
         platform.audio = None;
         // Half a second, more or less
-        let samples = mixer.lock().unwrap().played();
+        let samples = mixer.lock().unwrap().take_time();
         assert!((5000..30000).contains(&samples), "{samples} samples");
     }
 

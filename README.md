@@ -60,7 +60,8 @@ cargo run --release -- --pack
 | `world/` | characters, particles, items, damage, finding targets, the map and its rooms, saved games. `records.rs` has the names of everything that characters, particles and windows are made of, as in `datadir/DEFINE.TXT` |
 | `graphics/` | drawing: triangles, models, shadows, water and the sky |
 | `ui/` | text, messages and windows: `window.rs` and `window3d.rs` have what the scripts put in them |
-| `platform/` | the window, keyboard, mouse, gamepads and sound |
+| `sound/` | mixing the sounds and playing the music |
+| `platform/` | the window, keyboard, mouse, gamepads and the sound card |
 | `network/` | playing over the network, which was never finished |
 | `editor/` | the development tools: the model, room, text, music and kanji editors |
 | `playtest/` | lets the tests play the game |

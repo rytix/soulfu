@@ -32,7 +32,7 @@ pub struct Game {
     pub render: crate::graphics::render::RenderState,
     pub room: crate::world::room::RoomState,
     pub script: crate::script::interpreter::ScriptState,
-    pub sound: crate::platform::sound::SoundState,
+    pub sound: crate::sound::SoundState,
     pub tool: crate::editor::tool::ToolState,
     pub water: crate::graphics::water::WaterState,
     pub skybox: crate::graphics::skybox::SkyboxState,

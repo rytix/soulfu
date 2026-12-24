@@ -41,7 +41,7 @@ impl Game {
         self.display_unload_all_textures();
 
         // Stop playing any sounds
-        self.sound_reset_channels();
+        self.sound.stop_sounds();
 
         // Decompress any changed data files (ogg, jpg, pcx, etc...)  Overwrites old RAW and RGB and EKO files...
         self.sdf_decode(SDF_FLAG_WAS_UPDATED, false);

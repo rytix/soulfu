@@ -19,7 +19,6 @@ pub use crate::graphics::render::*;
 pub use crate::graphics::water::*;
 pub use crate::platform::input::*;
 pub use crate::platform::scancode::*;
-pub use crate::platform::sound::*;
 pub use crate::script::instructions::*;
 pub use crate::script::variables::*;
 pub use crate::ui::text::*;

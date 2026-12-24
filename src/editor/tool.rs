@@ -326,7 +326,7 @@ impl Game {
                         }
 
                         // Stop the music
-                        self.play_music(NULL, 0, MUSIC_STOP);
+                        self.sound.stop_music();
 
                         // Don't allow any further operations...
                         self.tool.tracker_stall = true;
@@ -395,7 +395,7 @@ impl Game {
                                                         self.sdf_insert_data(mus_data, NULL, -8);
 
                                                         // Stop the music
-                                                        self.play_music(NULL, 0, MUSIC_STOP);
+                                                        self.sound.stop_music();
 
                                                         // Don't allow any further operations...
                                                         self.tool.tracker_stall = true;

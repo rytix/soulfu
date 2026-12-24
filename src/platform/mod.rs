@@ -8,8 +8,6 @@
 pub mod input;
 /// Numbers of the keys
 pub mod scancode;
-/// Mixes the sounds and plays the music
-pub mod sound;
 mod windows;
 
 pub use windows::*;
