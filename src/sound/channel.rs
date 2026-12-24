@@ -167,18 +167,12 @@ impl Channel {
             self.sides.iter_mut().for_each(Side::follow_wanted);
         }
         if self.sides.iter().all(|side| side.volume == 0) {
-            // A sound that fades out a bit too early never ends, and nothing else can use its channel.  The original
-            // game does that too
-            return false;
+            // Fades can be over a bit early
+            return !self.endless;
         }
 
         let room = (AHEAD - self.delay) as u32 / 2;
         let mut left = room.min(self.total - self.mixed);
-        if left == 0 {
-            // The same goes for a sound without samples
-            self.delay = AHEAD;
-            return false;
-        }
         while left > 0 {
             let fades = self.mixed > self.fade_start;
             let count = if fades { left } else { left.min(BLOCK) };
@@ -307,6 +301,21 @@ mod tests {
         // Not all the way, because it started a bit late
         assert_eq!(samples[2559], 28);
         assert_eq!(samples[2560..], [0; 40]);
+    }
+
+    #[test]
+    fn every_sound_ends() {
+        // This one is silent 96 samples before its time, and it's too long to be mixed at once
+        let duration = Duration::Fading { samples: 40000, fade: 1, loop_start: 0 };
+        let mut player = Player::new(&[256; 200], Settings { duration, volume: 160, ..SETTINGS });
+        for _ in 0..40000 / 64 {
+            player.listen(64);
+        }
+        assert!(player.ended);
+
+        // Nothing to play
+        assert!(Player::new(&[], SETTINGS).ended);
+        assert!(Player::new(&[256; 200], Settings { pitch: 0, ..SETTINGS }).ended);
     }
 
     #[test]
