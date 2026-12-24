@@ -255,10 +255,6 @@ impl Game {
         let mut int_stack = Stack::<i32>::new();
         let mut float_stack = Stack::<f32>::new();
 
-        // The last number that a command used...  StringGetNumber() gives it back when there's no number in the
-        // text, like the original, so the commands that WTRACKER.SRC has before it still set this.
-        let mut i: i32 = 0;
-
         // Keep going until we hit a return...
         loop {
             // Read the opcode
@@ -268,28 +264,28 @@ impl Game {
             match opcode {
                 OPCODE_EQUALS => {
                     // Put top value from int stack into the given variable (1 byte extension)
-                    i = int_stack.peek();
+                    let i = int_stack.peek();
                     let place = self.next_place(&mut address, &variables);
                     self.set_place(place, Number::Int(i), &mut variables);
                 }
                 OPCODE_ADD => {
                     // Add the top value on the stack to the next to top value
-                    i = int_stack.pop();
+                    let i = int_stack.pop();
                     int_stack.apply(|v| v + i);
                 }
                 OPCODE_SUBTRACT => {
                     // Subtract the top value on the stack from the next to top value
-                    i = int_stack.pop();
+                    let i = int_stack.pop();
                     int_stack.apply(|v| v - i);
                 }
                 OPCODE_MULTIPLY => {
                     // Multiply the top value on the stack with the next to top value
-                    i = int_stack.pop();
+                    let i = int_stack.pop();
                     int_stack.apply(|v| v * i);
                 }
                 OPCODE_DIVIDE => {
                     // Divide the next to top value on the stack by the top value
-                    i = int_stack.pop();
+                    let i = int_stack.pop();
                     if i != 0 {
                         int_stack.apply(|v| v / i);
                     }
@@ -297,53 +293,53 @@ impl Game {
                 OPCODE_INCREMENT => {
                     // Increment a variable...  1 byte extension follows...
                     let place = self.next_place(&mut address, &variables);
-                    i = self.step_place(place, 1, "increment", &mut variables).int();
+                    let i = self.step_place(place, 1, "increment", &mut variables).int();
                     int_stack.push(i);
                 }
                 OPCODE_DECREMENT => {
                     // Decrement a variable...  1 byte extension follows...
                     let place = self.next_place(&mut address, &variables);
-                    i = self.step_place(place, -1, "decrement", &mut variables).int();
+                    let i = self.step_place(place, -1, "decrement", &mut variables).int();
                     int_stack.push(i);
                 }
                 OPCODE_ISEQUAL => {
                     // Leave a one on the stack if the top two values are equal
-                    i = int_stack.pop();
+                    let i = int_stack.pop();
                     int_stack.apply(|v| (v == i) as u8 as i32);
                 }
                 OPCODE_ISNOTEQUAL => {
                     // Leave a one on the stack if the top two values are not equal
-                    i = int_stack.pop();
+                    let i = int_stack.pop();
                     int_stack.apply(|v| (v != i) as u8 as i32);
                 }
                 OPCODE_ISGREATEREQUAL => {
                     // Leave a one on the stack if the next to top >= top value on the stack
-                    i = int_stack.pop();
+                    let i = int_stack.pop();
                     int_stack.apply(|v| (v >= i) as u8 as i32);
                 }
                 OPCODE_ISLESSEREQUAL => {
                     // Leave a one on the stack if the next to top <= top value on the stack
-                    i = int_stack.pop();
+                    let i = int_stack.pop();
                     int_stack.apply(|v| (v <= i) as u8 as i32);
                 }
                 OPCODE_ISGREATER => {
                     // Leave a one on the stack if the next to top > top value on the stack
-                    i = int_stack.pop();
+                    let i = int_stack.pop();
                     int_stack.apply(|v| (v > i) as u8 as i32);
                 }
                 OPCODE_ISLESSER => {
                     // Leave a one on the stack if the next to top < top value on the stack
-                    i = int_stack.pop();
+                    let i = int_stack.pop();
                     int_stack.apply(|v| (v < i) as u8 as i32);
                 }
                 OPCODE_LOGICALAND => {
                     // Leave a one on the stack if both of the values are positive
-                    i = int_stack.pop();
+                    let i = int_stack.pop();
                     int_stack.apply(|v| (v != 0 && i != 0) as u8 as i32);
                 }
                 OPCODE_LOGICALOR => {
                     // Leave a one on the stack if either of the values are positive
-                    i = int_stack.pop();
+                    let i = int_stack.pop();
                     int_stack.apply(|v| (v != 0 || i != 0) as u8 as i32);
                 }
                 OPCODE_LOGICALNOT => {
@@ -356,27 +352,27 @@ impl Game {
                 }
                 OPCODE_BITWISEAND => {
                     // AND the top value on the stack with the next to top value
-                    i = int_stack.pop();
+                    let i = int_stack.pop();
                     int_stack.apply(|v| v & i);
                 }
                 OPCODE_BITWISEOR => {
                     // OR the top value on the stack with the next to top value
-                    i = int_stack.pop();
+                    let i = int_stack.pop();
                     int_stack.apply(|v| v | i);
                 }
                 OPCODE_BITWISELEFT => {
                     // Shift left the next to top value on the stack by so many places
-                    i = int_stack.pop();
+                    let i = int_stack.pop();
                     int_stack.apply(|v| v << i);
                 }
                 OPCODE_BITWISERIGHT => {
                     // Shift left the next to top value on the stack by so many places
-                    i = int_stack.pop();
+                    let i = int_stack.pop();
                     int_stack.apply(|v| v >> i);
                 }
                 OPCODE_MODULUS => {
                     // Divide the next to top value on the stack by the top value, Keep the remainder
-                    i = int_stack.pop();
+                    let i = int_stack.pop();
                     if i != 0 {
                         int_stack.apply(|v| v % i);
                     }
@@ -400,13 +396,12 @@ impl Game {
                 OPCODE_SYSTEMSET => {
                     // Write data to special system values
                     let [kind, number, sub_number, value] = int_stack.take();
-                    i = kind;
                     int_stack.push(self.system_set(kind, number, sub_number, value) as i32);
                 }
                 OPCODE_SYSTEMGET => {
                     // Returns a requested value
                     let [kind, number, sub_number] = int_stack.take();
-                    i = self.system_get(kind, number, sub_number);
+                    let i = self.system_get(kind, number, sub_number);
                     int_stack.push(i);
                 }
                 OPCODE_DEBUGMESSAGE => {
@@ -422,7 +417,7 @@ impl Game {
                 }
                 OPCODE_TOINT => {
                     // Transfer a value from the float stack to the int stack
-                    i = float_stack.pop() as i32;
+                    let i = float_stack.pop() as i32;
                     int_stack.push(i);
                 }
                 OPCODE_F_EQUALS => {
@@ -525,12 +520,9 @@ impl Game {
                     int_stack.push(run_string(number as u32) as i32);
                 }
                 OPCODE_STRINGGETNUMBER => {
-                    // Returns the first decimal value found in a string...
+                    // Returns the first decimal value found in a string...  0 if it doesn't start with one
                     let text = int_stack.pop() as u32;
-                    if let Some(number) = self.mem.scan_int(text) {
-                        i = number;
-                    }
-                    int_stack.push(i);
+                    int_stack.push(self.mem.scan_int(text).unwrap_or(0));
                 }
                 OPCODE_STRINGCLEAR => {
                     // Clears a given string...  Should not be used with token strings...
@@ -623,7 +615,7 @@ impl Game {
                 }
                 OPCODE_IFFALSEJUMP => {
                     // Go to a new read address if the top integer isn't TRUE...
-                    i = int_stack.pop();
+                    let i = int_stack.pop();
                     if i != 0 {
                         // Stay where we are...
                         address += 2;
@@ -652,7 +644,6 @@ impl Game {
                 OPCODE_FILEWRITEBYTE => {
                     // Writes a value to a file...  File must exist and be big enough...
                     let [file, offset, value] = int_stack.take();
-                    i = offset;
                     self.mem[file as u32 + offset as u32] = value as u8;
                     int_stack.push(1);
                 }
@@ -706,7 +697,6 @@ impl Game {
                 OPCODE_PLAYMUSIC => {
                     // Plays a music file
                     let [file, start_time, mode] = int_stack.take();
-                    i = start_time;
                     self.play_music(file as u32, start_time as u16, mode as u8);
                     int_stack.push(1);
                 }
@@ -1117,6 +1107,22 @@ mod tests {
         assert_eq!(game.script.return_int, 0, "the function has to run");
         assert_eq!(game.script.current_object_data, window);
         assert_eq!(game.script.current_object_item, 101);
+    }
+
+    #[test]
+    fn a_text_without_a_number_is_0() {
+        let mut game = Box::<Game>::default();
+        let script = game.mem.malloc(64);
+        let code = [227, 42, OPCODE_EQUALS, 129, 128, OPCODE_STRINGGETNUMBER, OPCODE_RETURNINT];
+        game.mem.slice_mut(script, code.len() as u32).copy_from_slice(&code);
+        let text = game.mem.malloc(16);
+        let argument = game.mem.malloc(4);
+        game.mem.set_i32(argument, text as i32);
+        for (value, number) in [("", 0), ("abc", 0), ("7", 7), ("-12 a", -12)] {
+            game.mem.set_str(text, value);
+            assert!(game.run_script(script, script, 1, argument, 0, NULL));
+            assert_eq!(game.script.return_int, number, "from {value:?}");
+        }
     }
 
     #[test]

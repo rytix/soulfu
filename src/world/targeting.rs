@@ -21,7 +21,6 @@ impl Game {
 
         let mut best = MAX_CHARACTER;
         let mut best_distance = radius * radius; // Square'd actually...
-        let mut farthest = best_distance;
         for i in 0..MAX_CHARACTER {
             // Is this character on, and is it the right kind?
             if self.object.main_character_on[i as usize] == 0
@@ -74,10 +73,10 @@ impl Game {
             if !is_seen {
                 continue;
             }
+            let mut farthest = radius * radius;
             if self.mem[target.alpha()] <= 100 && !wants(ACQUIRE_SEE_INVISIBLE) {
                 // Our target is invisible, and we can't see 'em...  But we can still smell 'em at close range...
-                // 15 foot radius...  The original also used it for everybody after this one.
-                farthest = 225.0;
+                farthest = farthest.min(15.0 * 15.0);
             }
             let mut distance = x * x + y * y;
             if distance < farthest {
@@ -372,5 +371,43 @@ impl Game {
         } else {
             DIRECTION_RIGHT
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Who finds a target up to `radius` feet away, when these are the distance and the alpha of its enemies.
+    fn target_of(radius: f32, enemies: &[(f32, u8)]) -> u16 {
+        let mut game = Box::<Game>::default();
+        for (i, (x, alpha)) in [(0.0, 255)].iter().chain(enemies).enumerate() {
+            let ch = Character::nth(i as u32);
+            game.object.main_character_on[i] = 1;
+            game.mem.set(ch.x(), *x);
+            game.mem.set(ch.rider(), 65535);
+            game.mem.set(ch.mount(), 65535);
+            game.mem[ch.alpha()] = *alpha;
+            game.mem[ch.hits_max()] = 20;
+            game.mem[ch.team()] = if i == 0 { TEAM_GOOD } else { TEAM_MONSTER };
+        }
+        let me = Character::nth(0);
+        game.mem.set(me.front_x(), 1.0);
+        game.script.current_object_data = me.ptr();
+        game.acquire_target(ACQUIRE_SEE_ENEMY, NULL, radius)
+    }
+
+    #[test]
+    fn somebody_invisible_doesnt_hide_the_others() {
+        assert_eq!(target_of(75.0, &[(40.0, 0), (50.0, 255)]), 2);
+        assert_eq!(target_of(75.0, &[(50.0, 255), (40.0, 0)]), 1);
+        assert_eq!(target_of(75.0, &[(40.0, 0), (80.0, 255)]), MAX_CHARACTER, "that's too far away");
+    }
+
+    #[test]
+    fn somebody_invisible_is_only_found_from_close() {
+        assert_eq!(target_of(75.0, &[(14.0, 0)]), 1);
+        assert_eq!(target_of(75.0, &[(16.0, 0)]), MAX_CHARACTER);
+        assert_eq!(target_of(5.0, &[(14.0, 0)]), MAX_CHARACTER, "not farther than what it asked for");
     }
 }

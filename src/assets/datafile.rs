@@ -823,55 +823,30 @@ impl Game {
         false
     }
 
-    /// This function gets rid of all the deleted file entries in the index.  Simple cleanup
-    /// routine...
-    /// <BB> Modified to use a lot less copying
-    pub fn sdf_reorganize_index(&mut self) {
-        let stack = self.mem.enter();
-        let filename = self.mem.alloca(9); // [u8; 9]
-
-        // Go through each file in the index
+    /// This function gets rid of all the deleted file entries in the index, by putting the last files in
+    /// their places.  Returns the old and the new number of each file that was moved.
+    pub fn sdf_reorganize_index(&mut self) -> Vec<(u32, u32)> {
         log!("INFO:   Reorganizing index...");
-
-        let mut i: i32 = 0;
-        let mut j = self.datafile.sdf_num_files - 1;
-        let mut filetype: u8;
-        while i < j {
-            // find first non-empty value, starting at the top of the stack
-            while j >= i {
-                filetype = self.sdf_get_filename(j, filename);
-                if SDF_FILE_IS_UNUSED != filetype & 15 {
-                    break;
-                }
-
-                // a file at the top of the stack is "free", so adjust the stack counters
-                self.datafile.sdf_num_files -= 1;
-                self.datafile.sdf_extra_files += 1;
-                j -= 1;
+        let mut moved = vec![];
+        let mut i = 0;
+        while i < self.datafile.sdf_num_files {
+            let [here, last] = [i, self.datafile.sdf_num_files - 1].map(|n| self.datafile.sdf_index + n as u32 * 16);
+            if self.mem[here + 4] & 15 != SDF_FILE_IS_UNUSED {
+                i += 1;
+                continue;
             }
 
-            // if the index stack is now packed, we are done
-            if j == i {
-                self.mem.leave(stack);
-                return;
+            // There's one entry less.  If the last one is also free, this place is still looking for a file...
+            self.datafile.sdf_num_files -= 1;
+            self.datafile.sdf_extra_files += 1;
+            if self.mem[last + 4] & 15 != SDF_FILE_IS_UNUSED {
+                self.mem.copy(here, last, 16);
+                self.sdf_set_file_data(i, self.sdf_get_file_data(self.datafile.sdf_num_files));
+                moved.push((self.datafile.sdf_num_files as u32, i as u32));
             }
-
-            let index_bot = self.datafile.sdf_index + ((i as u32) << 4);
-            let index_top = self.datafile.sdf_index + ((j as u32) << 4);
-
-            filetype = self.sdf_get_filename(i, filename);
-            if filetype & 15 == SDF_FILE_IS_UNUSED {
-                // copy the non-trivial
-                self.mem.copy(index_bot, index_top, 16);
-                self.mem.set_u32(SDF_FILE_DATA_PTRS + i as u32 * 4, self.mem.u32(SDF_FILE_DATA_PTRS + j as u32 * 4));
-                self.mem.set_u32(SDF_FILE_DATA_PTRS + j as u32 * 4, NULL);
-
-                self.datafile.sdf_num_files -= 1;
-                self.datafile.sdf_extra_files += 1;
-            }
-            i += 1;
+            self.sdf_set_file_data(self.datafile.sdf_num_files, NULL);
         }
-        self.mem.leave(stack);
+        moved
     }
 
     /// This function returns the index number of a file, given a pointer to the file's starting
