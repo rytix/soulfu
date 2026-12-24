@@ -134,12 +134,14 @@ impl Game {
     pub fn select_swap(&mut self, first: usize, second: usize) {
         let (first_xyz, second_xyz) = (SELECT_XYZ + first as u32 * 12, SELECT_XYZ + second as u32 * 12);
         let (first_data, second_data) = (SELECT_DATA + first as u32 * 4, SELECT_DATA + second as u32 * 4);
-        let (z, data) = (self.mem.f32(first_xyz + 8), self.mem.u32(first_data));
+        let [x, y, z] = [0, 4, 8].map(|i| self.mem.f32(first_xyz + i));
+        let data = self.mem.u32(first_data);
         self.render.select_list.swap(first, second);
         self.mem.copy(first_xyz, second_xyz, 12);
         self.mem.set_u32(first_data, self.mem.u32(second_data));
-        // The original writes x, y and z in the same place, so only the last one stays
-        self.mem.set_f32(second_xyz, z);
+        self.mem.set_f32(second_xyz, x);
+        self.mem.set_f32(second_xyz + 4, y);
+        self.mem.set_f32(second_xyz + 8, z);
         self.mem.set_u32(second_data, data);
     }
 
@@ -471,5 +473,27 @@ impl Game {
             self.mem.f32(WINDOW3D_CAMERA_XYZ + 8) + (self.mem.f32(ROTATE_CAMERA_MATRIX + 36) * SCREEN_FORE_SCALE),
         );
         self.mem.leave(stack);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn swapping_keeps_the_whole_position() {
+        let mut game = Box::<Game>::default();
+        let points = game.mem.malloc(24);
+        for (i, value) in [1.0, 2.0, 3.0, 4.0, 5.0, 6.0].into_iter().enumerate() {
+            game.mem.set_f32(points + i as u32 * 4, value);
+        }
+        game.select_add(10, points);
+        game.select_add(20, points + 12);
+        game.select_swap(0, 1);
+
+        assert_eq!(game.render.select_list[..2], [20, 10]);
+        let positions = [0, 1, 2, 3, 4, 5].map(|i| game.mem.f32(SELECT_XYZ + i * 4));
+        assert_eq!(positions, [4.0, 5.0, 6.0, 1.0, 2.0, 3.0]);
+        assert_eq!([0, 4].map(|i| game.mem.u32(SELECT_DATA + i)), [points + 12, points]);
     }
 }
