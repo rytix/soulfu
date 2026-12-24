@@ -127,15 +127,12 @@ impl Default for ScriptState {
 
 impl Game {
     /// Runs a function of another script, in the middle of the current one.
-    ///
-    /// The other script may change `script_temp_i` too, and then the current script gets back a wrong
-    /// item number.  The original did the same.
     pub fn run_script_function(&mut self, script: Ptr, function: u32, object: Ptr) {
         let current_object = self.script.current_object_data;
-        self.script.script_temp_i = self.script.current_object_item as i32;
+        let current_item = self.script.current_object_item;
         self.fast_run_script(script, function, object);
         self.script.current_object_data = current_object;
-        self.script.current_object_item = self.script.script_temp_i as u16;
+        self.script.current_object_item = current_item;
     }
 
     /// What the current script is for.
@@ -1666,15 +1663,11 @@ impl Game {
                             while i < self.object.main_used_window_count as i32 {
                                 let j = self.object.main_window_order[i as usize] as i32;
                                 if Window::nth(j as u32).ptr() != self.script.current_object_data {
-                                    call_address = self.script.current_object_data;
-                                    self.script.script_temp_i = self.script.current_object_item as i32;
-                                    self.fast_run_script(
+                                    self.run_script_function(
                                         self.object.main_window_script_start[j as usize],
                                         FAST_FUNCTION_EVENT,
                                         Window::nth(j as u32).ptr(),
                                     );
-                                    self.script.current_object_data = call_address;
-                                    self.script.current_object_item = self.script.script_temp_i as u16;
                                 }
                                 i += 1;
                             }
@@ -1732,22 +1725,18 @@ impl Game {
                             {
                                 let rider = Character::nth(i as u32);
                                 let mount = Character::nth(j as u32);
-                                call_address = self.script.current_object_data;
-                                self.script.script_temp_i = self.script.current_object_item as i32;
                                 self.mem[rider.event()] = EVENT_DISMOUNTED;
-                                self.fast_run_script(
+                                self.run_script_function(
                                     self.object.main_character_script_start[i as usize],
                                     FAST_FUNCTION_EVENT,
                                     rider.ptr(),
                                 );
                                 self.mem[mount.event()] = EVENT_DISMOUNTED;
-                                self.fast_run_script(
+                                self.run_script_function(
                                     self.object.main_character_script_start[j as usize],
                                     FAST_FUNCTION_EVENT,
                                     mount.ptr(),
                                 );
-                                self.script.current_object_data = call_address;
-                                self.script.current_object_item = self.script.script_temp_i as u16;
                                 self.mem.set(rider.rider(), 65535);
                                 self.mem.set(rider.mount(), 65535);
                                 self.mem.set(mount.rider(), 65535);
@@ -1901,20 +1890,12 @@ impl Game {
                                 arg_address = self.sdf_find_filetype("LANGUAGE", SDF_FILE_IS_RUN);
                                 if arg_address != NULL {
                                     arg_address = self.sdf_index_get_data(arg_address);
-                                    call_address = self.script.current_object_data;
-                                    self.script.script_temp_i = self.script.current_object_item as i32;
-                                    self.fast_run_script(arg_address, FAST_FUNCTION_SETUP, self.common.mainbuffer);
-                                    self.script.current_object_data = call_address;
-                                    self.script.current_object_item = self.script.script_temp_i as u16;
+                                    self.run_script_function(arg_address, FAST_FUNCTION_SETUP, self.common.mainbuffer);
                                 }
                                 arg_address = self.sdf_find_filetype("ITEMREG", SDF_FILE_IS_RUN);
                                 if arg_address != NULL {
                                     arg_address = self.sdf_index_get_data(arg_address);
-                                    call_address = self.script.current_object_data;
-                                    self.script.script_temp_i = self.script.current_object_item as i32;
-                                    self.fast_run_script(arg_address, FAST_FUNCTION_SETUP, self.common.mainbuffer);
-                                    self.script.current_object_data = call_address;
-                                    self.script.current_object_item = self.script.script_temp_i as u16;
+                                    self.run_script_function(arg_address, FAST_FUNCTION_SETUP, self.common.mainbuffer);
                                 }
 
                                 // Reload the new textures
@@ -1943,20 +1924,12 @@ impl Game {
                             arg_address = self.sdf_find_filetype("LANGUAGE", SDF_FILE_IS_RUN);
                             if arg_address != NULL {
                                 arg_address = self.sdf_index_get_data(arg_address);
-                                call_address = self.script.current_object_data;
-                                self.script.script_temp_i = self.script.current_object_item as i32;
-                                self.fast_run_script(arg_address, FAST_FUNCTION_SETUP, self.common.mainbuffer);
-                                self.script.current_object_data = call_address;
-                                self.script.current_object_item = self.script.script_temp_i as u16;
+                                self.run_script_function(arg_address, FAST_FUNCTION_SETUP, self.common.mainbuffer);
                             }
                             arg_address = self.sdf_find_filetype("ITEMREG", SDF_FILE_IS_RUN);
                             if arg_address != NULL {
                                 arg_address = self.sdf_index_get_data(arg_address);
-                                call_address = self.script.current_object_data;
-                                self.script.script_temp_i = self.script.current_object_item as i32;
-                                self.fast_run_script(arg_address, FAST_FUNCTION_SETUP, self.common.mainbuffer);
-                                self.script.current_object_data = call_address;
-                                self.script.current_object_item = self.script.script_temp_i as u16;
+                                self.run_script_function(arg_address, FAST_FUNCTION_SETUP, self.common.mainbuffer);
                             }
                         } else if opcode == UPDATE_SDFSAVE {
                             // Save the datafile
@@ -3806,5 +3779,30 @@ impl<T: Copy + Default + std::fmt::Display> Stack<T> {
     /// A value that's past the top.
     fn above(&self, offset: u8) -> T {
         self.values[(self.head + offset) as usize]
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_function_of_another_script_keeps_the_item_number() {
+        // A script whose Event() looks for a window
+        let mut game = Box::<Game>::default();
+        let script = game.mem.malloc(128);
+        game.mem[script + FAST_FUNCTION_EVENT + 1] = 64;
+        let code = [128, 128, OPCODE_FINDWINDOW, OPCODE_RETURNINT];
+        game.mem.slice_mut(script + 64, 4).copy_from_slice(&code);
+
+        let window = Window::nth(2).ptr();
+        game.script.current_object_data = window;
+        game.script.current_object_item = 101;
+        game.script.return_int = -1;
+        game.run_script_function(script, FAST_FUNCTION_EVENT, Window::nth(5).ptr());
+
+        assert_eq!(game.script.return_int, 0, "the function has to run");
+        assert_eq!(game.script.current_object_data, window);
+        assert_eq!(game.script.current_object_item, 101);
     }
 }

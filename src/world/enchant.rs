@@ -66,15 +66,15 @@ impl Game {
         } else if let Some(ch) = Character::from_ptr(caster) {
             // The given pointer is a reference to a non-player-character's data...
             // Use the AI's self.target as the target and use right away...
-            self.script.script_temp_i = self.script.enchant_cursor_character as i32;
-            self.script.script_temp_j = self.script.enchant_cursor_itemindex as i32;
+            let cursor_character = self.script.enchant_cursor_character;
+            let cursor_itemindex = self.script.enchant_cursor_itemindex;
             self.script.enchant_cursor_character = ch.number();
             self.script.enchant_cursor_itemindex = self.item.global_item_index;
             self.script.enchant_cursor_target = self.mem.get(ch.target());
             self.script.enchant_cursor_target_item = 0;
             self.call_enchantment_function();
-            self.script.enchant_cursor_itemindex = self.script.script_temp_j as u16;
-            self.script.enchant_cursor_character = self.script.script_temp_i as u16;
+            self.script.enchant_cursor_itemindex = cursor_itemindex;
+            self.script.enchant_cursor_character = cursor_character;
         }
     }
 
