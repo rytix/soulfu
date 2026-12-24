@@ -16,7 +16,7 @@ int GetName()
   int self
   self = FindSelf()
   StringClear(NAME_STRING)
-  StringAppend(NAME_STRING, StringLanguage(401), 256)
+  StringAppend(NAME_STRING, StringLanguage(TEXT_NAMES_MUSHI), 256)
   STANDARD.NameAppendHits()
 
 //-----------------------------------------------------------------------

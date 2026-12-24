@@ -12,6 +12,7 @@ pub mod defs;
 pub mod field;
 /// Reading and writing loose files
 pub mod files;
+pub mod json;
 /// Where the global arrays live in the game's memory
 pub mod layout;
 /// The log file, and `log!`

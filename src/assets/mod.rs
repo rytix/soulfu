@@ -13,6 +13,7 @@ pub mod datafile;
 pub mod ddd;
 /// JPEG pictures and Ogg Vorbis sounds
 pub mod decode;
+pub mod language;
 /// PCX pictures
 pub mod pcx;
 /// Uses the files that were changed while the game runs

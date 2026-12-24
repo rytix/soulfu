@@ -33,7 +33,7 @@ int GetName()
 
 
   StringClear(NAME_STRING)
-  StringAppend(NAME_STRING, StringLanguage(424 + subtype), 256)
+  StringAppend(NAME_STRING, StringLanguage(TEXT_NAMES_SLIMES + subtype), 256)
   STANDARD.NameAppendHits()
 
 

@@ -296,7 +296,7 @@ int GetName()
   subtype = self.eqcol01>>6
   StringClear(NAME_STRING)
   if(self.action != ACTION_SPECIAL_0)
-    StringAppend(NAME_STRING, StringLanguage(471 + subtype), 256)
+    StringAppend(NAME_STRING, StringLanguage(TEXT_NAMES_ZOMBIES + subtype), 256)
     STANDARD.NameAppendHits()
 
 //-----------------------------------------------------------------------

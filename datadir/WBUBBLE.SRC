@@ -171,7 +171,7 @@ Refresh()
 
   // Figure out how big to make the bubble...
   StringClear(String(10))
-  StringAppend(String(10), StringLanguage(259 + message), 256)
+  StringAppend(String(10), StringLanguage(TEXT_QUOTES + message - 1), 256)
 
   size_y = CutDown(String(10))
   size_x = 1

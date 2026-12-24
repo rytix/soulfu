@@ -81,11 +81,23 @@ This checks the parts of the engine, and then plays whole games by itself, witho
 They don't test real gamepads, how it sounds, or somebody playing in the real window.
 
 
+### Translations
+The texts are in `language`, with one JSON file for each language, saved as UTF-8. Every text has a name, in a section for the place where it is shown:
+```
+"settings": {
+  "sound": "Sound  :",
+```
++ Scripts use the name: `StringLanguage(TEXT_SETTINGS_SOUND)`. There are no numbers to keep in order.
++ Lists in `[ ]` are for texts that scripts choose with a number, like `StringLanguage(TEXT_CHARACTERS_CLASSES + class)`. They need to have the same length in every language.
++ To add a text, put it in `ENGLISH.json`. The languages that don't have it show the one in English, and `LOGFILE.TXT` says which ones are missing after `--pack`.
++ Names that start with `_` are notes, and don't go in the game. `_unused` has old texts that no script shows.
++ The letters are pictures in `datadir/=ASCII.PCX`, and `src/assets/language.rs` says where each one is. `--pack` stops at a letter that isn't there.
+
 ## What has been done till now?
 + Tools for handling **datafile.sdf** (the archive where all game data is stored) have been implemented. Maybe they are not of the highest quality, but they get work done. To be precise:
   + data packer/unpacker,
   + 3D model converter,
-  + language file converter,
+  + language file converter *[note: it is now part of `--pack`, and reads JSON]*,
   + music converter,
   + bytecode analyser,
   + script compiler.

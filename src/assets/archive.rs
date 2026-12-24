@@ -4,10 +4,11 @@
 
 //! Builds datafile.sdf from the loose files in the datadir and language folders.
 
+use super::language::Language;
 use crate::prelude::*;
 use std::path::{Path, PathBuf};
 
-/// Kinds of files that go in the archive.  Compiled scripts and languages are made from others...
+/// Every kind of file in the archive.  Compiled scripts and languages are made from others...
 const FILE_TYPES: [(&str, u8); 11] = [
     ("TXT", SDF_FILE_IS_TXT),
     ("JPG", SDF_FILE_IS_JPG),
@@ -39,19 +40,6 @@ fn convert_text(text: &[u8]) -> Vec<u8> {
     converted
 }
 
-/// Languages have a table of where each line starts, after the number of lines.  Like the text
-/// after the last line break, the last line is usually empty...
-fn convert_language(text: &[u8]) -> Vec<u8> {
-    let text = convert_text(text);
-    let starts: Vec<usize> =
-        std::iter::once(0).chain((0..text.len()).filter(|i| text[*i] == 0).map(|i| i + 1)).collect();
-    let header = (starts.len() + 1) * 4;
-    let mut converted = (starts.len() as u32).to_be_bytes().to_vec();
-    converted.extend(starts.iter().flat_map(|start| ((header + start) as u32).to_be_bytes()));
-    converted.extend(text);
-    converted
-}
-
 fn list_folder(folder: &Path) -> Result<Vec<PathBuf>, String> {
     let error = |e| format!("{}: {e}", folder.display());
     let entries = std::fs::read_dir(folder).map_err(error)?;
@@ -60,45 +48,42 @@ fn list_folder(folder: &Path) -> Result<Vec<PathBuf>, String> {
     Ok(files)
 }
 
+fn read_file(path: &Path) -> Result<Vec<u8>, String> {
+    std::fs::read(path).map_err(|e| format!("{}: {e}", path.display()))
+}
+
+/// The name or the extension of a file, in capital letters.
+fn capitals(part: Option<&std::ffi::OsStr>) -> String {
+    part.unwrap_or_default().to_string_lossy().to_ascii_uppercase()
+}
+
 impl Game {
     /// Compiles the scripts and writes everything to a new archive...
     pub fn build_archive(&mut self, data: &Path, languages: &Path, archive: &str) -> Result<(), String> {
-        let files = list_folder(data)?.into_iter().map(|path| (path, false));
-        let languages = list_folder(languages)?.into_iter().map(|path| (path, true));
-        let files: Vec<_> = files.chain(languages).collect();
+        let files = list_folder(data)?;
+        let mut languages = list_folder(languages)?;
+        languages.retain(|path| capitals(path.extension()) == "JSON");
 
-        // Leave room for the compiled scripts
+        // Leave room for the compiled scripts, and for the numbers of the texts
         self.sdf_create(0);
-        self.datafile.sdf_extra_files = files.len() as i32 * 2;
+        self.datafile.sdf_extra_files = (files.len() * 2 + languages.len() + 1) as i32;
         if !self.sdf_allocate() {
             return Err("sdf_allocate() failed".into());
         }
-        for (path, is_language) in files {
-            let part = |part: Option<&std::ffi::OsStr>| part.unwrap_or_default().to_string_lossy().to_ascii_uppercase();
-            let extension = part(path.extension());
+        for path in files {
+            let extension = capitals(path.extension());
             let filetype = match FILE_TYPES.iter().find(|(name, _)| *name == extension) {
-                Some(_) if is_language => SDF_FILE_IS_LAN,
                 Some((_, filetype)) if ![{ SDF_FILE_IS_LAN }, { SDF_FILE_IS_RUN }].contains(filetype) => *filetype,
                 // Leftovers of the old build tools
                 _ => continue,
             };
-            let mut contents = std::fs::read(&path).map_err(|e| format!("{}: {e}", path.display()))?;
-            if is_language {
-                contents = convert_language(&contents);
-            } else if ["TXT", "SRC"].contains(&extension.as_str()) {
+            let mut contents = read_file(&path)?;
+            if ["TXT", "SRC"].contains(&extension.as_str()) {
                 contents = convert_text(&contents);
             }
-            let mut name = part(path.file_stem());
-            name.truncate(8);
-            let stack = self.mem.enter();
-            let name_ptr = self.mem.alloca(16);
-            self.mem.set_str(name_ptr, &name);
-            let added = self.sdf_add_decoded(name_ptr, filetype, &contents);
-            self.mem.leave(stack);
-            if !added {
-                return Err(format!("{}: no room", path.display()));
-            }
+            self.add_file(&capitals(path.file_stem()), filetype, &contents)?;
         }
+        self.add_languages(&languages)?;
         self.datafile.sdf_is_loaded = 1;
         self.datafile.sdf_can_save = 1;
 
@@ -117,6 +102,40 @@ impl Game {
         self.mem.leave(stack);
         if !saved {
             return Err(format!("{archive} couldn't be written"));
+        }
+        Ok(())
+    }
+
+    fn add_file(&mut self, name: &str, filetype: u8, contents: &[u8]) -> Result<(), String> {
+        let stack = self.mem.enter();
+        let name_ptr = self.mem.alloca(16);
+        self.mem.set_str(name_ptr, &name.chars().take(8).collect::<String>());
+        let added = self.sdf_add_decoded(name_ptr, filetype, contents);
+        self.mem.leave(stack);
+        if added {
+            Ok(())
+        } else {
+            Err(format!("{name}: no room"))
+        }
+    }
+
+    /// Adds the texts in each language, and their numbers for the scripts...
+    fn add_languages(&mut self, paths: &[PathBuf]) -> Result<(), String> {
+        let read = |path: &PathBuf| {
+            let language = Language::read(&read_file(path)?).map_err(|e| format!("{}: {e}", path.display()))?;
+            Ok((capitals(path.file_stem()), language))
+        };
+        let languages = paths.iter().map(read).collect::<Result<Vec<_>, String>>()?;
+        let Some((_, english)) = languages.iter().find(|(name, _)| name == "ENGLISH") else {
+            return Err("ENGLISH.json couldn't be found".into());
+        };
+        self.add_file("TEXTS", SDF_FILE_IS_TXT, &convert_text(english.definitions().as_bytes()))?;
+        for (name, language) in &languages {
+            let (contents, missing) = language.convert(english).map_err(|e| format!("{name}.json: {e}"))?;
+            if !missing.is_empty() {
+                log!("INFO:   {name}.json doesn't have everything, so this is in English: {}", missing.join(", "));
+            }
+            self.add_file(name, SDF_FILE_IS_LAN, &contents)?;
         }
         Ok(())
     }
@@ -151,11 +170,5 @@ mod tests {
     fn text_lines_end_with_zero() {
         assert_eq!(convert_text(b"a\tb\r\nc"), b"a b\0c\0");
         assert_eq!(convert_text(b"a\n"), b"a\0");
-    }
-
-    #[test]
-    fn languages_have_a_line_table() {
-        let expected = [0, 0, 0, 3, 0, 0, 0, 16, 0, 0, 0, 18, 0, 0, 0, 20, b'A', 0, b'B', 0];
-        assert_eq!(convert_language(b"A\r\nB\r\n"), expected);
     }
 }

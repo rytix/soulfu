@@ -119,7 +119,7 @@ int GetName()
   self = FindSelf()
   subtype = (self.eqcol01>>6)
   StringClear(NAME_STRING)
-  StringAppend(NAME_STRING, StringLanguage(451 + subtype), 256)
+  StringAppend(NAME_STRING, StringLanguage(TEXT_NAMES_WARLOCKS + subtype), 256)
   STANDARD.NameAppendHits()
 
 //-----------------------------------------------------------------------

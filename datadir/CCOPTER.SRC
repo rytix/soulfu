@@ -208,7 +208,7 @@ int ModelSetup()
 //-----------------------------------------------------------------------
 int GetName()
   StringClear(NAME_STRING)
-  StringAppend(NAME_STRING, StringLanguage(349), 256)
+  StringAppend(NAME_STRING, StringLanguage(TEXT_NAMES_COPTER), 256)
   STANDARD.NameAppendHits()
 
 //-----------------------------------------------------------------------

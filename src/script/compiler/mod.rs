@@ -27,7 +27,7 @@ mod words;
 mod tests;
 
 pub use code::compile;
-pub use definitions::Definitions;
+pub use definitions::{Definitions, Scope};
 pub use run_file::{link, make_header};
 pub use words::Source;
 
@@ -96,7 +96,7 @@ impl Report {
 
 #[derive(Default)]
 pub struct CompilerState {
-    /// What's in DEFINE.TXT
+    /// What's in DEFINE.TXT, and the numbers of the texts
     definitions: Definitions,
     /// For the message on the screen
     pub has_errors: bool,
@@ -115,7 +115,7 @@ impl Files for Game {
 }
 
 impl Game {
-    /// Reads DEFINE.TXT.  Returns FALSE if it isn't there.
+    /// Reads DEFINE.TXT, and the numbers of the texts.  Returns FALSE if DEFINE.TXT isn't there.
     pub fn load_definitions(&mut self) -> bool {
         let index = self.sdf_find_index("DEFINE.TXT");
         if index == NULL {
@@ -123,7 +123,11 @@ impl Game {
             return false;
         }
         log!("INFO:   Setting up the global #defines...");
-        let definitions = Definitions::new(self.sdf_file(index), &mut Report::new(b"DEFINE.TXT"));
+        let mut definitions = Definitions::new(self.sdf_file(index), &mut Report::new(b"DEFINE.TXT"));
+        let texts = self.sdf_find_index("TEXTS.TXT");
+        if texts != NULL {
+            definitions.read(self.sdf_file(texts), Scope::Everywhere, &mut Report::new(b"TEXTS.TXT"));
+        }
         for (i, property) in definitions.properties.iter().enumerate() {
             self.object.property_type[i] = property.kind;
             self.object.property_offset[i] = property.offset;

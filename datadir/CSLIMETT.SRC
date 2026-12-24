@@ -32,7 +32,7 @@ int GetName()
   subtype = (self.eqcol01>>6)
 
   StringClear(NAME_STRING)
-  StringAppend(NAME_STRING, StringLanguage(428 + subtype), 256)
+  StringAppend(NAME_STRING, StringLanguage(TEXT_NAMES_SLIMETTES + subtype), 256)
   STANDARD.NameAppendHits()
 
 
