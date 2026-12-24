@@ -160,6 +160,11 @@ impl Game {
         number
     }
 
+    /// What's in RANDOM.DAT.  Its size is a power of 2.
+    pub fn random_table(&self) -> &[u8] {
+        self.mem.slice(self.random.random_table, self.random.max_random as u32)
+    }
+
     /// The C library's generator (0 to 32767), so seeds give the same numbers as always.
     pub fn rand(&mut self) -> i32 {
         self.rand_state = self.rand_state.wrapping_mul(214013).wrapping_add(2531011);

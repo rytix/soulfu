@@ -238,7 +238,7 @@ impl Game {
                         MAIN_CHARACTER_SCRIPT_NAME + i as u32 * 8,
                     );
                     self.mem[ch.network_script()] =
-                        self.network_find_script_index(MAIN_CHARACTER_SCRIPT_NAME + i as u32 * 8);
+                        self.network.script_number(self.mem.slice(MAIN_CHARACTER_SCRIPT_NAME + i as u32 * 8, 8));
                     self.fast_run_script(script_file_start, FAST_FUNCTION_SPAWN, ch.ptr());
                     return ch.ptr();
                 }

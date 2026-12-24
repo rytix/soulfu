@@ -61,7 +61,7 @@ cargo run --release -- --pack
 | `graphics/` | drawing: triangles, models, shadows, water and the sky |
 | `ui/` | text, messages and windows: `window.rs` and `window3d.rs` have what the scripts put in them |
 | `platform/` | the window, keyboard, mouse, gamepads and sound |
-| `network.rs` | playing over the network |
+| `network/` | playing over the network, which was never finished |
 | `editor/` | the development tools: the model, room, text, music and kanji editors |
 | `playtest/` | lets the tests play the game |
 

@@ -716,8 +716,8 @@ impl Game {
             SYS_ROOMMETALBOXITEM => self.room.room_metal_box_item as i32,
 
             // The network
-            SYS_NETWORKON => self.network.network_on as i32,
-            SYS_NUMNETWORKPLAYER => self.network.num_remote as i32,
+            SYS_NETWORKON => self.network.is_on() as i32,
+            SYS_NUMNETWORKPLAYER => self.network.remote_count() as i32,
             SYS_NETWORKSCRIPT => self.network.script_value(sub_number),
             SYS_VERSIONERROR => match sub_number {
                 // What versions are required

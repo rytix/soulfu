@@ -124,7 +124,7 @@ impl Game {
     }
 
     /// Tells the character's script what just happened.
-    fn character_event(&mut self, ch: Character, event: u8) {
+    pub fn character_event(&mut self, ch: Character, event: u8) {
         self.mem[ch.event()] = event;
         self.character_run(ch, FAST_FUNCTION_EVENT);
     }
