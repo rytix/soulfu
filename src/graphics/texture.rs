@@ -89,20 +89,18 @@ impl Picture {
 
     /// Gives it to the current texture.  Level 0 is the whole picture, and the other ones are mipmaps.
     fn upload(&self, level: i32) {
-        // OpenGL expects each row to start at a multiple of 4 bytes.  The smallest mipmaps without alpha don't
-        // have that, so they come out skewed, like in the original game.
-        let row = (self.width * self.channels + 3) & !3;
-        let bytes = &self.bytes[..row * self.height];
+        let bytes = &self.bytes[..self.width * self.height * self.channels];
         gl::tex_image(level, self.channels as u32, self.width as i32, self.height as i32, bytes);
     }
 
     /// Makes it half as big.  Each texel becomes the average of 4.
     fn shrink(&mut self) {
-        // One that's 1 texel wide or high doesn't have these 4.  The original game takes some of them from
-        // what's left of the bigger picture then.
-        self.width = (self.width / 2).max(1);
-        self.height = (self.height / 2).max(1);
-        let old_width = self.width * 2;
+        let (old_width, old_height) = (self.width, self.height);
+        self.width = (old_width / 2).max(1);
+        self.height = (old_height / 2).max(1);
+        // One that's only 1 texel wide or high has 2 of these 4, and each of them counts twice
+        let right = if old_width > 1 { 1 } else { 0 };
+        let below = if old_height > 1 { old_width } else { 0 };
         for y in 0..self.height {
             for x in 0..self.width {
                 let from = y * 2 * old_width + x * 2;
@@ -110,7 +108,7 @@ impl Picture {
                 for channel in 0..self.channels {
                     let quarter = |texel: usize| self.bytes[texel * self.channels + channel] >> 2;
                     self.bytes[to * self.channels + channel] =
-                        quarter(from) + quarter(from + 1) + quarter(from + old_width) + quarter(from + old_width + 1);
+                        quarter(from) + quarter(from + right) + quarter(from + below) + quarter(from + below + right);
                 }
             }
         }
@@ -296,6 +294,45 @@ impl Game {
             if filetype & 15 == SDF_FILE_IS_RGB {
                 let data = self.sdf_index_get_data(index);
                 self.display_unload_texture(data);
+            }
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// The colors of a picture with one color at its start and another one at its end, at every size.
+    fn sizes(width: usize, height: usize, channels: usize) -> Vec<(usize, usize, Vec<u8>)> {
+        let is_start = |i: usize| if width > height { i % width < width / 2 } else { i / width < height / 2 };
+        let bytes = (0..width * height).flat_map(|i| vec![if is_start(i) { 200 } else { 40 }; channels]).collect();
+        let mut picture = Picture { width, height, channels, bytes };
+        let mut sizes = vec![];
+        while picture.width > 1 || picture.height > 1 {
+            picture.shrink();
+            let used = picture.width * picture.height * channels;
+            sizes.push((picture.width, picture.height, picture.bytes[..used].to_vec()));
+        }
+        sizes
+    }
+
+    #[test]
+    fn mipmaps_have_the_colors_of_the_picture() {
+        for channels in [3, 4] {
+            for (width, height) in [(16, 16), (8, 64), (64, 8), (8, 16), (512, 8)] {
+                let sizes = sizes(width, height, channels);
+                assert_eq!(sizes.len(), width.max(height).ilog2() as usize);
+                for (w, h, bytes) in sizes {
+                    let texels: Vec<u8> = bytes.chunks(channels).map(|texel| texel[0]).collect();
+                    let expected: Vec<u8> = match (w, h) {
+                        (1, 1) => vec![120],
+                        _ if width > height => (0..w * h).map(|i| if i % w < w / 2 { 200 } else { 40 }).collect(),
+                        _ => (0..w * h).map(|i| if i / w < h / 2 { 200 } else { 40 }).collect(),
+                    };
+                    assert_eq!(texels, expected, "{width}x{height} at {w}x{h}, {channels} channels");
+                    assert!(bytes.chunks(channels).all(|texel| texel.iter().all(|i| *i == texel[0])));
+                }
             }
         }
     }

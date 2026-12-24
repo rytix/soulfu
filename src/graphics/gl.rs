@@ -346,8 +346,8 @@ pub fn gen_texture() -> u32 {
     })
 }
 
-/// Sets the picture of a texture.  It has 3 (RGB) or 4 (RGBA) bytes per pixel, and each row starts at
-/// a multiple of 4 bytes.
+/// Sets the picture of a texture.  It has 3 (RGB) or 4 (RGBA) bytes per pixel, with nothing between the rows
+/// (the real OpenGL expects each row to start at a multiple of 4 bytes).
 pub fn tex_image(level: i32, channels: u32, w: i32, h: i32, pixels: &[u8]) {
     if playtest::active() {
         drawing::tex_image(level, channels, w, h, pixels);
@@ -724,6 +724,27 @@ mod tests {
         let at = |x: usize, y: usize| picture[y * SIZE as usize + x];
         assert_eq!([at(19, 50), at(20, 50), at(79, 50), at(80, 50)], [200, 100, 100, 200]);
         assert_eq!([at(50, 19), at(50, 20), at(50, 79), at(50, 80)], [200, 100, 100, 200]);
+    }
+
+    #[test]
+    fn small_textures_arent_skewed() {
+        start();
+        enable(TEXTURE_2D);
+        bind_texture(TEXTURE_2D, gen_texture());
+        tex_parameteri(TEXTURE_2D, TEXTURE_MAG_FILTER, NEAREST as i32);
+        tex_parameteri(TEXTURE_2D, TEXTURE_MIN_FILTER, NEAREST as i32);
+        // Only the red part of each texel is looked at
+        tex_image(0, 3, 2, 2, &[10, 1, 2, 60, 3, 4, 110, 5, 6, 160, 7, 8]);
+        color3ub(255, 255, 255);
+        begin(QUADS);
+        for (x, y) in [(0.0, 0.0), (1.0, 0.0), (1.0, 1.0), (0.0, 1.0)] {
+            tex_coord2f(x, y);
+            vertex2f(x * 100.0, y * 100.0);
+        }
+        end();
+        let picture = picture();
+        let at = |x: usize, y: usize| picture[y * SIZE as usize + x];
+        assert_eq!([at(25, 75), at(75, 75), at(25, 25), at(75, 25)], [10, 60, 110, 160]);
     }
 
     #[test]

@@ -58,16 +58,13 @@ pub struct Level {
 }
 
 impl Level {
-    /// Takes 3 (RGB) or 4 (RGBA) bytes per pixel.  Each row starts at a multiple of 4 bytes.
+    /// Takes 3 (RGB) or 4 (RGBA) bytes per pixel.
     pub fn new(w: usize, h: usize, channels: usize, bytes: &[u8]) -> Level {
-        let row = (w * channels + 3) & !3;
-        let mut pixels = Vec::with_capacity(w * h);
-        for row in bytes.chunks(row.max(1)).take(h) {
-            pixels.extend(row.chunks_exact(channels).take(w).map(|color| {
-                let alpha = color.get(3).copied().unwrap_or(255);
-                u32::from_le_bytes([color[0], color[1], color[2], alpha])
-            }));
-        }
+        let color = |color: &[u8]| {
+            let alpha = color.get(3).copied().unwrap_or(255);
+            u32::from_le_bytes([color[0], color[1], color[2], alpha])
+        };
+        let pixels: Vec<u32> = bytes.chunks_exact(channels).take(w * h).map(color).collect();
         assert_eq!(pixels.len(), w * h, "texture data too small");
         Level { w: w as i32, h: h as i32, pixels }
     }
