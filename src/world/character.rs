@@ -1377,19 +1377,19 @@ impl Game {
                                         self.damage.pnumber_file,
                                         MAX_PARTICLE,
                                     );
-                                    if child_data != NULL {
+                                    if let Some(part) = Particle::from_ptr(child_data) {
                                         // Tint the number...
                                         if self.room.room_water_type == WATER_TYPE_WATER {
-                                            self.mem[child_data + 48] = 255;
-                                            self.mem[child_data + 49] = 255;
-                                            self.mem[child_data + 50] = 255;
+                                            self.mem[part.red()] = 255;
+                                            self.mem[part.green()] = 255;
+                                            self.mem[part.blue()] = 255;
                                         } else {
-                                            self.mem[child_data + 48] = 255;
-                                            self.mem[child_data + 49] = 50;
-                                            self.mem[child_data + 50] = 0;
+                                            self.mem[part.red()] = 255;
+                                            self.mem[part.green()] = 50;
+                                            self.mem[part.blue()] = 0;
                                             self.mem.set(ch.damage_timer(), self.mem[ch.drown_timer()] as u16 + 15);
                                         }
-                                        self.mem[child_data + 51] = 1;
+                                        self.mem[part.number_shown()] = 1;
                                     }
                                 }
 
@@ -1785,19 +1785,19 @@ impl Game {
                                             self.damage.pnumber_file,
                                             MAX_PARTICLE,
                                         );
-                                        if child_data != NULL {
+                                        if let Some(part) = Particle::from_ptr(child_data) {
                                             // Tint the number...
                                             if self.room.room_water_type == WATER_TYPE_WATER {
-                                                self.mem[child_data + 48] = 255;
-                                                self.mem[child_data + 49] = 255;
-                                                self.mem[child_data + 50] = 255;
+                                                self.mem[part.red()] = 255;
+                                                self.mem[part.green()] = 255;
+                                                self.mem[part.blue()] = 255;
                                             } else {
-                                                self.mem[child_data + 48] = 255;
-                                                self.mem[child_data + 49] = 50;
-                                                self.mem[child_data + 50] = 0;
+                                                self.mem[part.red()] = 255;
+                                                self.mem[part.green()] = 50;
+                                                self.mem[part.blue()] = 0;
                                                 self.mem.set(ch.damage_timer(), self.mem[ch.drown_timer()] as u16 + 15);
                                             }
-                                            self.mem[child_data + 51] = 1;
+                                            self.mem[part.number_shown()] = 1;
                                         }
                                     }
 
@@ -2236,12 +2236,12 @@ impl Game {
                                 self.damage.pnumber_file,
                                 MAX_PARTICLE,
                             );
-                            if child_data != NULL {
+                            if let Some(part) = Particle::from_ptr(child_data) {
                                 // Tint the number...
-                                self.mem[child_data + 48] = 255;
-                                self.mem[child_data + 49] = 0;
-                                self.mem[child_data + 50] = 0;
-                                self.mem[child_data + 51] = 1;
+                                self.mem[part.red()] = 255;
+                                self.mem[part.green()] = 0;
+                                self.mem[part.blue()] = 0;
+                                self.mem[part.number_shown()] = 1;
                             }
 
                             // Call the event function if the hunger killed the character...
@@ -2288,12 +2288,12 @@ impl Game {
                             self.damage.pnumber_file,
                             MAX_PARTICLE,
                         );
-                        if child_data != NULL {
+                        if let Some(part) = Particle::from_ptr(child_data) {
                             // Tint the number according to the damage type...
-                            self.mem[child_data + 48] = self.damage.damage_color_rgb[DAMAGE_ACID][0];
-                            self.mem[child_data + 49] = self.damage.damage_color_rgb[DAMAGE_ACID][1];
-                            self.mem[child_data + 50] = self.damage.damage_color_rgb[DAMAGE_ACID][2];
-                            self.mem[child_data + 51] = 1;
+                            self.mem[part.red()] = self.damage.damage_color_rgb[DAMAGE_ACID][0];
+                            self.mem[part.green()] = self.damage.damage_color_rgb[DAMAGE_ACID][1];
+                            self.mem[part.blue()] = self.damage.damage_color_rgb[DAMAGE_ACID][2];
+                            self.mem[part.number_shown()] = 1;
                         }
 
                         // Call the event function if the poison killed the character...

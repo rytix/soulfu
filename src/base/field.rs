@@ -4,8 +4,8 @@
 
 //! Names for the values in the game's memory.
 //!
-//! The scripts read and change the characters by themselves, so what a character is made of has to
-//! stay at the same place in the memory.  [`record!`] gives a name and a type to those places:
+//! The scripts read and change characters, particles and windows by themselves, so what these are made
+//! of has to stay at the same place in the memory.  [`record!`] gives a name and a type to those places:
 //!
 //! ```text
 //! let ch = Character::nth(3);
@@ -90,16 +90,54 @@ impl IndexMut<Field<u8>> for Mem {
     }
 }
 
-/// Makes a function for each field of a record, which tells where it is.
+/// Makes a type that tells where the data of something is, with a function for each of its fields.
 ///
 /// A field is written as `name: type = position, "name in the scripts";`.  With `name[4]` there are
 /// 4 of them in a row, and the function takes the number of one.
 macro_rules! record {
-    ($record:ident { $($(#[$doc:meta])* $field:ident $([$count:literal])?: $ty:ty = $at:literal $(, $script:literal)*;)* }) => {
+    (
+        $(#[$about:meta])*
+        $record:ident $(, $count:ident of $size:ident bytes at $start:ident)? {
+            $($(#[$doc:meta])* $field:ident $([$number:literal])?: $ty:ty = $at:literal $(, $script:literal)*;)*
+        }
+    ) => {
+        $(#[$about])*
+        #[derive(Clone, Copy, Debug, PartialEq)]
+        pub struct $record(Ptr);
+
         // The names are there to be used sooner or later
         #[allow(dead_code)]
         impl $record {
-            $(record!(@field $(#[$doc])* $field $([$count])?: $ty = $at);)*
+            $(
+                /// The one with this number, starting with 0.
+                #[inline(always)]
+                pub fn nth(number: u32) -> Self {
+                    $record($start + number * $size as u32)
+                }
+
+                /// The one that has its data here, if there's one.
+                pub fn from_ptr(at: Ptr) -> Option<Self> {
+                    (Self::nth(0).0..=Self::nth($count as u32 - 1).0).contains(&at).then_some($record(at))
+                }
+
+                pub fn number(self) -> u16 {
+                    ((self.0 - $start) as i32 / $size) as u16
+                }
+            )?
+
+            /// For data that is somewhere else, or that was already checked.
+            #[inline(always)]
+            pub fn at(at: Ptr) -> Self {
+                $record(at)
+            }
+
+            /// Where the data is, for the scripts and the code that works with addresses.
+            #[inline(always)]
+            pub fn ptr(self) -> Ptr {
+                self.0
+            }
+
+            $(record!(@field $(#[$doc])* $field $([$number])?: $ty = $at);)*
 
             /// Position, type, size and names in the scripts of each field.
             #[cfg(test)]
@@ -111,14 +149,14 @@ macro_rules! record {
         $(#[$doc])*
         #[inline(always)]
         pub fn $field(self) -> Field<$ty> {
-            Field::new(self.ptr() + $at)
+            Field::new(self.0 + $at)
         }
     };
-    (@field $(#[$doc:meta])* $field:ident[$count:literal]: $ty:ty = $at:literal) => {
+    (@field $(#[$doc:meta])* $field:ident[$number:literal]: $ty:ty = $at:literal) => {
         $(#[$doc])*
         #[inline(always)]
         pub fn $field(self, number: u32) -> Field<$ty> {
-            Field::new(self.ptr() + $at + number * size_of::<$ty>() as u32)
+            Field::new(self.0 + $at + number * size_of::<$ty>() as u32)
         }
     };
 }

@@ -457,6 +457,22 @@ impl Game {
         }
     }
 
+    /// What the current script is for.
+    pub fn current_object(&self) -> Object {
+        Object::at(self.script.current_object_data)
+    }
+
+    /// The window that the current script is for.  This is for the functions that draw windows, which
+    /// only windows use, so it isn't checked.
+    pub fn current_window(&self) -> Window {
+        Window::at(self.script.current_object_data)
+    }
+
+    /// The particle that the current script is for, if it's for one.
+    pub fn current_particle(&self) -> Option<Particle> {
+        Particle::from_ptr(self.script.current_object_data)
+    }
+
     /// The character that the current script is for, if it's for one.
     pub fn current_character(&self) -> Option<Character> {
         Character::from_ptr(self.script.current_object_data)
@@ -522,7 +538,7 @@ impl Game {
         } else {
             // Find the best target within the cone of attack...
             let mut best_distance: f32 = 99999999.0;
-            let character_xyz = self.script.current_object_data;
+            let object = self.current_object();
 
             // Define the cone as two planes passing through our start location...  Each
             // plane has a different x,y normal...  Target is within' cone if dot product
@@ -549,9 +565,9 @@ impl Game {
                         && self.mem.get(target_ch.flags()) & CHAR_NO_COLLISION == 0
                     {
                         // Looks like a valid character, but is it closer than our best one?
-                        distance_xyz[X] = self.mem.get(target_ch.x()) - self.mem.f32(character_xyz);
-                        distance_xyz[Y] = self.mem.get(target_ch.y()) - self.mem.f32(character_xyz + 4);
-                        distance_xyz[Z] = self.mem.get(target_ch.z()) - self.mem.f32(character_xyz + 8);
+                        distance_xyz[X] = self.mem.get(target_ch.x()) - self.mem.get(object.x());
+                        distance_xyz[Y] = self.mem.get(target_ch.y()) - self.mem.get(object.y());
+                        distance_xyz[Z] = self.mem.get(target_ch.z()) - self.mem.get(object.z());
                         let mut distance = distance_xyz[X] * distance_xyz[X]
                             + distance_xyz[Y] * distance_xyz[Y]
                             + distance_xyz[Z] * distance_xyz[Z] * 0.2; // Actually distance squared, but that should be good enough for what we're doin'...
@@ -562,7 +578,7 @@ impl Game {
                         }
                         if (self.mem.get(target_ch.z()) + self.mem[target_ch.height()] as f32)
                             < self.room.room_water_level
-                            && self.mem.f32(character_xyz + 8) > self.room.room_water_level
+                            && self.mem.get(object.z()) > self.room.room_water_level
                         {
                             // Targets below water are not important if character is above water...
                             distance = best_distance + 1.0;
@@ -586,9 +602,9 @@ impl Game {
                 // We found a target to aim at...
                 let target_ch = Character::nth(self.script.autoaim_target as u32);
 
-                distance_xyz[X] = self.mem.get(target_ch.x()) - self.mem.f32(character_xyz);
-                distance_xyz[Y] = self.mem.get(target_ch.y()) - self.mem.f32(character_xyz + 4);
-                distance_xyz[Z] = self.mem.get(target_ch.z()) - self.mem.f32(character_xyz + 8)
+                distance_xyz[X] = self.mem.get(target_ch.x()) - self.mem.get(object.x());
+                distance_xyz[Y] = self.mem.get(target_ch.y()) - self.mem.get(object.y());
+                distance_xyz[Z] = self.mem.get(target_ch.z()) - self.mem.get(object.z())
                     + (self.mem[target_ch.height()] as i16 as i32 - height as i16 as i32) as f32 * 0.5;
                 let mut distance = sqrt(
                     distance_xyz[X] * distance_xyz[X]
@@ -603,9 +619,9 @@ impl Game {
                     frames = distance / speed_xy;
 
                     // Lead the target by that many frames...  Only lead in xy...
-                    distance_xyz[X] = self.mem.get(target_ch.x()) - self.mem.f32(character_xyz)
+                    distance_xyz[X] = self.mem.get(target_ch.x()) - self.mem.get(object.x())
                         + self.mem.get(target_ch.velocity_x()) * frames;
-                    distance_xyz[Y] = self.mem.get(target_ch.y()) - self.mem.f32(character_xyz + 4)
+                    distance_xyz[Y] = self.mem.get(target_ch.y()) - self.mem.get(object.y())
                         + self.mem.get(target_ch.velocity_y()) * frames;
                     distance = sqrt(
                         distance_xyz[X] * distance_xyz[X]
@@ -1296,7 +1312,7 @@ impl Game {
                                 // Delay window ordering effect until after all windows have been drawn...
                                 {
                                     self.object.promotion_buffer[(self.object.promotion_count & 15) as usize] =
-                                        ((self.script.current_object_data - window_ptr(0)) as i32 / WINDOW_SIZE) as u16;
+                                        self.current_window().number();
                                     self.object.promotion_count += 1;
                                 }
                             }
@@ -2053,9 +2069,10 @@ impl Game {
                             }
                             SYS_WEAPONMODELSETUP => {
                                 // Calls the ModelSetup callback for the given weapon...
-                                self.item.global_item_index = self.mem[self.script.current_object_data
-                                    + ((((self.item.weapon_setup_grip as i32 - MODEL_LEFT_FILE) / 24) as u32 & 3)
-                                        + 242)] as u16;
+                                self.item.global_item_index = self.mem[self
+                                    .current_object()
+                                    .weapon(((self.item.weapon_setup_grip as i32 - MODEL_LEFT_FILE) / 24) as u32 & 3)]
+                                    as u16;
                                 i = self.item.global_item_index as i32;
 
                                 // Clear out the current ModelAssign() thing...
@@ -2077,9 +2094,10 @@ impl Game {
                             }
                             SYS_WEAPONEVENT => {
                                 // Calls the Event() callback for the given weapon...
-                                i = self.mem[self.script.current_object_data
-                                    + ((((self.item.weapon_setup_grip as i32 - MODEL_LEFT_FILE) / 24) as u32 & 3)
-                                        + 242)] as i32;
+                                i = self.mem[self
+                                    .current_object()
+                                    .weapon(((self.item.weapon_setup_grip as i32 - MODEL_LEFT_FILE) / 24) as u32 & 3)]
+                                    as i32;
 
                                 // Now call that item type's Event() function...
                                 if self.item.item_type_script[i as usize] != NULL {
@@ -2097,9 +2115,10 @@ impl Game {
                             }
                             SYS_WEAPONFRAMEEVENT => {
                                 // Calls the FrameEvent() callback for the given weapon...
-                                i = self.mem[self.script.current_object_data
-                                    + ((((self.item.weapon_setup_grip as i32 - MODEL_LEFT_FILE) / 24) as u32 & 3)
-                                        + 242)] as i32;
+                                i = self.mem[self
+                                    .current_object()
+                                    .weapon(((self.item.weapon_setup_grip as i32 - MODEL_LEFT_FILE) / 24) as u32 & 3)]
+                                    as i32;
 
                                 // Now call that item type's FrameEvent() function...
                                 if self.item.item_type_script[i as usize] != NULL {
@@ -2117,9 +2136,10 @@ impl Game {
                             }
                             SYS_WEAPONUNPRESSED => {
                                 // Calls the Unpressed() callback for the given weapon...
-                                i = self.mem[self.script.current_object_data
-                                    + ((((self.item.weapon_setup_grip as i32 - MODEL_LEFT_FILE) / 24) as u32 & 3)
-                                        + 242)] as i32;
+                                i = self.mem[self
+                                    .current_object()
+                                    .weapon(((self.item.weapon_setup_grip as i32 - MODEL_LEFT_FILE) / 24) as u32 & 3)]
+                                    as i32;
 
                                 // Now call that item type's Unpressed() function...
                                 if self.item.item_type_script[i as usize] != NULL {
@@ -2533,9 +2553,10 @@ impl Game {
                                 if self.item.global_item_bone_name == LEFT_BONE
                                     || self.item.global_item_bone_name == RIGHT_BONE
                                 {
-                                    arg_address = self.script.current_object_data
-                                        + self.item.global_item_bone_name as u32 * 24
-                                        + 516;
+                                    // The color of the left or right model...
+                                    arg_address =
+                                        self.current_object().model(10 + self.item.global_item_bone_name as u32).ptr()
+                                            + 20;
                                     if m > 0 {
                                         // Flashing color
                                         e = self.common.sine_table[((((self.engine.main_game_frame % m as u32) << 12)
@@ -2680,12 +2701,11 @@ impl Game {
                                                     }
                                                 } else {
                                                     // Check for local helper...
-                                                    if self.mem.u16(m as u32 + 76)
+                                                    if self.mem.get(Object::at(m as u32).owner())
                                                         == self.mem.u16(LOCAL_PLAYER_CHARACTER + k as u32 * 2)
                                                     {
                                                         // The given character data is owned by this player (k)...
-                                                        i = (m as u32 - Character::nth(0).ptr()) as i32
-                                                            / CHARACTER_SIZE;
+                                                        i = Character::at(m as u32).number() as i32;
                                                         k = MAX_LOCAL_PLAYER;
                                                     }
                                                 }
@@ -3194,7 +3214,7 @@ impl Game {
                                         );
                                         self.files.put(self.object.main_particle_on[i as usize], self.script.savefile);
                                         self.fwrite(
-                                            particle_ptr(i as u32),
+                                            Particle::nth(i as u32).ptr(),
                                             1,
                                             PARTICLE_SIZE as u32,
                                             self.script.savefile,
@@ -3203,9 +3223,9 @@ impl Game {
                                         // Convert file pointers to filenames
                                         k = 44;
                                         for j in 0..2i32 {
-                                            if self.mem.u32(particle_ptr(i as u32) + k as u32) != 0 {
+                                            if self.mem.u32(Particle::nth(i as u32).ptr() + k as u32) != 0 {
                                                 self.script.file_index = self.sdf_find_index_by_data(
-                                                    self.model_slot_get_ptr(particle_ptr(i as u32) + k as u32),
+                                                    self.model_slot_get_ptr(Particle::nth(i as u32).ptr() + k as u32),
                                                 );
                                                 if self.script.file_index != 65535 {
                                                     self.script.file_name_type =
@@ -3461,7 +3481,7 @@ impl Game {
                                         self.object.main_particle_on[i as usize] =
                                             self.files.get(self.script.loadfile) as u8;
                                         self.fread(
-                                            particle_ptr(i as u32),
+                                            Particle::nth(i as u32).ptr(),
                                             1,
                                             PARTICLE_SIZE as u32,
                                             self.script.loadfile,
@@ -3487,7 +3507,7 @@ impl Game {
                                             index = self.sdf_find_filetype(FILE_NAME, SDF_FILE_IS_RGB);
                                             if index != NULL {
                                                 self.model_slot_set_ptr(
-                                                    particle_ptr(i as u32) + 44,
+                                                    Particle::nth(i as u32).image().ptr(),
                                                     self.sdf_index_get_data(index),
                                                 );
                                             }
@@ -3499,7 +3519,7 @@ impl Game {
                                             index = self.sdf_find_filetype(FILE_NAME2, SDF_FILE_IS_RGB);
                                             if index != NULL {
                                                 self.model_slot_set_ptr(
-                                                    particle_ptr(i as u32) + 68,
+                                                    Particle::nth(i as u32).second_image().ptr(),
                                                     self.sdf_index_get_data(index),
                                                 );
                                             }
@@ -3537,19 +3557,13 @@ impl Game {
                             ////End of Xuln's Saving System////
                             SYS_MODELCHECKHACK if DEVTOOL => {
                                 log!("INFO:   Model Check Hack...");
-                                j = 256;
                                 i = 0;
                                 while i < 15 {
-                                    k = self.model_slot_get_ptr(self.script.current_object_data + j as u32) as i32;
+                                    let slot = self.current_object().model(i as u32).ptr();
+                                    k = self.model_slot_get_ptr(slot) as i32;
                                     if self.sdf_find_index_by_data(k as u32) == 65535 {
-                                        log!(
-                                            "ERROR:    No match found for RDY slot {} ({:x} == {})",
-                                            i,
-                                            self.script.current_object_data + j as u32,
-                                            k
-                                        );
+                                        log!("ERROR:    No match found for RDY slot {} ({:x} == {})", i, slot, k);
                                     }
-                                    j += 24;
                                     i += 1;
                                 }
                             }
@@ -3602,7 +3616,7 @@ impl Game {
                                 if i > 0 {
                                     i = self.object.main_window_order[self.object.main_used_window_count as usize - 1]
                                         as i32;
-                                    i = (window_ptr(i as u32) == self.script.current_object_data) as i32;
+                                    i = (Window::nth(i as u32).ptr() == self.script.current_object_data) as i32;
                                 }
                             }
                             SYS_SFXVOLUME => {
@@ -3741,7 +3755,7 @@ impl Game {
                                 if k < ACTION_MAX as i32 {
                                     call_address = j as u32;
                                     if call_address == NULL {
-                                        call_address = self.model_slot_get_ptr(self.script.current_object_data + 256);
+                                        call_address = self.model_slot_get_ptr(self.current_object().model(0).ptr());
                                     }
                                     call_address += 6;
                                     i = self.mem.u16(call_address + k as u32 * 2) as i32;
@@ -4174,11 +4188,8 @@ impl Game {
                             }
                             SYS_MOUSELASTSCRIPT => {
                                 i = 0;
-                                if self.input.mouse_last_object >= window_ptr(0)
-                                    && self.input.mouse_last_object <= window_ptr(MAX_WINDOW - 1)
-                                {
-                                    i = (self.input.mouse_last_object - window_ptr(0)) as i32 / WINDOW_SIZE;
-                                    i = self.object.main_window_script_start[i as usize] as i32;
+                                if let Some(win) = Window::from_ptr(self.input.mouse_last_object) {
+                                    i = self.object.main_window_script_start[win.number() as usize] as i32;
                                 }
                             }
                             SYS_ITEMINDEX => {
@@ -5302,7 +5313,7 @@ impl Game {
                             keepgoing = 0;
                         }
                         if i == POOF_TARGET {
-                            i = self.mem.u16(self.script.current_object_data + 62) as i32;
+                            i = self.mem.get(self.current_object().target()) as i32;
                             if i < MAX_CHARACTER as i32 {
                                 self.obj_destroy(Character::nth(i as u32).ptr());
                             }
@@ -5312,7 +5323,7 @@ impl Game {
                             i = 0;
                             while i < self.object.main_used_window_count as i32 {
                                 let j = self.object.main_window_order[i as usize] as i32;
-                                call_address = window_ptr(j as u32);
+                                call_address = Window::nth(j as u32).ptr();
                                 if call_address != self.script.current_object_data {
                                     self.obj_destroy(call_address);
                                 } else {
@@ -5327,13 +5338,13 @@ impl Game {
                             i = 0;
                             while i < self.object.main_used_window_count as i32 {
                                 let j = self.object.main_window_order[i as usize] as i32;
-                                if window_ptr(j as u32) != self.script.current_object_data {
+                                if Window::nth(j as u32).ptr() != self.script.current_object_data {
                                     call_address = self.script.current_object_data;
                                     self.script.script_temp_i = self.script.current_object_item as i32;
                                     self.fast_run_script(
                                         self.object.main_window_script_start[j as usize],
                                         FAST_FUNCTION_EVENT,
-                                        window_ptr(j as u32),
+                                        Window::nth(j as u32).ptr(),
                                     );
                                     self.script.current_object_data = call_address;
                                     self.script.current_object_item = self.script.script_temp_i as u16;
@@ -5348,14 +5359,15 @@ impl Game {
                                     i = ch.number() as i32;
                                 }
                             } else {
-                                i = self.mem.u16(self.script.current_object_data + 62) as i32;
+                                i = self.mem.get(self.current_object().target()) as i32;
                             }
                             if i < MAX_CHARACTER as i32 {
                                 // Destroy all of the particles that are stuck to this character...
                                 for j in 0..MAX_PARTICLE as i32 {
+                                    let part = Particle::nth(j as u32);
                                     if self.object.main_particle_on[j as usize] != 0
-                                        && self.mem.u16(particle_ptr(j as u32) + 60) & PART_STUCK_ON != 0
-                                        && self.mem.u16(particle_ptr(j as u32) + 86) as i32 == i
+                                        && self.mem.get(part.flags()) & PART_STUCK_ON != 0
+                                        && self.mem.get(part.stuck_to()) as i32 == i
                                     {
                                         self.object.main_unused_particle_count += 1;
                                         self.object.main_particle_on[j as usize] = 0;
@@ -5447,15 +5459,12 @@ impl Game {
 
                         // Setup volume and pan...
                         opcode = 128; // Pan
-                        if self.current_character().is_some()
-                            || (self.script.current_object_data >= particle_ptr(0)
-                                && self.script.current_object_data <= particle_ptr(MAX_PARTICLE as u32 - 1))
-                        {
+                        if self.current_character().is_some() || self.current_particle().is_some() {
                             // We're dealing with a character or particle, so do volume falloff with distance...
-                            e = self.mem.f32(self.script.current_object_data) - self.mem.f32(TARGET_XYZ);
-                            f = self.mem.f32(self.script.current_object_data + 4) - self.mem.f32(TARGET_XYZ + 4);
+                            e = self.mem.get(self.current_object().x()) - self.mem.f32(TARGET_XYZ);
+                            f = self.mem.get(self.current_object().y()) - self.mem.f32(TARGET_XYZ + 4);
                             self.script.script_temp_e =
-                                self.mem.f32(self.script.current_object_data + 8) - self.mem.f32(TARGET_XYZ + 8);
+                                self.mem.get(self.current_object().z()) - self.mem.f32(TARGET_XYZ + 8);
                             self.script.script_temp_e =
                                 e * e + f * f + self.script.script_temp_e * self.script.script_temp_e;
 
@@ -5657,9 +5666,9 @@ impl Game {
                                 // First check team...
                                 if (self.mem[target.team()] == TEAM_NEUTRAL && j & ACQUIRE_SEE_NEUTRAL != 0)
                                     || (self.mem[target.team()] > TEAM_NEUTRAL
-                                        && self.mem[target.team()] != self.mem[self.script.current_object_data + 78]
+                                        && self.mem[target.team()] != self.mem[self.current_object().team()]
                                         && j & ACQUIRE_SEE_ENEMY != 0)
-                                    || (self.mem[target.team()] == self.mem[self.script.current_object_data + 78]
+                                    || (self.mem[target.team()] == self.mem[self.current_object().team()]
                                         && j & ACQUIRE_SEE_FRIENDLY != 0)
                                 {
                                     // Team is valid...  Now check specified script...
@@ -5691,9 +5700,9 @@ impl Game {
                                                     {
                                                         // Looks like a valid character, but is it in front of us (or can we see behind us)?
                                                         e = self.mem.get(target.x())
-                                                            - self.mem.f32(self.script.current_object_data);
+                                                            - self.mem.get(self.current_object().x());
                                                         f = self.mem.get(target.y())
-                                                            - self.mem.f32(self.script.current_object_data + 4);
+                                                            - self.mem.get(self.current_object().y());
                                                         self.script.script_temp_j = j & ACQUIRE_SEE_BEHIND;
                                                         if let Some(ch) = self.current_character() {
                                                             // We're dealing with a character, so do a dot product with our matrix...
@@ -5708,13 +5717,12 @@ impl Game {
                                                             }
                                                         } else {
                                                             // We're dealing with a particle, so dot with our velocity vector...
-                                                            self.script.script_temp_j |=
-                                                                (e * self.mem.f32(self.script.current_object_data + 24)
-                                                                    + f * self
-                                                                        .mem
-                                                                        .f32(self.script.current_object_data + 28)
-                                                                    > 0.0)
-                                                                    as i32;
+                                                            self.script.script_temp_j |= (e * self
+                                                                .mem
+                                                                .get(self.current_object().velocity_x())
+                                                                + f * self.mem.get(self.current_object().velocity_y())
+                                                                > 0.0)
+                                                                as i32;
                                                         }
                                                         if self.script.script_temp_j != 0 {
                                                             // It's either in front of us, or we've got wrap-around eyes...
@@ -5840,10 +5848,11 @@ impl Game {
                         self.script.script_window_y = float_stack.pop(); // y
                         self.script.script_window_x = float_stack.pop(); // x
                         opcode = int_stack.peek() as u8; // get_nopop_int_stack(opcode)...  // draggable...
-                        self.script.script_window_x = self.script.script_window_x * self.script.script_window_scale
-                            + self.mem.f32(self.script.current_object_data);
-                        self.script.script_window_y = self.script.script_window_y * self.script.script_window_scale
-                            + self.mem.f32(self.script.current_object_data + 4);
+                        let win = self.current_window();
+                        self.script.script_window_x =
+                            self.script.script_window_x * self.script.script_window_scale + self.mem.get(win.x());
+                        self.script.script_window_y =
+                            self.script.script_window_y * self.script.script_window_scale + self.mem.get(win.y());
                         if DEVTOOL {
                             self.render.script_window_w = i as f32 * self.script.script_window_scale;
                             self.render.script_window_h = j as f32 * self.script.script_window_scale;
@@ -5911,15 +5920,13 @@ impl Game {
                                 }
                             } else {
                                 // Allow dragging
-                                self.mem.set_f32(
-                                    self.script.current_object_data,
-                                    self.mem.f32(self.script.current_object_data)
-                                        + (self.input.mouse_x - self.input.mouse_last_x),
+                                self.mem.set(
+                                    win.x(),
+                                    self.mem.get(win.x()) + (self.input.mouse_x - self.input.mouse_last_x),
                                 );
-                                self.mem.set_f32(
-                                    self.script.current_object_data + 4,
-                                    self.mem.f32(self.script.current_object_data + 4)
-                                        + (self.input.mouse_y - self.input.mouse_last_y),
+                                self.mem.set(
+                                    win.y(),
+                                    self.mem.get(win.y()) + (self.input.mouse_y - self.input.mouse_last_y),
                                 );
                                 self.script.script_window_x += self.input.mouse_x - self.input.mouse_last_x;
                                 self.script.script_window_y += self.input.mouse_y - self.input.mouse_last_y;
@@ -5946,7 +5953,7 @@ impl Game {
                             {
                                 {
                                     self.object.promotion_buffer[(self.object.promotion_count & 15) as usize] =
-                                        ((self.script.current_object_data - window_ptr(0)) as i32 / WINDOW_SIZE) as u16;
+                                        self.current_window().number();
                                     self.object.promotion_count += 1;
                                 }
                             }
@@ -6027,8 +6034,7 @@ impl Game {
                                     // Delay window ordering effect until after all windows have been drawn...
                                     {
                                         self.object.promotion_buffer[(self.object.promotion_count & 15) as usize] =
-                                            ((self.script.current_object_data - window_ptr(0)) as i32 / WINDOW_SIZE)
-                                                as u16;
+                                            self.current_window().number();
                                         self.object.promotion_count += 1;
                                     }
                                 } else {
@@ -6196,8 +6202,7 @@ impl Game {
                                         // Delay window ordering effect until after all windows have been drawn...
                                         {
                                             self.object.promotion_buffer[(self.object.promotion_count & 15) as usize] =
-                                                ((self.script.current_object_data - window_ptr(0)) as i32 / WINDOW_SIZE)
-                                                    as u16;
+                                                self.current_window().number();
                                             self.object.promotion_count += 1;
                                         }
                                     }
@@ -6213,8 +6218,7 @@ impl Game {
                                         // Delay window ordering effect until after all windows have been drawn...
                                         {
                                             self.object.promotion_buffer[(self.object.promotion_count & 15) as usize] =
-                                                ((self.script.current_object_data - window_ptr(0)) as i32 / WINDOW_SIZE)
-                                                    as u16;
+                                                self.current_window().number();
                                             self.object.promotion_count += 1;
                                         }
                                     }
@@ -6306,8 +6310,7 @@ impl Game {
                                     // Delay window ordering effect until after all windows have been drawn...
                                     {
                                         self.object.promotion_buffer[(self.object.promotion_count & 15) as usize] =
-                                            ((self.script.current_object_data - window_ptr(0)) as i32 / WINDOW_SIZE)
-                                                as u16;
+                                            self.current_window().number();
                                         self.object.promotion_count += 1;
                                     }
                                 }
@@ -6637,7 +6640,7 @@ impl Game {
                                 // Delay window ordering effect until after all windows have been drawn...
                                 {
                                     self.object.promotion_buffer[(self.object.promotion_count & 15) as usize] =
-                                        ((self.script.current_object_data - window_ptr(0)) as i32 / WINDOW_SIZE) as u16;
+                                        self.current_window().number();
                                     self.object.promotion_count += 1;
                                 }
                             }
@@ -6709,8 +6712,7 @@ impl Game {
                                     // Delay window ordering effect until after all windows have been drawn...
                                     {
                                         self.object.promotion_buffer[(self.object.promotion_count & 15) as usize] =
-                                            ((self.script.current_object_data - window_ptr(0)) as i32 / WINDOW_SIZE)
-                                                as u16;
+                                            self.current_window().number();
                                         self.object.promotion_count += 1;
                                     }
                                 }
@@ -7478,7 +7480,7 @@ impl Game {
                         int_stack.push(i);
                     }
                     OPCODE_FINDBINDING => {
-                        i = self.mem.u16(self.script.current_object_data + 220) as i32;
+                        i = self.mem.get(self.current_object().binding()) as i32;
                         if i < MAX_CHARACTER as i32 {
                             if self.object.main_character_on[i as usize] != 0 {
                                 i = Character::nth(i as u32).ptr() as i32;
@@ -7491,7 +7493,7 @@ impl Game {
                         int_stack.push(i);
                     }
                     OPCODE_FINDTARGET => {
-                        i = self.mem.u16(self.script.current_object_data + 62) as i32;
+                        i = self.mem.get(self.current_object().target()) as i32;
                         if i < MAX_CHARACTER as i32 {
                             if self.object.main_character_on[i as usize] != 0 {
                                 i = Character::nth(i as u32).ptr() as i32;
@@ -7504,7 +7506,7 @@ impl Game {
                         int_stack.push(i);
                     }
                     OPCODE_FINDOWNER => {
-                        i = self.mem.u16(self.script.current_object_data + 76) as i32;
+                        i = self.mem.get(self.current_object().owner()) as i32;
                         if i < MAX_CHARACTER as i32 {
                             if self.object.main_character_on[i as usize] != 0 {
                                 i = Character::nth(i as u32).ptr() as i32;
@@ -7524,11 +7526,8 @@ impl Game {
                         i = 65535;
                         if let Some(ch) = Character::from_ptr(call_address) {
                             i = ch.number() as i32;
-                        } else if call_address >= particle_ptr(0)
-                            && call_address <= particle_ptr(MAX_PARTICLE as u32 - 1)
-                        {
-                            i = (call_address - particle_ptr(0)) as i32 / PARTICLE_SIZE;
-                            i &= MAX_PARTICLE as i32 - 1;
+                        } else if let Some(part) = Particle::from_ptr(call_address) {
+                            i = part.number() as i32;
                         }
                         int_stack.push(i);
                     }
@@ -7558,9 +7557,10 @@ impl Game {
                             let j = self.object.main_window_order[self.script.script_temp_i as usize] as i32;
                             if (call_address == self.object.main_window_script_start[j as usize]
                                 || call_address == NULL)
-                                && (k == self.mem.u16(window_ptr(j as u32) + 220) as i32 || k >= MAX_CHARACTER as i32)
+                                && (k == self.mem.get(Window::nth(j as u32).binding()) as i32
+                                    || k >= MAX_CHARACTER as i32)
                             {
-                                i = window_ptr(j as u32) as i32;
+                                i = Window::nth(j as u32).ptr() as i32;
                                 self.script.script_temp_i = self.object.main_used_window_count as i32;
                             }
                             self.script.script_temp_i += 1;
@@ -7572,7 +7572,7 @@ impl Game {
                         i = int_stack.pop();
                         if i < MAX_PARTICLE as i32 {
                             if self.object.main_particle_on[i as usize] != 0 {
-                                i = particle_ptr(i as u32) as i32;
+                                i = Particle::nth(i as u32).ptr() as i32;
                             } else {
                                 i = 0;
                             }
@@ -7588,14 +7588,10 @@ impl Game {
                         let m = int_stack.pop(); // The bone type to attach to (0 for standard bones, 1 or 2 for left/right weapons, 255 for special attach-to-vertex thing...)
 
                         i = 0;
-                        if self.script.current_object_data >= particle_ptr(0)
-                            && self.script.current_object_data <= particle_ptr(MAX_PARTICLE as u32 - 1)
-                        {
-                            let j = self.mem.u16(self.script.current_object_data + 62) as i32;
+                        if let Some(part) = self.current_particle() {
+                            let j = self.mem.get(part.target()) as i32;
                             if j < MAX_CHARACTER as i32 {
-                                let mut k = (self.script.current_object_data - particle_ptr(0)) as i32 / PARTICLE_SIZE;
-                                k &= MAX_PARTICLE as i32 - 1; // Should give particle...
-                                i = self.particle_attach_to_character(k as u16, j as u16, m as u8) as i32;
+                                i = self.particle_attach_to_character(part.number(), j as u16, m as u8) as i32;
                             }
                         }
                         int_stack.push(i);
@@ -7637,20 +7633,18 @@ impl Game {
                         let j = int_stack.pop(); // damage_amount
                         i = int_stack.pop(); // damage_type
 
-                        opcode = self.mem[self.script.current_object_data + 78]; // The team...
-                        let m = self.mem.u16(self.script.current_object_data + 62) as i32; // The target
+                        opcode = self.mem[self.current_object().team()]; // The team...
+                        let m = self.mem.get(self.current_object().target()) as i32; // The target
                         if m < MAX_CHARACTER as i32 && self.object.main_character_on[m as u16 as usize] != 0 {
                             // Looks like target is valid...  Find out who the attacker is...
                             let target = Character::nth(m as u32);
                             self.damage.global_attacker = MAX_CHARACTER;
                             self.damage.global_attack_spin = self.mem.get(target.spin()) + 32768;
                             self.script.script_temp_i = 1;
-                            if self.script.current_object_data >= particle_ptr(0)
-                                && self.script.current_object_data <= particle_ptr(MAX_PARTICLE as u32 - 1)
-                            {
+                            if let Some(part) = self.current_particle() {
                                 // Thing doin' damage is a particle...
-                                self.damage.global_attacker = self.mem.u16(self.script.current_object_data + 76); // particle's owner is doing attack...
-                                if self.mem.u16(self.script.current_object_data + 60) & PART_ATTACK_SPIN_ON != 0 {
+                                self.damage.global_attacker = self.mem.get(part.owner()); // particle's owner is doing attack...
+                                if self.mem.get(part.flags()) & PART_ATTACK_SPIN_ON != 0 {
                                     // Set global attack spin from particle's location instead of owner's...
                                     self.script.script_temp_i = 0;
                                 }
@@ -7675,9 +7669,8 @@ impl Game {
                                         f = self.mem.get(target.y()) - self.mem.get(attacker.y());
                                     } else {
                                         // Direction from particle's position relative to target...
-                                        e = self.mem.get(target.x()) - self.mem.f32(self.script.current_object_data);
-                                        f = self.mem.get(target.y())
-                                            - self.mem.f32(self.script.current_object_data + 4);
+                                        e = self.mem.get(target.x()) - self.mem.get(self.current_object().x());
+                                        f = self.mem.get(target.y()) - self.mem.get(self.current_object().y());
                                     }
                                     self.damage.global_attack_spin =
                                         (atan2(f, e) * (65535.0 / (2.0 * PI))) as i32 as i16 as u16;

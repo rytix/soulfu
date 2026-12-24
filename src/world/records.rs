@@ -10,36 +10,10 @@
 use crate::base::field::{record, Field};
 use crate::prelude::*;
 
-/// One of the characters: a player, a monster, a door...  It only tells where the data is, so it can
-/// be copied freely.
-#[derive(Clone, Copy, Debug, PartialEq)]
-pub struct Character(Ptr);
-
-impl Character {
-    /// The character with this number, from 0 to `MAX_CHARACTER` - 1.
-    #[inline(always)]
-    pub fn nth(number: u32) -> Self {
-        Character(MAIN_CHARACTER_DATA + number * CHARACTER_SIZE as u32)
-    }
-
-    /// The character that has its data here, if it's one.
-    pub fn from_ptr(at: Ptr) -> Option<Self> {
-        (Self::nth(0).0..=Self::nth(MAX_CHARACTER as u32 - 1).0).contains(&at).then_some(Character(at))
-    }
-
-    /// Where the data is, for the scripts and the code that works with addresses.
-    #[inline(always)]
-    pub fn ptr(self) -> Ptr {
-        self.0
-    }
-
-    pub fn number(self) -> u16 {
-        ((self.0 - Self::nth(0).0) / CHARACTER_SIZE as u32) as u16
-    }
-}
-
 record! {
-    Character {
+    /// One of the characters: a player, a monster, a door...  It only tells where the data is, so it
+    /// can be copied freely.
+    Character, MAX_CHARACTER of CHARACTER_SIZE bytes at MAIN_CHARACTER_DATA {
         /// x, y and z
         position: [f32; 3] = 0;
         x: f32 = 0, "x";
@@ -199,12 +173,121 @@ record! {
         network_script: u8 = 251;
         /// Address of the computer that it comes from, 0 for this one
         remote_address: u32 = 252;
-        /// The first of its models, which take 24 bytes each: the file, 4 textures and the color
+        /// Its models, which take 24 bytes each: the file, 4 textures and the color.  The first one is the base.
+        model[15]: [u8; 24] = 256;
         base_model: [u8; 24] = 256;
         eyes_model: [u8; 24] = 448;
         mouth_model: [u8; 24] = 472;
         left_model: [u8; 24] = 520;
         right_model: [u8; 24] = 544;
+    }
+}
+
+record! {
+    /// One of the particles: a spark, an arrow, a number that shows the damage...
+    Particle, MAX_PARTICLE of PARTICLE_SIZE bytes at MAIN_PARTICLE_DATA {
+        x: f32 = 0, "x";
+        y: f32 = 4, "y";
+        z: f32 = 8, "z";
+        /// Where it was before, or its other end.  It's drawn from there to x, y and z.
+        last_x: f32 = 12, "lastx";
+        last_y: f32 = 16, "lasty";
+        last_z: f32 = 20, "lastz";
+        velocity_x: f32 = 24, "vx";
+        velocity_y: f32 = 28, "vy";
+        velocity_z: f32 = 32, "vz";
+        length: f32 = 36, "length";
+        width: f32 = 40, "width";
+        /// File number of its picture, it isn't drawn without one
+        image: u32 = 44, "image";
+        /// Its color, 255 for the one of the picture
+        red: u8 = 48, "red";
+        green: u8 = 49, "green";
+        blue: u8 = 50, "blue";
+        /// What it shows, with `PART_NUMBER_ON`
+        number_shown: u8 = 51, "number";
+        refresh_timer: u16 = 52, "timer";
+        event_timer: u16 = 54, "evtimer";
+        spin: u16 = 56, "spin";
+        spin_velocity: u16 = 58, "vspin";
+        /// `PART_SPIN_ON` and the others
+        flags: u16 = 60, "flags";
+        /// Number of the character it's after
+        target: u16 = 62, "target";
+        /// Bone of the character that it's stuck to
+        bone: u8 = 64, "bone";
+        /// How slowly the other end comes after it, 0 for right behind
+        trail: u8 = 65, "trail";
+        /// `DAMAGE_EDGE` and the others in the low 4 bits, and flags in the high ones
+        damage_type: u8 = 66, "dtype";
+        /// What just happened, for its Event() script
+        event: u8 = 67, "event";
+        /// File number of another picture.  It takes the place of the first 4 of `misc`.
+        second_image: u32 = 68, "image2";
+        /// Where it is on the bone, while it's stuck: height, front and side of each end.  It takes
+        /// the place of the first 6 of `misc`.
+        place_on_bone[6]: u8 = 68;
+        /// For the scripts
+        misc[8]: u8 = 68, "misc0", "misc1", "misc2", "misc3", "misc4", "misc5", "misc6", "misc7";
+        /// Number of the character that made it
+        owner: u16 = 76, "owner";
+        team: u8 = 78, "team";
+        alpha: u8 = 79, "alpha";
+        /// For hitting the floor
+        collision_size: f32 = 80, "colsize";
+        /// 1 until it moves for the first time.  The scripts don't have it.
+        just_spawned: u8 = 84;
+        /// Number of the character that it's stuck to, with `PART_STUCK_ON`
+        stuck_to: u16 = 86, "stuckto";
+    }
+}
+
+record! {
+    /// One of the windows, like the inventory or the menus.
+    Window, MAX_WINDOW of WINDOW_SIZE bytes at MAIN_WINDOW_DATA {
+        x: f32 = 0, "x";
+        y: f32 = 4, "y";
+        z: f32 = 8, "z";
+        /// For the scripts.  They can also use them as bytes, or two of them as a number.
+        stat[22]: u16 = 12, "stat00w", "stat01w", "stat02w", "stat03w", "stat04w", "stat05w", "stat06w", "stat07w",
+            "stat08w", "stat09w", "stat10w", "stat11w", "stat12w", "stat13w", "stat14w", "stat15w", "stat16w", "stat17w",
+            "stat18w", "stat19w", "stat20w", "stat21w";
+        /// What was typed in it.  It has all of the smaller strings of the scripts.
+        text: [u8; 144] = 76, "bigtext";
+        /// Number of the character that it's for, `MAX_CHARACTER` for nobody
+        binding: u16 = 220, "binding";
+        slot_type: u8 = 222, "slotype";
+        /// For the scripts
+        extra[4]: u16 = 224, "xtra00w", "xtra01w", "xtra02w", "xtra03w";
+        /// The equipment and the models of the character that it shows, like in [`Character`]
+        equip_colors[2]: u8 = 240, "eqcol01", "eqcol23";
+        weapon[4]: u8 = 242, "eqleft", "eqright", "eqspec1", "eqspec2";
+        helmet: u8 = 246, "eqhelm";
+        body_armor: u8 = 247, "eqbody";
+        leg_armor: u8 = 248, "eqlegs";
+        model[15]: [u8; 24] = 256;
+    }
+}
+
+record! {
+    /// What a script is for, when it can be any of the three.  They have the same things at the same
+    /// place, as far as they have them.
+    Object {
+        x: f32 = 0, "x";
+        y: f32 = 4, "y";
+        z: f32 = 8, "z";
+        /// From here on only for characters and particles
+        velocity_x: f32 = 24, "vx";
+        velocity_y: f32 = 28, "vy";
+        spin: u16 = 56, "spin";
+        target: u16 = 62, "target";
+        owner: u16 = 76, "owner";
+        team: u8 = 78, "team";
+        /// Only for windows
+        binding: u16 = 220, "binding";
+        /// From here on only for characters and windows
+        weapon[4]: u8 = 242, "eqleft", "eqright", "eqspec1", "eqspec2";
+        model[15]: [u8; 24] = 256;
     }
 }
 
@@ -226,27 +309,40 @@ mod tests {
     }
 
     #[test]
-    fn characters_are_what_the_scripts_think() {
+    fn records_are_what_the_scripts_think() {
         let properties = properties();
         assert!(properties.len() > 100);
-        for (at, ty, size, names) in Character::FIELDS {
-            for (i, name) in names.iter().enumerate() {
-                let kind = match *ty {
-                    "u8" => "B",
-                    "u16" => "W",
-                    "f32" => "F",
-                    "[u8; 16]" => "S",
-                    _ => panic!("the scripts don't have {ty}, like {name}"),
-                };
-                let property = (name.to_string(), kind.to_string(), at + i as u32 * size);
-                assert!(properties.contains(&property), "{property:?} isn't in DEFINE.TXT");
+        let records = [
+            (Character::FIELDS, CHARACTER_SIZE),
+            (Particle::FIELDS, PARTICLE_SIZE),
+            (Window::FIELDS, WINDOW_SIZE),
+            (Object::FIELDS, CHARACTER_SIZE),
+        ];
+        for (fields, record_size) in records {
+            for (at, ty, size, names) in fields {
+                for (i, name) in names.iter().enumerate() {
+                    let kind = match *ty {
+                        "u8" => "B",
+                        "u16" => "W",
+                        "u32" => "I",
+                        "f32" => "F",
+                        "[u8; 16]" => "S",
+                        "[u8; 144]" => "T",
+                        _ => panic!("the scripts don't have {ty}, like {name}"),
+                    };
+                    let property = (name.to_string(), kind.to_string(), at + i as u32 * size);
+                    assert!(properties.contains(&property), "{property:?} isn't in DEFINE.TXT");
+                }
+                assert!(at + size * names.len().max(1) as u32 <= record_size as u32);
             }
-            assert!(at + size * names.len().max(1) as u32 <= CHARACTER_SIZE as u32);
         }
     }
 
     #[test]
-    fn characters_are_found_by_their_data() {
+    fn records_are_found_by_their_data() {
+        assert_eq!(Particle::from_ptr(Particle::nth(4095).ptr()), Some(Particle::nth(4095)));
+        assert_eq!(Window::from_ptr(Particle::nth(3).ptr()), None);
+        assert_eq!(Window::from_ptr(Window::nth(3).ptr()).map(Window::number), Some(3));
         assert_eq!(Character::from_ptr(NULL), None);
         assert_eq!(Character::from_ptr(Character::nth(0).ptr() - 1), None);
         assert_eq!(Character::from_ptr(Character::nth(5).ptr()), Some(Character::nth(5)));

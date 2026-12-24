@@ -1086,7 +1086,7 @@ impl Game {
         let stack = self.mem.enter();
         let texpos_xy = self.mem.alloca(8); // [f32; 2]
         let distance_xyz = self.mem.alloca(12); // [f32; 3]
-        let temporary_particle_data = self.mem.alloca(88); // [u8; 88]
+        let temporary_particle = Particle::at(self.mem.alloca(PARTICLE_SIZE as u32));
         let mut start_data: Ptr = NULL;
         if DEVTOOL {
             start_data = data;
@@ -1428,20 +1428,20 @@ impl Game {
                                 if self.render.global_rdy_show_joint_numbers {
                                     display_paperdoll_on();
                                     display_texture_on();
-                                    self.mem.set_f32(temporary_particle_data, self.mem.f32(best_data));
-                                    self.mem.set_f32(temporary_particle_data + 4, self.mem.f32(best_data + 4));
-                                    self.mem.set_f32(temporary_particle_data + 8, self.mem.f32(best_data + 8));
-                                    self.mem.set_f32(temporary_particle_data + 36, 0.5);
-                                    self.mem.set_f32(temporary_particle_data + 40, 0.5);
-                                    self.mem.set_u32(temporary_particle_data + 44, self.display.texture_ascii_ptr);
-                                    self.mem[temporary_particle_data + 48] = 255;
-                                    self.mem[temporary_particle_data + 49] = 255;
-                                    self.mem[temporary_particle_data + 50] = 255;
-                                    self.mem[temporary_particle_data + 51] = i as u8;
-                                    self.mem.set_u16(temporary_particle_data + 56, 0);
-                                    self.mem.set_u16(temporary_particle_data + 60, PART_SPIN_ON | PART_NUMBER_ON);
-                                    self.mem[temporary_particle_data + 79] = 255;
-                                    self.particle_draw(temporary_particle_data);
+                                    self.mem.set(temporary_particle.x(), self.mem.f32(best_data));
+                                    self.mem.set(temporary_particle.y(), self.mem.f32(best_data + 4));
+                                    self.mem.set(temporary_particle.z(), self.mem.f32(best_data + 8));
+                                    self.mem.set(temporary_particle.length(), 0.5);
+                                    self.mem.set(temporary_particle.width(), 0.5);
+                                    self.mem.set(temporary_particle.image(), self.display.texture_ascii_ptr);
+                                    self.mem[temporary_particle.red()] = 255;
+                                    self.mem[temporary_particle.green()] = 255;
+                                    self.mem[temporary_particle.blue()] = 255;
+                                    self.mem[temporary_particle.number_shown()] = i as u8;
+                                    self.mem.set(temporary_particle.spin(), 0);
+                                    self.mem.set(temporary_particle.flags(), PART_SPIN_ON | PART_NUMBER_ON);
+                                    self.mem[temporary_particle.alpha()] = 255;
+                                    self.particle_draw(temporary_particle);
                                     display_texture_off();
                                     display_paperdoll_off();
                                 }

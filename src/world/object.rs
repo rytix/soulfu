@@ -257,72 +257,62 @@ impl Game {
 
                     // At this point, i should be the correct index to use for this object...
                     self.object.main_particle_on[i as usize] = 1;
-                    self.mem.set_f32(particle_ptr(i as u32), x);
-                    self.mem.set_f32(particle_ptr(i as u32) + 4, y);
-                    self.mem.set_f32(particle_ptr(i as u32) + 8, z);
+                    let part = Particle::nth(i as u32);
+                    self.mem.fill(part.ptr(), 0, PARTICLE_SIZE as u32);
+                    self.mem.set(part.x(), x);
+                    self.mem.set(part.y(), y);
+                    self.mem.set(part.z(), z);
                     // Load default data...
-                    self.mem.set_f32(particle_ptr(i as u32) + 12, x);
-                    self.mem.set_f32(particle_ptr(i as u32) + 16, y + 0.0001);
-                    self.mem.set_f32(particle_ptr(i as u32) + 20, z);
-                    self.mem.set_f32(particle_ptr(i as u32) + 24, 0.0);
-                    self.mem.set_f32(particle_ptr(i as u32) + 28, 0.0);
-                    self.mem.set_f32(particle_ptr(i as u32) + 32, 0.0);
-                    self.mem.set_f32(particle_ptr(i as u32) + 36, 1.0);
-                    self.mem.set_f32(particle_ptr(i as u32) + 40, 1.0);
-                    self.mem.set_u32(particle_ptr(i as u32) + 44, 0);
-                    self.mem.set_u32(particle_ptr(i as u32) + 48, 0);
-                    self.mem.set_u32(particle_ptr(i as u32) + 52, 0);
-                    self.mem.set_u32(particle_ptr(i as u32) + 56, 0);
-                    self.mem.set_u32(particle_ptr(i as u32) + 60, 0);
-                    self.mem.set_u32(particle_ptr(i as u32) + 64, 0);
-                    self.mem.set_u32(particle_ptr(i as u32) + 68, 0);
-                    self.mem.set_u32(particle_ptr(i as u32) + 72, 0);
-                    self.mem.set_f32(particle_ptr(i as u32) + 80, 0.0);
-                    self.mem.set_u32(particle_ptr(i as u32) + 84, 0);
-                    self.mem[particle_ptr(i as u32) + 84] = 1; // Just spawn'd...
-                    self.mem.set_u16(particle_ptr(i as u32) + 86, MAX_CHARACTER); // Who it's stuck to...
+                    self.mem.set(part.last_x(), x);
+                    self.mem.set(part.last_y(), y + 0.0001);
+                    self.mem.set(part.last_z(), z);
+                    self.mem.set(part.length(), 1.0);
+                    self.mem.set(part.width(), 1.0);
+                    self.mem[part.just_spawned()] = 1; // Just spawn'd...
+                    self.mem.set(part.stuck_to(), MAX_CHARACTER); // Who it's stuck to...
 
                     // Default tint color to white
-                    self.mem[particle_ptr(i as u32) + 48] = 255; // Red
-                    self.mem[particle_ptr(i as u32) + 49] = 255; // Green
-                    self.mem[particle_ptr(i as u32) + 50] = 255; // Blue
-                    self.mem[particle_ptr(i as u32) + 79] = 255; // Alpha
+                    self.mem[part.red()] = 255;
+                    self.mem[part.green()] = 255;
+                    self.mem[part.blue()] = 255;
+                    self.mem[part.alpha()] = 255;
 
                     // Default damage type...
-                    self.mem[particle_ptr(i as u32) + 66] = 15; // No flags, type 15
+                    self.mem[part.damage_type()] = 15; // No flags, type 15
 
                     // Fill in owner, target and team...
-                    self.mem.set_u16(particle_ptr(i as u32) + 76, new_owner);
-                    self.mem.set_u16(particle_ptr(i as u32) + 62, new_target);
-                    self.mem[particle_ptr(i as u32) + 78] = new_team;
+                    self.mem.set(part.owner(), new_owner);
+                    self.mem.set(part.target(), new_target);
+                    self.mem[part.team()] = new_team;
 
                     self.object.main_particle_script_start[i as usize] = script_file_start;
-                    self.fast_run_script(script_file_start, FAST_FUNCTION_SPAWN, particle_ptr(i as u32));
+                    self.fast_run_script(script_file_start, FAST_FUNCTION_SPAWN, part.ptr());
 
-                    return particle_ptr(i as u32);
+                    return part.ptr();
                 }
                 WINDOW if self.object.main_unused_window_count > 0 => {
                     self.object.main_unused_window_count -= 1;
                     i = self.object.main_unused_window[self.object.main_unused_window_count as usize];
                     self.object.main_window_order[self.object.main_used_window_count as usize] = i;
                     self.object.main_used_window_count += 1;
-                    self.mem.set_f32(window_ptr(i as u32), x);
-                    self.mem.set_f32(window_ptr(i as u32) + 4, y);
-                    self.mem.set_f32(window_ptr(i as u32) + 8, z);
-                    self.mem.set_u16(window_ptr(i as u32) + 220, MAX_CHARACTER);
+                    let win = Window::nth(i as u32);
+                    self.mem.set(win.x(), x);
+                    self.mem.set(win.y(), y);
+                    self.mem.set(win.z(), z);
+                    self.mem.set(win.binding(), MAX_CHARACTER);
 
                     // Clear out equipment & model assigns, that the last window with this number left...
-                    self.mem.fill(window_ptr(i as u32) + 224, 0, 28);
-                    self.mem.fill(window_ptr(i as u32) + 256, 0, 360);
+                    self.mem.fill(win.extra(0).ptr(), 0, 28);
+                    self.mem.fill(win.model(0).ptr(), 0, 360);
 
                     self.object.main_window_script_start[i as usize] = script_file_start;
                     let unused_count = self.object.main_unused_window_count;
-                    self.fast_run_script(script_file_start, FAST_FUNCTION_SPAWN, window_ptr(i as u32));
+                    self.fast_run_script(script_file_start, FAST_FUNCTION_SPAWN, win.ptr());
                     if self.object.main_unused_window_count > unused_count {
                         // Window poofed in its Spawn() script...
                         self.object.main_window_poof_count -= 1;
                     }
-                    return window_ptr(i as u32);
+                    return win.ptr();
                 }
                 _ => {}
             }
@@ -333,10 +323,9 @@ impl Game {
     /// This function destroys an object that had been previously spawned, and shuffles
     /// around the data accordingly...
     pub fn obj_destroy(&mut self, object_data: Ptr) {
-        if object_data >= particle_ptr(0) && object_data <= particle_ptr(MAX_PARTICLE as u32 - 1) {
+        if let Some(part) = Particle::from_ptr(object_data) {
             // It's a particle, so destroy it...
-            let mut i = (object_data - particle_ptr(0)) as i32 / PARTICLE_SIZE;
-            i &= MAX_PARTICLE as i32 - 1;
+            let i = part.number();
             if self.object.main_particle_on[i as usize] != 0 {
                 self.object.main_unused_particle_count += 1;
                 self.object.main_particle_on[i as usize] = 0;
@@ -352,18 +341,19 @@ impl Game {
 
                 // Destroy all of the particles that are stuck to this character...
                 for j in 0..MAX_PARTICLE as i32 {
+                    let part = Particle::nth(j as u32);
                     if self.object.main_particle_on[j as usize] != 0
-                        && self.mem.u16(particle_ptr(j as u32) + 60) & PART_STUCK_ON != 0
-                        && self.mem.u16(particle_ptr(j as u32) + 86) as i32 == i
+                        && self.mem.get(part.flags()) & PART_STUCK_ON != 0
+                        && self.mem.get(part.stuck_to()) as i32 == i
                     {
                         self.object.main_unused_particle_count += 1;
                         self.object.main_particle_on[j as usize] = 0;
                     }
                 }
             }
-        } else if object_data >= window_ptr(0) && object_data <= window_ptr(MAX_WINDOW - 1) {
+        } else if let Some(win) = Window::from_ptr(object_data) {
             // It's a window, so destroy it...
-            let i = (object_data - window_ptr(0)) as i32 / WINDOW_SIZE;
+            let i = win.number() as i32;
             self.object.main_unused_window[self.object.main_unused_window_count as usize] = i as u16;
             self.object.main_unused_window_count += 1;
             // Remove the window from the display order
@@ -371,7 +361,9 @@ impl Game {
             let mut j: i32 = 0;
             while j < self.object.main_used_window_count as i32 && self.object.main_window_order[j as usize] as i32 != i
             {
-                if window_ptr(self.object.main_window_order[j as usize] as u32) == self.script.current_object_data {
+                if Window::nth(self.object.main_window_order[j as usize] as u32).ptr()
+                    == self.script.current_object_data
+                {
                     // The poof'd window comes after the current window...  That means we
                     // didn't run its refresh() script yet, and don't need to count it
                     // as being poof'd...
@@ -531,7 +523,7 @@ impl Game {
                 if index != NULL {
                     self.object.main_window_script_start[object as usize] = self.sdf_index_get_data(index);
                 } else {
-                    self.obj_destroy(window_ptr(object as u32));
+                    self.obj_destroy(Window::nth(object as u32).ptr());
                     i -= 1;
                 }
             }
@@ -552,7 +544,7 @@ impl Game {
                     if index != NULL {
                         self.object.main_particle_script_start[i as usize] = self.sdf_index_get_data(index);
                     } else {
-                        self.obj_destroy(particle_ptr(i as u32));
+                        self.obj_destroy(Particle::nth(i as u32).ptr());
                         i -= 1;
                     }
                 }
@@ -594,18 +586,20 @@ mod tests {
         game.obj_setup();
         let script = game.mem.malloc(64); // Doesn't have any function
         let number = game.object.main_unused_window[MAX_WINDOW as usize - 1] as u32;
-        let ch = Character::nth(number);
+        let (win, ch) = (Window::nth(number), Character::nth(number));
 
         // The character has things with it, and the window that was there before had them too
-        for data in [ch.ptr(), window_ptr(number)] {
-            game.mem.fill(data + 224, 7, 28);
-            game.mem.fill(data + 256, 7, 360);
+        let window_things = [(win.extra(0).ptr(), 28), (win.model(0).ptr(), 360)];
+        let character_things = [(ch.item(0).ptr(), 28), (ch.model(0).ptr(), 360)];
+        for (at, size) in window_things.into_iter().chain(character_things) {
+            game.mem.fill(at, 7, size);
         }
-        let window = game.obj_spawn(WINDOW, 1.0, 2.0, 3.0, script, 65535);
-        assert_eq!(window, window_ptr(number));
-        assert!(game.mem.slice(ch.item(0).ptr(), 28).iter().all(|byte| *byte == 7));
-        assert!(game.mem.slice(ch.base_model().ptr(), 360).iter().all(|byte| *byte == 7));
-        assert!(game.mem.slice(window + 224, 28).iter().all(|byte| *byte == 0));
-        assert!(game.mem.slice(window + 256, 360).iter().all(|byte| *byte == 0));
+        assert_eq!(game.obj_spawn(WINDOW, 1.0, 2.0, 3.0, script, 65535), win.ptr());
+        for (at, size) in window_things {
+            assert!(game.mem.slice(at, size).iter().all(|byte| *byte == 0));
+        }
+        for (at, size) in character_things {
+            assert!(game.mem.slice(at, size).iter().all(|byte| *byte == 7));
+        }
     }
 }

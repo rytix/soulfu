@@ -1622,14 +1622,14 @@ impl Game {
 
                                             // Set the object number...
                                             self.mem[ch.room_object()] = object_number;
-                                        } else {
+                                        } else if let Some(part) = Particle::from_ptr(child_data) {
                                             // Set misc7 for particles...
-                                            self.mem[child_data + 75] = self.mem[object_group_data + 13] & 15;
+                                            self.mem[part.misc(7)] = self.mem[object_group_data + 13] & 15;
                                         }
 
                                         // Set the facing too...
-                                        self.mem.set_u16(
-                                            child_data + 56,
+                                        self.mem.set(
+                                            Object::at(child_data).spin(),
                                             ((self.mem[object_group_data + 15] as u16) << 8) + rotation + 16384,
                                         );
                                     }

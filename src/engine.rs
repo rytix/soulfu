@@ -202,9 +202,9 @@ impl Game {
                 self.fast_run_script(
                     self.object.main_window_script_start[j as usize],
                     FAST_FUNCTION_REFRESH,
-                    window_ptr(j as u32),
+                    Window::nth(j as u32).ptr(),
                 );
-                if DEVTOOL && self.script.current_object_data != window_ptr(j as u32) {
+                if DEVTOOL && self.script.current_object_data != Window::nth(j as u32).ptr() {
                     self.mem.set_str(DEBUG_STRING, "Window current object corrupted...");
                     log!("ERROR:  Window current object corrupted...");
                 }

@@ -174,12 +174,12 @@ impl Game {
                     );
                     self.script.current_object_item = backup_item;
                     self.script.current_object_data = backup_data;
-                    if child_data != NULL {
+                    if let Some(part) = Particle::from_ptr(child_data) {
                         // Tint the number according to the damage type...
-                        self.mem[child_data + 48] = self.damage.damage_color_rgb[damage_type as usize][0];
-                        self.mem[child_data + 49] = self.damage.damage_color_rgb[damage_type as usize][1];
-                        self.mem[child_data + 50] = self.damage.damage_color_rgb[damage_type as usize][2];
-                        self.mem[child_data + 51] = damage_amount as u8;
+                        self.mem[part.red()] = self.damage.damage_color_rgb[damage_type as usize][0];
+                        self.mem[part.green()] = self.damage.damage_color_rgb[damage_type as usize][1];
+                        self.mem[part.blue()] = self.damage.damage_color_rgb[damage_type as usize][2];
+                        self.mem[part.number_shown()] = damage_amount as u8;
                     }
                 }
             }

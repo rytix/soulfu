@@ -83,16 +83,6 @@ pub fn atan2(y: f32, x: f32) -> f32 {
     (y as f64).atan2(x as f64) as f32
 }
 
-/// Address of a particle's data.
-pub fn particle_ptr(i: u32) -> Ptr {
-    MAIN_PARTICLE_DATA + i * PARTICLE_SIZE as u32
-}
-
-/// Address of a window's data.
-pub fn window_ptr(i: u32) -> Ptr {
-    MAIN_WINDOW_DATA + i * WINDOW_SIZE as u32
-}
-
 /// Address of one of the strings that scripts can use.
 pub fn run_string(i: u32) -> Ptr {
     RUN_STRING + i * MAX_STRING_SIZE as u32
