@@ -8,14 +8,6 @@ pub const UPDATE_END: u8 = 1;
 pub const UPDATE_RECOMPILE: u8 = 2;
 pub const UPDATE_SDFSAVE: u8 = 3;
 pub const UPDATE_SDFREORGANIZE: u8 = 4;
-pub const POOF_SELF: i32 = 0;
-pub const POOF_TARGET: i32 = 1;
-pub const POOF_ALL_OTHER_WINDOWS: i32 = 2;
-pub const WARN_ALL_OTHER_WINDOWS: i32 = 3;
-pub const POOF_STUCK_PARTICLES: i32 = 4;
-pub const POOF_TARGET_STUCK_PARTICLES: i32 = 5;
-pub const POOF_ALL_PARTICLES: i32 = 6;
-pub const POOF_ALL_CHARACTERS: i32 = 7;
 pub const FILE_EXPORT: i32 = 1;
 pub const FILE_IMPORT: i32 = 2;
 pub const FILE_DELETE: i32 = 3;
@@ -1604,81 +1596,14 @@ impl Game {
                     int_stack.push(i);
                 }
                 OPCODE_GOPOOF => {
-                    // Ends the script like a return and destroys the current object...
-                    i = int_stack.pop(); // Type
-                    if i == POOF_SELF {
-                        self.obj_destroy(self.script.current_object_data);
+                    let kind = int_stack.pop();
+                    if kind == POOF_SELF {
+                        // Ends the script like a return and destroys the current object...
                         self.script.return_int = 0;
                         return_int_is_set = true;
                         keepgoing = 0;
                     }
-                    if i == POOF_TARGET {
-                        i = self.mem.get(self.current_object().target()) as i32;
-                        if i < MAX_CHARACTER as i32 {
-                            self.obj_destroy(Character::nth(i as u32).ptr());
-                        }
-                    }
-                    if i == POOF_ALL_OTHER_WINDOWS {
-                        // Destroy all windows, except self (for menus)
-                        i = 0;
-                        while i < self.object.main_used_window_count as i32 {
-                            let j = self.object.main_window_order[i as usize] as i32;
-                            call_address = Window::nth(j as u32).ptr();
-                            if call_address != self.script.current_object_data {
-                                self.obj_destroy(call_address);
-                            } else {
-                                i += 1;
-                            }
-                        }
-                    }
-                    if i == WARN_ALL_OTHER_WINDOWS {
-                        // Give an Event() to all windows, except self (for menus)...
-                        // Since windows don't have an event byte, it's assumed that
-                        // the event function means that they're gonna be poof'd soon...
-                        i = 0;
-                        while i < self.object.main_used_window_count as i32 {
-                            let j = self.object.main_window_order[i as usize] as i32;
-                            if Window::nth(j as u32).ptr() != self.script.current_object_data {
-                                self.run_script_function(
-                                    self.object.main_window_script_start[j as usize],
-                                    FAST_FUNCTION_EVENT,
-                                    Window::nth(j as u32).ptr(),
-                                );
-                            }
-                            i += 1;
-                        }
-                    }
-                    if i == POOF_STUCK_PARTICLES || i == POOF_TARGET_STUCK_PARTICLES {
-                        // Find the character we're dealin' with...
-                        if i == POOF_STUCK_PARTICLES {
-                            if let Some(ch) = self.current_character() {
-                                i = ch.number() as i32;
-                            }
-                        } else {
-                            i = self.mem.get(self.current_object().target()) as i32;
-                        }
-                        if i < MAX_CHARACTER as i32 {
-                            // Destroy all of the particles that are stuck to this character...
-                            for j in 0..MAX_PARTICLE as i32 {
-                                let part = Particle::nth(j as u32);
-                                if self.object.main_particle_on[j as usize] != 0
-                                    && self.mem.get(part.flags()) & PART_STUCK_ON != 0
-                                    && self.mem.get(part.stuck_to()) as i32 == i
-                                {
-                                    self.object.main_unused_particle_count += 1;
-                                    self.object.main_particle_on[j as usize] = 0;
-                                }
-                            }
-                        }
-                    }
-                    if i == POOF_ALL_PARTICLES {
-                        self.obj_poof_all(PARTICLE);
-                        self.script.enchant_cursor_active = false;
-                    }
-                    if i == POOF_ALL_CHARACTERS {
-                        self.obj_poof_all(CHARACTER);
-                        self.script.enchant_cursor_active = false;
-                    }
+                    self.go_poof(kind);
                 }
                 OPCODE_DISMOUNT => {
                     // Knock the rider off its mount...
@@ -2682,5 +2607,60 @@ mod tests {
         assert_eq!(game.script.return_int, 0, "the function has to run");
         assert_eq!(game.script.current_object_data, window);
         assert_eq!(game.script.current_object_item, 101);
+    }
+
+    /// 20 characters, each with 2 particles stuck to it, and some windows.
+    fn full_game(windows: u16) -> Box<Game> {
+        let mut game = Box::<Game>::default();
+        game.object.main_character_on[..20].fill(1);
+        game.object.main_particle_on[..40].fill(1);
+        for i in 0..40 {
+            game.mem.set(Particle::nth(i).flags(), PART_STUCK_ON);
+            game.mem.set(Particle::nth(i).stuck_to(), i as u16 / 2);
+        }
+        let script = game.mem.malloc(128);
+        for i in 0..windows as usize {
+            game.object.main_window_order[i] = i as _;
+            game.object.main_window_script_start[i] = script;
+        }
+        game.object.main_used_window_count = windows as _;
+        game
+    }
+
+    /// Runs GoPoof(), and tells which characters and particles are gone, and how many windows are left.
+    fn poof(game: &mut Game, kind: i32, object: Ptr) -> (Vec<usize>, Vec<usize>, usize) {
+        let script = game.mem.malloc(16);
+        game.mem.set_i32(script, kind);
+        let code = [128, OPCODE_GOPOOF, 128, OPCODE_RETURNINT];
+        game.mem.slice_mut(script + 4, 4).copy_from_slice(&code);
+        game.script.current_object_data = object;
+        game.run_script(script + 4, script, 1, script, 0, NULL);
+        let gone = |on: &[u8]| (0..on.len()).filter(|i| on[*i] == 0).collect();
+        let object = &game.object;
+        let (characters, particles) = (&object.main_character_on[..20], &object.main_particle_on[..40]);
+        (gone(characters), gone(particles), object.main_used_window_count as usize)
+    }
+
+    #[test]
+    fn go_poof_only_destroys_what_it_is_told_to() {
+        // Whatever the number of the character is
+        for i in 0..20 {
+            let stuck = vec![i * 2, i * 2 + 1];
+            let object = Character::nth(i as u32);
+            assert_eq!(poof(&mut full_game(5), POOF_STUCK_PARTICLES, object.ptr()), (vec![], stuck.clone(), 5));
+
+            let mut game = full_game(5);
+            let other = Character::nth(30);
+            game.mem.set(other.target(), i as u16);
+            assert_eq!(poof(&mut game, POOF_TARGET_STUCK_PARTICLES, other.ptr()), (vec![], stuck.clone(), 5));
+            assert_eq!(poof(&mut game, POOF_TARGET, other.ptr()), (vec![i], stuck, 5));
+        }
+        // And however many windows there are
+        for windows in 1..=MAX_WINDOW as u16 {
+            let window = Window::nth(0).ptr();
+            let result = poof(&mut full_game(windows), WARN_ALL_OTHER_WINDOWS, window);
+            assert_eq!(result, (vec![], vec![], windows as usize));
+            assert_eq!(poof(&mut full_game(windows), POOF_ALL_OTHER_WINDOWS, window), (vec![], vec![], 1));
+        }
     }
 }

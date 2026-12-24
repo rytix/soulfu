@@ -7,6 +7,15 @@ use crate::prelude::*;
 pub const CHARACTER: u8 = 0; // Object types...
 pub const PARTICLE: u8 = 1;
 pub const WINDOW: u8 = 2;
+// What GoPoof() destroys...
+pub const POOF_SELF: i32 = 0;
+pub const POOF_TARGET: i32 = 1;
+pub const POOF_ALL_OTHER_WINDOWS: i32 = 2;
+pub const WARN_ALL_OTHER_WINDOWS: i32 = 3;
+pub const POOF_STUCK_PARTICLES: i32 = 4;
+pub const POOF_TARGET_STUCK_PARTICLES: i32 = 5;
+pub const POOF_ALL_PARTICLES: i32 = 6;
+pub const POOF_ALL_CHARACTERS: i32 = 7;
 pub const CHARACTER_SIZE: i32 = 616; // The number of bytes for a character's data
 pub const PARTICLE_SIZE: i32 = 88; // The number of bytes for a particle's data
 pub const GLOBAL_SPAWN_OWNER: i32 = 0;
@@ -344,17 +353,7 @@ impl Game {
                     self.object.main_unused_character_count += 1;
                 }
 
-                // Destroy all of the particles that are stuck to this character...
-                for j in 0..MAX_PARTICLE as i32 {
-                    let part = Particle::nth(j as u32);
-                    if self.object.main_particle_on[j as usize] != 0
-                        && self.mem.get(part.flags()) & PART_STUCK_ON != 0
-                        && self.mem.get(part.stuck_to()) as i32 == i
-                    {
-                        self.object.main_unused_particle_count += 1;
-                        self.object.main_particle_on[j as usize] = 0;
-                    }
-                }
+                self.poof_stuck_particles(i as u16);
             }
         } else if let Some(win) = Window::from_ptr(object_data) {
             // It's a window, so destroy it...
@@ -383,6 +382,20 @@ impl Game {
             while j < self.object.main_used_window_count as i32 {
                 self.object.main_window_order[j as usize] = self.object.main_window_order[j as usize + 1];
                 j += 1;
+            }
+        }
+    }
+
+    /// Destroys all of the particles that are stuck to a character...
+    fn poof_stuck_particles(&mut self, character: u16) {
+        for i in 0..MAX_PARTICLE as u32 {
+            let part = Particle::nth(i);
+            if self.object.main_particle_on[i as usize] != 0
+                && self.mem.get(part.flags()) & PART_STUCK_ON != 0
+                && self.mem.get(part.stuck_to()) == character
+            {
+                self.object.main_unused_particle_count += 1;
+                self.object.main_particle_on[i as usize] = 0;
             }
         }
     }
@@ -584,6 +597,71 @@ impl Game {
 // ---- what the scripts ask for
 
 impl Game {
+    /// Destroys the current object, or its target, or everything else that a `POOF_` thing says.
+    ///
+    /// The original kept the number of the character, or how many windows there were, in the same variable
+    /// as `kind`, and then went on looking for what to do.  When character 7 lost its particles, all of the
+    /// characters disappeared.
+    pub fn go_poof(&mut self, kind: i32) {
+        let current = self.script.current_object_data;
+        match kind {
+            POOF_SELF => self.obj_destroy(current),
+            POOF_TARGET => {
+                let target = self.mem.get(self.current_object().target());
+                if target < MAX_CHARACTER {
+                    self.obj_destroy(Character::nth(target as u32).ptr());
+                }
+            }
+            POOF_ALL_OTHER_WINDOWS => {
+                // Destroy all windows, except self (for menus)
+                let mut i = 0;
+                while i < self.object.main_used_window_count as usize {
+                    let window = Window::nth(self.object.main_window_order[i] as u32).ptr();
+                    if window != current {
+                        self.obj_destroy(window);
+                    } else {
+                        i += 1;
+                    }
+                }
+            }
+            WARN_ALL_OTHER_WINDOWS => {
+                // Give an Event() to all windows, except self (for menus)...
+                // Since windows don't have an event byte, it's assumed that
+                // the event function means that they're gonna be poof'd soon...
+                let mut i = 0;
+                while i < self.object.main_used_window_count as usize {
+                    let number = self.object.main_window_order[i];
+                    let window = Window::nth(number as u32).ptr();
+                    if window != current {
+                        let script = self.object.main_window_script_start[number as usize];
+                        self.run_script_function(script, FAST_FUNCTION_EVENT, window);
+                    }
+                    i += 1;
+                }
+            }
+            POOF_STUCK_PARTICLES => {
+                if let Some(ch) = self.current_character() {
+                    self.poof_stuck_particles(ch.number());
+                }
+            }
+            POOF_TARGET_STUCK_PARTICLES => {
+                let target = self.mem.get(self.current_object().target());
+                if target < MAX_CHARACTER {
+                    self.poof_stuck_particles(target);
+                }
+            }
+            POOF_ALL_PARTICLES => {
+                self.obj_poof_all(PARTICLE);
+                self.script.enchant_cursor_active = false;
+            }
+            POOF_ALL_CHARACTERS => {
+                self.obj_poof_all(CHARACTER);
+                self.script.enchant_cursor_active = false;
+            }
+            _ => {}
+        }
+    }
+
     /// Sets something that every new character, particle or window gets.
     pub fn set_global_spawn(&mut self, what: i32, value: i32) {
         match what {
