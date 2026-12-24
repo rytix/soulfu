@@ -49,39 +49,10 @@ impl Game {
     }
 
     /// Sets up some stuff that's needed for attaching weapons...
-    pub fn volume_rdy_find_temp_stuff(&mut self, mut data: Ptr, mut frame: u16) {
-        let data_start = data;
-
-        data += 2;
-        data += 1;
-        let num_base_model = self.mem[data];
-        data += 1;
-        let num_bone_frame = self.mem.u16(data);
-        data += 2;
-        if frame >= num_bone_frame {
-            frame = 0;
-        }
-        data += 256;
-        data += MAX_DDD_SHADOW_TEXTURE;
-        let detail_level = self.render.global_rdy_detail_level;
-
-        // Go to the current base model
-        let frame_data =
-            self.mem.u32(data + num_base_model as u32 * 20 * DETAIL_LEVEL_MAX + frame as u32 * BONE_FRAME_ENTRY_SIZE);
-        let base_model = self.mem[frame_data + 2];
-        data = data + base_model as u32 * 20 + num_base_model as u32 * 20 * detail_level as u32;
-        let base_model_data = self.rdy_read_ptr(data, data_start);
-        data += 16;
-        let bone_data = self.rdy_read_ptr(data, data_start);
-        let num_bone = self.mem.u16(base_model_data + 6);
-
-        for i in 0..8u16 {
-            self.character.temp_character_bone_number[i as usize] = 255;
-        }
-        for i in 0..num_bone {
-            self.character.temp_character_bone_number[(self.mem[bone_data + i as u32 * 9] & 7) as usize] = i as u8;
-        }
-        self.character.temp_character_frame_event = self.mem[frame_data + 1];
+    pub fn volume_rdy_find_temp_stuff(&mut self, file: Ptr, frame: u16) {
+        let model = self.rdy_frame(file, frame, self.render.global_rdy_detail_level);
+        self.render_find_named_bones(&model);
+        self.character.temp_character_frame_event = self.mem[model.frame_data + 1];
     }
 
     /// This function draws a volumetric shadow for an RDY file (character)...

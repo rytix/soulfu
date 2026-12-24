@@ -32,13 +32,13 @@ impl Default for DddState {
 
 impl Game {
     /// Read a 4-byte offset from RDY data and convert to pointer relative to base
-    pub fn rdy_read_ptr(&mut self, loc: Ptr, base: Ptr) -> Ptr {
-        let stack = self.mem.enter();
-        let off = self.mem.alloca(4); // u32
-        self.mem.copy(off, loc, 4);
-        let result = if self.mem.u32(off) != 0 { base + self.mem.u32(off) } else { NULL };
-        self.mem.leave(stack);
-        result
+    pub fn rdy_read_ptr(&self, loc: Ptr, base: Ptr) -> Ptr {
+        let offset = self.mem.u32(loc);
+        if offset != 0 {
+            base + offset
+        } else {
+            NULL
+        }
     }
 
     /// 64-bit model slot helpers: character model data stores SDF file numbers

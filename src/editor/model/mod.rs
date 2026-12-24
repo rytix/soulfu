@@ -6,6 +6,8 @@
 
 /// What the script asks for
 pub mod commands;
+/// What's drawn over the model, and what the mouse does there
+pub mod draw;
 /// Animation frames, with the base models and shadows that they use
 pub mod frames;
 /// Vertices, triangles and how the texture lies on them

@@ -6,6 +6,8 @@
 
 /// What the script asks for
 pub mod commands;
+/// What's drawn of the room, and what the mouse does there
+pub mod draw;
 /// Vertices, triangles and their textures
 pub mod mesh;
 /// Exterior walls, the minimap, waypoints, bridges and objects

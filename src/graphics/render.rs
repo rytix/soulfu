@@ -60,6 +60,24 @@ pub struct RenderState {
     pub global_autoshadow_vertex: u8,
 }
 
+/// Where the parts of an RDY model are, for one of its frames.
+#[derive(Clone, Copy)]
+pub struct RdyFrame {
+    pub file: Ptr,
+    pub frame: u16,
+    pub frame_data: Ptr,
+    pub base_model_data: Ptr,
+    pub vertex_data: Ptr,
+    pub num_vertex: u16,
+    pub tex_vertex_data: Ptr,
+    pub num_tex_vertex: u16,
+    pub texture_data: Ptr,
+    pub joint_data: Ptr,
+    pub num_joint: u16,
+    pub bone_data: Ptr,
+    pub num_bone: u16,
+}
+
 impl Default for RenderState {
     fn default() -> Self {
         Self {
@@ -1067,6 +1085,38 @@ impl Game {
         true
     }
 
+    /// Finds the parts of a model.  If it doesn't have the frame, the first one is used.
+    pub fn rdy_frame(&self, file: Ptr, frame: u16, detail_level: u8) -> RdyFrame {
+        let num_base_model = self.mem[file + 3] as u32;
+        let frame = if frame < self.mem.u16(file + 4) { frame } else { 0 };
+        let base_models = file + 6 + 256 + MAX_DDD_SHADOW_TEXTURE;
+        let frames = base_models + num_base_model * 20 * DETAIL_LEVEL_MAX;
+        let frame_data = self.mem.u32(frames + frame as u32 * BONE_FRAME_ENTRY_SIZE);
+
+        // Go to the current base model
+        let base_model = self.mem[frame_data + 2] as u32;
+        let base_model = base_models + (base_model + num_base_model * detail_level as u32) * 20;
+        let [base_model_data, tex_vertex_data, texture_data, joint_data, bone_data] =
+            [0, 4, 8, 12, 16].map(|at| self.rdy_read_ptr(base_model + at, file));
+        let [num_vertex, num_tex_vertex, num_joint, num_bone] =
+            [0, 2, 4, 6].map(|at| self.mem.u16(base_model_data + at));
+        RdyFrame {
+            file,
+            frame,
+            frame_data,
+            base_model_data,
+            vertex_data: base_model_data + 8,
+            num_vertex,
+            tex_vertex_data,
+            num_tex_vertex,
+            texture_data,
+            joint_data,
+            num_joint,
+            bone_data,
+            num_bone,
+        }
+    }
+
     /// This function draws an RDY object model.  If bone_frame_data is non-NULL, it is used
     /// to generate vertex locations using render_bone_frame...  Should skip first 11 bytes
     /// of bone frame...
@@ -1074,1576 +1124,372 @@ impl Game {
     /// from 0-31
     pub fn render_rdy(
         &mut self,
-        mut data: Ptr,
-        mut frame: u16,
+        file: Ptr,
+        frame: u16,
         mode: u8,
-        mut texture_file_data_block: Ptr,
-        main_alpha: u8,
+        textures: Ptr,
+        alpha: u8,
         bone_frame_data: Ptr,
         petrify: bool,
-        mut eye_frame: u8,
+        eye_frame: u8,
     ) {
-        let stack = self.mem.enter();
-        let texpos_xy = self.mem.alloca(8); // [f32; 2]
-        let distance_xyz = self.mem.alloca(12); // [f32; 3]
-        let temporary_particle = Particle::at(self.mem.alloca(PARTICLE_SIZE as u32));
-        let mut start_data: Ptr = NULL;
-        if DEVTOOL {
-            start_data = data;
-        }
-        let data_start = data;
-
-        data += 2;
-        data += 1;
-        let num_base_model = self.mem[data];
-        data += 1;
-        let num_bone_frame = self.mem.u16(data);
-        data += 2;
-        if frame >= num_bone_frame {
-            frame = 0;
-        }
-        data += 256;
-        data += MAX_DDD_SHADOW_TEXTURE;
-
-        let mut distance_to_camera: f32;
-        let detail_level: u8;
-        let cartoon_line_size: f32;
-
-        if self.display.drawing_world {
-            self.mem.set_f32(
-                distance_xyz,
-                self.mem.get(self.character.onscreen_joint_character_data.x()) - self.mem.f32(CAMERA_XYZ),
-            );
-            self.mem.set_f32(
-                distance_xyz + 4,
-                self.mem.get(self.character.onscreen_joint_character_data.y()) - self.mem.f32(CAMERA_XYZ + 4),
-            );
-            self.mem.set_f32(
-                distance_xyz + 8,
-                self.mem.get(self.character.onscreen_joint_character_data.z()) + 3.00 - self.mem.f32(CAMERA_XYZ + 8),
-            );
-            distance_to_camera = self.mem.f32(distance_xyz) * self.mem.f32(CAMERA_FORE_XYZ)
-                + self.mem.f32(distance_xyz + 4) * self.mem.f32(CAMERA_FORE_XYZ + 4)
-                + self.mem.f32(distance_xyz + 8) * self.mem.f32(CAMERA_FORE_XYZ + 8);
-            if distance_to_camera < 0.001 {
-                distance_to_camera = 0.001;
-            }
-            if distance_to_camera > 160.0 {
-                distance_to_camera = 160.0;
-            }
-            cartoon_line_size = (distance_to_camera + 60.0) * CHAR_LINE_SIZE;
-            detail_level = (self.render.global_rdy_detail_level as f32 * distance_to_camera / 160.0) as i32 as u8;
-        } else {
-            cartoon_line_size = 0.125;
-            detail_level = self.render.global_rdy_detail_level;
-        }
-
-        // Go to the current base model
-        let frame_data =
-            self.mem.u32(data + num_base_model as u32 * 20 * DETAIL_LEVEL_MAX + frame as u32 * BONE_FRAME_ENTRY_SIZE);
-        let base_model = self.mem[frame_data + 2];
-
-        data = data + base_model as u32 * 20 + num_base_model as u32 * 20 * detail_level as u32;
-        let base_model_data = self.rdy_read_ptr(data, data_start);
-        data += 4;
-        let tex_vertex_data = self.rdy_read_ptr(data, data_start);
-        data += 4;
-        let mut texture_data = self.rdy_read_ptr(data, data_start);
-        data += 4;
-        let joint_data = self.rdy_read_ptr(data, data_start);
-        data += 4;
-        let bone_data = self.rdy_read_ptr(data, data_start);
-
-        let mut vertex_data = base_model_data;
-        let num_vertex = self.mem.u16(vertex_data);
-        vertex_data += 2;
-        let num_tex_vertex = self.mem.u16(vertex_data);
-        vertex_data += 2;
-        let num_joint = self.mem.u16(vertex_data);
-        vertex_data += 2;
-        let num_bone = self.mem.u16(vertex_data);
-        vertex_data += 2;
-        let mut dot: f32;
-        let mut inworld_joint_xyz: Ptr;
+        let (detail_level, line_size) = self.rdy_detail();
+        let model = self.rdy_frame(file, frame, detail_level);
 
         // Figure out if any of the joints are onscreen or not...
         if self.character.onscreen_joint_active {
-            if DEVTOOL {
-                // Draw joints...
-                if self.input.key_down[SCANCODE_F11] {
-                    display_texture_off();
-                    inworld_joint_xyz = bone_frame_data + ((num_bone as u32) << 4) + ((num_bone as u32) << 3);
-                    for i in 0..num_joint {
-                        self.display_solid_marker(
-                            DARK_RED,
-                            self.mem.f32(inworld_joint_xyz),
-                            self.mem.f32(inworld_joint_xyz + 4),
-                            self.mem.f32(inworld_joint_xyz + 8),
-                            self.mem.f32(joint_data + ((i as u32) << 2)),
-                        );
-                        inworld_joint_xyz += 12;
-                    }
-                }
-            }
-
-            // Find the bone numbers for named bones...  Left, Right, Left2, Right2...  Also get
-            // the frame event flags...
-            for i in 0..8u16 {
-                self.character.temp_character_bone_number[i as usize] = 255;
-            }
-            for i in 0..num_bone {
-                self.character.temp_character_bone_number[(self.mem[bone_data + i as u32 * 9] & 7) as usize] = i as u8;
-            }
-            self.character.temp_character_frame_event = self.mem[frame_data + 1];
-
-            // Go ahead and do the onscreen joint stuff...
-            let mut onscreen_joint_xyss = self.common.fourthbuffer;
-            inworld_joint_xyz = bone_frame_data + ((num_bone as u32) << 4) + ((num_bone as u32) << 3);
-            self.character.num_onscreen_joint = 0;
-            for i in 0..num_joint {
-                // Transform by the onscreen matrix...
-                self.mem.set_f32(
-                    onscreen_joint_xyss,
-                    self.mem.f32(ONSCREEN_MATRIX) * self.mem.f32(inworld_joint_xyz)
-                        + self.mem.f32(ONSCREEN_MATRIX + 16) * self.mem.f32(inworld_joint_xyz + 4)
-                        + self.mem.f32(ONSCREEN_MATRIX + 32) * self.mem.f32(inworld_joint_xyz + 8)
-                        + self.mem.f32(ONSCREEN_MATRIX + 48),
-                );
-                self.mem.set_f32(
-                    onscreen_joint_xyss + 4,
-                    self.mem.f32(ONSCREEN_MATRIX + 4) * self.mem.f32(inworld_joint_xyz)
-                        + self.mem.f32(ONSCREEN_MATRIX + 20) * self.mem.f32(inworld_joint_xyz + 4)
-                        + self.mem.f32(ONSCREEN_MATRIX + 36) * self.mem.f32(inworld_joint_xyz + 8)
-                        + self.mem.f32(ONSCREEN_MATRIX + 52),
-                );
-                dot = self.mem.f32(ONSCREEN_MATRIX + 12) * self.mem.f32(inworld_joint_xyz)
-                    + self.mem.f32(ONSCREEN_MATRIX + 28) * self.mem.f32(inworld_joint_xyz + 4)
-                    + self.mem.f32(ONSCREEN_MATRIX + 44) * self.mem.f32(inworld_joint_xyz + 8)
-                    + self.mem.f32(ONSCREEN_MATRIX + 60);
-                if dot != 0.0 {
-                    self.mem.set_f32(onscreen_joint_xyss, self.mem.f32(onscreen_joint_xyss) / dot);
-                    self.mem.set_f32(onscreen_joint_xyss + 4, self.mem.f32(onscreen_joint_xyss + 4) / dot);
-                    self.mem.set_f32(
-                        onscreen_joint_xyss,
-                        self.mem.f32(onscreen_joint_xyss) * (self.display.virtual_x / 2.0),
-                    );
-                    self.mem.set_f32(
-                        onscreen_joint_xyss,
-                        self.mem.f32(onscreen_joint_xyss) + (self.display.virtual_x / 2.0),
-                    );
-                    self.mem.set_f32(
-                        onscreen_joint_xyss + 4,
-                        self.mem.f32(onscreen_joint_xyss + 4) * (-self.display.virtual_y / 2.0),
-                    );
-                    self.mem.set_f32(
-                        onscreen_joint_xyss + 4,
-                        self.mem.f32(onscreen_joint_xyss + 4) + (self.display.virtual_y / 2.0),
-                    );
-                    self.character.num_onscreen_joint += 1;
-                    dot = ONSCREEN_CLICK_SCALE / dot;
-                    self.mem.set_f32(onscreen_joint_xyss + 8, self.mem.f32(joint_data + ((i as u32) << 2)) * dot); // Joint size...
-                    self.mem
-                        .set_f32(onscreen_joint_xyss + 12, (self.mem.f32(joint_data + ((i as u32) << 2)) + 1.5) * dot); // Joint size...  Enlarged to make onscreen check pass easier...
-                    onscreen_joint_xyss += 16;
-                }
-                inworld_joint_xyz += 12;
-            }
-
-            // All onscreen locations figured...  Do we have to draw it?
-            let mut we_have_to_draw_it = false;
-            onscreen_joint_xyss = self.common.fourthbuffer;
-            let mut i: u16 = 0;
-            while i < self.character.num_onscreen_joint {
-                if self.mem.f32(onscreen_joint_xyss) > -self.mem.f32(onscreen_joint_xyss + 12)
-                    && self.mem.f32(onscreen_joint_xyss + 4) > -self.mem.f32(onscreen_joint_xyss + 12)
-                    && self.mem.f32(onscreen_joint_xyss + 12) > 0.0
-                    && self.mem.f32(onscreen_joint_xyss)
-                        < self.display.virtual_x + self.mem.f32(onscreen_joint_xyss + 12)
-                    && self.mem.f32(onscreen_joint_xyss + 4)
-                        < self.display.virtual_y + self.mem.f32(onscreen_joint_xyss + 12)
-                {
-                    we_have_to_draw_it = true;
-                    i = self.character.num_onscreen_joint;
-                }
-                onscreen_joint_xyss += 16;
-                i += 1;
-            }
-            if !we_have_to_draw_it {
+            if !self.render_onscreen_joints(&model, bone_frame_data) {
                 self.character.onscreen_joint_active = false;
-                self.mem.leave(stack);
                 return;
-            }
-            self.display.onscreen_draw_count += 1;
-            // Figure out if the cursor is over this character...
-            if self.input.mouse_last_object == NULL {
-                // Was this mouse over this character last time?
-                if self.input.mouse_last_item == self.character.onscreen_joint_character {
-                    // Yup, highlight it...
-                    if self.character.onscreen_joint_character < MAX_CHARACTER {
-                        // But only if we move mouse...  'Cause it's annoying to have characters flashing red all the time...
-                        if self.input.mouse_text_timer > 0
-                            || self.input.mouse_x != self.input.mouse_last_x
-                            || self.input.mouse_y != self.input.mouse_last_y
-                        {
-                            self.mem[LINE_COLOR] = 255;
-                            self.mem[LINE_COLOR + 1] = 64;
-
-                            // Handle mouse over names...
-                            self.input.mouse_text_timer = MOUSE_TEXT_TIME;
-                            if self.character.onscreen_joint_character < MAX_CHARACTER {
-                                // Call the character's script to get its name...
-                                self.fast_run_script(
-                                    self.object.main_character_script_start
-                                        [self.character.onscreen_joint_character as usize],
-                                    FAST_FUNCTION_GETNAME,
-                                    Character::nth(self.character.onscreen_joint_character as u32).ptr(),
-                                );
-                                self.mem.strcpy(MOUSE_TEXT, NAME_STRING);
-                            }
-                        }
-                    }
-                }
-                // Is it over it now?
-                onscreen_joint_xyss = self.common.fourthbuffer;
-                i = 0;
-                while i < self.character.num_onscreen_joint {
-                    self.mem.set_f32(distance_xyz, self.mem.f32(onscreen_joint_xyss) - self.input.mouse_x);
-                    dot = self.mem.f32(onscreen_joint_xyss + 4) - self.input.mouse_y;
-                    if (dot * dot + self.mem.f32(distance_xyz) * self.mem.f32(distance_xyz))
-                        < self.mem.f32(onscreen_joint_xyss + 8) * self.mem.f32(onscreen_joint_xyss + 8)
-                    {
-                        // What distance are we at?
-                        self.mem.set_f32(
-                            distance_xyz,
-                            self.mem.get(self.character.onscreen_joint_character_data.x()) - self.mem.f32(CAMERA_XYZ),
-                        );
-                        self.mem.set_f32(
-                            distance_xyz + 4,
-                            self.mem.get(self.character.onscreen_joint_character_data.y())
-                                - self.mem.f32(CAMERA_XYZ + 4),
-                        );
-                        self.mem.set_f32(
-                            distance_xyz + 8,
-                            self.mem.get(self.character.onscreen_joint_character_data.z())
-                                - self.mem.f32(CAMERA_XYZ + 8),
-                        );
-                        dot = self.mem.f32(distance_xyz) * self.mem.f32(distance_xyz)
-                            + self.mem.f32(distance_xyz + 4) * self.mem.f32(distance_xyz + 4)
-                            + self.mem.f32(distance_xyz + 8) * self.mem.f32(distance_xyz + 8);
-                        if dot < self.input.mouse_character_distance {
-                            // Remember that we're over it, but don't color line yet in case there's a better one...
-                            self.input.mouse_character_distance = dot;
-                            self.input.mouse_current_item = self.character.onscreen_joint_character;
-                            i = self.character.num_onscreen_joint;
-                        }
-                    }
-                    onscreen_joint_xyss += 16;
-                    i += 1;
-                }
             }
         } else {
             // Window rendering mode has to remember this stuff for attached parts...
-            self.render.global_bone_data = bone_data;
-            self.render.global_num_bone = num_bone;
+            self.render.global_bone_data = model.bone_data;
+            self.render.global_num_bone = model.num_bone;
         }
 
         // Generate vertex coordinates based on bone locations...
         if bone_frame_data != NULL {
-            self.render_bone_frame(base_model_data, bone_data, bone_frame_data);
+            self.render_bone_frame(model.base_model_data, model.bone_data, bone_frame_data);
         }
-        let mut num_primitive: u16;
-        let mut j: u16;
-        let mut k: u16;
-        let mut start_xy: [f32; 2] = [0.0; 2];
-        let mut d: f32;
-        let mut y: f32;
-        let mut x: f32;
 
-        'sw1: {
-            match if DEVTOOL { mode & 240 } else { WIN_3D_MODEL } {
-                WIN_3D_VERTEX => {
-                    // Show selected joints...
-                    display_texture_off();
-                    let joint_position_data = frame_data + 11 + num_bone as u32 * 24;
-                    let mut best_data = joint_position_data;
-                    if mode & 15 == 11 {
-                        let mut primitive_data = joint_data;
-                        display_zbuffer_off();
-                        for _i in 0..num_joint {
-                            d = self.mem.f32(primitive_data);
-                            if d < 0.05 {
-                                d = 0.05;
-                            }
-                            self.display_solid_marker(
-                                DARK_RED,
-                                self.mem.f32(best_data),
-                                self.mem.f32(best_data + 4),
-                                self.mem.f32(best_data + 8),
-                                d,
-                            );
-                            best_data += 12;
-                            primitive_data += 4;
-                        }
-                        display_zbuffer_on();
-                        primitive_data = joint_data;
-                        best_data = joint_position_data;
-                        for i in 0..num_joint {
-                            d = self.mem.f32(primitive_data);
-                            if d < 0.05 {
-                                d = 0.05;
-                            }
-                            if self.select_inlist(i) {
-                                // Selected joint
-                                self.display_marker(
-                                    WHITE,
-                                    self.mem.f32(best_data),
-                                    self.mem.f32(best_data + 4),
-                                    self.mem.f32(best_data + 8),
-                                    d,
-                                );
-                            } else {
-                                // Unselected joint
-                                self.display_marker(
-                                    RED,
-                                    self.mem.f32(best_data),
-                                    self.mem.f32(best_data + 4),
-                                    self.mem.f32(best_data + 8),
-                                    d,
-                                );
-                            }
-                            best_data += 12;
-                            primitive_data += 4;
-                        }
-                    } else {
-                        for i in 0..num_joint {
-                            if mode & 15 >= 6 && self.select_inlist(i) {
-                                // Selected joint
-                                self.display_marker(
-                                    WHITE,
-                                    self.mem.f32(best_data),
-                                    self.mem.f32(best_data + 4),
-                                    self.mem.f32(best_data + 8),
-                                    0.05,
-                                );
-                                if self.render.global_rdy_show_joint_numbers {
-                                    display_paperdoll_on();
-                                    display_texture_on();
-                                    self.mem.set(temporary_particle.x(), self.mem.f32(best_data));
-                                    self.mem.set(temporary_particle.y(), self.mem.f32(best_data + 4));
-                                    self.mem.set(temporary_particle.z(), self.mem.f32(best_data + 8));
-                                    self.mem.set(temporary_particle.length(), 0.5);
-                                    self.mem.set(temporary_particle.width(), 0.5);
-                                    self.mem.set(temporary_particle.image(), self.display.texture_ascii_ptr);
-                                    self.mem[temporary_particle.red()] = 255;
-                                    self.mem[temporary_particle.green()] = 255;
-                                    self.mem[temporary_particle.blue()] = 255;
-                                    self.mem[temporary_particle.number_shown()] = i as u8;
-                                    self.mem.set(temporary_particle.spin(), 0);
-                                    self.mem.set(temporary_particle.flags(), PART_SPIN_ON | PART_NUMBER_ON);
-                                    self.mem[temporary_particle.alpha()] = 255;
-                                    self.particle_draw(temporary_particle);
-                                    display_texture_off();
-                                    display_paperdoll_off();
-                                }
-                            } else {
-                                // Unselected joint
-                                self.display_marker(
-                                    RED,
-                                    self.mem.f32(best_data),
-                                    self.mem.f32(best_data + 4),
-                                    self.mem.f32(best_data + 8),
-                                    0.05,
-                                );
-                            }
-                            best_data += 12;
-                        }
-                    }
+        if DEVTOOL && mode & 240 != WIN_3D_MODEL {
+            self.model_editor_draw(&model, mode, alpha);
+            return;
+        }
+        self.render_rdy_skin(&model, textures, alpha, petrify, eye_frame);
+        if self.display.line_mode & 1 != 0 {
+            self.render_rdy_lines(&model, line_size);
+        }
+        if DEVTOOL && self.render.triangle_lines != 0 {
+            self.model_draw_triangle_lines(&model);
+        }
+    }
 
-                    // Show movement offset...
-                    if mode & 15 == 13 {
-                        self.display_color(GREEN);
-                        display_start_line();
-                        display_vertex_xyz(0.0, 0.0, 0.0);
-                        display_vertex_xyz(self.mem.f32(frame_data + 3), self.mem.f32(frame_data + 7), 0.0);
-                        display_end();
-                    }
+    /// How detailed a model is and how thick its cartoon lines are.  In the world, that depends on how far
+    /// the character is.
+    fn rdy_detail(&self) -> (u8, f32) {
+        let detail_level = self.render.global_rdy_detail_level;
+        if !self.display.drawing_world {
+            return (detail_level, 0.125);
+        }
+        let [x, y, z] = self.character_from_camera(3.00);
+        let [fore_x, fore_y, fore_z] = self.mem.floats(CAMERA_FORE_XYZ);
+        let distance = (x * fore_x + y * fore_y + z * fore_z).clamp(0.001, 160.0);
+        ((detail_level as f32 * distance / 160.0) as i32 as u8, (distance + 60.0) * CHAR_LINE_SIZE)
+    }
 
-                    // Select vertices on box close...
-                    if self.render.selection_close_type == BORDER_SELECT {
-                        data = vertex_data;
-                        for i in 0..num_vertex {
-                            if !self.select_inlist(i) && self.mem[data + 63] as i32 == 0 {
-                                (x, y) = self.render_get_point_xy(
-                                    self.mem.f32(data),
-                                    self.mem.f32(data + 4),
-                                    self.mem.f32(data + 8),
-                                );
-                                if x > self.render.selection_box_tl[X]
-                                    && x < self.render.selection_box_br[X]
-                                    && y > self.render.selection_box_tl[Y]
-                                    && y < self.render.selection_box_br[Y]
-                                {
-                                    self.select_add(i, data);
-                                }
-                            }
-                            data += 64;
-                        }
-                    } else if self.render.selection_close_type == BORDER_CROSS_HAIRS
-                        && self.render.selection_view != VIEW_3D_XYZ
-                    {
-                        if mode & 15 != 1 && mode != 38 {
-                            if let Some((t1, t2, t3)) =
-                                self.render_get_point_xyz(self.input.mouse_x, self.input.mouse_y)
-                            {
-                                self.mem.set_f32(SELECT_CENTER_XYZ, t1);
-                                self.mem.set_f32(SELECT_CENTER_XYZ + 4, t2);
-                                self.mem.set_f32(SELECT_CENTER_XYZ + 8, t3);
-                            }
-                        } else {
-                            if self.render.selection_view == VIEW_TOP_XY {
-                                if let Some((t4, t5, _)) =
-                                    self.render_get_point_xyz(self.input.mouse_x, self.input.mouse_y)
-                                {
-                                    self.mem.set_f32(SELECT_CENTER_XYZ, t4);
-                                    self.mem.set_f32(SELECT_CENTER_XYZ + 4, t5);
-                                }
-                            } else if self.render.selection_view == VIEW_FRONT_XZ {
-                                if let Some((t6, _, t7)) =
-                                    self.render_get_point_xyz(self.input.mouse_x, self.input.mouse_y)
-                                {
-                                    self.mem.set_f32(SELECT_CENTER_XYZ, t6);
-                                    self.mem.set_f32(SELECT_CENTER_XYZ + 8, t7);
-                                }
-                            } else {
-                                if let Some((_, t8, t9)) =
-                                    self.render_get_point_xyz(self.input.mouse_x, self.input.mouse_y)
-                                {
-                                    self.mem.set_f32(SELECT_CENTER_XYZ + 4, t8);
-                                    self.mem.set_f32(SELECT_CENTER_XYZ + 8, t9);
-                                }
-                            }
-                            if self.input.key_down[SCANCODE_LSHIFT] || self.input.key_down[SCANCODE_RSHIFT] {
-                                // Snapped to nearest quarter foot...
-                                self.mem.set_f32(
-                                    SELECT_CENTER_XYZ,
-                                    (self.mem.f32(SELECT_CENTER_XYZ) * 4.0) as i32 as f32 * 0.25,
-                                );
-                                self.mem.set_f32(
-                                    SELECT_CENTER_XYZ + 4,
-                                    (self.mem.f32(SELECT_CENTER_XYZ + 4) * 4.0) as i32 as f32 * 0.25,
-                                );
-                                self.mem.set_f32(
-                                    SELECT_CENTER_XYZ + 8,
-                                    (self.mem.f32(SELECT_CENTER_XYZ + 8) * 4.0) as i32 as f32 * 0.25,
-                                );
-                            }
-                        }
-                        if mode & 15 == 13 {
-                            // Movement offset mode...
-                            self.mem.set_f32(frame_data + 3, self.mem.f32(SELECT_CENTER_XYZ));
-                            self.mem.set_f32(frame_data + 7, self.mem.f32(SELECT_CENTER_XYZ + 4));
-                            if self.input.key_down[SCANCODE_LSHIFT] || self.input.key_down[SCANCODE_RSHIFT] {
-                                // Snap to 0 on x axis...
-                                self.mem.set_f32(frame_data + 3, 0.0);
-                            }
-                        }
-                        self.select_update_xyz();
-                    } else if self.render.selection_close_type == BORDER_POINT_PICK {
-                        let mut best_vertex: u16 = 65535;
-                        let mut best_depth: f32 = 99999.0;
-                        if mode & 15 >= 6 {
-                            // Selecting joints
-                            data = joint_position_data;
-                            j = 12;
-                            k = num_joint;
-                        } else {
-                            // Selecting vertices
-                            data = vertex_data;
-                            j = 64;
-                            k = num_vertex;
-                        }
+    /// Where the character that's being drawn is, seen from the camera.
+    fn character_from_camera(&self, height: f32) -> [f32; 3] {
+        let ch = self.character.onscreen_joint_character_data;
+        let [x, y, z] = self.mem.floats(CAMERA_XYZ);
+        [self.mem.get(ch.x()) - x, self.mem.get(ch.y()) - y, self.mem.get(ch.z()) + height - z]
+    }
 
-                        // Look through the coordinates
-                        for i in 0..k {
-                            if !self.select_inlist(i) {
-                                // Check hidden flag...
-                                let mut found_connection = true;
-                                if j == 64 && self.mem[data + 63] != 0 {
-                                    found_connection = false;
-                                }
-                                if found_connection {
-                                    (x, y, d) = self.render_get_point_xyd(
-                                        self.mem.f32(data),
-                                        self.mem.f32(data + 4),
-                                        self.mem.f32(data + 8),
-                                    );
-                                    x -= self.input.mouse_x;
-                                    y -= self.input.mouse_y;
-                                    x = sqrt(x * x + y * y);
-                                    if x < 5.0 && d < best_depth {
-                                        best_depth = d;
-                                        best_vertex = i;
-                                        best_data = data;
-                                    }
-                                }
-                            }
-                            data += j as u32;
-                        }
-                        if best_vertex != 65535 {
-                            self.select_add(best_vertex, best_data);
-                        }
-                    } else if self.render.selection_close_type == BORDER_MOVE
-                        && self.render.selection_view != VIEW_3D_XYZ
-                    {
-                        if self.render.select_move_on {
-                            if let Some((t10, t11, t12)) =
-                                self.render_get_point_xyz(self.input.mouse_x, self.input.mouse_y)
-                            {
-                                self.mem.set_f32(SELECT_OFFSET_XYZ, t10);
-                                self.mem.set_f32(SELECT_OFFSET_XYZ + 4, t11);
-                                self.mem.set_f32(SELECT_OFFSET_XYZ + 8, t12);
-                            }
-                            self.render_model_move();
-                            if mode & 15 == 8 && self.render.select_num > 0 {
-                                self.render_fix_model_to_bone_length(start_data, frame, 9999);
-                            }
-                        } else {
-                            if let Some((t13, t14, t15)) =
-                                self.render_get_point_xyz(self.input.mouse_x, self.input.mouse_y)
-                            {
-                                self.mem.set_f32(SELECT_CENTER_XYZ, t13);
-                                self.mem.set_f32(SELECT_CENTER_XYZ + 4, t14);
-                                self.mem.set_f32(SELECT_CENTER_XYZ + 8, t15);
-                            }
-                            self.select_update_xyz();
-                            if (mode & 15) < 6 {
-                                for i in 0..self.render.select_num {
-                                    self.render_attach_vertex_to_bone(
-                                        start_data,
-                                        frame,
-                                        self.render.select_list[i as usize],
-                                    );
-                                    self.render_crunch_vertex(
-                                        start_data,
-                                        frame,
-                                        self.render.select_list[i as usize],
-                                        true,
-                                        0,
-                                    );
-                                }
-                            } else {
-                                if !self.input.key_down[SCANCODE_LSHIFT] && !self.input.key_down[SCANCODE_RSHIFT] {
-                                    {
-                                        self.render.select_num = 0;
-                                    }
-                                }
-                            }
-                        }
-                    } else if self.render.selection_close_type == BORDER_SPECIAL_SELECT_ALL {
-                        data = vertex_data;
-                        for i in 0..num_vertex {
-                            if !self.select_inlist(i) && self.mem[data + 63] as i32 == 0 {
-                                self.select_add(i, data);
-                            }
-                            data += 64;
-                        }
-                        self.render.selection_close_type = 0;
-                    } else if self.render.selection_close_type == BORDER_SPECIAL_SELECT_INVERT {
-                        data = vertex_data;
-                        for i in 0..num_vertex {
-                            if !self.select_inlist(i) {
-                                if self.mem[data + 63] as i32 == 0 {
-                                    self.select_add(i, data);
-                                }
-                            } else {
-                                // Items with a NULL data get removed later
-                                self.mem.set_u32(SELECT_DATA + self.render.select_index as u32 * 4, NULL);
-                            }
-                            data += 64;
-                        }
-                        let mut i: u16 = 0;
-                        while i < self.render.select_num {
-                            if self.mem.u32(SELECT_DATA + i as u32 * 4) == NULL {
-                                self.select_remove(i);
-                                i -= 1;
-                            }
-                            i += 1;
-                        }
-                        self.render.selection_close_type = 0;
-                    } else if self.render.selection_close_type == BORDER_SPECIAL_SELECT_CONNECTED {
-                        // Flag all of our original vertices
-                        for i in 0..self.render.select_num {
-                            self.render.select_flag[i as usize] = 1;
-                        }
-                        // Look for any new vertices that are connected to an original vertex by means of a strip
-                        data = vertex_data;
-                        for i in 0..num_vertex {
-                            if !self.select_inlist(i) && self.mem[data + 63] as i32 == 0 {
-                                // Check if there's a connection
-                                let mut found_connection = false;
-                                best_data = texture_data;
-                                for _m in 0..MAX_DDD_TEXTURE {
-                                    let texture_mode = self.mem[best_data];
-                                    best_data += 1;
-                                    if texture_mode != 0 {
-                                        best_data += 2;
-
-                                        // Strips...
-                                        num_primitive = self.mem.u16(best_data);
-                                        best_data += 2;
-                                        for _j in 0..num_primitive {
-                                            let num_primitive_vertex = self.mem.u16(best_data);
-                                            best_data += 2;
-                                            let mut best_vertex: u16 = 0;
-                                            let primitive_data = best_data;
-                                            for _k in 0..num_primitive_vertex {
-                                                let vertex = self.mem.u16(best_data);
-                                                best_data += 4;
-                                                if vertex == i {
-                                                    best_vertex = 1;
-                                                }
-                                            }
-                                            if best_vertex != 0 {
-                                                best_data = primitive_data;
-                                                for _k in 0..num_primitive_vertex {
-                                                    let vertex = self.mem.u16(best_data);
-                                                    best_data += 4;
-                                                    if self.select_inlist(vertex)
-                                                        && self.render.select_flag[self.render.select_index as usize]
-                                                            != 0
-                                                    {
-                                                        found_connection = true;
-                                                    }
-                                                }
-                                            }
-                                        }
-
-                                        // Skip fans...
-                                        num_primitive = self.mem.u16(best_data);
-                                        best_data += 2;
-                                        for _j in 0..num_primitive {
-                                            let num_primitive_vertex = self.mem.u16(best_data);
-                                            best_data += 2;
-                                            for _k in 0..num_primitive_vertex {
-                                                best_data += 4;
-                                            }
-                                        }
-                                    }
-                                }
-                                if found_connection {
-                                    self.select_add(i, data);
-                                    self.render.select_flag[self.render.select_num as usize - 1] = 0;
-                                }
-                            }
-                            data += 64;
-                        }
-                        self.render.selection_close_type = 0;
-                    }
-
-                    // Show all of the vertices and their normals
-                    data = vertex_data;
-                    for i in 0..num_vertex {
-                        // Check hidden flag...
-                        if self.mem[data + 63] as i32 == 0 {
-                            if (mode & 15) < 6 && self.select_inlist(i) {
-                                // Selected vertex
-                                if self.mem[data + 14] & 128 != 0 {
-                                    // Anchor flag'd vertex...  !!!ANCHOR!!!
-                                    self.display_marker(
-                                        YELLOW,
-                                        self.mem.f32(data),
-                                        self.mem.f32(data + 4),
-                                        self.mem.f32(data + 8),
-                                        0.05,
-                                    );
-                                } else {
-                                    // Normal selected vertex...
-                                    self.display_marker(
-                                        WHITE,
-                                        self.mem.f32(data),
-                                        self.mem.f32(data + 4),
-                                        self.mem.f32(data + 8),
-                                        0.05,
-                                    );
-                                }
-
-                                // Do anchor switch key...  !!!ANCHOR!!!
-                                if self.render.do_anchor_swap {
-                                    self.mem[data + 14] += 128;
-                                }
-                            } else {
-                                // Unselected vertex
-                                if self.mem[data + 14] & 128 != 0 {
-                                    // Anchor flag'd vertex...  !!!ANCHOR!!!
-                                    self.display_marker(
-                                        GOLD,
-                                        self.mem.f32(data),
-                                        self.mem.f32(data + 4),
-                                        self.mem.f32(data + 8),
-                                        0.05,
-                                    );
-                                } else {
-                                    // Normal vertex...
-                                    self.display_marker(
-                                        GREEN,
-                                        self.mem.f32(data),
-                                        self.mem.f32(data + 4),
-                                        self.mem.f32(data + 8),
-                                        0.05,
-                                    );
-                                }
-                            }
-                            // Normal
-                            display_start_line();
-                            self.display_vertex(data);
-                            display_vertex_xyz(
-                                self.mem.f32(data) + self.mem.f32(data + 15) * 0.15,
-                                self.mem.f32(data + 4) + self.mem.f32(data + 19) * 0.15,
-                                self.mem.f32(data + 8) + self.mem.f32(data + 23) * 0.15,
-                            );
-                            display_end();
-                        }
-                        data += 64;
-                    }
-                    if self.render.do_anchor_swap {
-                        self.render.do_anchor_swap = false;
-                    }
-                    // Display the crosshairs...
-                    if (mode & 15 >= 1 && (mode & 15) <= 4) || mode & 15 == 6 {
-                        self.display_marker(
-                            WHITE,
-                            self.mem.f32(SELECT_CENTER_XYZ),
-                            self.mem.f32(SELECT_CENTER_XYZ + 4),
-                            self.mem.f32(SELECT_CENTER_XYZ + 8),
-                            500.00,
-                        );
-                    }
-                    display_texture_on();
-                }
-                WIN_3D_BONE => {
-                    // Show all of the joints
-                    display_texture_off();
-                    data = frame_data + 11;
-                    let best_data = data;
-                    data += num_bone as u32 * 24;
-                    let joint_position_data = data;
-                    // Show all of the bones
-                    data = bone_data;
-                    for _i in 0..num_bone {
-                        if self.mem[data] == 0 {
-                            self.display_color(WHITE);
-                        } else {
-                            self.display_color(INSTRUMENT_COLOR + (self.mem[data] & 7) as u32 * 4);
-                        }
-                        data += 1;
-                        j = self.mem.u16(data);
-                        data += 2;
-                        k = self.mem.u16(data);
-                        data += 2;
-                        j = (j << 3) + (j << 2);
-                        k = (k << 3) + (k << 2);
-                        display_start_line();
-                        self.display_vertex(joint_position_data + j as u32);
-                        self.display_vertex(joint_position_data + k as u32);
-                        display_end();
-                        data += 4;
-                    }
-                    // Show all of the forward normals
-                    self.display_color(GOLD);
-                    data = bone_data;
-                    for i in 0..num_bone {
-                        data += 1;
-                        j = self.mem.u16(data);
-                        data += 2;
-                        k = self.mem.u16(data);
-                        data += 2;
-                        j *= 12;
-                        k *= 12;
-                        let m = i * 24;
-                        display_start_line();
-                        x = 0.60 * self.mem.f32(joint_position_data + j as u32)
-                            + 0.40 * self.mem.f32(joint_position_data + k as u32);
-                        y = 0.60 * self.mem.f32(joint_position_data + j as u32 + 4)
-                            + 0.40 * self.mem.f32(joint_position_data + k as u32 + 4);
-                        let mut z = 0.60 * self.mem.f32(joint_position_data + j as u32 + 8)
-                            + 0.40 * self.mem.f32(joint_position_data + k as u32 + 8);
-                        display_vertex_xyz(x, y, z);
-                        x = 0.50
-                            * (self.mem.f32(joint_position_data + j as u32)
-                                + self.mem.f32(joint_position_data + k as u32));
-                        y = 0.50
-                            * (self.mem.f32(joint_position_data + j as u32 + 4)
-                                + self.mem.f32(joint_position_data + k as u32 + 4));
-                        z = 0.50
-                            * (self.mem.f32(joint_position_data + j as u32 + 8)
-                                + self.mem.f32(joint_position_data + k as u32 + 8));
-                        x += 0.25 * self.mem.f32(best_data + m as u32);
-                        y += 0.25 * self.mem.f32(best_data + m as u32 + 4);
-                        z += 0.25 * self.mem.f32(best_data + m as u32 + 8);
-                        display_vertex_xyz(x, y, z);
-                        display_end();
-
-                        display_start_line();
-                        display_vertex_xyz(x, y, z);
-                        x = 0.40 * self.mem.f32(joint_position_data + j as u32)
-                            + 0.60 * self.mem.f32(joint_position_data + k as u32);
-                        y = 0.40 * self.mem.f32(joint_position_data + j as u32 + 4)
-                            + 0.60 * self.mem.f32(joint_position_data + k as u32 + 4);
-                        z = 0.40 * self.mem.f32(joint_position_data + j as u32 + 8)
-                            + 0.60 * self.mem.f32(joint_position_data + k as u32 + 8);
-                        display_vertex_xyz(x, y, z);
-                        display_end();
-                        data += 4;
-                    }
-
-                    // Show all of the side normals
-                    self.display_color(GOLD);
-                    data = bone_data;
-                    for i in 0..num_bone {
-                        data += 1;
-                        j = self.mem.u16(data);
-                        data += 2;
-                        k = self.mem.u16(data);
-                        data += 2;
-                        j *= 12;
-                        k *= 12;
-                        let m = i * 24 + 12;
-                        display_start_line();
-                        x = 0.60 * self.mem.f32(joint_position_data + j as u32)
-                            + 0.40 * self.mem.f32(joint_position_data + k as u32);
-                        y = 0.60 * self.mem.f32(joint_position_data + j as u32 + 4)
-                            + 0.40 * self.mem.f32(joint_position_data + k as u32 + 4);
-                        let mut z = 0.60 * self.mem.f32(joint_position_data + j as u32 + 8)
-                            + 0.40 * self.mem.f32(joint_position_data + k as u32 + 8);
-                        display_vertex_xyz(x, y, z);
-                        x = 0.50
-                            * (self.mem.f32(joint_position_data + j as u32)
-                                + self.mem.f32(joint_position_data + k as u32));
-                        y = 0.50
-                            * (self.mem.f32(joint_position_data + j as u32 + 4)
-                                + self.mem.f32(joint_position_data + k as u32 + 4));
-                        z = 0.50
-                            * (self.mem.f32(joint_position_data + j as u32 + 8)
-                                + self.mem.f32(joint_position_data + k as u32 + 8));
-                        x += 0.25 * self.mem.f32(best_data + m as u32);
-                        y += 0.25 * self.mem.f32(best_data + m as u32 + 4);
-                        z += 0.25 * self.mem.f32(best_data + m as u32 + 8);
-                        display_vertex_xyz(x, y, z);
-                        display_end();
-
-                        display_start_line();
-                        display_vertex_xyz(x, y, z);
-                        x = 0.40 * self.mem.f32(joint_position_data + j as u32)
-                            + 0.60 * self.mem.f32(joint_position_data + k as u32);
-                        y = 0.40 * self.mem.f32(joint_position_data + j as u32 + 4)
-                            + 0.60 * self.mem.f32(joint_position_data + k as u32 + 4);
-                        z = 0.40 * self.mem.f32(joint_position_data + j as u32 + 8)
-                            + 0.60 * self.mem.f32(joint_position_data + k as u32 + 8);
-                        display_vertex_xyz(x, y, z);
-                        display_end();
-                        data += 4;
-                    }
-
-                    display_texture_on();
-                }
-                WIN_3D_BONE_UPDATE => {
-                    if !self.render.select_move_on || mode & 15 != 0 {
-                        self.render_bone_frame(base_model_data, bone_data, frame_data + 11);
-                        self.render_pregenerate_normals(start_data, frame, 0);
-                    }
-                }
-                WIN_3D_TEXVERTEX => {
-                    // Show all of the texture vertices
-                    display_texture_off();
-                    data = tex_vertex_data;
-                    for i in 0..num_tex_vertex {
-                        x = self.mem.f32(data);
-                        data += 4;
-                        y = self.mem.f32(data);
-                        data += 4;
-                        x = x * self.script.script_window_scale * 25.0 + self.script.script_window_x;
-                        y = y * self.script.script_window_scale * 25.0 + self.script.script_window_y;
-                        if self.select_inlist(i) {
-                            // Selected texture vertex
-                            self.display_2d_marker(WHITE, x, y, 2.0);
-                        } else {
-                            // Unselected texture vertex
-                            self.display_2d_marker(GREEN, x, y, 2.0);
-                        }
-                    }
-
-                    // Select tex vertices on box close...
-                    if self.render.selection_close_type == BORDER_SELECT {
-                        data = tex_vertex_data;
-                        for i in 0..num_tex_vertex {
-                            x = self.mem.f32(data);
-                            y = self.mem.f32(data + 4);
-                            x = x * self.script.script_window_scale * 25.0 + self.script.script_window_x;
-                            y = y * self.script.script_window_scale * 25.0 + self.script.script_window_y;
-                            if !self.select_inlist(i)
-                                && x > self.render.selection_box_tl[X] - 1.0
-                                && x < self.render.selection_box_br[X] + 1.0
-                                && y > self.render.selection_box_tl[Y] - 1.0
-                                && y < self.render.selection_box_br[Y] + 1.0
-                            {
-                                self.select_add(i, data);
-                            }
-                            data += 8;
-                        }
-                    } else if self.render.selection_close_type == BORDER_SPECIAL_SELECT_ALL {
-                        data = tex_vertex_data;
-                        for i in 0..num_tex_vertex {
-                            if !self.select_inlist(i) {
-                                self.select_add(i, data);
-                            }
-                            data += 8;
-                        }
-                        self.render.selection_close_type = 0;
-                    } else if self.render.selection_close_type == BORDER_SPECIAL_SELECT_INVERT {
-                        data = tex_vertex_data;
-                        for i in 0..num_tex_vertex {
-                            if !self.select_inlist(i) {
-                                self.select_add(i, data);
-                            } else {
-                                // Items with a NULL data get removed later
-                                self.mem.set_u32(SELECT_DATA + self.render.select_index as u32 * 4, NULL);
-                            }
-                            data += 8;
-                        }
-                        let mut i: u16 = 0;
-                        while i < self.render.select_num {
-                            if self.mem.u32(SELECT_DATA + i as u32 * 4) == NULL {
-                                self.select_remove(i);
-                                i -= 1;
-                            }
-                            i += 1;
-                        }
-                        self.render.selection_close_type = 0;
-                    } else if self.render.selection_close_type == BORDER_SPECIAL_SELECT_CONNECTED {
-                        // Flag all of our original vertices
-                        for i in 0..self.render.select_num {
-                            self.render.select_flag[i as usize] = 1;
-                        }
-                        // Look for any new vertices that are connected to an original vertex by means of a strip
-                        data = tex_vertex_data;
-                        for i in 0..num_tex_vertex {
-                            if !self.select_inlist(i) {
-                                // Check if there's a connection
-                                let mut found_connection = false;
-                                let mut best_data = texture_data;
-                                for _m in 0..MAX_DDD_TEXTURE {
-                                    let texture_mode = self.mem[best_data];
-                                    best_data += 1;
-                                    if texture_mode != 0 {
-                                        best_data += 2;
-
-                                        // Strips...
-                                        num_primitive = self.mem.u16(best_data);
-                                        best_data += 2;
-                                        for _j in 0..num_primitive {
-                                            let num_primitive_vertex = self.mem.u16(best_data);
-                                            best_data += 2;
-                                            let mut best_vertex: u16 = 0;
-                                            let primitive_data = best_data;
-                                            for _k in 0..num_primitive_vertex {
-                                                best_data += 2;
-                                                let vertex = self.mem.u16(best_data);
-                                                best_data += 2;
-                                                if vertex == i {
-                                                    best_vertex = 1;
-                                                }
-                                            }
-                                            if best_vertex != 0 {
-                                                best_data = primitive_data;
-                                                for _k in 0..num_primitive_vertex {
-                                                    best_data += 2;
-                                                    let vertex = self.mem.u16(best_data);
-                                                    best_data += 2;
-                                                    if self.select_inlist(vertex)
-                                                        && self.render.select_flag[self.render.select_index as usize]
-                                                            != 0
-                                                    {
-                                                        found_connection = true;
-                                                    }
-                                                }
-                                            }
-                                        }
-
-                                        // Skip fans...
-                                        num_primitive = self.mem.u16(best_data);
-                                        best_data += 2;
-                                        for _j in 0..num_primitive {
-                                            let num_primitive_vertex = self.mem.u16(best_data);
-                                            best_data += 2;
-                                            for _k in 0..num_primitive_vertex {
-                                                best_data += 4;
-                                            }
-                                        }
-                                    }
-                                }
-                                if found_connection {
-                                    self.select_add(i, data);
-                                    self.render.select_flag[self.render.select_num as usize - 1] = 0;
-                                }
-                            }
-                            data += 8;
-                        }
-                        self.render.selection_close_type = 0;
-                    } else if self.render.selection_close_type == BORDER_MOVE {
-                        if self.render.select_move_on {
-                            self.mem.set_f32(
-                                SELECT_OFFSET_XYZ,
-                                (self.input.mouse_x - self.script.script_window_x)
-                                    / (25.0 * self.script.script_window_scale),
-                            );
-                            self.mem.set_f32(
-                                SELECT_OFFSET_XYZ + 4,
-                                (self.input.mouse_y - self.script.script_window_y)
-                                    / (25.0 * self.script.script_window_scale),
-                            );
-                            self.render_tex_move(true);
-                        } else {
-                            self.mem.set_f32(
-                                SELECT_CENTER_XYZ,
-                                (self.input.mouse_x - self.script.script_window_x)
-                                    / (25.0 * self.script.script_window_scale),
-                            );
-                            self.mem.set_f32(
-                                SELECT_CENTER_XYZ + 4,
-                                (self.input.mouse_y - self.script.script_window_y)
-                                    / (25.0 * self.script.script_window_scale),
-                            );
-                            self.select_update_xy();
-                        }
-                        self.render.selection_close_type = 0;
-                    } else if self.render.selection_close_type == BORDER_CROSS_HAIRS {
-                        self.mem.set_f32(
-                            SELECT_CENTER_XYZ,
-                            (self.input.mouse_x - self.script.script_window_x)
-                                / (25.0 * self.script.script_window_scale),
-                        );
-                        self.mem.set_f32(
-                            SELECT_CENTER_XYZ + 4,
-                            (self.input.mouse_y - self.script.script_window_y)
-                                / (25.0 * self.script.script_window_scale),
-                        );
-                        self.render.selection_close_type = 0;
-                    }
-
-                    // Show all of the texture lines
-                    self.display_color(GREEN);
-                    for i in 0..MAX_DDD_TEXTURE {
-                        let texture_mode = self.mem[texture_data];
-                        texture_data += 1;
-                        if texture_mode != 0 {
-                            texture_data += 2;
-                            // Strips...
-                            if i == main_alpha as u16 {
-                                // Main alpha used for TEXVERTEX mode to tell which texture is being drawn, so we know which lines to slap down...
-                                num_primitive = self.mem.u16(texture_data);
-                                texture_data += 2;
-                                for _j in 0..num_primitive {
-                                    let num_primitive_vertex = self.mem.u16(texture_data);
-                                    texture_data += 2;
-                                    display_start_line_loop();
-                                    for _k in 0..num_primitive_vertex {
-                                        texture_data += 2;
-                                        let tex_vertex = self.mem.u16(texture_data);
-                                        texture_data += 2;
-                                        x = self.mem.f32(tex_vertex_data + ((tex_vertex as u32) << 3));
-                                        y = self.mem.f32(tex_vertex_data + 4 + ((tex_vertex as u32) << 3));
-                                        x = x * self.script.script_window_scale * 25.0 + self.script.script_window_x;
-                                        y = y * self.script.script_window_scale * 25.0 + self.script.script_window_y;
-                                        display_vertex_xyz(x, y, 0.0);
-                                    }
-                                    display_end();
-                                }
-                            } else {
-                                num_primitive = self.mem.u16(texture_data);
-                                texture_data += 2;
-                                for _j in 0..num_primitive {
-                                    let num_primitive_vertex = self.mem.u16(texture_data);
-                                    texture_data += 2;
-                                    for _k in 0..num_primitive_vertex {
-                                        texture_data += 4;
-                                    }
-                                }
-                            }
-
-                            // Fans...
-                            num_primitive = self.mem.u16(texture_data);
-                            texture_data += 2;
-                            for _j in 0..num_primitive {
-                                let num_primitive_vertex = self.mem.u16(texture_data);
-                                texture_data += 2;
-                                for _k in 0..num_primitive_vertex {
-                                    texture_data += 4;
-                                }
-                            }
-                        }
-                    }
-                    display_texture_on();
-                }
-                WIN_3D_SKIN_FROM_CAMERA => {
-                    break 'sw1;
-                }
-                WIN_3D_MODEL => {
-                    let texture_data_start = texture_data;
-
-                    // Draw all visible cartoon lines (for solid characters)
-                    // !!!BAD!!!
-                    // !!!BAD!!!  Optimize this!!!  Especially with vertex = ((blah))...  data = vertex_data + (vertex<<6)...  No need to do first assignment...
-                    // !!!BAD!!!
-                    // Draw the character model
-                    let color_argument = self.mem.u32(texture_file_data_block + 16);
-                    for i in 0..MAX_DDD_TEXTURE {
-                        let texture_mode = self.mem[texture_data];
-                        texture_data += 1;
-                        if texture_mode != 0 {
-                            // Funky thing to make layer'd triangles not blip - since we don't do multitexturing...
-                            display_depth_layer(i as i32);
-
-                            let texture_flags = self.mem[texture_data];
-                            texture_data += 1;
-                            let texture_alpha = self.mem[texture_data];
-                            texture_data += 1;
-
-                            // Tell the graphics card which texture we're gonna use...
-                            if petrify {
-                                // Use the petrify texture...
-                                if texture_flags & RENDER_ENVIRO_FLAG != 0 {
-                                    // DWhite.RGB...
-                                    display_pick_texture(self.display.texture_petrify);
-                                } else if self.mem.u32(texture_file_data_block) == NULL {
-                                    // Shouldn't happen...
-                                    display_pick_texture(0);
-                                } else {
-                                    if self.mem.u32(self.mem.u32(texture_file_data_block) + 2)
-                                        == self.display.texture_armor
-                                    {
-                                        // Use the stone armor texture...
-                                        display_pick_texture(self.display.texture_armorst);
-                                    } else {
-                                        // Use the actual texture...  Okay for things like eyes that don't have
-                                        // any color to 'em...
-                                        display_pick_texture(self.mem.u32(self.mem.u32(texture_file_data_block) + 2));
-                                    }
-                                }
-                            } else {
-                                // Use the model's texture...
-                                if self.mem.u32(texture_file_data_block) == NULL {
-                                    // Shouldn't happen...
-                                    display_pick_texture(0);
-                                } else {
-                                    display_pick_texture(self.mem.u32(self.mem.u32(texture_file_data_block) + 2));
-                                }
-                            }
-
-                            // Check color flags...
-                            if texture_flags & RENDER_COLOR_FLAG != 0 {
-                                if petrify {
-                                    self.mem[COLOR_TEMP] = 163;
-                                    self.mem[COLOR_TEMP + 1] = 147;
-                                    self.mem[COLOR_TEMP + 2] = 126;
-                                } else {
-                                    self.mem[COLOR_TEMP] = (color_argument >> 16) as u8;
-                                    self.mem[COLOR_TEMP + 1] = (color_argument >> 8) as u8;
-                                    self.mem[COLOR_TEMP + 2] = color_argument as u8;
-                                }
-                            } else {
-                                self.mem[COLOR_TEMP] = 255;
-                                self.mem[COLOR_TEMP + 1] = 255;
-                                self.mem[COLOR_TEMP + 2] = 255;
-                            }
-
-                            // Check transparency flags...
-                            if texture_flags & RENDER_LIGHT_FLAG != 0 {
-                                display_blend_light();
-                                self.mem[COLOR_TEMP + 3] = ((main_alpha as i32 * texture_alpha as i32) >> 8) as u8;
-                                self.display_color_alpha(COLOR_TEMP);
-                            } else {
-                                // Tint the object's color by the lighting values we setup earlier...
-                                self.mem[COLOR_TEMP] = ((self.mem[COLOR_TEMP] as i32
-                                    * self.render.global_render_light_color_rgb[0] as i32)
-                                    >> 8) as u8;
-                                self.mem[COLOR_TEMP + 1] = ((self.mem[COLOR_TEMP + 1] as i32
-                                    * self.render.global_render_light_color_rgb[1] as i32)
-                                    >> 8) as u8;
-                                self.mem[COLOR_TEMP + 2] = ((self.mem[COLOR_TEMP + 2] as i32
-                                    * self.render.global_render_light_color_rgb[2] as i32)
-                                    >> 8) as u8;
-                                if main_alpha < 255 || texture_alpha < 255 {
-                                    if texture_alpha < 255 {
-                                        display_zbuffer_write_off();
-                                    }
-                                    display_blend_trans();
-                                    self.mem[COLOR_TEMP + 3] = ((main_alpha as i32 * texture_alpha as i32) >> 8) as u8;
-                                    if texture_flags & RENDER_EYE_FLAG != 0 {
-                                        // Make eyes always bright, regardless of invisibility amount...
-                                        self.mem[COLOR_TEMP + 3] = ((255 + self.mem[COLOR_TEMP + 3] as i32) >> 1) as u8;
-                                    }
-                                    self.display_color_alpha(COLOR_TEMP);
-                                } else {
-                                    display_blend_off();
-                                    self.display_color(COLOR_TEMP);
-                                }
-                            }
-
-                            // Are we doing paperdoll style transparency?
-                            if texture_flags & RENDER_PAPER_FLAG != 0 {
-                                display_paperdoll_on();
-                            }
-
-                            // Figure out if we're not culling...
-                            if texture_flags & RENDER_NOCULL_FLAG != 0 {
-                                display_cull_off();
-                            }
-
-                            // Which type of texturing are we doing?
-                            if texture_flags & RENDER_ENVIRO_FLAG != 0 {
-                                // Environment mapped...
-                                let texture_matrix = ROTATE_ENVIRO_MATRIX;
-
-                                // Are we doing cartoon (positional) lighting?
-                                if texture_flags & RENDER_CARTOON_FLAG != 0 {
-                                    // Pan around texture to simulate light direction...
-                                    start_xy[X] = self.render.global_render_light_offset_xy[X];
-                                    start_xy[Y] = self.render.global_render_light_offset_xy[Y];
-                                } else {
-                                    // Simple texture map...
-                                    start_xy[X] = 0.5;
-                                    start_xy[Y] = 0.5;
-                                }
-
-                                // Strips...
-                                num_primitive = self.mem.u16(texture_data);
-                                texture_data += 2;
-                                for _j in 0..num_primitive {
-                                    let num_primitive_vertex = self.mem.u16(texture_data);
-                                    texture_data += 2;
-                                    display_start_strip();
-                                    for _k in 0..num_primitive_vertex {
-                                        let vertex = self.mem.u16(texture_data);
-                                        texture_data += 4;
-                                        data = vertex_data + ((vertex as u32) << 6);
-                                        self.mem.set_f32(
-                                            texpos_xy,
-                                            self.mem.f32(data + 15) * self.mem.f32(texture_matrix)
-                                                + self.mem.f32(data + 19) * self.mem.f32(texture_matrix + 4)
-                                                + self.mem.f32(data + 23) * self.mem.f32(texture_matrix + 8)
-                                                + start_xy[X],
-                                        );
-                                        self.mem.set_f32(
-                                            texpos_xy + 4,
-                                            self.mem.f32(data + 15) * self.mem.f32(texture_matrix + 12)
-                                                + self.mem.f32(data + 19) * self.mem.f32(texture_matrix + 16)
-                                                + self.mem.f32(data + 23) * self.mem.f32(texture_matrix + 20)
-                                                + start_xy[Y],
-                                        );
-                                        self.display_texpos(texpos_xy);
-                                        self.display_vertex(data);
-                                    }
-                                    display_end();
-                                }
-
-                                // Fans...
-                                num_primitive = self.mem.u16(texture_data);
-                                texture_data += 2;
-                                for _j in 0..num_primitive {
-                                    let num_primitive_vertex = self.mem.u16(texture_data);
-                                    texture_data += 2;
-                                    display_start_fan();
-                                    for _k in 0..num_primitive_vertex {
-                                        let vertex = self.mem.u16(texture_data);
-                                        texture_data += 4;
-                                        data = vertex_data + ((vertex as u32) << 6);
-                                        self.mem.set_f32(
-                                            texpos_xy,
-                                            self.mem.f32(data + 15) * self.mem.f32(texture_matrix)
-                                                + self.mem.f32(data + 19) * self.mem.f32(texture_matrix + 4)
-                                                + self.mem.f32(data + 23) * self.mem.f32(texture_matrix + 8)
-                                                + start_xy[X],
-                                        );
-                                        self.mem.set_f32(
-                                            texpos_xy + 4,
-                                            self.mem.f32(data + 15) * self.mem.f32(texture_matrix + 12)
-                                                + self.mem.f32(data + 19) * self.mem.f32(texture_matrix + 16)
-                                                + self.mem.f32(data + 23) * self.mem.f32(texture_matrix + 20)
-                                                + start_xy[Y],
-                                        );
-                                        self.display_texpos(texpos_xy);
-                                        self.display_vertex(data);
-                                    }
-                                    display_end();
-                                }
-                            } else {
-                                // Non-enviroment map'd textured...
-                                if texture_flags & RENDER_EYE_FLAG != 0 {
-                                    // Texture is an eye texture...  That means its tex vertex locations are offset by the
-                                    // eye_quad_xy thing...
-                                    if texture_flags & RENDER_CARTOON_FLAG != 0 {
-                                        if texture_flags & RENDER_NO_LINE_FLAG != 0 {
-                                            // Quick quads animation (for gears)...
-                                            start_xy[X] = self.render.eye_quad_xy[(eye_frame >> 1 & 3) as usize][X];
-                                            start_xy[Y] = self.render.eye_quad_xy[(eye_frame >> 1 & 3) as usize][Y];
-                                        } else {
-                                            // Smoothly scrolling texture...
-                                            start_xy[X] = 0.0;
-                                            start_xy[Y] = eye_frame as f32 * 0.03125;
-                                        }
-                                    } else {
-                                        // Normal bounced animation...  0, 1, 2, 3, 2, 1...
-                                        eye_frame &= 31;
-                                        start_xy[X] = self.render.eye_quad_xy
-                                            [self.render.eye_frame_quad[eye_frame as usize] as usize][X];
-                                        start_xy[Y] = self.render.eye_quad_xy
-                                            [self.render.eye_frame_quad[eye_frame as usize] as usize][Y];
-                                    }
-                                    num_primitive = self.mem.u16(texture_data);
-                                    texture_data += 2;
-                                    for _j in 0..num_primitive {
-                                        let num_primitive_vertex = self.mem.u16(texture_data);
-                                        texture_data += 2;
-                                        display_start_strip();
-                                        for _k in 0..num_primitive_vertex {
-                                            let vertex = self.mem.u16(texture_data);
-                                            texture_data += 2;
-                                            let tex_vertex = self.mem.u16(texture_data);
-                                            texture_data += 2;
-                                            data = tex_vertex_data + ((tex_vertex as u32) << 3);
-                                            self.mem.set_f32(texpos_xy, self.mem.f32(data) + start_xy[X]);
-                                            data += 4;
-                                            self.mem.set_f32(texpos_xy + 4, self.mem.f32(data) + start_xy[Y]);
-                                            self.display_texpos(texpos_xy);
-                                            data = vertex_data + ((vertex as u32) << 6);
-                                            self.display_vertex(data);
-                                        }
-                                        display_end();
-                                    }
-
-                                    // Fans...
-                                    num_primitive = self.mem.u16(texture_data);
-                                    texture_data += 2;
-                                    for _j in 0..num_primitive {
-                                        let num_primitive_vertex = self.mem.u16(texture_data);
-                                        texture_data += 2;
-                                        display_start_fan();
-                                        for _k in 0..num_primitive_vertex {
-                                            let vertex = self.mem.u16(texture_data);
-                                            texture_data += 2;
-                                            let tex_vertex = self.mem.u16(texture_data);
-                                            texture_data += 2;
-                                            data = tex_vertex_data + ((tex_vertex as u32) << 3);
-                                            self.mem.set_f32(texpos_xy, self.mem.f32(data) + start_xy[X]);
-                                            data += 4;
-                                            self.mem.set_f32(texpos_xy + 4, self.mem.f32(data) + start_xy[Y]);
-                                            self.display_texpos(texpos_xy);
-                                            data = vertex_data + ((vertex as u32) << 6);
-                                            self.display_vertex(data);
-                                        }
-                                        display_end();
-                                    }
-                                } else {
-                                    // Just a normal simple, everyday texture...
-                                    // Strips...
-                                    num_primitive = self.mem.u16(texture_data);
-                                    texture_data += 2;
-                                    for _j in 0..num_primitive {
-                                        let num_primitive_vertex = self.mem.u16(texture_data);
-                                        texture_data += 2;
-                                        display_start_strip();
-                                        for _k in 0..num_primitive_vertex {
-                                            let vertex = self.mem.u16(texture_data);
-                                            texture_data += 2;
-                                            let tex_vertex = self.mem.u16(texture_data);
-                                            texture_data += 2;
-                                            data = tex_vertex_data + ((tex_vertex as u32) << 3);
-                                            self.display_texpos(data);
-                                            data = vertex_data + ((vertex as u32) << 6);
-                                            self.display_vertex(data);
-                                        }
-                                        display_end();
-                                    }
-
-                                    // Fans...
-                                    num_primitive = self.mem.u16(texture_data);
-                                    texture_data += 2;
-                                    for _j in 0..num_primitive {
-                                        let num_primitive_vertex = self.mem.u16(texture_data);
-                                        texture_data += 2;
-                                        display_start_fan();
-                                        for _k in 0..num_primitive_vertex {
-                                            let vertex = self.mem.u16(texture_data);
-                                            texture_data += 2;
-                                            let tex_vertex = self.mem.u16(texture_data);
-                                            texture_data += 2;
-                                            data = tex_vertex_data + ((tex_vertex as u32) << 3);
-                                            self.display_texpos(data);
-                                            data = vertex_data + ((vertex as u32) << 6);
-                                            self.display_vertex(data);
-                                        }
-                                        display_end();
-                                    }
-                                }
-                            }
-
-                            // Turn culling back on...
-                            if texture_flags & RENDER_NOCULL_FLAG != 0 {
-                                display_cull_on();
-                            }
-
-                            // Turn paperdoll off...
-                            if texture_flags & RENDER_PAPER_FLAG != 0 {
-                                display_paperdoll_off();
-                            }
-
-                            // Turn z writes back on...
-                            if texture_flags & RENDER_LIGHT_FLAG == 0 && texture_alpha < 255 {
-                                display_zbuffer_write_on();
-                            }
-                        }
-                        texture_file_data_block += 4;
-                    }
-                    if self.display.line_mode & 1 != 0 {
-                        texture_data = texture_data_start;
-                        display_texture_off();
-                        display_cull_frontface();
-                        display_blend_off();
-                        self.display_color(LINE_COLOR);
-                        for i in 0..MAX_DDD_TEXTURE {
-                            let texture_mode = self.mem[texture_data];
-                            texture_data += 1;
-                            if texture_mode != 0 {
-                                // Funky thing to make layer'd triangles not blip - since we don't do multitexturing...
-                                display_depth_layer(i as i32);
-
-                                let texture_flags = self.mem[texture_data];
-                                texture_data += 1;
-                                texture_data += 1;
-
-                                // Which type of texturing are we doing?
-                                if texture_flags & RENDER_NO_LINE_FLAG != 0 {
-                                    // We're just skipping this texture...
-                                    num_primitive = self.mem.u16(texture_data);
-                                    texture_data += 2;
-                                    for _j in 0..num_primitive {
-                                        let num_primitive_vertex = self.mem.u16(texture_data);
-                                        texture_data += 2;
-                                        texture_data += 4 * num_primitive_vertex as u32;
-                                    }
-                                    num_primitive = self.mem.u16(texture_data);
-                                    texture_data += 2;
-                                    for _j in 0..num_primitive {
-                                        let num_primitive_vertex = self.mem.u16(texture_data);
-                                        texture_data += 2;
-                                        texture_data += 4 * num_primitive_vertex as u32;
-                                    }
-                                } else {
-                                    // Draw all of the silly backface things...
-                                    num_primitive = self.mem.u16(texture_data);
-                                    texture_data += 2;
-                                    for _j in 0..num_primitive {
-                                        let num_primitive_vertex = self.mem.u16(texture_data);
-                                        texture_data += 2;
-                                        display_start_strip();
-                                        for _k in 0..num_primitive_vertex {
-                                            let vertex = self.mem.u16(texture_data);
-                                            texture_data += 4;
-                                            data = vertex_data + ((vertex as u32) << 6);
-                                            self.mem.set_f32(
-                                                distance_xyz,
-                                                self.mem.f32(data) + self.mem.f32(data + 15) * cartoon_line_size,
-                                            );
-                                            self.mem.set_f32(
-                                                distance_xyz + 4,
-                                                self.mem.f32(data + 4)
-                                                    + self.mem.f32(data + 15 + 4) * cartoon_line_size,
-                                            );
-                                            self.mem.set_f32(
-                                                distance_xyz + 8,
-                                                self.mem.f32(data + 8)
-                                                    + self.mem.f32(data + 15 + 8) * cartoon_line_size,
-                                            );
-                                            self.display_vertex(distance_xyz);
-                                        }
-                                        display_end();
-                                    }
-
-                                    // Fans...
-                                    num_primitive = self.mem.u16(texture_data);
-                                    texture_data += 2;
-                                    for _j in 0..num_primitive {
-                                        let num_primitive_vertex = self.mem.u16(texture_data);
-                                        texture_data += 2;
-                                        display_start_fan();
-                                        for _k in 0..num_primitive_vertex {
-                                            let vertex = self.mem.u16(texture_data);
-                                            texture_data += 4;
-                                            data = vertex_data + ((vertex as u32) << 6);
-                                            self.mem.set_f32(
-                                                distance_xyz,
-                                                self.mem.f32(data) + self.mem.f32(data + 15) * cartoon_line_size,
-                                            );
-                                            self.mem.set_f32(
-                                                distance_xyz + 4,
-                                                self.mem.f32(data + 4)
-                                                    + self.mem.f32(data + 15 + 4) * cartoon_line_size,
-                                            );
-                                            self.mem.set_f32(
-                                                distance_xyz + 8,
-                                                self.mem.f32(data + 8)
-                                                    + self.mem.f32(data + 15 + 8) * cartoon_line_size,
-                                            );
-                                            self.display_vertex(distance_xyz);
-                                        }
-                                        display_end();
-                                    }
-                                }
-                            }
-                        }
-                        display_texture_on();
-                        display_cull_on();
-                    }
-
-                    // Draw all triangle lines (T key in modeler)...
-                    if DEVTOOL && self.render.triangle_lines != 0 {
-                        self.display_color(RED);
-                        display_texture_off();
-                        texture_data = texture_data_start;
-                        for _i in 0..MAX_DDD_TEXTURE {
-                            let texture_mode = self.mem[texture_data];
-                            texture_data += 1;
-                            if texture_mode != 0 {
-                                texture_data += 2;
-
-                                // Strips...
-                                num_primitive = self.mem.u16(texture_data);
-                                texture_data += 2;
-                                for _j in 0..num_primitive {
-                                    let num_primitive_vertex = self.mem.u16(texture_data);
-                                    texture_data += 2;
-                                    display_start_line_loop();
-                                    for _k in 0..num_primitive_vertex {
-                                        let vertex = self.mem.u16(texture_data);
-                                        texture_data += 4;
-                                        data = vertex_data + ((vertex as u32) << 6);
-                                        self.display_vertex(data);
-                                    }
-                                    display_end();
-                                }
-
-                                // Skip fans
-                                texture_data += 2;
-                            }
-                        }
-                        display_end();
-                        display_texture_on();
-                    }
-                }
-                _ => {}
+    /// Finds where the joints of the character are on the screen, and if the mouse is over them.  Returns false
+    /// if they're all outside of it.
+    fn render_onscreen_joints(&mut self, model: &RdyFrame, bone_frame_data: Ptr) -> bool {
+        let joint_xyz = bone_frame_data + model.num_bone as u32 * 24;
+        if DEVTOOL && self.input.key_down[SCANCODE_F11] {
+            // Draw joints...
+            display_texture_off();
+            for i in 0..model.num_joint as u32 {
+                let [x, y, z] = self.mem.floats(joint_xyz + i * 12);
+                self.display_solid_marker(DARK_RED, x, y, z, self.mem.f32(model.joint_data + i * 4));
             }
         }
-        self.mem.leave(stack);
+
+        self.render_find_named_bones(model);
+        self.character.temp_character_frame_event = self.mem[model.frame_data + 1];
+
+        // Transform by the onscreen matrix...
+        let matrix: [f32; 16] = self.mem.floats(ONSCREEN_MATRIX);
+        let [width, height] = [self.display.virtual_x, self.display.virtual_y];
+        let onscreen_joints = self.common.fourthbuffer;
+        let mut num: u16 = 0;
+        for i in 0..model.num_joint as u32 {
+            let [x, y, z] = self.mem.floats(joint_xyz + i * 12);
+            let [screen_x, screen_y, _, depth]: [f32; 4] =
+                std::array::from_fn(|n| matrix[n] * x + matrix[n + 4] * y + matrix[n + 8] * z + matrix[n + 12]);
+            if depth != 0.0 {
+                let screen_x = screen_x / depth * (width / 2.0) + (width / 2.0);
+                let screen_y = screen_y / depth * (-height / 2.0) + (height / 2.0);
+                // The second size is enlarged to make the onscreen check pass easier...
+                let size = self.mem.f32(model.joint_data + i * 4);
+                let scale = ONSCREEN_CLICK_SCALE / depth;
+                self.mem.set_floats(
+                    onscreen_joints + num as u32 * 16,
+                    &[screen_x, screen_y, size * scale, (size + 1.5) * scale],
+                );
+                num += 1;
+            }
+        }
+        self.character.num_onscreen_joint = num;
+
+        // All onscreen locations figured...  Do we have to draw it?
+        let we_have_to_draw_it = (0..num as u32).any(|i| {
+            let [x, y, _, size] = self.mem.floats(onscreen_joints + i * 16);
+            x > -size && y > -size && size > 0.0 && x < width + size && y < height + size
+        });
+        if we_have_to_draw_it {
+            self.display.onscreen_draw_count += 1;
+            if self.input.mouse_last_object == NULL {
+                self.render_character_under_mouse();
+            }
+        }
+        we_have_to_draw_it
+    }
+
+    /// Finds the bone numbers for named bones...  Left, Right, Left2, Right2, Saddle...
+    pub fn render_find_named_bones(&mut self, model: &RdyFrame) {
+        self.character.temp_character_bone_number = [255; 8];
+        for i in 0..model.num_bone {
+            let name = self.mem[model.bone_data + i as u32 * 9] & 7;
+            self.character.temp_character_bone_number[name as usize] = i as u8;
+        }
+    }
+
+    /// Figures out if the cursor is over the character that's being drawn, with the joints that are on the
+    /// screen...
+    fn render_character_under_mouse(&mut self) {
+        // Was this mouse over this character last time?
+        let character = self.character.onscreen_joint_character;
+        if self.input.mouse_last_item == character && character < MAX_CHARACTER {
+            // Yup, highlight it...  But only if we move mouse...  'Cause it's annoying to have characters
+            // flashing red all the time...
+            if self.input.mouse_text_timer > 0
+                || self.input.mouse_x != self.input.mouse_last_x
+                || self.input.mouse_y != self.input.mouse_last_y
+            {
+                self.mem[LINE_COLOR] = 255;
+                self.mem[LINE_COLOR + 1] = 64;
+
+                // Call the character's script to get its name...
+                self.input.mouse_text_timer = MOUSE_TEXT_TIME;
+                self.fast_run_script(
+                    self.object.main_character_script_start[character as usize],
+                    FAST_FUNCTION_GETNAME,
+                    Character::nth(character as u32).ptr(),
+                );
+                self.mem.strcpy(MOUSE_TEXT, NAME_STRING);
+            }
+        }
+
+        // Is it over it now?
+        let is_over = (0..self.character.num_onscreen_joint as u32).any(|i| {
+            let [x, y, size] = self.mem.floats(self.common.fourthbuffer + i * 16);
+            let [x, y] = [x - self.input.mouse_x, y - self.input.mouse_y];
+            y * y + x * x < size * size
+        });
+        if is_over {
+            let [x, y, z] = self.character_from_camera(0.0);
+            let distance = x * x + y * y + z * z;
+            if distance < self.input.mouse_character_distance {
+                // Remember that we're over it, but don't color line yet in case there's a better one...
+                self.input.mouse_character_distance = distance;
+                self.input.mouse_current_item = self.character.onscreen_joint_character;
+            }
+        }
+    }
+
+    /// Draws the triangles of a model with each of its textures.
+    fn render_rdy_skin(&mut self, model: &RdyFrame, textures: Ptr, alpha: u8, petrify: bool, mut eye_frame: u8) {
+        let color = self.mem.u32(textures + 16);
+        let mut data = model.texture_data;
+        for i in 0..MAX_DDD_TEXTURE {
+            let texture_mode = self.mem[data];
+            data += 1;
+            if texture_mode == 0 {
+                continue;
+            }
+            // Funky thing to make layer'd triangles not blip - since we don't do multitexturing...
+            display_depth_layer(i as i32);
+
+            let [flags, texture_alpha] = [self.mem[data], self.mem[data + 1]];
+            data += 2;
+            let is_enviro = flags & RENDER_ENVIRO_FLAG != 0;
+            let is_cartoon = flags & RENDER_CARTOON_FLAG != 0;
+            let is_light = flags & RENDER_LIGHT_FLAG != 0;
+            self.render_pick_texture(self.mem.u32(textures + i as u32 * 4), is_enviro, petrify);
+            self.render_texture_color(flags, color, alpha, texture_alpha, petrify);
+            if flags & RENDER_PAPER_FLAG != 0 {
+                display_paperdoll_on();
+            }
+            if flags & RENDER_NOCULL_FLAG != 0 {
+                display_cull_off();
+            }
+
+            // How far the texture is moved...
+            let [move_x, move_y] = if is_enviro {
+                if is_cartoon {
+                    // Pan around texture to simulate light direction...
+                    self.render.global_render_light_offset_xy
+                } else {
+                    [0.5, 0.5]
+                }
+            } else if flags & RENDER_EYE_FLAG == 0 {
+                [0.0, 0.0]
+            } else if !is_cartoon {
+                // Normal bounced animation...  0, 1, 2, 3, 2, 1...
+                eye_frame &= 31;
+                self.render.eye_quad_xy[self.render.eye_frame_quad[eye_frame as usize] as usize]
+            } else if flags & RENDER_NO_LINE_FLAG != 0 {
+                // Quick quads animation (for gears)...
+                self.render.eye_quad_xy[(eye_frame >> 1 & 3) as usize]
+            } else {
+                // Smoothly scrolling texture...
+                [0.0, eye_frame as f32 * 0.03125]
+            };
+            let matrix: [f32; 6] = self.mem.floats(ROTATE_ENVIRO_MATRIX);
+
+            // Strips, and then fans...
+            for start in [display_start_strip, display_start_fan] {
+                let num_primitive = self.mem.u16(data);
+                data += 2;
+                for _ in 0..num_primitive {
+                    let num_vertex = self.mem.u16(data);
+                    data += 2;
+                    start();
+                    for _ in 0..num_vertex {
+                        let vertex = model.vertex_data + self.mem.u16(data) as u32 * 64;
+                        let tex_vertex = model.tex_vertex_data + self.mem.u16(data + 2) as u32 * 8;
+                        data += 4;
+                        let [x, y] = if is_enviro {
+                            // Environment mapped...  It depends on where the vertex looks to
+                            let [x, y, z]: [f32; 3] = self.mem.floats(vertex + 15);
+                            [
+                                x * matrix[0] + y * matrix[1] + z * matrix[2],
+                                x * matrix[3] + y * matrix[4] + z * matrix[5],
+                            ]
+                        } else {
+                            self.mem.floats(tex_vertex)
+                        };
+                        display_texpos_xy(x + move_x, y + move_y);
+                        self.display_vertex(vertex);
+                    }
+                    display_end();
+                }
+            }
+
+            // Turn everything back on...
+            if flags & RENDER_NOCULL_FLAG != 0 {
+                display_cull_on();
+            }
+            if flags & RENDER_PAPER_FLAG != 0 {
+                display_paperdoll_off();
+            }
+            if !is_light && texture_alpha < 255 {
+                display_zbuffer_write_on();
+            }
+        }
+    }
+
+    /// Tells the graphics card which texture we're gonna use...
+    fn render_pick_texture(&self, texture: Ptr, is_enviro: bool, petrify: bool) {
+        let number = if petrify && is_enviro {
+            // DWhite.RGB...
+            self.display.texture_petrify
+        } else if texture == NULL {
+            // Shouldn't happen...
+            0
+        } else {
+            let number = self.mem.u32(texture + 2);
+            if petrify && number == self.display.texture_armor {
+                // Use the stone armor texture...
+                self.display.texture_armorst
+            } else {
+                // Okay for petrified things like eyes that don't have any color to 'em...
+                number
+            }
+        };
+        display_pick_texture(number);
+    }
+
+    /// Picks the color of a texture, and how it's blended with what's behind it.
+    fn render_texture_color(&mut self, flags: u8, color: u32, alpha: u8, texture_alpha: u8, petrify: bool) {
+        let mut rgb = if flags & RENDER_COLOR_FLAG == 0 {
+            [255, 255, 255]
+        } else if petrify {
+            [163, 147, 126]
+        } else {
+            [(color >> 16) as u8, (color >> 8) as u8, color as u8]
+        };
+        let is_light = flags & RENDER_LIGHT_FLAG != 0;
+        if !is_light {
+            // Tint the object's color by the lighting values we setup earlier...
+            for (part, light) in rgb.iter_mut().zip(self.render.global_render_light_color_rgb) {
+                *part = ((*part as i32 * light as i32) >> 8) as u8;
+            }
+        }
+        self.mem.slice_mut(COLOR_TEMP, 3).copy_from_slice(&rgb);
+        if !is_light && alpha == 255 && texture_alpha == 255 {
+            display_blend_off();
+            self.display_color(COLOR_TEMP);
+            return;
+        }
+
+        let mut both_alpha = ((alpha as i32 * texture_alpha as i32) >> 8) as u8;
+        if is_light {
+            display_blend_light();
+        } else {
+            if texture_alpha < 255 {
+                display_zbuffer_write_off();
+            }
+            display_blend_trans();
+            if flags & RENDER_EYE_FLAG != 0 {
+                // Make eyes always bright, regardless of invisibility amount...
+                both_alpha = ((255 + both_alpha as i32) >> 1) as u8;
+            }
+        }
+        self.mem[COLOR_TEMP + 3] = both_alpha;
+        self.display_color_alpha(COLOR_TEMP);
+    }
+
+    /// Draws the cartoon lines of a model: the triangles that look away, a bit bigger than it.
+    fn render_rdy_lines(&mut self, model: &RdyFrame, line_size: f32) {
+        display_texture_off();
+        display_cull_frontface();
+        display_blend_off();
+        self.display_color(LINE_COLOR);
+        let mut data = model.texture_data;
+        for i in 0..MAX_DDD_TEXTURE {
+            let texture_mode = self.mem[data];
+            data += 1;
+            if texture_mode == 0 {
+                continue;
+            }
+            // Funky thing to make layer'd triangles not blip - since we don't do multitexturing...
+            display_depth_layer(i as i32);
+
+            let has_lines = self.mem[data] & RENDER_NO_LINE_FLAG == 0;
+            data += 2;
+            // Strips, and then fans...
+            for start in [display_start_strip, display_start_fan] {
+                let num_primitive = self.mem.u16(data);
+                data += 2;
+                for _ in 0..num_primitive {
+                    let num_vertex = self.mem.u16(data) as u32;
+                    data += 2;
+                    if has_lines {
+                        start();
+                        for k in 0..num_vertex {
+                            let vertex = model.vertex_data + self.mem.u16(data + k * 4) as u32 * 64;
+                            let [x, y, z]: [f32; 3] = self.mem.floats(vertex);
+                            let [normal_x, normal_y, normal_z]: [f32; 3] = self.mem.floats(vertex + 15);
+                            display_vertex_xyz(
+                                x + normal_x * line_size,
+                                y + normal_y * line_size,
+                                z + normal_z * line_size,
+                            );
+                        }
+                        display_end();
+                    }
+                    data += 4 * num_vertex;
+                }
+            }
+        }
+        display_texture_on();
+        display_cull_on();
     }
 
     /// This function sets up the texture coordinates for the shadow meshes...
@@ -3059,34 +1905,9 @@ impl Game {
     }
 
     /// This function helps us find a bone by a given name, by building us a cute little table...
-    pub fn render_fill_temp_character_bone_number(&mut self, mut data: Ptr) {
-        let data_start = data;
-
-        data += 3;
-        let num_base_model = self.mem[data];
-        data += 3;
-        data += 256;
-        data += MAX_DDD_SHADOW_TEXTURE;
-
-        // Go to the current base model
-        let frame: u16 = 0;
-        let frame_data =
-            self.mem.u32(data + num_base_model as u32 * 20 * DETAIL_LEVEL_MAX + frame as u32 * BONE_FRAME_ENTRY_SIZE);
-        let base_model = self.mem[frame_data + 2];
-        data += base_model as u32 * 20;
-        let mut base_model_data = self.rdy_read_ptr(data, data_start);
-        data += 16;
-        let bone_data = self.rdy_read_ptr(data, data_start);
-        base_model_data += 6;
-        let num_bone = self.mem.u16(base_model_data);
-
-        // Find the bone numbers for named bones...  Left, Right, Left2, Right2, Saddle...
-        for i in 0..8u16 {
-            self.character.temp_character_bone_number[i as usize] = 255;
-        }
-        for i in 0..num_bone {
-            self.character.temp_character_bone_number[(self.mem[bone_data + i as u32 * 9] & 7) as usize] = i as u8;
-        }
+    pub fn render_fill_temp_character_bone_number(&mut self, file: Ptr) {
+        let model = self.rdy_frame(file, 0, 0);
+        self.render_find_named_bones(&model);
     }
 
     /// This function returns a pointer to the start of a given frame's data.
