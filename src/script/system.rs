@@ -327,7 +327,7 @@ impl Game {
                 self.script.current_object_item = value as u16;
             }
             SYS_MOUSETEXT => self.mem.strcpy(MOUSE_TEXT, value as u32),
-            SYS_MESSAGESIZE => self.message.message_size = value as u16,
+            SYS_MESSAGESIZE => self.message.line_size = value as u16,
             SYS_MESSAGERESET => self.message_reset(),
 
             // Sound
@@ -589,11 +589,8 @@ impl Game {
                     (Window::nth(top as u32).ptr() == self.script.current_object_data) as i32
                 }
             },
-            SYS_MESSAGE => {
-                let line = (self.message.message_read as u32 - number as u32) & (MESSAGE_MAX as u32 - 1);
-                (MESSAGE_BUFFER + line * 128) as i32
-            }
-            SYS_MESSAGESIZE => self.message.message_size as i32,
+            SYS_MESSAGE => self.message_line(number) as i32,
+            SYS_MESSAGESIZE => self.message.line_size as i32,
 
             // Sound
             SYS_SFXVOLUME => self.sound.master_sfx_volume as i32,

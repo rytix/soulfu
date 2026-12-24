@@ -55,7 +55,6 @@ impl Game {
         // Twiddle this and that
         self.datafile.update_active = false;
         self.sdf_flag_clear(SDF_FLAG_WAS_UPDATED);
-        self.message.sanitize_file = NULL;
         if !DEVTOOL {
             self.message_reset();
         }

@@ -22,7 +22,6 @@ pub use crate::platform::scancode::*;
 pub use crate::platform::sound::*;
 pub use crate::script::instructions::*;
 pub use crate::script::variables::*;
-pub use crate::ui::message::*;
 pub use crate::ui::text::*;
 pub use crate::world::damage::*;
 pub use crate::world::map::*;

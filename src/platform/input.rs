@@ -728,7 +728,7 @@ impl Game {
         let text = self.mem.alloca(80);
         for error in crate::base::logfile::take_errors() {
             self.mem.set_str(text, &error);
-            self.message_add(text, NULL, false);
+            self.message_add(text, NULL);
         }
         self.mem.leave(stack);
     }

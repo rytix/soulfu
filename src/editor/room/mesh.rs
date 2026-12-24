@@ -718,7 +718,7 @@ impl Game {
 
         // Need an even number of 'em
         if self.room.room_select_num & 1 != 0 {
-            self.message_add(TEXT_ERROR_NEED_AN_EVEN, NULL, false);
+            self.message_add(TEXT_ERROR_NEED_AN_EVEN, NULL);
             self.mem.leave(stack);
             return;
         }

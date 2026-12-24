@@ -396,7 +396,7 @@ impl Game {
                 OPCODE_LOCALMESSAGE => {
                     // Spits a string into the message buffer...
                     let [speaker, message] = int_stack.take();
-                    self.message_add(message as u32, speaker as u32, false); // No sanitize...
+                    self.message_add(message as u32, speaker as u32);
                     int_stack.push(1);
                 }
                 OPCODE_LOGMESSAGE => {
@@ -423,7 +423,7 @@ impl Game {
                 OPCODE_DEBUGMESSAGE => {
                     // Spits out a debug message...
                     let call_address = int_stack.pop() as u32; // String
-                    self.message_add(call_address, TEXT_DEBUG, false);
+                    self.message_add(call_address, TEXT_DEBUG);
                     int_stack.push(1);
                 }
                 OPCODE_TOFLOAT => {

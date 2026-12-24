@@ -1366,7 +1366,7 @@ impl Game {
             {
                 self.render.select_num -= 1;
             } else {
-                self.message_add(TEXT_ERROR_NEED_AN_EVEN, NULL, false);
+                self.message_add(TEXT_ERROR_NEED_AN_EVEN, NULL);
                 self.mem.leave(stack);
                 return;
             }
@@ -1498,7 +1498,7 @@ impl Game {
             {
                 self.render.select_num -= 1;
             } else {
-                self.message_add(TEXT_ERROR_NEED_AN_EVEN, NULL, false);
+                self.message_add(TEXT_ERROR_NEED_AN_EVEN, NULL);
                 self.mem.leave(stack);
                 return;
             }

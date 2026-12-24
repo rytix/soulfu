@@ -233,7 +233,8 @@ impl Game {
         let packet = self.finish_packet(packet);
 
         // It's also shown here
-        self.message_add(message, speaker, true);
+        self.message_sanitize(message);
+        self.message_add(message, speaker);
         let (who, message, speaker) =
             (if is_for_all { "game" } else { "room" }, self.mem.str(message), self.mem.str(speaker));
         log!("INFO:   Sending chat message {message} to all in {who} from speaker {speaker}");
@@ -252,7 +253,7 @@ impl Game {
             .map(|ch| self.describe_character(ch))
             .collect();
         log!("INFO:   Sending room update packet to all in room ({} characters)", updates.len());
-        self.message_add(TEXT_SENDING_ROOM_UPDATE_PACKET, TEXT_NETWORK, false);
+        self.message_add(TEXT_SENDING_ROOM_UPDATE_PACKET, TEXT_NETWORK);
 
         let mut packet = PacketWriter::new(packet::ROOM_UPDATE);
         packet.add_short(room);
@@ -338,7 +339,8 @@ impl Game {
                 packet.read(); // The class
                 self.mem.strcpy(run_string(0), packet.read_text());
                 self.mem.strcpy(run_string(1), packet.read_text());
-                self.message_add(run_string(1), run_string(0), true);
+                self.message_sanitize(run_string(1));
+                self.message_add(run_string(1), run_string(0));
             }
             packet::ROOM_UPDATE => self.read_room_update(packet, sender),
             _ => {}
