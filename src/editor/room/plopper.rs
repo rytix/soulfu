@@ -3,6 +3,10 @@
 // Free software under the GNU General Public License, version 3 or later.  See main.rs.
 
 //! Makes stairs, fences, ledges and the like along the selected vertices.
+//!
+//! The selected vertices are the path.  First, some new vertices are made around each of them, and they
+//! come after those of the path in the list of what's selected.  Then triangles are put between them,
+//! and at the end the vertices of the path are removed.
 
 use crate::prelude::*;
 
@@ -15,2012 +19,565 @@ pub const HARDPLOPPER_PAVEMENT: u8 = 5;
 pub const HARDPLOPPER_BORDER: u8 = 6;
 pub const HARDPLOPPER_MINE: u8 = 7;
 
+/// What the room editor asks for.
+#[derive(Clone, Copy)]
+pub struct HardPlopper {
+    /// `HARDPLOPPER_FENCE` and the others
+    pub kind: u8,
+    /// 64 is the normal one of stairs.  For a decal it's the number of its picture.
+    pub width: u8,
+    /// Moves the vertices of the path, so that they're all 2 feet apart
+    pub normalize: bool,
+    /// Ledges get another edge, near the floor
+    pub has_ledge_base: bool,
+    pub is_ledge_random: bool,
+    /// For a border it's the number of its texture, plus 2.
+    pub ledge_height: u8,
+}
+
+/// The work that's being done.
+#[derive(Clone, Copy)]
+struct Plop {
+    srf_file: Ptr,
+    what: HardPlopper,
+    /// How wide it is, from the middle to the sides
+    scale: f32,
+    num_segment: usize,
+    /// The first of the new vertices in the list of what's selected.  The ones before are the path.
+    first: usize,
+}
+
+/// A vertex of the path.
+struct Corner {
+    index: usize,
+    xyz: [f32; 3],
+    /// Direction of the path
+    forward: [f32; 2],
+    /// From the middle to the right side
+    side: [f32; 2],
+}
+
+/// Texture coordinates of the 4 corners: bottom left, top left, top right and bottom right.
+fn texture_box(left: f32, right: f32, top: f32, bottom: f32) -> [[f32; 2]; 4] {
+    [[left, bottom], [left, top], [right, top], [right, bottom]]
+}
+
+/// Makes the vector 1 long, if it isn't 0.
+fn normalized([x, y]: [f32; 2]) -> [f32; 2] {
+    let length = sqrt(x * x + y * y);
+    if length > 0.0 {
+        [x / length, y / length]
+    } else {
+        [x, y]
+    }
+}
+
 impl Game {
     /// This function plops a hard coded model type o' thing into an SRF file...  Used for making
     /// stairs and fences in the room editor.  A list of control vertices should be selected to
-    /// show what path the stair/fence should take.  Control vertices get scooted around to provide
-    /// uniform spacing if normalize is set.  Width only works for stairs (64 is default).  Type
-    /// 0 means fence, 1 means stairs...
-    pub fn room_srf_hardplopper(
-        &mut self,
-        srf_file: Ptr,
-        mut width: u8,
-        normalize: u8,
-        type_: u8,
-        base_vertex_ledge: u8,
-        randomize_ledge: u8,
-        ledge_height: u8,
-    ) {
-        let stack = self.mem.enter();
-        let vector_xyz = self.mem.alloca(12); // [f32; 3]
-        let last_vector_xyz = self.mem.alloca(12); // [f32; 3]
-        let temp_xyz = self.mem.alloca(12); // [f32; 3]
-        let tex_vertex_xy = self.mem.alloca(40); // [[f32; 2]; 5]
-        let mut j: u16;
-        let mut final_vector_xyz: [f32; 3] = [0.0; 3];
-        let mut right_tex_x: f32;
-
-        if self.room.room_select_num > 1 || type_ == HARDPLOPPER_DECAL {
-            let num_original = self.room.room_select_num;
-            let num_segment = self.room.room_select_num - 1;
-
-            // Space control vertices well...
-            if normalize != 0 {
-                for i in 0..num_segment {
-                    self.mem.set_f32(
-                        vector_xyz,
-                        self.mem.f32(ROOM_SELECT_XYZ + i as u32 * 12 + 12)
-                            - self.mem.f32(ROOM_SELECT_XYZ + i as u32 * 12),
-                    );
-                    self.mem.set_f32(
-                        vector_xyz + 4,
-                        self.mem.f32(ROOM_SELECT_XYZ + i as u32 * 12 + 12 + 4)
-                            - self.mem.f32(ROOM_SELECT_XYZ + i as u32 * 12 + 4),
-                    );
-                    self.mem.set_f32(vector_xyz + 8, 0.0);
-                    let length = self.vector_length(vector_xyz) * 0.5;
-                    if length > 0.0 {
-                        self.mem.set_f32(vector_xyz, self.mem.f32(vector_xyz) / length - self.mem.f32(vector_xyz));
-                        self.mem.set_f32(
-                            vector_xyz + 4,
-                            self.mem.f32(vector_xyz + 4) / length - self.mem.f32(vector_xyz + 4),
-                        );
-                        j = i;
-                        while j < num_segment {
-                            self.mem.set_f32(
-                                ROOM_SELECT_XYZ + j as u32 * 12 + 12,
-                                self.mem.f32(ROOM_SELECT_XYZ + j as u32 * 12 + 12) + self.mem.f32(vector_xyz),
-                            );
-                            self.mem.set_f32(
-                                ROOM_SELECT_XYZ + j as u32 * 12 + 12 + 4,
-                                self.mem.f32(ROOM_SELECT_XYZ + j as u32 * 12 + 12 + 4) + self.mem.f32(vector_xyz + 4),
-                            );
-                            j += 1;
-                        }
-                    }
-                }
-            }
-
-            // Adjust the Z values for stairs...
-            if type_ == HARDPLOPPER_STAIRS {
-                for i in 0..num_segment {
-                    self.mem.set_f32(
-                        ROOM_SELECT_XYZ + i as u32 * 12 + 12 + 8,
-                        self.mem.f32(ROOM_SELECT_XYZ + 8) + (i as i32 + 1) as f32 * 1.0,
-                    );
-                }
-            }
-            for i in 0..num_original {
-                self.mem.set_f32(
-                    ROOM_SELECT_XYZ + i as u32 * 12 + 8,
-                    self.mem.f32(ROOM_SELECT_XYZ + i as u32 * 12 + 8) + 0.30,
-                ); // 0.30f is to offset above floor for cartoon lines...
-            }
-
-            // Add new vertices to make up the desired geometry...  Original control vertices should not be modified (should get deleted later)...
-            let mut worked = true;
-            let mut scaling = width as f32 * 0.01953125;
-            let mut i: u16 = 0;
-            while i < num_segment {
-                self.mem.set_f32(
-                    vector_xyz,
-                    self.mem.f32(ROOM_SELECT_XYZ + i as u32 * 12 + 12) - self.mem.f32(ROOM_SELECT_XYZ + i as u32 * 12),
-                );
-                self.mem.set_f32(
-                    vector_xyz + 4,
-                    self.mem.f32(ROOM_SELECT_XYZ + i as u32 * 12 + 12 + 4)
-                        - self.mem.f32(ROOM_SELECT_XYZ + i as u32 * 12 + 4),
-                );
-                self.mem.set_f32(vector_xyz + 8, 0.0);
-                let mut length = self.vector_length(vector_xyz);
-                if length > 0.0 {
-                    self.mem.set_f32(vector_xyz, self.mem.f32(vector_xyz) / length);
-                    self.mem.set_f32(vector_xyz + 4, self.mem.f32(vector_xyz + 4) / length);
-                    if i == 0 {
-                        self.mem.set_f32(last_vector_xyz, self.mem.f32(vector_xyz));
-                        self.mem.set_f32(last_vector_xyz + 4, self.mem.f32(vector_xyz + 4));
-                        self.mem.set_f32(last_vector_xyz + 8, self.mem.f32(vector_xyz + 8));
-                        if type_ == HARDPLOPPER_LEDGE_LOOP {
-                            self.mem.set_f32(
-                                last_vector_xyz,
-                                self.mem.f32(ROOM_SELECT_XYZ + i as u32 * 12)
-                                    - self.mem.f32(ROOM_SELECT_XYZ + num_segment as u32 * 12),
-                            );
-                            self.mem.set_f32(
-                                last_vector_xyz + 4,
-                                self.mem.f32(ROOM_SELECT_XYZ + i as u32 * 12 + 4)
-                                    - self.mem.f32(ROOM_SELECT_XYZ + num_segment as u32 * 12 + 4),
-                            );
-                            self.mem.set_f32(last_vector_xyz + 8, 0.0);
-                            length = self.vector_length(last_vector_xyz);
-                            if length > 0.0 {
-                                self.mem.set_f32(last_vector_xyz, self.mem.f32(last_vector_xyz) / length);
-                                self.mem.set_f32(last_vector_xyz + 4, self.mem.f32(last_vector_xyz + 4) / length);
-                            }
-                        }
-                    }
-                    final_vector_xyz[X] = (self.mem.f32(last_vector_xyz + 4) + self.mem.f32(vector_xyz + 4)) * -scaling;
-                    final_vector_xyz[Y] = (self.mem.f32(last_vector_xyz) + self.mem.f32(vector_xyz)) * scaling;
-                    final_vector_xyz[Z] = 0.0;
-                    self.mem.set_f32(last_vector_xyz, self.mem.f32(vector_xyz));
-                    self.mem.set_f32(last_vector_xyz + 4, self.mem.f32(vector_xyz + 4));
-                    self.mem.set_f32(last_vector_xyz + 8, self.mem.f32(vector_xyz + 8));
-
-                    // Add extra vertices for fence...
-                    if type_ == HARDPLOPPER_FENCE {
-                        let mut k: u16 = 1;
-                        if i as i32 + 1 == num_segment as i32 {
-                            // Do an extra time to handle final vertex of chain...
-                            k += 1;
-                        }
-                        for _j in 0..k {
-                            // Setup vectors...
-                            self.mem.set_f32(temp_xyz, final_vector_xyz[X] - final_vector_xyz[Y]);
-                            self.mem.set_f32(temp_xyz + 4, final_vector_xyz[Y] + final_vector_xyz[X]);
-                            self.mem.set_f32(temp_xyz + 8, 0.0);
-                            length = self.vector_length(temp_xyz);
-                            if length > 0.0 {
-                                self.mem.set_f32(temp_xyz, self.mem.f32(temp_xyz) / length);
-                                self.mem.set_f32(temp_xyz + 4, self.mem.f32(temp_xyz + 4) / length);
-                            }
-                            self.mem.set_f32(temp_xyz, self.mem.f32(temp_xyz) * scaling);
-                            self.mem.set_f32(temp_xyz + 4, self.mem.f32(temp_xyz + 4) * scaling);
-
-                            if i > 0 {
-                                // Three vertices on left side of post for bottom railing
-                                self.mem
-                                    .set_f32(temp_xyz + 8, self.mem.f32(ROOM_SELECT_XYZ + i as u32 * 12 + 8) + 1.25);
-                                worked &= self.room_srf_add_vertex(
-                                    srf_file,
-                                    self.mem.f32(ROOM_SELECT_XYZ + i as u32 * 12) + self.mem.f32(temp_xyz)
-                                        - self.mem.f32(vector_xyz) * 0.22,
-                                    self.mem.f32(ROOM_SELECT_XYZ + i as u32 * 12 + 4) + self.mem.f32(temp_xyz + 4)
-                                        - self.mem.f32(vector_xyz + 4) * 0.22,
-                                    self.mem.f32(temp_xyz + 8),
-                                    1,
-                                );
-                                worked &= self.room_srf_add_vertex(
-                                    srf_file,
-                                    self.mem.f32(ROOM_SELECT_XYZ + i as u32 * 12)
-                                        - self.mem.f32(temp_xyz + 4)
-                                        - self.mem.f32(vector_xyz) * 0.22,
-                                    self.mem.f32(ROOM_SELECT_XYZ + i as u32 * 12 + 4) + self.mem.f32(temp_xyz)
-                                        - self.mem.f32(vector_xyz + 4) * 0.22,
-                                    self.mem.f32(temp_xyz + 8),
-                                    1,
-                                );
-                                worked &= self.room_srf_add_vertex(
-                                    srf_file,
-                                    self.mem.f32(ROOM_SELECT_XYZ + i as u32 * 12)
-                                        + (self.mem.f32(temp_xyz) - self.mem.f32(temp_xyz + 4)) * 0.5
-                                        - self.mem.f32(vector_xyz) * 0.22,
-                                    self.mem.f32(ROOM_SELECT_XYZ + i as u32 * 12 + 4)
-                                        + (self.mem.f32(temp_xyz) + self.mem.f32(temp_xyz + 4)) * 0.5
-                                        - self.mem.f32(vector_xyz + 4) * 0.22,
-                                    self.mem.f32(temp_xyz + 8) - 0.75,
-                                    1,
-                                );
-
-                                // Three vertices on left side of post for top railing
-                                self.mem.set_f32(temp_xyz + 8, self.mem.f32(ROOM_SELECT_XYZ + i as u32 * 12 + 8) + 3.5);
-                                worked &= self.room_srf_add_vertex(
-                                    srf_file,
-                                    self.mem.f32(ROOM_SELECT_XYZ + i as u32 * 12) + self.mem.f32(temp_xyz)
-                                        - self.mem.f32(vector_xyz) * 0.22,
-                                    self.mem.f32(ROOM_SELECT_XYZ + i as u32 * 12 + 4) + self.mem.f32(temp_xyz + 4)
-                                        - self.mem.f32(vector_xyz + 4) * 0.22,
-                                    self.mem.f32(temp_xyz + 8),
-                                    1,
-                                );
-                                worked &= self.room_srf_add_vertex(
-                                    srf_file,
-                                    self.mem.f32(ROOM_SELECT_XYZ + i as u32 * 12)
-                                        - self.mem.f32(temp_xyz + 4)
-                                        - self.mem.f32(vector_xyz) * 0.22,
-                                    self.mem.f32(ROOM_SELECT_XYZ + i as u32 * 12 + 4) + self.mem.f32(temp_xyz)
-                                        - self.mem.f32(vector_xyz + 4) * 0.22,
-                                    self.mem.f32(temp_xyz + 8),
-                                    1,
-                                );
-                                worked &= self.room_srf_add_vertex(
-                                    srf_file,
-                                    self.mem.f32(ROOM_SELECT_XYZ + i as u32 * 12)
-                                        + (self.mem.f32(temp_xyz) - self.mem.f32(temp_xyz + 4)) * 0.5
-                                        - self.mem.f32(vector_xyz) * 0.22,
-                                    self.mem.f32(ROOM_SELECT_XYZ + i as u32 * 12 + 4)
-                                        + (self.mem.f32(temp_xyz) + self.mem.f32(temp_xyz + 4)) * 0.5
-                                        - self.mem.f32(vector_xyz + 4) * 0.22,
-                                    self.mem.f32(temp_xyz + 8) - 0.75,
-                                    1,
-                                );
-                            }
-
-                            // Four vertices at bottom of post...
-                            self.mem.set_f32(temp_xyz + 8, self.mem.f32(ROOM_SELECT_XYZ + i as u32 * 12 + 8));
-                            worked &= self.room_srf_add_vertex(
-                                srf_file,
-                                self.mem.f32(ROOM_SELECT_XYZ + i as u32 * 12) + self.mem.f32(temp_xyz),
-                                self.mem.f32(ROOM_SELECT_XYZ + i as u32 * 12 + 4) + self.mem.f32(temp_xyz + 4),
-                                self.mem.f32(temp_xyz + 8),
-                                1,
-                            );
-                            worked &= self.room_srf_add_vertex(
-                                srf_file,
-                                self.mem.f32(ROOM_SELECT_XYZ + i as u32 * 12) - self.mem.f32(temp_xyz + 4),
-                                self.mem.f32(ROOM_SELECT_XYZ + i as u32 * 12 + 4) + self.mem.f32(temp_xyz),
-                                self.mem.f32(temp_xyz + 8),
-                                1,
-                            );
-                            worked &= self.room_srf_add_vertex(
-                                srf_file,
-                                self.mem.f32(ROOM_SELECT_XYZ + i as u32 * 12) - self.mem.f32(temp_xyz),
-                                self.mem.f32(ROOM_SELECT_XYZ + i as u32 * 12 + 4) - self.mem.f32(temp_xyz + 4),
-                                self.mem.f32(temp_xyz + 8),
-                                1,
-                            );
-                            worked &= self.room_srf_add_vertex(
-                                srf_file,
-                                self.mem.f32(ROOM_SELECT_XYZ + i as u32 * 12) + self.mem.f32(temp_xyz + 4),
-                                self.mem.f32(ROOM_SELECT_XYZ + i as u32 * 12 + 4) - self.mem.f32(temp_xyz),
-                                self.mem.f32(temp_xyz + 8),
-                                1,
-                            );
-
-                            // Four vertices at top of post...
-                            self.mem.set_f32(temp_xyz + 8, self.mem.f32(ROOM_SELECT_XYZ + i as u32 * 12 + 8) + 4.0);
-                            worked &= self.room_srf_add_vertex(
-                                srf_file,
-                                self.mem.f32(ROOM_SELECT_XYZ + i as u32 * 12) + self.mem.f32(temp_xyz),
-                                self.mem.f32(ROOM_SELECT_XYZ + i as u32 * 12 + 4) + self.mem.f32(temp_xyz + 4),
-                                self.mem.f32(temp_xyz + 8),
-                                1,
-                            );
-                            worked &= self.room_srf_add_vertex(
-                                srf_file,
-                                self.mem.f32(ROOM_SELECT_XYZ + i as u32 * 12) - self.mem.f32(temp_xyz + 4),
-                                self.mem.f32(ROOM_SELECT_XYZ + i as u32 * 12 + 4) + self.mem.f32(temp_xyz),
-                                self.mem.f32(temp_xyz + 8),
-                                1,
-                            );
-                            worked &= self.room_srf_add_vertex(
-                                srf_file,
-                                self.mem.f32(ROOM_SELECT_XYZ + i as u32 * 12) - self.mem.f32(temp_xyz),
-                                self.mem.f32(ROOM_SELECT_XYZ + i as u32 * 12 + 4) - self.mem.f32(temp_xyz + 4),
-                                self.mem.f32(temp_xyz + 8),
-                                1,
-                            );
-                            worked &= self.room_srf_add_vertex(
-                                srf_file,
-                                self.mem.f32(ROOM_SELECT_XYZ + i as u32 * 12) + self.mem.f32(temp_xyz + 4),
-                                self.mem.f32(ROOM_SELECT_XYZ + i as u32 * 12 + 4) - self.mem.f32(temp_xyz),
-                                self.mem.f32(temp_xyz + 8),
-                                1,
-                            );
-
-                            if i < num_segment {
-                                // Three vertices on right side of post for bottom railing
-                                self.mem
-                                    .set_f32(temp_xyz + 8, self.mem.f32(ROOM_SELECT_XYZ + i as u32 * 12 + 8) + 1.25);
-                                worked &= self.room_srf_add_vertex(
-                                    srf_file,
-                                    self.mem.f32(ROOM_SELECT_XYZ + i as u32 * 12) - self.mem.f32(temp_xyz)
-                                        + self.mem.f32(vector_xyz) * 0.22,
-                                    self.mem.f32(ROOM_SELECT_XYZ + i as u32 * 12 + 4) - self.mem.f32(temp_xyz + 4)
-                                        + self.mem.f32(vector_xyz + 4) * 0.22,
-                                    self.mem.f32(temp_xyz + 8),
-                                    1,
-                                );
-                                worked &= self.room_srf_add_vertex(
-                                    srf_file,
-                                    self.mem.f32(ROOM_SELECT_XYZ + i as u32 * 12)
-                                        + self.mem.f32(temp_xyz + 4)
-                                        + self.mem.f32(vector_xyz) * 0.22,
-                                    self.mem.f32(ROOM_SELECT_XYZ + i as u32 * 12 + 4) - self.mem.f32(temp_xyz)
-                                        + self.mem.f32(vector_xyz + 4) * 0.22,
-                                    self.mem.f32(temp_xyz + 8),
-                                    1,
-                                );
-                                worked &= self.room_srf_add_vertex(
-                                    srf_file,
-                                    self.mem.f32(ROOM_SELECT_XYZ + i as u32 * 12)
-                                        + (self.mem.f32(temp_xyz + 4) - self.mem.f32(temp_xyz)) * 0.5
-                                        + self.mem.f32(vector_xyz) * 0.22,
-                                    self.mem.f32(ROOM_SELECT_XYZ + i as u32 * 12 + 4)
-                                        + (-self.mem.f32(temp_xyz) - self.mem.f32(temp_xyz + 4)) * 0.5
-                                        + self.mem.f32(vector_xyz + 4) * 0.22,
-                                    self.mem.f32(temp_xyz + 8) - 0.75,
-                                    1,
-                                );
-
-                                // Three vertices on right side of post for top railing
-                                self.mem.set_f32(temp_xyz + 8, self.mem.f32(ROOM_SELECT_XYZ + i as u32 * 12 + 8) + 3.5);
-                                worked &= self.room_srf_add_vertex(
-                                    srf_file,
-                                    self.mem.f32(ROOM_SELECT_XYZ + i as u32 * 12) - self.mem.f32(temp_xyz)
-                                        + self.mem.f32(vector_xyz) * 0.22,
-                                    self.mem.f32(ROOM_SELECT_XYZ + i as u32 * 12 + 4) - self.mem.f32(temp_xyz + 4)
-                                        + self.mem.f32(vector_xyz + 4) * 0.22,
-                                    self.mem.f32(temp_xyz + 8),
-                                    1,
-                                );
-                                worked &= self.room_srf_add_vertex(
-                                    srf_file,
-                                    self.mem.f32(ROOM_SELECT_XYZ + i as u32 * 12)
-                                        + self.mem.f32(temp_xyz + 4)
-                                        + self.mem.f32(vector_xyz) * 0.22,
-                                    self.mem.f32(ROOM_SELECT_XYZ + i as u32 * 12 + 4) - self.mem.f32(temp_xyz)
-                                        + self.mem.f32(vector_xyz + 4) * 0.22,
-                                    self.mem.f32(temp_xyz + 8),
-                                    1,
-                                );
-                                worked &= self.room_srf_add_vertex(
-                                    srf_file,
-                                    self.mem.f32(ROOM_SELECT_XYZ + i as u32 * 12)
-                                        + (self.mem.f32(temp_xyz + 4) - self.mem.f32(temp_xyz)) * 0.5
-                                        + self.mem.f32(vector_xyz) * 0.22,
-                                    self.mem.f32(ROOM_SELECT_XYZ + i as u32 * 12 + 4)
-                                        + (-self.mem.f32(temp_xyz) - self.mem.f32(temp_xyz + 4)) * 0.5
-                                        + self.mem.f32(vector_xyz + 4) * 0.22,
-                                    self.mem.f32(temp_xyz + 8) - 0.75,
-                                    1,
-                                );
-                            }
-
-                            // Just in case we're on the last segment...
-                            if k > 1 {
-                                final_vector_xyz[X] =
-                                    (self.mem.f32(vector_xyz + 4) + self.mem.f32(vector_xyz + 4)) * -scaling;
-                                final_vector_xyz[Y] = (self.mem.f32(vector_xyz) + self.mem.f32(vector_xyz)) * scaling;
-                                i += 1;
-                            }
-                        }
-                    }
-
-                    // Add extra vertices for stairs...
-                    if type_ == HARDPLOPPER_STAIRS {
-                        let mut k: u16 = 1;
-                        if i as i32 + 1 == num_segment as i32 {
-                            // Do an extra time to handle final vertex of chain...
-                            k += 1;
-                        }
-                        for _j in 0..k {
-                            // Two vertices for low end of step...  To sides of control vertices...
-                            worked &= self.room_srf_add_vertex(
-                                srf_file,
-                                self.mem.f32(ROOM_SELECT_XYZ + i as u32 * 12) - final_vector_xyz[X],
-                                self.mem.f32(ROOM_SELECT_XYZ + i as u32 * 12 + 4) - final_vector_xyz[Y],
-                                self.mem.f32(ROOM_SELECT_XYZ + i as u32 * 12 + 8),
-                                1,
-                            );
-                            worked &= self.room_srf_add_vertex(
-                                srf_file,
-                                self.mem.f32(ROOM_SELECT_XYZ + i as u32 * 12) + final_vector_xyz[X],
-                                self.mem.f32(ROOM_SELECT_XYZ + i as u32 * 12 + 4) + final_vector_xyz[Y],
-                                self.mem.f32(ROOM_SELECT_XYZ + i as u32 * 12 + 8),
-                                1,
-                            );
-
-                            // Two vertices for top of step...  Don't do for last step...
-                            if i < num_segment {
-                                worked &= self.room_srf_add_vertex(
-                                    srf_file,
-                                    self.mem.f32(ROOM_SELECT_XYZ + i as u32 * 12) - final_vector_xyz[X],
-                                    self.mem.f32(ROOM_SELECT_XYZ + i as u32 * 12 + 4) - final_vector_xyz[Y],
-                                    self.mem.f32(ROOM_SELECT_XYZ + i as u32 * 12 + 8) + 1.0,
-                                    1,
-                                );
-                                worked &= self.room_srf_add_vertex(
-                                    srf_file,
-                                    self.mem.f32(ROOM_SELECT_XYZ + i as u32 * 12) + final_vector_xyz[X],
-                                    self.mem.f32(ROOM_SELECT_XYZ + i as u32 * 12 + 4) + final_vector_xyz[Y],
-                                    self.mem.f32(ROOM_SELECT_XYZ + i as u32 * 12 + 8) + 1.0,
-                                    1,
-                                );
-                            }
-
-                            // Also put two vertices at floor level...  Don't do for first step...
-                            if i > 0 {
-                                worked &= self.room_srf_add_vertex(
-                                    srf_file,
-                                    self.mem.f32(ROOM_SELECT_XYZ + i as u32 * 12) - final_vector_xyz[X],
-                                    self.mem.f32(ROOM_SELECT_XYZ + i as u32 * 12 + 4) - final_vector_xyz[Y],
-                                    self.mem.f32(ROOM_SELECT_XYZ + 8),
-                                    1,
-                                );
-                                worked &= self.room_srf_add_vertex(
-                                    srf_file,
-                                    self.mem.f32(ROOM_SELECT_XYZ + i as u32 * 12) + final_vector_xyz[X],
-                                    self.mem.f32(ROOM_SELECT_XYZ + i as u32 * 12 + 4) + final_vector_xyz[Y],
-                                    self.mem.f32(ROOM_SELECT_XYZ + 8),
-                                    1,
-                                );
-                            }
-
-                            // Just in case we're on the last segment...
-                            if k > 1 {
-                                final_vector_xyz[X] =
-                                    (self.mem.f32(vector_xyz + 4) + self.mem.f32(vector_xyz + 4)) * -scaling;
-                                final_vector_xyz[Y] = (self.mem.f32(vector_xyz) + self.mem.f32(vector_xyz)) * scaling;
-                                i += 1;
-                            }
-                        }
-                    }
-
-                    // Add extra vertices for pavement...
-                    if type_ == HARDPLOPPER_PAVEMENT {
-                        let mut k: u16 = 1;
-                        if i as i32 + 1 == num_segment as i32 {
-                            // Do an extra time to handle final vertex of chain...
-                            k += 1;
-                        }
-                        for _j in 0..k {
-                            // Expand each vertex into two vertices...
-                            worked &= self.room_srf_add_vertex(
-                                srf_file,
-                                self.mem.f32(ROOM_SELECT_XYZ + i as u32 * 12) - final_vector_xyz[X],
-                                self.mem.f32(ROOM_SELECT_XYZ + i as u32 * 12 + 4) - final_vector_xyz[Y],
-                                self.mem.f32(ROOM_SELECT_XYZ + i as u32 * 12 + 8),
-                                1,
-                            );
-                            worked &= self.room_srf_add_vertex(
-                                srf_file,
-                                self.mem.f32(ROOM_SELECT_XYZ + i as u32 * 12) + final_vector_xyz[X],
-                                self.mem.f32(ROOM_SELECT_XYZ + i as u32 * 12 + 4) + final_vector_xyz[Y],
-                                self.mem.f32(ROOM_SELECT_XYZ + i as u32 * 12 + 8),
-                                1,
-                            );
-
-                            // Just in case we're on the last segment...
-                            if k > 1 {
-                                final_vector_xyz[X] =
-                                    (self.mem.f32(vector_xyz + 4) + self.mem.f32(vector_xyz + 4)) * -scaling;
-                                final_vector_xyz[Y] = (self.mem.f32(vector_xyz) + self.mem.f32(vector_xyz)) * scaling;
-                                i += 1;
-                            }
-                        }
-                    }
-
-                    // Add extra vertices for mine track...
-                    if type_ == HARDPLOPPER_MINE {
-                        let mut k: u16 = 1;
-                        if i as i32 + 1 == num_segment as i32 {
-                            // Do an extra time to handle final vertex of chain...
-                            k += 1;
-                        }
-                        for _j in 0..k {
-                            // Expand each vertex into 10 vertices...
-                            worked &= self.room_srf_add_vertex(
-                                srf_file,
-                                self.mem.f32(ROOM_SELECT_XYZ + i as u32 * 12) + final_vector_xyz[X] * -1.25,
-                                self.mem.f32(ROOM_SELECT_XYZ + i as u32 * 12 + 4) + final_vector_xyz[Y] * -1.25,
-                                self.mem.f32(ROOM_SELECT_XYZ + i as u32 * 12 + 8) + 0.3,
-                                1,
-                            );
-                            worked &= self.room_srf_add_vertex(
-                                srf_file,
-                                self.mem.f32(ROOM_SELECT_XYZ + i as u32 * 12) + final_vector_xyz[X] * -1.25,
-                                self.mem.f32(ROOM_SELECT_XYZ + i as u32 * 12 + 4) + final_vector_xyz[Y] * -1.25,
-                                self.mem.f32(ROOM_SELECT_XYZ + i as u32 * 12 + 8) + 0.8,
-                                1,
-                            );
-                            worked &= self.room_srf_add_vertex(
-                                srf_file,
-                                self.mem.f32(ROOM_SELECT_XYZ + i as u32 * 12) + -final_vector_xyz[X],
-                                self.mem.f32(ROOM_SELECT_XYZ + i as u32 * 12 + 4) + -final_vector_xyz[Y],
-                                self.mem.f32(ROOM_SELECT_XYZ + i as u32 * 12 + 8) + 0.8,
-                                1,
-                            );
-                            worked &= self.room_srf_add_vertex(
-                                srf_file,
-                                self.mem.f32(ROOM_SELECT_XYZ + i as u32 * 12) + -final_vector_xyz[X],
-                                self.mem.f32(ROOM_SELECT_XYZ + i as u32 * 12 + 4) + -final_vector_xyz[Y],
-                                self.mem.f32(ROOM_SELECT_XYZ + i as u32 * 12 + 8) + 0.3,
-                                1,
-                            );
-
-                            worked &= self.room_srf_add_vertex(
-                                srf_file,
-                                self.mem.f32(ROOM_SELECT_XYZ + i as u32 * 12) + final_vector_xyz[X] * 1.0,
-                                self.mem.f32(ROOM_SELECT_XYZ + i as u32 * 12 + 4) + final_vector_xyz[Y] * 1.0,
-                                self.mem.f32(ROOM_SELECT_XYZ + i as u32 * 12 + 8) + 0.3,
-                                1,
-                            );
-                            worked &= self.room_srf_add_vertex(
-                                srf_file,
-                                self.mem.f32(ROOM_SELECT_XYZ + i as u32 * 12) + final_vector_xyz[X] * 1.0,
-                                self.mem.f32(ROOM_SELECT_XYZ + i as u32 * 12 + 4) + final_vector_xyz[Y] * 1.0,
-                                self.mem.f32(ROOM_SELECT_XYZ + i as u32 * 12 + 8) + 0.8,
-                                1,
-                            );
-                            worked &= self.room_srf_add_vertex(
-                                srf_file,
-                                self.mem.f32(ROOM_SELECT_XYZ + i as u32 * 12) + final_vector_xyz[X] * 1.25,
-                                self.mem.f32(ROOM_SELECT_XYZ + i as u32 * 12 + 4) + final_vector_xyz[Y] * 1.25,
-                                self.mem.f32(ROOM_SELECT_XYZ + i as u32 * 12 + 8) + 0.8,
-                                1,
-                            );
-                            worked &= self.room_srf_add_vertex(
-                                srf_file,
-                                self.mem.f32(ROOM_SELECT_XYZ + i as u32 * 12) + final_vector_xyz[X] * 1.25,
-                                self.mem.f32(ROOM_SELECT_XYZ + i as u32 * 12 + 4) + final_vector_xyz[Y] * 1.25,
-                                self.mem.f32(ROOM_SELECT_XYZ + i as u32 * 12 + 8) + 0.3,
-                                1,
-                            );
-
-                            worked &= self.room_srf_add_vertex(
-                                srf_file,
-                                self.mem.f32(ROOM_SELECT_XYZ + i as u32 * 12) + final_vector_xyz[X] * -1.75,
-                                self.mem.f32(ROOM_SELECT_XYZ + i as u32 * 12 + 4) + final_vector_xyz[Y] * -1.75,
-                                self.mem.f32(ROOM_SELECT_XYZ + i as u32 * 12 + 8) + 0.0,
-                                1,
-                            );
-                            worked &= self.room_srf_add_vertex(
-                                srf_file,
-                                self.mem.f32(ROOM_SELECT_XYZ + i as u32 * 12) + final_vector_xyz[X] * 1.75,
-                                self.mem.f32(ROOM_SELECT_XYZ + i as u32 * 12 + 4) + final_vector_xyz[Y] * 1.75,
-                                self.mem.f32(ROOM_SELECT_XYZ + i as u32 * 12 + 8) + 0.0,
-                                1,
-                            );
-
-                            // Just in case we're on the last segment...
-                            if k > 1 {
-                                final_vector_xyz[X] =
-                                    (self.mem.f32(vector_xyz + 4) + self.mem.f32(vector_xyz + 4)) * -scaling;
-                                final_vector_xyz[Y] = (self.mem.f32(vector_xyz) + self.mem.f32(vector_xyz)) * scaling;
-                                i += 1;
-                            }
-                        }
-                    }
-
-                    // Add extra vertices for border...
-                    if type_ == HARDPLOPPER_BORDER {
-                        let mut k: u16 = 1;
-                        if i as i32 + 1 == num_segment as i32 {
-                            // Do an extra time to handle final vertex of chain...
-                            k += 1;
-                        }
-                        for _j in 0..k {
-                            // Expand each vertex into two vertices...
-                            worked &= self.room_srf_add_vertex(
-                                srf_file,
-                                self.mem.f32(ROOM_SELECT_XYZ + i as u32 * 12) - final_vector_xyz[X],
-                                self.mem.f32(ROOM_SELECT_XYZ + i as u32 * 12 + 4) - final_vector_xyz[Y],
-                                self.mem.f32(ROOM_SELECT_XYZ + i as u32 * 12 + 8),
-                                1,
-                            );
-                            worked &= self.room_srf_add_vertex(
-                                srf_file,
-                                self.mem.f32(ROOM_SELECT_XYZ + i as u32 * 12) + final_vector_xyz[X],
-                                self.mem.f32(ROOM_SELECT_XYZ + i as u32 * 12 + 4) + final_vector_xyz[Y],
-                                self.mem.f32(ROOM_SELECT_XYZ + i as u32 * 12 + 8),
-                                1,
-                            );
-
-                            // Just in case we're on the last segment...
-                            if k > 1 {
-                                final_vector_xyz[X] =
-                                    (self.mem.f32(vector_xyz + 4) + self.mem.f32(vector_xyz + 4)) * -scaling;
-                                final_vector_xyz[Y] = (self.mem.f32(vector_xyz) + self.mem.f32(vector_xyz)) * scaling;
-                                i += 1;
-                            }
-                        }
-                    }
-
-                    // Add extra vertices for ledges...
-                    if type_ == HARDPLOPPER_LEDGE || type_ == HARDPLOPPER_LEDGE_LOOP {
-                        let mut k: u16 = 1;
-                        if i as i32 + 1 == num_segment as i32 {
-                            // Do an extra time to handle final vertex of chain...
-                            k += 1;
-                        }
-                        for _j in 0..k {
-                            // Vertices...
-                            if base_vertex_ledge != 0 {
-                                // Five vertices...
-                                worked &= self.room_srf_add_vertex(
-                                    srf_file,
-                                    self.mem.f32(ROOM_SELECT_XYZ + i as u32 * 12),
-                                    self.mem.f32(ROOM_SELECT_XYZ + i as u32 * 12 + 4),
-                                    self.mem.f32(ROOM_SELECT_XYZ + i as u32 * 12 + 8),
-                                    1,
-                                );
-                                worked &= self.room_srf_add_vertex(
-                                    srf_file,
-                                    self.mem.f32(ROOM_SELECT_XYZ + i as u32 * 12) - final_vector_xyz[X] * 0.5,
-                                    self.mem.f32(ROOM_SELECT_XYZ + i as u32 * 12 + 4) - final_vector_xyz[Y] * 0.5,
-                                    self.mem.f32(ROOM_SELECT_XYZ + i as u32 * 12 + 8),
-                                    1,
-                                );
-                                {
-                                    self.mem.set_f32(temp_xyz, 0.0);
-                                    self.mem.set_f32(temp_xyz + 4, 0.0);
-                                    self.mem.set_f32(temp_xyz + 8, 0.0);
-                                    if randomize_ledge != 0 {
-                                        let mut temp = self.random_number() as f32;
-                                        temp *= ONE_OVER_256 * 0.5;
-                                        self.mem.set_f32(temp_xyz, temp * final_vector_xyz[X]);
-                                        self.mem.set_f32(temp_xyz + 4, temp * final_vector_xyz[Y]);
-                                        temp = self.random_number() as f32;
-                                        temp *= ONE_OVER_256;
-                                        self.mem.set_f32(temp_xyz + 8, temp - 0.5);
-                                    }
-                                }
-                                worked &= self.room_srf_add_vertex(
-                                    srf_file,
-                                    self.mem.f32(ROOM_SELECT_XYZ + i as u32 * 12),
-                                    self.mem.f32(ROOM_SELECT_XYZ + i as u32 * 12 + 4),
-                                    self.mem.f32(ROOM_SELECT_XYZ + i as u32 * 12 + 8)
-                                        + 1.0
-                                        + self.mem.f32(temp_xyz + 8) * 0.5,
-                                    1,
-                                );
-                                {
-                                    self.mem.set_f32(temp_xyz, 0.0);
-                                    self.mem.set_f32(temp_xyz + 4, 0.0);
-                                    self.mem.set_f32(temp_xyz + 8, 0.0);
-                                    if randomize_ledge != 0 {
-                                        let mut temp = self.random_number() as f32;
-                                        temp *= ONE_OVER_256 * 0.5;
-                                        self.mem.set_f32(temp_xyz, temp * final_vector_xyz[X]);
-                                        self.mem.set_f32(temp_xyz + 4, temp * final_vector_xyz[Y]);
-                                        temp = self.random_number() as f32;
-                                        temp *= ONE_OVER_256;
-                                        self.mem.set_f32(temp_xyz + 8, temp - 0.5);
-                                    }
-                                }
-                                worked &= self.room_srf_add_vertex(
-                                    srf_file,
-                                    self.mem.f32(ROOM_SELECT_XYZ + i as u32 * 12) - self.mem.f32(temp_xyz),
-                                    self.mem.f32(ROOM_SELECT_XYZ + i as u32 * 12 + 4) - self.mem.f32(temp_xyz + 4),
-                                    self.mem.f32(ROOM_SELECT_XYZ + i as u32 * 12 + 8)
-                                        + ledge_height as f32
-                                        + self.mem.f32(temp_xyz + 8),
-                                    1,
-                                );
-                                {
-                                    self.mem.set_f32(temp_xyz, 0.0);
-                                    self.mem.set_f32(temp_xyz + 4, 0.0);
-                                    self.mem.set_f32(temp_xyz + 8, 0.0);
-                                    if randomize_ledge != 0 {
-                                        let mut temp = self.random_number() as f32;
-                                        temp *= ONE_OVER_256 * 0.5;
-                                        self.mem.set_f32(temp_xyz, temp * final_vector_xyz[X]);
-                                        self.mem.set_f32(temp_xyz + 4, temp * final_vector_xyz[Y]);
-                                        temp = self.random_number() as f32;
-                                        temp *= ONE_OVER_256;
-                                        self.mem.set_f32(temp_xyz + 8, temp - 0.5);
-                                    }
-                                }
-                                worked &= self.room_srf_add_vertex(
-                                    srf_file,
-                                    self.mem.f32(ROOM_SELECT_XYZ + i as u32 * 12) + final_vector_xyz[X]
-                                        - self.mem.f32(temp_xyz),
-                                    self.mem.f32(ROOM_SELECT_XYZ + i as u32 * 12 + 4) + final_vector_xyz[Y]
-                                        - self.mem.f32(temp_xyz + 4),
-                                    self.mem.f32(ROOM_SELECT_XYZ + i as u32 * 12 + 8)
-                                        + ledge_height as f32
-                                        + self.mem.f32(temp_xyz + 8),
-                                    1,
-                                );
-                            } else {
-                                // Four vertices...
-                                worked &= self.room_srf_add_vertex(
-                                    srf_file,
-                                    self.mem.f32(ROOM_SELECT_XYZ + i as u32 * 12) + final_vector_xyz[X] * 0.5,
-                                    self.mem.f32(ROOM_SELECT_XYZ + i as u32 * 12 + 4) + final_vector_xyz[Y] * 0.5,
-                                    self.mem.f32(ROOM_SELECT_XYZ + i as u32 * 12 + 8),
-                                    1,
-                                );
-                                worked &= self.room_srf_add_vertex(
-                                    srf_file,
-                                    self.mem.f32(ROOM_SELECT_XYZ + i as u32 * 12),
-                                    self.mem.f32(ROOM_SELECT_XYZ + i as u32 * 12 + 4),
-                                    self.mem.f32(ROOM_SELECT_XYZ + i as u32 * 12 + 8),
-                                    1,
-                                );
-                                {
-                                    self.mem.set_f32(temp_xyz, 0.0);
-                                    self.mem.set_f32(temp_xyz + 4, 0.0);
-                                    self.mem.set_f32(temp_xyz + 8, 0.0);
-                                    if randomize_ledge != 0 {
-                                        let mut temp = self.random_number() as f32;
-                                        temp *= ONE_OVER_256 * 0.5;
-                                        self.mem.set_f32(temp_xyz, temp * final_vector_xyz[X]);
-                                        self.mem.set_f32(temp_xyz + 4, temp * final_vector_xyz[Y]);
-                                        temp = self.random_number() as f32;
-                                        temp *= ONE_OVER_256;
-                                        self.mem.set_f32(temp_xyz + 8, temp - 0.5);
-                                    }
-                                }
-                                worked &= self.room_srf_add_vertex(
-                                    srf_file,
-                                    self.mem.f32(ROOM_SELECT_XYZ + i as u32 * 12) - self.mem.f32(temp_xyz),
-                                    self.mem.f32(ROOM_SELECT_XYZ + i as u32 * 12 + 4) - self.mem.f32(temp_xyz + 4),
-                                    self.mem.f32(ROOM_SELECT_XYZ + i as u32 * 12 + 8)
-                                        + ledge_height as f32
-                                        + self.mem.f32(temp_xyz + 8)
-                                        - 1.0,
-                                    1,
-                                );
-                                {
-                                    self.mem.set_f32(temp_xyz, 0.0);
-                                    self.mem.set_f32(temp_xyz + 4, 0.0);
-                                    self.mem.set_f32(temp_xyz + 8, 0.0);
-                                    if randomize_ledge != 0 {
-                                        let mut temp = self.random_number() as f32;
-                                        temp *= ONE_OVER_256 * 0.5;
-                                        self.mem.set_f32(temp_xyz, temp * final_vector_xyz[X]);
-                                        self.mem.set_f32(temp_xyz + 4, temp * final_vector_xyz[Y]);
-                                        temp = self.random_number() as f32;
-                                        temp *= ONE_OVER_256;
-                                        self.mem.set_f32(temp_xyz + 8, temp - 0.5);
-                                    }
-                                }
-                                worked &= self.room_srf_add_vertex(
-                                    srf_file,
-                                    self.mem.f32(ROOM_SELECT_XYZ + i as u32 * 12) + final_vector_xyz[X]
-                                        - self.mem.f32(temp_xyz),
-                                    self.mem.f32(ROOM_SELECT_XYZ + i as u32 * 12 + 4) + final_vector_xyz[Y]
-                                        - self.mem.f32(temp_xyz + 4),
-                                    self.mem.f32(ROOM_SELECT_XYZ + i as u32 * 12 + 8)
-                                        + ledge_height as f32
-                                        + self.mem.f32(temp_xyz + 8)
-                                        - 1.0,
-                                    1,
-                                );
-                            }
-
-                            // Just in case we're on the last segment...
-                            if k > 1 {
-                                if type_ == HARDPLOPPER_LEDGE_LOOP {
-                                    self.mem.set_f32(
-                                        vector_xyz,
-                                        self.mem.f32(ROOM_SELECT_XYZ)
-                                            - self.mem.f32(ROOM_SELECT_XYZ + i as u32 * 12 + 12),
-                                    );
-                                    self.mem.set_f32(
-                                        vector_xyz + 4,
-                                        self.mem.f32(ROOM_SELECT_XYZ + 4)
-                                            - self.mem.f32(ROOM_SELECT_XYZ + i as u32 * 12 + 12 + 4),
-                                    );
-                                    self.mem.set_f32(vector_xyz + 8, 0.0);
-                                    length = self.vector_length(vector_xyz);
-                                    if length > 0.0 {
-                                        self.mem.set_f32(vector_xyz, self.mem.f32(vector_xyz) / length);
-                                        self.mem.set_f32(vector_xyz + 4, self.mem.f32(vector_xyz + 4) / length);
-                                    }
-                                    final_vector_xyz[X] =
-                                        (self.mem.f32(last_vector_xyz + 4) + self.mem.f32(vector_xyz + 4)) * -scaling;
-                                    final_vector_xyz[Y] =
-                                        (self.mem.f32(last_vector_xyz) + self.mem.f32(vector_xyz)) * scaling;
-                                } else {
-                                    final_vector_xyz[X] =
-                                        (self.mem.f32(vector_xyz + 4) + self.mem.f32(vector_xyz + 4)) * -scaling;
-                                    final_vector_xyz[Y] =
-                                        (self.mem.f32(vector_xyz) + self.mem.f32(vector_xyz)) * scaling;
-                                }
-                                i += 1;
-                            }
-                        }
-                    }
-                }
-                i += 1;
-            }
-
-            // Add extra vertices for decal...  Need 4 of 'em...
-            if type_ == HARDPLOPPER_DECAL {
-                for i in 0..num_original {
-                    worked &= self.room_srf_add_vertex(
-                        srf_file,
-                        self.mem.f32(ROOM_SELECT_XYZ + i as u32 * 12) - 2.0,
-                        self.mem.f32(ROOM_SELECT_XYZ + i as u32 * 12 + 4) + 2.0,
-                        self.mem.f32(ROOM_SELECT_XYZ + i as u32 * 12 + 8),
-                        1,
-                    );
-                    worked &= self.room_srf_add_vertex(
-                        srf_file,
-                        self.mem.f32(ROOM_SELECT_XYZ + i as u32 * 12) - 2.0,
-                        self.mem.f32(ROOM_SELECT_XYZ + i as u32 * 12 + 4) - 2.0,
-                        self.mem.f32(ROOM_SELECT_XYZ + i as u32 * 12 + 8),
-                        1,
-                    );
-                    worked &= self.room_srf_add_vertex(
-                        srf_file,
-                        self.mem.f32(ROOM_SELECT_XYZ + i as u32 * 12) + 2.0,
-                        self.mem.f32(ROOM_SELECT_XYZ + i as u32 * 12 + 4) - 2.0,
-                        self.mem.f32(ROOM_SELECT_XYZ + i as u32 * 12 + 8),
-                        1,
-                    );
-                    worked &= self.room_srf_add_vertex(
-                        srf_file,
-                        self.mem.f32(ROOM_SELECT_XYZ + i as u32 * 12) + 2.0,
-                        self.mem.f32(ROOM_SELECT_XYZ + i as u32 * 12 + 4) + 2.0,
-                        self.mem.f32(ROOM_SELECT_XYZ + i as u32 * 12 + 8),
-                        1,
-                    );
-                }
-            }
-
-            // Make sure all vertex locations are up to date...
-            for i in 0..self.room.room_select_num {
-                self.sdf_write_unsigned_short(
-                    self.mem.u32(ROOM_SELECT_DATA + i as u32 * 4),
-                    (self.mem.f32(ROOM_SELECT_XYZ + i as u32 * 12) * 256.0) as i32 as i16 as u16,
-                );
-                self.sdf_write_unsigned_short(
-                    self.mem.u32(ROOM_SELECT_DATA + i as u32 * 4) + 2,
-                    (self.mem.f32(ROOM_SELECT_XYZ + i as u32 * 12 + 4) * 256.0) as i32 as i16 as u16,
-                );
-                self.sdf_write_unsigned_short(
-                    self.mem.u32(ROOM_SELECT_DATA + i as u32 * 4) + 4,
-                    (self.mem.f32(ROOM_SELECT_XYZ + i as u32 * 12 + 8) * 256.0) as i32 as i16 as u16,
-                );
-            }
-
-            if worked {
-                // Add all triangles...
-                if type_ == HARDPLOPPER_FENCE {
-                    j = num_original; // First vertex (index into selected vertex array) of current segment...
-
-                    for i in 0..num_segment + 1 {
-                        //  s+4    s+5     s+12    s+11                s+17    s+18
-                        //  s+7    s+6         s+13                        s+19
-                        //  s+0    s+1
-                        //  s+3    s+2
-                        // Post top & bottom triangles...
-                        let mut left_x: f32 = 0.8125;
-                        let mut right_x: f32 = 0.96875;
-                        let mut top_y: f32 = 0.53125;
-                        let mut bottom_y: f32 = 0.9375;
-                        self.mem.set_f32(tex_vertex_xy, left_x);
-                        self.mem.set_f32(tex_vertex_xy + 4, bottom_y);
-                        self.mem.set_f32(tex_vertex_xy + 8, left_x);
-                        self.mem.set_f32(tex_vertex_xy + 8 + 4, top_y);
-                        self.mem.set_f32(tex_vertex_xy + 16, right_x);
-                        self.mem.set_f32(tex_vertex_xy + 16 + 4, top_y);
-                        self.mem.set_f32(tex_vertex_xy + 24, right_x);
-                        self.mem.set_f32(tex_vertex_xy + 24 + 4, bottom_y);
-                        self.room_srf_add_texture_triangle(
-                            srf_file,
-                            16,
-                            self.room.room_select_list[j as usize + 4],
-                            self.room.room_select_list[j as usize + 5],
-                            self.room.room_select_list[j as usize + 6],
-                            tex_vertex_xy,
-                            tex_vertex_xy + 8,
-                            tex_vertex_xy + 16,
-                        );
-                        self.room_srf_add_texture_triangle(
-                            srf_file,
-                            16,
-                            self.room.room_select_list[j as usize + 4],
-                            self.room.room_select_list[j as usize + 6],
-                            self.room.room_select_list[j as usize + 7],
-                            tex_vertex_xy,
-                            tex_vertex_xy + 16,
-                            tex_vertex_xy + 24,
-                        );
-                        self.room_srf_add_texture_triangle(
-                            srf_file,
-                            16,
-                            self.room.room_select_list[j as usize + 2],
-                            self.room.room_select_list[j as usize + 1],
-                            self.room.room_select_list[j as usize],
-                            tex_vertex_xy + 16,
-                            tex_vertex_xy + 8,
-                            tex_vertex_xy,
-                        );
-                        self.room_srf_add_texture_triangle(
-                            srf_file,
-                            16,
-                            self.room.room_select_list[j as usize + 3],
-                            self.room.room_select_list[j as usize + 2],
-                            self.room.room_select_list[j as usize],
-                            tex_vertex_xy + 24,
-                            tex_vertex_xy + 16,
-                            tex_vertex_xy,
-                        );
-
-                        // Post side triangles
-                        left_x = 0.0625;
-                        right_x = 0.8125;
-                        top_y = 0.53125;
-                        bottom_y = 0.9375;
-                        self.mem.set_f32(tex_vertex_xy, left_x);
-                        self.mem.set_f32(tex_vertex_xy + 4, bottom_y);
-                        self.mem.set_f32(tex_vertex_xy + 8, left_x);
-                        self.mem.set_f32(tex_vertex_xy + 8 + 4, top_y);
-                        self.mem.set_f32(tex_vertex_xy + 16, right_x);
-                        self.mem.set_f32(tex_vertex_xy + 16 + 4, top_y);
-                        self.mem.set_f32(tex_vertex_xy + 24, right_x);
-                        self.mem.set_f32(tex_vertex_xy + 24 + 4, bottom_y);
-                        self.room_srf_add_texture_triangle(
-                            srf_file,
-                            16,
-                            self.room.room_select_list[j as usize + 7],
-                            self.room.room_select_list[j as usize + 6],
-                            self.room.room_select_list[j as usize + 2],
-                            tex_vertex_xy,
-                            tex_vertex_xy + 8,
-                            tex_vertex_xy + 16,
-                        );
-                        self.room_srf_add_texture_triangle(
-                            srf_file,
-                            16,
-                            self.room.room_select_list[j as usize + 7],
-                            self.room.room_select_list[j as usize + 2],
-                            self.room.room_select_list[j as usize + 3],
-                            tex_vertex_xy,
-                            tex_vertex_xy + 16,
-                            tex_vertex_xy + 24,
-                        );
-                        self.room_srf_add_texture_triangle(
-                            srf_file,
-                            16,
-                            self.room.room_select_list[j as usize + 4],
-                            self.room.room_select_list[j as usize + 7],
-                            self.room.room_select_list[j as usize + 3],
-                            tex_vertex_xy,
-                            tex_vertex_xy + 8,
-                            tex_vertex_xy + 16,
-                        );
-                        self.room_srf_add_texture_triangle(
-                            srf_file,
-                            16,
-                            self.room.room_select_list[j as usize + 4],
-                            self.room.room_select_list[j as usize + 3],
-                            self.room.room_select_list[j as usize],
-                            tex_vertex_xy,
-                            tex_vertex_xy + 16,
-                            tex_vertex_xy + 24,
-                        );
-                        self.room_srf_add_texture_triangle(
-                            srf_file,
-                            16,
-                            self.room.room_select_list[j as usize + 5],
-                            self.room.room_select_list[j as usize + 4],
-                            self.room.room_select_list[j as usize],
-                            tex_vertex_xy,
-                            tex_vertex_xy + 8,
-                            tex_vertex_xy + 16,
-                        );
-                        self.room_srf_add_texture_triangle(
-                            srf_file,
-                            16,
-                            self.room.room_select_list[j as usize + 5],
-                            self.room.room_select_list[j as usize],
-                            self.room.room_select_list[j as usize + 1],
-                            tex_vertex_xy,
-                            tex_vertex_xy + 16,
-                            tex_vertex_xy + 24,
-                        );
-                        self.room_srf_add_texture_triangle(
-                            srf_file,
-                            16,
-                            self.room.room_select_list[j as usize + 6],
-                            self.room.room_select_list[j as usize + 5],
-                            self.room.room_select_list[j as usize + 1],
-                            tex_vertex_xy,
-                            tex_vertex_xy + 8,
-                            tex_vertex_xy + 16,
-                        );
-                        self.room_srf_add_texture_triangle(
-                            srf_file,
-                            16,
-                            self.room.room_select_list[j as usize + 6],
-                            self.room.room_select_list[j as usize + 1],
-                            self.room.room_select_list[j as usize + 2],
-                            tex_vertex_xy,
-                            tex_vertex_xy + 16,
-                            tex_vertex_xy + 24,
-                        );
-
-                        // Rail triangles...
-                        if i < num_segment {
-                            // Do bottom railing first, then top railing...
-                            self.mem.set_f32(
-                                vector_xyz,
-                                self.mem.f32(ROOM_SELECT_XYZ + j as u32 * 12 + 96)
-                                    - self.mem.f32(ROOM_SELECT_XYZ + j as u32 * 12 + 168),
-                            );
-                            self.mem.set_f32(
-                                vector_xyz + 4,
-                                self.mem.f32(ROOM_SELECT_XYZ + j as u32 * 12 + 96 + 4)
-                                    - self.mem.f32(ROOM_SELECT_XYZ + j as u32 * 12 + 168 + 4),
-                            );
-                            self.mem.set_f32(vector_xyz + 8, 0.0);
-                            let length = self.vector_length(vector_xyz);
-                            left_x = 0.0;
-                            right_x = length * 0.15;
-                            top_y = 0.0625;
-                            bottom_y = 0.4375;
-                            self.mem.set_f32(tex_vertex_xy, left_x);
-                            self.mem.set_f32(tex_vertex_xy + 4, bottom_y);
-                            self.mem.set_f32(tex_vertex_xy + 8, left_x);
-                            self.mem.set_f32(tex_vertex_xy + 8 + 4, top_y);
-                            self.mem.set_f32(tex_vertex_xy + 16, right_x);
-                            self.mem.set_f32(tex_vertex_xy + 16 + 4, top_y);
-                            self.mem.set_f32(tex_vertex_xy + 24, right_x);
-                            self.mem.set_f32(tex_vertex_xy + 24 + 4, bottom_y);
-
-                            let mut k: u16 = 0;
-                            while k < 4 {
-                                self.room_srf_add_texture_triangle(
-                                    srf_file,
-                                    16,
-                                    self.room.room_select_list[j as usize + 8 + k as usize],
-                                    self.room.room_select_list[j as usize + 9 + k as usize],
-                                    self.room.room_select_list[j as usize + 10 + k as usize],
-                                    tex_vertex_xy,
-                                    tex_vertex_xy + 8,
-                                    tex_vertex_xy + 16,
-                                );
-                                self.room_srf_add_texture_triangle(
-                                    srf_file,
-                                    16,
-                                    self.room.room_select_list[j as usize + 14 + k as usize],
-                                    self.room.room_select_list[j as usize + 15 + k as usize],
-                                    self.room.room_select_list[j as usize + 16 + k as usize],
-                                    tex_vertex_xy,
-                                    tex_vertex_xy + 16,
-                                    tex_vertex_xy + 24,
-                                );
-
-                                self.room_srf_add_texture_triangle(
-                                    srf_file,
-                                    16,
-                                    self.room.room_select_list[j as usize + 8 + k as usize],
-                                    self.room.room_select_list[j as usize + 15 + k as usize],
-                                    self.room.room_select_list[j as usize + 14 + k as usize],
-                                    tex_vertex_xy + 8,
-                                    tex_vertex_xy + 16,
-                                    tex_vertex_xy + 24,
-                                );
-                                self.room_srf_add_texture_triangle(
-                                    srf_file,
-                                    16,
-                                    self.room.room_select_list[j as usize + 8 + k as usize],
-                                    self.room.room_select_list[j as usize + 14 + k as usize],
-                                    self.room.room_select_list[j as usize + 9 + k as usize],
-                                    tex_vertex_xy + 8,
-                                    tex_vertex_xy + 24,
-                                    tex_vertex_xy,
-                                );
-
-                                self.room_srf_add_texture_triangle(
-                                    srf_file,
-                                    16,
-                                    self.room.room_select_list[j as usize + 15 + k as usize],
-                                    self.room.room_select_list[j as usize + 8 + k as usize],
-                                    self.room.room_select_list[j as usize + 10 + k as usize],
-                                    tex_vertex_xy + 8,
-                                    tex_vertex_xy + 16,
-                                    tex_vertex_xy + 24,
-                                );
-                                self.room_srf_add_texture_triangle(
-                                    srf_file,
-                                    16,
-                                    self.room.room_select_list[j as usize + 15 + k as usize],
-                                    self.room.room_select_list[j as usize + 10 + k as usize],
-                                    self.room.room_select_list[j as usize + 16 + k as usize],
-                                    tex_vertex_xy + 8,
-                                    tex_vertex_xy + 24,
-                                    tex_vertex_xy,
-                                );
-
-                                self.room_srf_add_texture_triangle(
-                                    srf_file,
-                                    16,
-                                    self.room.room_select_list[j as usize + 9 + k as usize],
-                                    self.room.room_select_list[j as usize + 14 + k as usize],
-                                    self.room.room_select_list[j as usize + 16 + k as usize],
-                                    tex_vertex_xy + 8,
-                                    tex_vertex_xy + 16,
-                                    tex_vertex_xy + 24,
-                                );
-                                self.room_srf_add_texture_triangle(
-                                    srf_file,
-                                    16,
-                                    self.room.room_select_list[j as usize + 9 + k as usize],
-                                    self.room.room_select_list[j as usize + 16 + k as usize],
-                                    self.room.room_select_list[j as usize + 10 + k as usize],
-                                    tex_vertex_xy + 8,
-                                    tex_vertex_xy + 24,
-                                    tex_vertex_xy,
-                                );
-                                k += 3;
-                            }
-                        }
-
-                        j += 20;
-                    }
-                }
-                if type_ == HARDPLOPPER_STAIRS {
-                    j = num_original; // First vertex (index into selected vertex array) of current segment...
-                    let mut left_tex_x: f32 = 4.0;
-                    right_tex_x = 0.5;
-                    for i in 0..num_segment {
-                        // 2    3       s+0     s+1
-                        // 0    1
-                        // 4?   5?      s+s+0   s+s+5
-                        let skip = if i > 0 { 6 } else { 4 };
-                        let skipstt = if i > 0 { 4 } else { 0 };
-                        let skiplow = if (i as i32) < num_segment as i32 - 1 { 4 } else { 2 };
-
-                        // Riser
-                        let mut left_x = (self.rand() & 255) as f32 * ONE_OVER_256;
-                        let mut right_x = left_x + scaling * WALL_TEXTURE_SCALE * 4.0;
-                        let mut top_y: f32 = 0.0;
-                        let mut bottom_y = WALL_TEXTURE_SCALE;
-                        self.mem.set_f32(tex_vertex_xy, left_x);
-                        self.mem.set_f32(tex_vertex_xy + 4, bottom_y);
-                        self.mem.set_f32(tex_vertex_xy + 8, left_x);
-                        self.mem.set_f32(tex_vertex_xy + 8 + 4, top_y);
-                        self.mem.set_f32(tex_vertex_xy + 16, right_x);
-                        self.mem.set_f32(tex_vertex_xy + 16 + 4, top_y);
-                        self.mem.set_f32(tex_vertex_xy + 24, right_x);
-                        self.mem.set_f32(tex_vertex_xy + 24 + 4, bottom_y);
-                        self.room_srf_add_texture_triangle(
-                            srf_file,
-                            6,
-                            self.room.room_select_list[j as usize],
-                            self.room.room_select_list[j as usize + 2],
-                            self.room.room_select_list[j as usize + 1],
-                            tex_vertex_xy,
-                            tex_vertex_xy + 8,
-                            tex_vertex_xy + 24,
-                        );
-                        self.room_srf_add_texture_triangle(
-                            srf_file,
-                            6,
-                            self.room.room_select_list[j as usize + 2],
-                            self.room.room_select_list[j as usize + 3],
-                            self.room.room_select_list[j as usize + 1],
-                            tex_vertex_xy + 8,
-                            tex_vertex_xy + 16,
-                            tex_vertex_xy + 24,
-                        );
-
-                        // Walkable area of step
-                        self.mem.set_f32(tex_vertex_xy + 4, 0.95);
-                        self.mem.set_f32(tex_vertex_xy + 8 + 4, 0.05);
-                        self.mem.set_f32(tex_vertex_xy + 16 + 4, 0.05);
-                        self.mem.set_f32(tex_vertex_xy + 24 + 4, 0.95);
-                        self.room_srf_add_texture_triangle(
-                            srf_file,
-                            5,
-                            self.room.room_select_list[j as usize + 2],
-                            self.room.room_select_list[j as usize + skip as usize],
-                            self.room.room_select_list[j as usize + 3],
-                            tex_vertex_xy,
-                            tex_vertex_xy + 8,
-                            tex_vertex_xy + 24,
-                        );
-                        self.room_srf_add_texture_triangle(
-                            srf_file,
-                            5,
-                            self.room.room_select_list[j as usize + skip as usize],
-                            self.room.room_select_list[j as usize + skip as usize + 1],
-                            self.room.room_select_list[j as usize + 3],
-                            tex_vertex_xy + 8,
-                            tex_vertex_xy + 16,
-                            tex_vertex_xy + 24,
-                        );
-
-                        // Right wall side
-                        self.mem.set_f32(
-                            vector_xyz,
-                            self.mem.f32(ROOM_SELECT_XYZ + (j as u32 + skip as u32) * 12 + 12)
-                                - self.mem.f32(ROOM_SELECT_XYZ + j as u32 * 12 + 36),
-                        );
-                        self.mem.set_f32(
-                            vector_xyz + 4,
-                            self.mem.f32(ROOM_SELECT_XYZ + (j as u32 + skip as u32) * 12 + 12 + 4)
-                                - self.mem.f32(ROOM_SELECT_XYZ + j as u32 * 12 + 36 + 4),
-                        );
-                        self.mem.set_f32(vector_xyz + 8, 0.0);
-                        let mut length = self.vector_length(vector_xyz);
-                        left_x = right_tex_x * WALL_TEXTURE_SCALE;
-                        right_x = (right_tex_x + length) * WALL_TEXTURE_SCALE;
-                        top_y = 1.0 - self.mem.f32(ROOM_SELECT_XYZ + j as u32 * 12 + 36 + 8) * WALL_TEXTURE_SCALE;
-                        bottom_y = 1.0
-                            - self.mem.f32(ROOM_SELECT_XYZ + (j as u32 + skip as u32 + skiplow as u32) * 12 + 12 + 8)
-                                * WALL_TEXTURE_SCALE;
-                        self.mem.set_f32(tex_vertex_xy, left_x);
-                        self.mem.set_f32(tex_vertex_xy + 4, bottom_y);
-                        self.mem.set_f32(tex_vertex_xy + 8, left_x);
-                        self.mem.set_f32(tex_vertex_xy + 8 + 4, top_y);
-                        self.mem.set_f32(tex_vertex_xy + 16, right_x);
-                        self.mem.set_f32(tex_vertex_xy + 16 + 4, top_y);
-                        self.mem.set_f32(tex_vertex_xy + 24, right_x);
-                        self.mem.set_f32(tex_vertex_xy + 24 + 4, bottom_y);
-                        self.mem.set_f32(tex_vertex_xy + 32, left_x);
-                        self.mem.set_f32(
-                            tex_vertex_xy + 32 + 4,
-                            1.0 - self.mem.f32(ROOM_SELECT_XYZ + j as u32 * 12 + 12 + 8) * WALL_TEXTURE_SCALE,
-                        );
-                        self.room_srf_add_texture_triangle(
-                            srf_file,
-                            6,
-                            self.room.room_select_list[j as usize + 1],
-                            self.room.room_select_list[j as usize + 3],
-                            self.room.room_select_list[j as usize + skip as usize + 1],
-                            tex_vertex_xy + 32,
-                            tex_vertex_xy + 8,
-                            tex_vertex_xy + 16,
-                        );
-                        self.room_srf_add_texture_triangle(
-                            srf_file,
-                            6,
-                            self.room.room_select_list[j as usize + 1],
-                            self.room.room_select_list[j as usize + skip as usize + 1],
-                            self.room.room_select_list[j as usize + skip as usize + skiplow as usize + 1],
-                            tex_vertex_xy + 32,
-                            tex_vertex_xy + 16,
-                            tex_vertex_xy + 24,
-                        );
-                        if i > 0 {
-                            self.room_srf_add_texture_triangle(
-                                srf_file,
-                                6,
-                                self.room.room_select_list[j as usize + 1],
-                                self.room.room_select_list[j as usize + skip as usize + skiplow as usize + 1],
-                                self.room.room_select_list[j as usize + 5],
-                                tex_vertex_xy + 32,
-                                tex_vertex_xy + 24,
-                                tex_vertex_xy,
-                            );
-                        }
-                        right_tex_x += length;
-
-                        // Left wall side
-                        self.mem.set_f32(
-                            vector_xyz,
-                            self.mem.f32(ROOM_SELECT_XYZ + (j as u32 + skip as u32) * 12)
-                                - self.mem.f32(ROOM_SELECT_XYZ + j as u32 * 12 + 24),
-                        );
-                        self.mem.set_f32(
-                            vector_xyz + 4,
-                            self.mem.f32(ROOM_SELECT_XYZ + (j as u32 + skip as u32) * 12 + 4)
-                                - self.mem.f32(ROOM_SELECT_XYZ + j as u32 * 12 + 24 + 4),
-                        );
-                        self.mem.set_f32(vector_xyz + 8, 0.0);
-                        length = self.vector_length(vector_xyz);
-                        left_x = (left_tex_x - length) * WALL_TEXTURE_SCALE;
-                        right_x = left_tex_x * WALL_TEXTURE_SCALE;
-                        top_y = 1.0 - self.mem.f32(ROOM_SELECT_XYZ + j as u32 * 12 + 24 + 8) * WALL_TEXTURE_SCALE;
-                        bottom_y = 1.0
-                            - self.mem.f32(ROOM_SELECT_XYZ + (j as u32 + skip as u32 + skiplow as u32) * 12 + 8)
-                                * WALL_TEXTURE_SCALE;
-                        self.mem.set_f32(tex_vertex_xy, left_x);
-                        self.mem.set_f32(tex_vertex_xy + 4, bottom_y);
-                        self.mem.set_f32(tex_vertex_xy + 8, left_x);
-                        self.mem.set_f32(tex_vertex_xy + 8 + 4, top_y);
-                        self.mem.set_f32(tex_vertex_xy + 16, right_x);
-                        self.mem.set_f32(tex_vertex_xy + 16 + 4, top_y);
-                        self.mem.set_f32(tex_vertex_xy + 24, right_x);
-                        self.mem.set_f32(tex_vertex_xy + 24 + 4, bottom_y);
-                        self.mem.set_f32(tex_vertex_xy + 32, right_x);
-                        self.mem.set_f32(
-                            tex_vertex_xy + 32 + 4,
-                            1.0 - self.mem.f32(ROOM_SELECT_XYZ + j as u32 * 12 + 8) * WALL_TEXTURE_SCALE,
-                        );
-                        self.room_srf_add_texture_triangle(
-                            srf_file,
-                            6,
-                            self.room.room_select_list[j as usize],
-                            self.room.room_select_list[j as usize + skip as usize],
-                            self.room.room_select_list[j as usize + 2],
-                            tex_vertex_xy + 32,
-                            tex_vertex_xy + 8,
-                            tex_vertex_xy + 16,
-                        );
-                        self.room_srf_add_texture_triangle(
-                            srf_file,
-                            6,
-                            self.room.room_select_list[j as usize],
-                            self.room.room_select_list[j as usize + skip as usize + skiplow as usize],
-                            self.room.room_select_list[j as usize + skip as usize],
-                            tex_vertex_xy + 32,
-                            tex_vertex_xy,
-                            tex_vertex_xy + 8,
-                        );
-                        if i > 0 {
-                            self.room_srf_add_texture_triangle(
-                                srf_file,
-                                6,
-                                self.room.room_select_list[j as usize],
-                                self.room.room_select_list[j as usize + 4],
-                                self.room.room_select_list[j as usize + skip as usize + skiplow as usize],
-                                tex_vertex_xy + 32,
-                                tex_vertex_xy + 24,
-                                tex_vertex_xy,
-                            );
-                        }
-                        left_tex_x -= length;
-
-                        // Unseen bottom (for lines)
-                        self.room_srf_add_texture_triangle(
-                            srf_file,
-                            6,
-                            self.room.room_select_list[j as usize + skipstt as usize],
-                            self.room.room_select_list[j as usize + skipstt as usize + 1],
-                            self.room.room_select_list[j as usize + skip as usize + skiplow as usize + 1],
-                            NULL,
-                            NULL,
-                            NULL,
-                        );
-                        self.room_srf_add_texture_triangle(
-                            srf_file,
-                            6,
-                            self.room.room_select_list[j as usize + skipstt as usize],
-                            self.room.room_select_list[j as usize + skip as usize + skiplow as usize + 1],
-                            self.room.room_select_list[j as usize + skip as usize + skiplow as usize],
-                            NULL,
-                            NULL,
-                            NULL,
-                        );
-                        j += skip;
-                    }
-                }
-                if type_ == HARDPLOPPER_LEDGE || type_ == HARDPLOPPER_LEDGE_LOOP {
-                    let skiplow = if base_vertex_ledge != 0 { 1 } else { 0 };
-                    scaling = WALL_TEXTURE_SCALE;
-                    if type_ == HARDPLOPPER_LEDGE_LOOP {
-                        // Find the total length of the ledge...
-                        j = num_original; // First vertex (index into selected vertex array) of current segment...
-                        right_tex_x = 0.0;
-                        for i in 0..num_segment + 1 {
-                            let mut skip = j + skiplow + 4;
-                            if i >= num_segment {
-                                skip = num_original;
-                            }
-                            self.mem.set_f32(
-                                vector_xyz,
-                                self.mem.f32(ROOM_SELECT_XYZ + (skip as u32 + skiplow as u32) * 12 + 24)
-                                    - self.mem.f32(ROOM_SELECT_XYZ + (j as u32 + skiplow as u32) * 12 + 24),
-                            );
-                            self.mem.set_f32(
-                                vector_xyz + 4,
-                                self.mem.f32(ROOM_SELECT_XYZ + (skip as u32 + skiplow as u32) * 12 + 24 + 4)
-                                    - self.mem.f32(ROOM_SELECT_XYZ + (j as u32 + skiplow as u32) * 12 + 24 + 4),
-                            );
-                            self.mem.set_f32(vector_xyz + 8, 0.0);
-                            let length = self.vector_length(vector_xyz);
-                            right_tex_x += length;
-                            j += skiplow + 4;
-                        }
-                        // Recompute scaling to ensure a complete wrap of texture coordinates...
-                        if right_tex_x > 0.0 {
-                            scaling = (right_tex_x * WALL_TEXTURE_SCALE) as i32 as f32;
-                            scaling /= right_tex_x;
-                        }
-                    }
-                    j = num_original; // First vertex (index into selected vertex array) of current segment...
-                    right_tex_x = 0.0;
-                    for i in 0..num_segment + (type_ == HARDPLOPPER_LEDGE_LOOP) as u16 {
-                        // Skip takes the place of j (for next set of vertices)...
-                        let mut skip = j + skiplow + 4;
-                        if i >= num_segment {
-                            skip = num_original;
-                        }
-
-                        // Ledge cap triangles...
-                        self.mem.set_f32(
-                            vector_xyz,
-                            self.mem.f32(ROOM_SELECT_XYZ + (skip as u32 + skiplow as u32) * 12 + 24)
-                                - self.mem.f32(ROOM_SELECT_XYZ + (j as u32 + skiplow as u32) * 12 + 24),
-                        );
-                        self.mem.set_f32(
-                            vector_xyz + 4,
-                            self.mem.f32(ROOM_SELECT_XYZ + (skip as u32 + skiplow as u32) * 12 + 24 + 4)
-                                - self.mem.f32(ROOM_SELECT_XYZ + (j as u32 + skiplow as u32) * 12 + 24 + 4),
-                        );
-                        self.mem.set_f32(vector_xyz + 8, 0.0);
-                        let length = self.vector_length(vector_xyz);
-                        let right_x = right_tex_x * scaling;
-                        let left_x = (right_tex_x + length) * scaling;
-                        let mut top_y: f32 = 0.0390625;
-                        let mut bottom_y: f32 = 0.9609375;
-                        right_tex_x += length;
-                        self.mem.set_f32(tex_vertex_xy, left_x);
-                        self.mem.set_f32(tex_vertex_xy + 4, bottom_y);
-                        self.mem.set_f32(tex_vertex_xy + 8, left_x);
-                        self.mem.set_f32(tex_vertex_xy + 8 + 4, top_y);
-                        self.mem.set_f32(tex_vertex_xy + 16, right_x);
-                        self.mem.set_f32(tex_vertex_xy + 16 + 4, top_y);
-                        self.mem.set_f32(tex_vertex_xy + 24, right_x);
-                        self.mem.set_f32(tex_vertex_xy + 24 + 4, bottom_y);
-                        self.room_srf_add_texture_triangle(
-                            srf_file,
-                            5,
-                            self.room.room_select_list[skip as usize + skiplow as usize + 2],
-                            self.room.room_select_list[skip as usize + skiplow as usize + 3],
-                            self.room.room_select_list[j as usize + skiplow as usize + 3],
-                            tex_vertex_xy,
-                            tex_vertex_xy + 8,
-                            tex_vertex_xy + 16,
-                        );
-                        self.room_srf_add_texture_triangle(
-                            srf_file,
-                            5,
-                            self.room.room_select_list[skip as usize + skiplow as usize + 2],
-                            self.room.room_select_list[j as usize + skiplow as usize + 3],
-                            self.room.room_select_list[j as usize + skiplow as usize + 2],
-                            tex_vertex_xy,
-                            tex_vertex_xy + 16,
-                            tex_vertex_xy + 24,
-                        );
-
-                        // Ledge base triangles...
-                        if base_vertex_ledge != 0 {
-                            self.room_srf_add_texture_triangle(
-                                srf_file,
-                                5,
-                                self.room.room_select_list[skip as usize + 1],
-                                self.room.room_select_list[skip as usize + 2],
-                                self.room.room_select_list[j as usize + 2],
-                                tex_vertex_xy,
-                                tex_vertex_xy + 8,
-                                tex_vertex_xy + 16,
-                            );
-                            self.room_srf_add_texture_triangle(
-                                srf_file,
-                                5,
-                                self.room.room_select_list[skip as usize + 1],
-                                self.room.room_select_list[j as usize + 2],
-                                self.room.room_select_list[j as usize + 1],
-                                tex_vertex_xy,
-                                tex_vertex_xy + 16,
-                                tex_vertex_xy + 24,
-                            );
-                        }
-
-                        // Unseen bottom (for lines)
-                        self.room_srf_add_texture_triangle(
-                            srf_file,
-                            5,
-                            self.room.room_select_list[skip as usize],
-                            self.room.room_select_list[skip as usize + 1],
-                            self.room.room_select_list[j as usize + 1],
-                            tex_vertex_xy,
-                            tex_vertex_xy + 8,
-                            tex_vertex_xy + 16,
-                        );
-                        self.room_srf_add_texture_triangle(
-                            srf_file,
-                            5,
-                            self.room.room_select_list[skip as usize],
-                            self.room.room_select_list[j as usize + 1],
-                            self.room.room_select_list[j as usize],
-                            tex_vertex_xy,
-                            tex_vertex_xy + 16,
-                            tex_vertex_xy + 24,
-                        );
-
-                        // Ledge wall triangles...
-                        top_y = 0.0;
-                        bottom_y = (self.mem.f32(ROOM_SELECT_XYZ + (skip as u32 + skiplow as u32) * 12 + 24 + 8)
-                            - self.mem.f32(ROOM_SELECT_XYZ + (skip as u32 + skiplow as u32) * 12 + 12 + 8))
-                            * WALL_TEXTURE_SCALE;
-                        self.mem.set_f32(tex_vertex_xy, left_x);
-                        self.mem.set_f32(tex_vertex_xy + 4, bottom_y);
-                        self.mem.set_f32(tex_vertex_xy + 8, left_x);
-                        self.mem.set_f32(tex_vertex_xy + 8 + 4, top_y);
-                        self.mem.set_f32(tex_vertex_xy + 16, right_x);
-                        self.mem.set_f32(tex_vertex_xy + 16 + 4, top_y);
-                        self.mem.set_f32(tex_vertex_xy + 24, right_x);
-                        self.mem.set_f32(tex_vertex_xy + 24 + 4, bottom_y);
-                        self.room_srf_add_texture_triangle(
-                            srf_file,
-                            4,
-                            self.room.room_select_list[skip as usize + skiplow as usize + 1],
-                            self.room.room_select_list[skip as usize + skiplow as usize + 2],
-                            self.room.room_select_list[j as usize + skiplow as usize + 2],
-                            tex_vertex_xy,
-                            tex_vertex_xy + 8,
-                            tex_vertex_xy + 16,
-                        );
-                        self.room_srf_add_texture_triangle(
-                            srf_file,
-                            4,
-                            self.room.room_select_list[skip as usize + skiplow as usize + 1],
-                            self.room.room_select_list[j as usize + skiplow as usize + 2],
-                            self.room.room_select_list[j as usize + skiplow as usize + 1],
-                            tex_vertex_xy,
-                            tex_vertex_xy + 16,
-                            tex_vertex_xy + 24,
-                        );
-
-                        // Skip to the next set of vertices...
-                        j += skiplow + 4;
-                    }
-                }
-                if type_ == HARDPLOPPER_DECAL {
-                    width &= 15; // Really decal number...
-                    let mut temp = (width & 3) as f32 * 0.25;
-                    let left_x = temp + 0.0078125;
-                    let right_x = temp + 0.2421875;
-                    temp = (width >> 2) as f32 * 0.25;
-                    let top_y = temp + 0.0078125;
-                    let bottom_y = temp + 0.2421875;
-                    self.mem.set_f32(tex_vertex_xy, left_x);
-                    self.mem.set_f32(tex_vertex_xy + 4, bottom_y);
-                    self.mem.set_f32(tex_vertex_xy + 8, left_x);
-                    self.mem.set_f32(tex_vertex_xy + 8 + 4, top_y);
-                    self.mem.set_f32(tex_vertex_xy + 16, right_x);
-                    self.mem.set_f32(tex_vertex_xy + 16 + 4, top_y);
-                    self.mem.set_f32(tex_vertex_xy + 24, right_x);
-                    self.mem.set_f32(tex_vertex_xy + 24 + 4, bottom_y);
-
-                    j = num_original;
-                    for _i in 0..num_original {
-                        self.room_srf_add_texture_triangle(
-                            srf_file,
-                            29,
-                            self.room.room_select_list[j as usize],
-                            self.room.room_select_list[j as usize + 1],
-                            self.room.room_select_list[j as usize + 2],
-                            tex_vertex_xy,
-                            tex_vertex_xy + 8,
-                            tex_vertex_xy + 16,
-                        );
-                        self.room_srf_add_texture_triangle(
-                            srf_file,
-                            29,
-                            self.room.room_select_list[j as usize],
-                            self.room.room_select_list[j as usize + 2],
-                            self.room.room_select_list[j as usize + 3],
-                            tex_vertex_xy,
-                            tex_vertex_xy + 16,
-                            tex_vertex_xy + 24,
-                        );
-                        j += 4;
-                    }
-                }
-                if type_ == HARDPLOPPER_PAVEMENT {
-                    self.mem.set_f32(tex_vertex_xy, 0.0);
-                    self.mem.set_f32(tex_vertex_xy + 8, 0.0);
-                    self.mem.set_f32(tex_vertex_xy + 16, 1.0);
-                    self.mem.set_f32(tex_vertex_xy + 24, 1.0);
-                    j = num_original; // First vertex (index into selected vertex array) of current segment...
-                    for _i in 0..num_segment {
-                        // Reset bottom edges...
-                        self.mem.set_f32(tex_vertex_xy + 4, 0.0);
-                        self.mem.set_f32(tex_vertex_xy + 24 + 4, 0.0);
-
-                        // Left side of road...
-                        self.mem.set_f32(
-                            vector_xyz,
-                            self.mem.f32(ROOM_SELECT_XYZ + j as u32 * 12)
-                                - self.mem.f32(ROOM_SELECT_XYZ + j as u32 * 12 + 24),
-                        );
-                        self.mem.set_f32(
-                            vector_xyz + 4,
-                            self.mem.f32(ROOM_SELECT_XYZ + j as u32 * 12 + 4)
-                                - self.mem.f32(ROOM_SELECT_XYZ + j as u32 * 12 + 24 + 4),
-                        );
-                        self.mem.set_f32(
-                            vector_xyz + 8,
-                            self.mem.f32(ROOM_SELECT_XYZ + j as u32 * 12 + 8)
-                                - self.mem.f32(ROOM_SELECT_XYZ + j as u32 * 12 + 24 + 8),
-                        );
-                        let mut length = self.vector_length(vector_xyz);
-                        self.mem.set_f32(tex_vertex_xy + 8 + 4, length * WALL_TEXTURE_SCALE * 4.0 + 0.25);
-                        self.mem.set_f32(
-                            tex_vertex_xy + 8 + 4,
-                            (self.mem.f32(tex_vertex_xy + 8 + 4) * 4.0) as i32 as f32 * 0.25,
-                        );
-
-                        // Right side of road...
-                        self.mem.set_f32(
-                            vector_xyz,
-                            self.mem.f32(ROOM_SELECT_XYZ + j as u32 * 12 + 12)
-                                - self.mem.f32(ROOM_SELECT_XYZ + j as u32 * 12 + 36),
-                        );
-                        self.mem.set_f32(
-                            vector_xyz + 4,
-                            self.mem.f32(ROOM_SELECT_XYZ + j as u32 * 12 + 12 + 4)
-                                - self.mem.f32(ROOM_SELECT_XYZ + j as u32 * 12 + 36 + 4),
-                        );
-                        self.mem.set_f32(
-                            vector_xyz + 8,
-                            self.mem.f32(ROOM_SELECT_XYZ + j as u32 * 12 + 12 + 8)
-                                - self.mem.f32(ROOM_SELECT_XYZ + j as u32 * 12 + 36 + 8),
-                        );
-                        length = self.vector_length(vector_xyz);
-                        self.mem.set_f32(tex_vertex_xy + 16 + 4, length * WALL_TEXTURE_SCALE * 4.0 + 0.25);
-                        self.mem.set_f32(
-                            tex_vertex_xy + 16 + 4,
-                            (self.mem.f32(tex_vertex_xy + 16 + 4) * 4.0) as i32 as f32 * 0.25,
-                        );
-
-                        // Plop the triangles...
-                        self.room_srf_add_texture_triangle(
-                            srf_file,
-                            17,
-                            self.room.room_select_list[j as usize],
-                            self.room.room_select_list[j as usize + 2],
-                            self.room.room_select_list[j as usize + 3],
-                            tex_vertex_xy,
-                            tex_vertex_xy + 8,
-                            tex_vertex_xy + 16,
-                        );
-                        self.room_srf_add_texture_triangle(
-                            srf_file,
-                            17,
-                            self.room.room_select_list[j as usize],
-                            self.room.room_select_list[j as usize + 3],
-                            self.room.room_select_list[j as usize + 1],
-                            tex_vertex_xy,
-                            tex_vertex_xy + 16,
-                            tex_vertex_xy + 24,
-                        );
-                        j += 2;
-                    }
-                }
-                if type_ == HARDPLOPPER_BORDER {
-                    let texture = (ledge_height - 2) & 31;
-                    self.mem.set_f32(tex_vertex_xy, 0.0);
-                    self.mem.set_f32(tex_vertex_xy + 8, 0.0);
-                    self.mem.set_f32(tex_vertex_xy + 16, 0.0);
-                    self.mem.set_f32(tex_vertex_xy + 24, 0.0);
-                    self.mem.set_f32(tex_vertex_xy + 4, 0.0625);
-                    self.mem.set_f32(tex_vertex_xy + 8 + 4, 0.0625);
-                    self.mem.set_f32(tex_vertex_xy + 16 + 4, 0.9375);
-                    self.mem.set_f32(tex_vertex_xy + 24 + 4, 0.9375);
-                    j = num_original; // First vertex (index into selected vertex array) of current segment...
-                    for _i in 0..num_segment {
-                        // Reset edges...
-                        self.mem.set_f32(tex_vertex_xy, self.mem.f32(tex_vertex_xy + 8));
-                        self.mem.set_f32(tex_vertex_xy + 24, self.mem.f32(tex_vertex_xy + 16));
-
-                        // Left side of border...
-                        self.mem.set_f32(
-                            vector_xyz,
-                            self.mem.f32(ROOM_SELECT_XYZ + j as u32 * 12)
-                                - self.mem.f32(ROOM_SELECT_XYZ + j as u32 * 12 + 24),
-                        );
-                        self.mem.set_f32(
-                            vector_xyz + 4,
-                            self.mem.f32(ROOM_SELECT_XYZ + j as u32 * 12 + 4)
-                                - self.mem.f32(ROOM_SELECT_XYZ + j as u32 * 12 + 24 + 4),
-                        );
-                        self.mem.set_f32(
-                            vector_xyz + 8,
-                            self.mem.f32(ROOM_SELECT_XYZ + j as u32 * 12 + 8)
-                                - self.mem.f32(ROOM_SELECT_XYZ + j as u32 * 12 + 24 + 8),
-                        );
-                        let mut length = self.vector_length(vector_xyz);
-                        self.mem.set_f32(
-                            tex_vertex_xy + 8,
-                            self.mem.f32(tex_vertex_xy) + length * WALL_TEXTURE_SCALE * 2.0,
-                        );
-
-                        // Right side of border...
-                        self.mem.set_f32(
-                            vector_xyz,
-                            self.mem.f32(ROOM_SELECT_XYZ + j as u32 * 12 + 12)
-                                - self.mem.f32(ROOM_SELECT_XYZ + j as u32 * 12 + 36),
-                        );
-                        self.mem.set_f32(
-                            vector_xyz + 4,
-                            self.mem.f32(ROOM_SELECT_XYZ + j as u32 * 12 + 12 + 4)
-                                - self.mem.f32(ROOM_SELECT_XYZ + j as u32 * 12 + 36 + 4),
-                        );
-                        self.mem.set_f32(
-                            vector_xyz + 8,
-                            self.mem.f32(ROOM_SELECT_XYZ + j as u32 * 12 + 12 + 8)
-                                - self.mem.f32(ROOM_SELECT_XYZ + j as u32 * 12 + 36 + 8),
-                        );
-                        length = self.vector_length(vector_xyz);
-                        self.mem.set_f32(
-                            tex_vertex_xy + 16,
-                            self.mem.f32(tex_vertex_xy + 24) + length * WALL_TEXTURE_SCALE * 2.0,
-                        );
-
-                        // Average 'em together...
-                        self.mem.set_f32(
-                            tex_vertex_xy + 8,
-                            (self.mem.f32(tex_vertex_xy + 8) + self.mem.f32(tex_vertex_xy + 16)) * 0.5,
-                        );
-                        self.mem.set_f32(tex_vertex_xy + 16, self.mem.f32(tex_vertex_xy + 8));
-
-                        // Plop the triangles...
-                        self.room_srf_add_texture_triangle(
-                            srf_file,
-                            texture,
-                            self.room.room_select_list[j as usize],
-                            self.room.room_select_list[j as usize + 2],
-                            self.room.room_select_list[j as usize + 3],
-                            tex_vertex_xy,
-                            tex_vertex_xy + 8,
-                            tex_vertex_xy + 16,
-                        );
-                        self.room_srf_add_texture_triangle(
-                            srf_file,
-                            texture,
-                            self.room.room_select_list[j as usize],
-                            self.room.room_select_list[j as usize + 3],
-                            self.room.room_select_list[j as usize + 1],
-                            tex_vertex_xy,
-                            tex_vertex_xy + 16,
-                            tex_vertex_xy + 24,
-                        );
-                        j += 2;
-                    }
-                }
-                if type_ == HARDPLOPPER_MINE {
-                    self.mem.set_f32(tex_vertex_xy, 0.0);
-                    self.mem.set_f32(tex_vertex_xy + 8, 0.0);
-                    self.mem.set_f32(tex_vertex_xy + 16, 0.0);
-                    self.mem.set_f32(tex_vertex_xy + 24, 0.0);
-                    j = num_original; // First vertex (index into selected vertex array) of current segment...
-                    for i in 0..num_segment {
-                        // Reset edges...
-                        self.mem.set_f32(tex_vertex_xy, self.mem.f32(tex_vertex_xy + 8));
-                        self.mem.set_f32(tex_vertex_xy + 24, self.mem.f32(tex_vertex_xy + 16));
-
-                        // Left side of border...
-                        self.mem.set_f32(
-                            vector_xyz,
-                            self.mem.f32(ROOM_SELECT_XYZ + j as u32 * 12 + 96)
-                                - self.mem.f32(ROOM_SELECT_XYZ + j as u32 * 12 + 216),
-                        );
-                        self.mem.set_f32(
-                            vector_xyz + 4,
-                            self.mem.f32(ROOM_SELECT_XYZ + j as u32 * 12 + 96 + 4)
-                                - self.mem.f32(ROOM_SELECT_XYZ + j as u32 * 12 + 216 + 4),
-                        );
-                        self.mem.set_f32(
-                            vector_xyz + 8,
-                            self.mem.f32(ROOM_SELECT_XYZ + j as u32 * 12 + 96 + 8)
-                                - self.mem.f32(ROOM_SELECT_XYZ + j as u32 * 12 + 216 + 8),
-                        );
-                        let mut length = self.vector_length(vector_xyz);
-                        self.mem.set_f32(
-                            tex_vertex_xy + 8,
-                            self.mem.f32(tex_vertex_xy) + length * WALL_TEXTURE_SCALE * 2.0,
-                        );
-
-                        // Right side of border...
-                        self.mem.set_f32(
-                            vector_xyz,
-                            self.mem.f32(ROOM_SELECT_XYZ + j as u32 * 12 + 108)
-                                - self.mem.f32(ROOM_SELECT_XYZ + j as u32 * 12 + 228),
-                        );
-                        self.mem.set_f32(
-                            vector_xyz + 4,
-                            self.mem.f32(ROOM_SELECT_XYZ + j as u32 * 12 + 108 + 4)
-                                - self.mem.f32(ROOM_SELECT_XYZ + j as u32 * 12 + 228 + 4),
-                        );
-                        self.mem.set_f32(
-                            vector_xyz + 8,
-                            self.mem.f32(ROOM_SELECT_XYZ + j as u32 * 12 + 108 + 8)
-                                - self.mem.f32(ROOM_SELECT_XYZ + j as u32 * 12 + 228 + 8),
-                        );
-                        length = self.vector_length(vector_xyz);
-                        self.mem.set_f32(
-                            tex_vertex_xy + 16,
-                            self.mem.f32(tex_vertex_xy + 24) + length * WALL_TEXTURE_SCALE * 2.0,
-                        );
-
-                        // Average 'em together...
-                        self.mem.set_f32(
-                            tex_vertex_xy + 8,
-                            (self.mem.f32(tex_vertex_xy + 8) + self.mem.f32(tex_vertex_xy + 16)) * 0.5,
-                        );
-                        self.mem.set_f32(tex_vertex_xy + 16, self.mem.f32(tex_vertex_xy + 8));
-
-                        // Plop rail triangles...
-                        self.mem.set_f32(tex_vertex_xy, self.mem.f32(tex_vertex_xy) * 0.25);
-                        self.mem.set_f32(tex_vertex_xy + 8, self.mem.f32(tex_vertex_xy + 8) * 0.25);
-                        self.mem.set_f32(tex_vertex_xy + 16, self.mem.f32(tex_vertex_xy + 16) * 0.25);
-                        self.mem.set_f32(tex_vertex_xy + 24, self.mem.f32(tex_vertex_xy + 24) * 0.25);
-                        let mut k: u16 = 0;
-                        while k < 5 {
-                            // Left side
-                            self.mem.set_f32(tex_vertex_xy + 4, 0.00);
-                            self.mem.set_f32(tex_vertex_xy + 8 + 4, 0.00);
-                            self.mem.set_f32(tex_vertex_xy + 16 + 4, 0.25);
-                            self.mem.set_f32(tex_vertex_xy + 24 + 4, 0.25);
-                            self.room_srf_add_texture_triangle(
-                                srf_file,
-                                14,
-                                self.room.room_select_list[(j as usize) + k as usize],
-                                self.room.room_select_list[j as usize + 10 + k as usize],
-                                self.room.room_select_list[j as usize + 11 + k as usize],
-                                tex_vertex_xy,
-                                tex_vertex_xy + 8,
-                                tex_vertex_xy + 16,
-                            );
-                            self.room_srf_add_texture_triangle(
-                                srf_file,
-                                14,
-                                self.room.room_select_list[(j as usize) + k as usize],
-                                self.room.room_select_list[j as usize + 11 + k as usize],
-                                self.room.room_select_list[j as usize + 1 + k as usize],
-                                tex_vertex_xy,
-                                tex_vertex_xy + 16,
-                                tex_vertex_xy + 24,
-                            );
-
-                            // Top side
-                            self.mem.set_f32(tex_vertex_xy + 4, 0.25);
-                            self.mem.set_f32(tex_vertex_xy + 8 + 4, 0.25);
-                            self.mem.set_f32(tex_vertex_xy + 16 + 4, 0.50);
-                            self.mem.set_f32(tex_vertex_xy + 24 + 4, 0.50);
-                            self.room_srf_add_texture_triangle(
-                                srf_file,
-                                14,
-                                self.room.room_select_list[j as usize + 1 + k as usize],
-                                self.room.room_select_list[j as usize + 11 + k as usize],
-                                self.room.room_select_list[j as usize + 12 + k as usize],
-                                tex_vertex_xy,
-                                tex_vertex_xy + 8,
-                                tex_vertex_xy + 16,
-                            );
-                            self.room_srf_add_texture_triangle(
-                                srf_file,
-                                14,
-                                self.room.room_select_list[j as usize + 1 + k as usize],
-                                self.room.room_select_list[j as usize + 12 + k as usize],
-                                self.room.room_select_list[j as usize + 2 + k as usize],
-                                tex_vertex_xy,
-                                tex_vertex_xy + 16,
-                                tex_vertex_xy + 24,
-                            );
-
-                            // Right side
-                            self.mem.set_f32(tex_vertex_xy + 4, 0.50);
-                            self.mem.set_f32(tex_vertex_xy + 8 + 4, 0.50);
-                            self.mem.set_f32(tex_vertex_xy + 16 + 4, 0.75);
-                            self.mem.set_f32(tex_vertex_xy + 24 + 4, 0.75);
-                            self.room_srf_add_texture_triangle(
-                                srf_file,
-                                14,
-                                self.room.room_select_list[j as usize + 2 + k as usize],
-                                self.room.room_select_list[j as usize + 12 + k as usize],
-                                self.room.room_select_list[j as usize + 13 + k as usize],
-                                tex_vertex_xy,
-                                tex_vertex_xy + 8,
-                                tex_vertex_xy + 16,
-                            );
-                            self.room_srf_add_texture_triangle(
-                                srf_file,
-                                14,
-                                self.room.room_select_list[j as usize + 2 + k as usize],
-                                self.room.room_select_list[j as usize + 13 + k as usize],
-                                self.room.room_select_list[j as usize + 3 + k as usize],
-                                tex_vertex_xy,
-                                tex_vertex_xy + 16,
-                                tex_vertex_xy + 24,
-                            );
-
-                            // Under side
-                            self.mem.set_f32(tex_vertex_xy + 4, 0.75);
-                            self.mem.set_f32(tex_vertex_xy + 8 + 4, 0.75);
-                            self.mem.set_f32(tex_vertex_xy + 16 + 4, 1.00);
-                            self.mem.set_f32(tex_vertex_xy + 24 + 4, 1.00);
-                            self.room_srf_add_texture_triangle(
-                                srf_file,
-                                14,
-                                self.room.room_select_list[j as usize + 3 + k as usize],
-                                self.room.room_select_list[j as usize + 13 + k as usize],
-                                self.room.room_select_list[j as usize + 10 + k as usize],
-                                tex_vertex_xy,
-                                tex_vertex_xy + 8,
-                                tex_vertex_xy + 16,
-                            );
-                            self.room_srf_add_texture_triangle(
-                                srf_file,
-                                14,
-                                self.room.room_select_list[j as usize + 3 + k as usize],
-                                self.room.room_select_list[j as usize + 10 + k as usize],
-                                self.room.room_select_list[(j as usize) + k as usize],
-                                tex_vertex_xy,
-                                tex_vertex_xy + 16,
-                                tex_vertex_xy + 24,
-                            );
-
-                            // Plop starting segment endcaps...
-                            if i == 0 {
-                                self.room_srf_add_texture_triangle(
-                                    srf_file,
-                                    14,
-                                    self.room.room_select_list[(j as usize) + k as usize],
-                                    self.room.room_select_list[j as usize + 1 + k as usize],
-                                    self.room.room_select_list[j as usize + 2 + k as usize],
-                                    tex_vertex_xy,
-                                    tex_vertex_xy + 8,
-                                    tex_vertex_xy + 16,
-                                );
-                                self.room_srf_add_texture_triangle(
-                                    srf_file,
-                                    14,
-                                    self.room.room_select_list[(j as usize) + k as usize],
-                                    self.room.room_select_list[j as usize + 2 + k as usize],
-                                    self.room.room_select_list[j as usize + 3 + k as usize],
-                                    tex_vertex_xy,
-                                    tex_vertex_xy + 16,
-                                    tex_vertex_xy + 24,
-                                );
-                            }
-
-                            // Plop ending segment endcaps...
-                            if i as i32 == num_segment as i32 - 1 {
-                                self.room_srf_add_texture_triangle(
-                                    srf_file,
-                                    14,
-                                    self.room.room_select_list[j as usize + 10 + k as usize],
-                                    self.room.room_select_list[j as usize + 13 + k as usize],
-                                    self.room.room_select_list[j as usize + 12 + k as usize],
-                                    tex_vertex_xy,
-                                    tex_vertex_xy + 8,
-                                    tex_vertex_xy + 16,
-                                );
-                                self.room_srf_add_texture_triangle(
-                                    srf_file,
-                                    14,
-                                    self.room.room_select_list[j as usize + 10 + k as usize],
-                                    self.room.room_select_list[j as usize + 12 + k as usize],
-                                    self.room.room_select_list[j as usize + 11 + k as usize],
-                                    tex_vertex_xy,
-                                    tex_vertex_xy + 16,
-                                    tex_vertex_xy + 24,
-                                );
-                            }
-
-                            k += 4;
-                        }
-                        self.mem.set_f32(tex_vertex_xy, self.mem.f32(tex_vertex_xy) * 4.00);
-                        self.mem.set_f32(tex_vertex_xy + 8, self.mem.f32(tex_vertex_xy + 8) * 4.00);
-                        self.mem.set_f32(tex_vertex_xy + 16, self.mem.f32(tex_vertex_xy + 16) * 4.00);
-                        self.mem.set_f32(tex_vertex_xy + 24, self.mem.f32(tex_vertex_xy + 24) * 4.00);
-
-                        // Plop wooden tie triangles
-                        self.mem.set_f32(tex_vertex_xy + 4, 0.00);
-                        self.mem.set_f32(tex_vertex_xy + 8 + 4, 0.00);
-                        self.mem.set_f32(tex_vertex_xy + 16 + 4, 1.00);
-                        self.mem.set_f32(tex_vertex_xy + 24 + 4, 1.00);
-                        self.room_srf_add_texture_triangle(
-                            srf_file,
-                            15,
-                            self.room.room_select_list[j as usize + 8],
-                            self.room.room_select_list[j as usize + 18],
-                            self.room.room_select_list[j as usize + 19],
-                            tex_vertex_xy,
-                            tex_vertex_xy + 8,
-                            tex_vertex_xy + 16,
-                        );
-                        self.room_srf_add_texture_triangle(
-                            srf_file,
-                            15,
-                            self.room.room_select_list[j as usize + 8],
-                            self.room.room_select_list[j as usize + 19],
-                            self.room.room_select_list[j as usize + 9],
-                            tex_vertex_xy,
-                            tex_vertex_xy + 16,
-                            tex_vertex_xy + 24,
-                        );
-
-                        j += 10;
-                    }
-                }
-            }
-
-            // Delete all control vertices...
-            self.room.room_select_num = num_original;
-            i = 50000;
-            while i > 0 {
-                i -= 1;
-                if self.room_select_inlist(i) {
-                    self.room_srf_delete_vertex(srf_file, i);
-                }
-            }
-            self.room.room_select_num = 0;
-            self.room_srf_autotexture(srf_file);
+    /// show what path the stair/fence should take.
+    pub fn room_srf_hardplopper(&mut self, srf_file: Ptr, what: HardPlopper) {
+        let num_path = self.room.room_select_num as usize;
+        if num_path < 2 && what.kind != HARDPLOPPER_DECAL {
+            return;
         }
-        self.mem.leave(stack);
+        let plop = Plop {
+            srf_file,
+            what,
+            scale: what.width as f32 * 0.01953125,
+            num_segment: num_path.saturating_sub(1),
+            first: num_path,
+        };
+
+        self.plopper_prepare_path(plop);
+        let worked = if what.kind == HARDPLOPPER_DECAL {
+            self.plopper_add_decal_corners(plop)
+        } else {
+            self.plopper_add_corners(plop)
+        };
+        if worked {
+            match what.kind {
+                HARDPLOPPER_FENCE => self.plopper_make_fence(plop),
+                HARDPLOPPER_STAIRS => self.plopper_make_stairs(plop),
+                HARDPLOPPER_LEDGE | HARDPLOPPER_LEDGE_LOOP => self.plopper_make_ledge(plop),
+                HARDPLOPPER_DECAL => self.plopper_make_decals(plop),
+                HARDPLOPPER_PAVEMENT => self.plopper_make_pavement(plop),
+                HARDPLOPPER_BORDER => self.plopper_make_border(plop),
+                HARDPLOPPER_MINE => self.plopper_make_mine_track(plop),
+                _ => {}
+            }
+        }
+
+        // Only the path is selected now, and it isn't needed anymore
+        self.room.room_select_num = num_path as u16;
+        for vertex in (0..50000).rev() {
+            if self.room_select_inlist(vertex) {
+                self.room_srf_delete_vertex(srf_file, vertex);
+            }
+        }
+        self.room.room_select_num = 0;
+        self.room_srf_autotexture(srf_file);
+    }
+
+    /// Position of something that's selected.
+    fn plopper_xyz(&self, index: usize) -> [f32; 3] {
+        self.mem.floats(ROOM_SELECT_XYZ + index as u32 * 12)
+    }
+
+    fn plopper_set_xyz(&mut self, index: usize, xyz: [f32; 3]) {
+        self.mem.set_floats(ROOM_SELECT_XYZ + index as u32 * 12, &xyz);
+    }
+
+    fn plopper_way(&self, from: usize, to: usize) -> [f32; 3] {
+        let (from, to) = (self.plopper_xyz(from), self.plopper_xyz(to));
+        [X, Y, Z].map(|i| to[i] - from[i])
+    }
+
+    fn plopper_distance(&self, from: usize, to: usize) -> f32 {
+        let [x, y, z] = self.plopper_way(from, to);
+        sqrt(x * x + y * y + z * z)
+    }
+
+    /// The distance on the map, without the height.
+    fn plopper_flat_distance(&self, from: usize, to: usize) -> f32 {
+        let [x, y, _] = self.plopper_way(from, to);
+        sqrt(x * x + y * y)
+    }
+}
+
+// ---- vertices
+
+impl Game {
+    fn plopper_prepare_path(&mut self, plop: Plop) {
+        if plop.what.normalize {
+            for i in 0..plop.num_segment {
+                let half = self.plopper_flat_distance(i, i + 1) * 0.5;
+                if half > 0.0 {
+                    let [x, y, _] = self.plopper_way(i, i + 1);
+                    let [move_x, move_y] = [x / half - x, y / half - y];
+                    for j in i + 1..=plop.num_segment {
+                        let [x, y, z] = self.plopper_xyz(j);
+                        self.plopper_set_xyz(j, [x + move_x, y + move_y, z]);
+                    }
+                }
+            }
+        }
+
+        let [_, _, start_z] = self.plopper_xyz(0);
+        for i in 0..plop.first {
+            let [x, y, mut z] = self.plopper_xyz(i);
+            if plop.what.kind == HARDPLOPPER_STAIRS && i > 0 {
+                z = start_z + i as f32;
+            }
+            // Leaves some room above the floor for the cartoon lines
+            self.plopper_set_xyz(i, [x, y, z + 0.30]);
+        }
+    }
+
+    /// Makes the vertices around each vertex of the path.  Returns whether there was room for them.
+    fn plopper_add_corners(&mut self, plop: Plop) -> bool {
+        let is_loop = plop.what.kind == HARDPLOPPER_LEDGE_LOOP;
+        let last = plop.num_segment;
+        let mut worked = true;
+        let mut last_forward = [0.0; 2];
+        for i in 0..last {
+            if self.plopper_flat_distance(i, i + 1) > 0.0 {
+                let forward = self.plopper_forward(i, i + 1);
+                if i == 0 {
+                    last_forward = if is_loop { self.plopper_forward(last, 0) } else { forward };
+                }
+                worked &= self.plopper_add_corner(plop, i, last_forward, forward);
+                last_forward = forward;
+
+                if i + 1 == last {
+                    let next_forward = if is_loop { self.plopper_forward(last, 0) } else { forward };
+                    worked &= self.plopper_add_corner(plop, last, forward, next_forward);
+                }
+            }
+        }
+        worked
+    }
+
+    fn plopper_forward(&self, from: usize, to: usize) -> [f32; 2] {
+        let [x, y, _] = self.plopper_way(from, to);
+        normalized([x, y])
+    }
+
+    /// The side is between those of the segments before and after it.
+    fn plopper_add_corner(&mut self, plop: Plop, index: usize, before: [f32; 2], after: [f32; 2]) -> bool {
+        let corner = Corner {
+            index,
+            xyz: self.plopper_xyz(index),
+            forward: if index == plop.num_segment { before } else { after },
+            side: [(before[Y] + after[Y]) * -plop.scale, (before[X] + after[X]) * plop.scale],
+        };
+        let vertices = match plop.what.kind {
+            HARDPLOPPER_FENCE => Self::plopper_fence_corner(plop, corner),
+            HARDPLOPPER_STAIRS => self.plopper_stairs_corner(plop, corner),
+            HARDPLOPPER_LEDGE | HARDPLOPPER_LEDGE_LOOP => self.plopper_ledge_corner(plop, corner),
+            HARDPLOPPER_PAVEMENT | HARDPLOPPER_BORDER => corner.profile(&[(-1.0, 0.0), (1.0, 0.0)]),
+            HARDPLOPPER_MINE => corner.profile(&[
+                // Left rail
+                (-1.25, 0.3),
+                (-1.25, 0.8),
+                (-1.0, 0.8),
+                (-1.0, 0.3),
+                // Right rail
+                (1.0, 0.3),
+                (1.0, 0.8),
+                (1.25, 0.8),
+                (1.25, 0.3),
+                // Wooden tie
+                (-1.75, 0.0),
+                (1.75, 0.0),
+            ]),
+            _ => vec![],
+        };
+        self.plopper_add_vertices(plop, &vertices)
+    }
+
+    fn plopper_add_vertices(&mut self, plop: Plop, vertices: &[[f32; 3]]) -> bool {
+        let mut worked = true;
+        for [x, y, z] in vertices {
+            worked &= self.room_srf_add_vertex(plop.srf_file, *x, *y, *z, 1);
+        }
+        worked
+    }
+
+    /// A post, with the ends of the rails that come from the last post and go to the next one.
+    fn plopper_fence_corner(plop: Plop, corner: Corner) -> Vec<[f32; 3]> {
+        let [x, y, z] = corner.xyz;
+        let [side_x, side_y] = corner.side;
+        let [post_x, post_y] = normalized([side_x - side_y, side_y + side_x]).map(|i| i * plop.scale);
+        let post = [[post_x, post_y], [-post_y, post_x], [-post_x, -post_y], [post_y, -post_x]];
+
+        let mut vertices = vec![];
+        let add_rails = |vertices: &mut Vec<[f32; 3]>, a: [f32; 2], b: [f32; 2], away: f32| {
+            let [away_x, away_y] = corner.forward.map(|i| i * away);
+            for z in [z + 1.25, z + 3.5] {
+                let middle = [X, Y].map(|i| (a[i] + b[i]) * 0.5);
+                for (offset, z) in [(a, z), (b, z), (middle, z - 0.75)] {
+                    vertices.push([x + offset[X] + away_x, y + offset[Y] + away_y, z]);
+                }
+            }
+        };
+        if corner.index > 0 {
+            add_rails(&mut vertices, post[0], post[1], -0.22);
+        }
+        for z in [z, z + 4.0] {
+            vertices.extend(post.map(|offset| [x + offset[X], y + offset[Y], z]));
+        }
+        if corner.index < plop.num_segment {
+            add_rails(&mut vertices, post[2], post[3], 0.22);
+        }
+        vertices
+    }
+
+    /// The low and the high end of a step, and the floor below it.  The first one is on the floor
+    /// already, and there's no step after the last one.
+    fn plopper_stairs_corner(&self, plop: Plop, corner: Corner) -> Vec<[f32; 3]> {
+        let [x, y, z] = corner.xyz;
+        let [side_x, side_y] = corner.side;
+        let [_, _, floor_z] = self.plopper_xyz(0);
+        let mut heights = vec![z];
+        if corner.index < plop.num_segment {
+            heights.push(z + 1.0);
+        }
+        if corner.index > 0 {
+            heights.push(floor_z);
+        }
+        heights.into_iter().flat_map(|z| [[x - side_x, y - side_y, z], [x + side_x, y + side_y, z]]).collect()
+    }
+
+    fn plopper_ledge_corner(&mut self, plop: Plop, corner: Corner) -> Vec<[f32; 3]> {
+        let [x, y, z] = corner.xyz;
+        let [side_x, side_y] = corner.side;
+        let top_z = z + plop.what.ledge_height as f32;
+        if plop.what.has_ledge_base {
+            let base = self.plopper_ledge_offset(plop, &corner);
+            let edge = self.plopper_ledge_offset(plop, &corner);
+            let back = self.plopper_ledge_offset(plop, &corner);
+            vec![
+                [x, y, z],
+                [x - side_x * 0.5, y - side_y * 0.5, z],
+                [x, y, z + 1.0 + base[Z] * 0.5],
+                [x - edge[X], y - edge[Y], top_z + edge[Z]],
+                [x + side_x - back[X], y + side_y - back[Y], top_z + back[Z]],
+            ]
+        } else {
+            let edge = self.plopper_ledge_offset(plop, &corner);
+            let back = self.plopper_ledge_offset(plop, &corner);
+            vec![
+                [x + side_x * 0.5, y + side_y * 0.5, z],
+                [x, y, z],
+                [x - edge[X], y - edge[Y], top_z + edge[Z] - 1.0],
+                [x + side_x - back[X], y + side_y - back[Y], top_z + back[Z] - 1.0],
+            ]
+        }
+    }
+
+    /// Makes a ledge look less even.
+    fn plopper_ledge_offset(&mut self, plop: Plop, corner: &Corner) -> [f32; 3] {
+        if !plop.what.is_ledge_random {
+            return [0.0; 3];
+        }
+        let out = self.random_number() as f32 * (ONE_OVER_256 * 0.5);
+        let up = self.random_number() as f32 * ONE_OVER_256;
+        [out * corner.side[X], out * corner.side[Y], up - 0.5]
+    }
+
+    /// There's a decal on each vertex of the path.
+    fn plopper_add_decal_corners(&mut self, plop: Plop) -> bool {
+        let mut worked = true;
+        for i in 0..plop.first {
+            let [x, y, z] = self.plopper_xyz(i);
+            let corners = [[-2.0, 2.0], [-2.0, -2.0], [2.0, -2.0], [2.0, 2.0]];
+            worked &= self.plopper_add_vertices(plop, &corners.map(|offset| [x + offset[X], y + offset[Y], z]));
+        }
+        worked
+    }
+}
+
+impl Corner {
+    /// Vertices beside the path: how many times the width to the right, and how high.
+    fn profile(&self, places: &[(f32, f32)]) -> Vec<[f32; 3]> {
+        let [x, y, z] = self.xyz;
+        places.iter().map(|(right, up)| [x + self.side[X] * right, y + self.side[Y] * right, z + up]).collect()
+    }
+}
+
+// ---- triangles
+
+impl Game {
+    /// The vertices are numbers in the list of what's selected.
+    fn plopper_add_triangle(&mut self, plop: Plop, texture: u8, vertices: [usize; 3], texture_xy: [[f32; 2]; 3]) {
+        let vertices = vertices.map(|i| self.room.room_select_list[i]);
+        self.room_srf_add_texture_triangle(plop.srf_file, texture, vertices, texture_xy);
+    }
+
+    /// Two triangles: a, b, c and a, c, d.
+    fn plopper_add_quad(&mut self, plop: Plop, texture: u8, vertices: [usize; 4], texture_xy: [[f32; 2]; 4]) {
+        for corners in [[0, 1, 2], [0, 2, 3]] {
+            self.plopper_add_triangle(plop, texture, corners.map(|i| vertices[i]), corners.map(|i| texture_xy[i]));
+        }
+    }
+
+    /// The same, but split the other way: a, b, d and b, c, d.
+    fn plopper_add_quad_bd(&mut self, plop: Plop, texture: u8, vertices: [usize; 4], texture_xy: [[f32; 2]; 4]) {
+        for corners in [[0, 1, 3], [1, 2, 3]] {
+            self.plopper_add_triangle(plop, texture, corners.map(|i| vertices[i]), corners.map(|i| texture_xy[i]));
+        }
+    }
+
+    fn plopper_make_fence(&mut self, plop: Plop) {
+        //  s+4    s+5     s+12    s+11                s+17    s+18
+        //  s+7    s+6         s+13                        s+19
+        //  s+0    s+1
+        //  s+3    s+2
+        let end = texture_box(0.8125, 0.96875, 0.53125, 0.9375);
+        let side = texture_box(0.0625, 0.8125, 0.53125, 0.9375);
+        for i in 0..=plop.num_segment {
+            let s = plop.first + i * 20;
+            self.plopper_add_quad(plop, 16, [s + 4, s + 5, s + 6, s + 7], end);
+            self.plopper_add_triangle(plop, 16, [s + 2, s + 1, s], [end[2], end[1], end[0]]);
+            self.plopper_add_triangle(plop, 16, [s + 3, s + 2, s], [end[3], end[2], end[0]]);
+
+            self.plopper_add_quad(plop, 16, [s + 7, s + 6, s + 2, s + 3], side);
+            self.plopper_add_quad(plop, 16, [s + 4, s + 7, s + 3, s], side);
+            self.plopper_add_quad(plop, 16, [s + 5, s + 4, s, s + 1], side);
+            self.plopper_add_quad(plop, 16, [s + 6, s + 5, s + 1, s + 2], side);
+
+            if i < plop.num_segment {
+                let length = self.plopper_flat_distance(s + 8, s + 14);
+                let [a, b, c, d] = texture_box(0.0, length * 0.15, 0.0625, 0.4375);
+                // The bottom rail, and then the top one
+                for s in [s, s + 3] {
+                    self.plopper_add_triangle(plop, 16, [s + 8, s + 9, s + 10], [a, b, c]);
+                    self.plopper_add_triangle(plop, 16, [s + 14, s + 15, s + 16], [a, c, d]);
+                    self.plopper_add_quad(plop, 16, [s + 8, s + 15, s + 14, s + 9], [b, c, d, a]);
+                    self.plopper_add_quad(plop, 16, [s + 15, s + 8, s + 10, s + 16], [b, c, d, a]);
+                    self.plopper_add_quad(plop, 16, [s + 9, s + 14, s + 16, s + 10], [b, c, d, a]);
+                }
+            }
+        }
+    }
+
+    fn plopper_make_stairs(&mut self, plop: Plop) {
+        let mut left_length = 4.0;
+        let mut right_length = 0.5;
+        let mut s = plop.first;
+        for i in 0..plop.num_segment {
+            // s+2    s+3       next     next+1
+            // s+0    s+1
+            // floor  floor+1   next_floor
+            let (next, floor) = if i > 0 { (s + 6, s + 4) } else { (s + 4, s) };
+            // The last one doesn't have a high end
+            let next_floor = next + if i + 1 < plop.num_segment { 4 } else { 2 };
+
+            // Riser, and the part to walk on
+            let left = (self.rand() & 255) as f32 * ONE_OVER_256;
+            let right = left + plop.scale * WALL_TEXTURE_SCALE * 4.0;
+            self.plopper_add_quad_bd(
+                plop,
+                6,
+                [s, s + 2, s + 3, s + 1],
+                texture_box(left, right, 0.0, WALL_TEXTURE_SCALE),
+            );
+            self.plopper_add_quad_bd(plop, 5, [s + 2, next, next + 1, s + 3], texture_box(left, right, 0.05, 0.95));
+
+            // Right wall
+            let wall_y = |game: &Self, index: usize| 1.0 - game.plopper_xyz(index)[Z] * WALL_TEXTURE_SCALE;
+            let length = self.plopper_flat_distance(s + 3, next + 1);
+            let left = right_length * WALL_TEXTURE_SCALE;
+            let right = (right_length + length) * WALL_TEXTURE_SCALE;
+            let [a, b, c, d] = texture_box(left, right, wall_y(self, s + 3), wall_y(self, next_floor + 1));
+            let start = [left, wall_y(self, s + 1)];
+            self.plopper_add_triangle(plop, 6, [s + 1, s + 3, next + 1], [start, b, c]);
+            self.plopper_add_triangle(plop, 6, [s + 1, next + 1, next_floor + 1], [start, c, d]);
+            if i > 0 {
+                self.plopper_add_triangle(plop, 6, [s + 1, next_floor + 1, floor + 1], [start, d, a]);
+            }
+            right_length += length;
+
+            // Left wall
+            let length = self.plopper_flat_distance(s + 2, next);
+            let left = (left_length - length) * WALL_TEXTURE_SCALE;
+            let right = left_length * WALL_TEXTURE_SCALE;
+            let [a, b, c, d] = texture_box(left, right, wall_y(self, s + 2), wall_y(self, next_floor));
+            let start = [right, wall_y(self, s)];
+            self.plopper_add_triangle(plop, 6, [s, next, s + 2], [start, b, c]);
+            self.plopper_add_triangle(plop, 6, [s, next_floor, next], [start, a, b]);
+            if i > 0 {
+                self.plopper_add_triangle(plop, 6, [s, floor, next_floor], [start, d, a]);
+            }
+            left_length -= length;
+
+            // Nobody sees the bottom, but it's needed for the cartoon lines
+            self.plopper_add_quad(plop, 6, [floor, floor + 1, next_floor + 1, next_floor], [[0.0; 2]; 4]);
+            s = next;
+        }
+    }
+
+    fn plopper_make_ledge(&mut self, plop: Plop) {
+        let is_loop = plop.what.kind == HARDPLOPPER_LEDGE_LOOP;
+        // Each corner starts with the bottom.  Then there's the base, if it has one, and the wall
+        let wall = if plop.what.has_ledge_base { 2 } else { 1 };
+        let size = wall + 3;
+        // Where the segment starts and ends
+        let ends = |i: usize| {
+            let next = if i >= plop.num_segment { 0 } else { i + 1 };
+            (plop.first + i * size, plop.first + next * size)
+        };
+
+        let mut scale = WALL_TEXTURE_SCALE;
+        if is_loop {
+            // Changes the size of the texture a bit, so that it fits all the way around
+            let mut length = 0.0;
+            for i in 0..=plop.num_segment {
+                let (s, next) = ends(i);
+                length += self.plopper_flat_distance(s + wall + 1, next + wall + 1);
+            }
+            if length > 0.0 {
+                scale = (length * WALL_TEXTURE_SCALE) as i32 as f32 / length;
+            }
+        }
+
+        let mut start = 0.0;
+        for i in 0..plop.num_segment + is_loop as usize {
+            let (s, next) = ends(i);
+            let end = start + self.plopper_flat_distance(s + wall + 1, next + wall + 1);
+            let (left, right) = (end * scale, start * scale);
+            start = end;
+
+            let flat = texture_box(left, right, 0.0390625, 0.9609375);
+            let mut add_strip = |texture: u8, at: usize, texture_xy: [[f32; 2]; 4]| {
+                self.plopper_add_quad(plop, texture, [next + at, next + at + 1, s + at + 1, s + at], texture_xy);
+            };
+            add_strip(5, wall + 1, flat);
+            if plop.what.has_ledge_base {
+                add_strip(5, 1, flat);
+            }
+            // Nobody sees the bottom, but it's needed for the cartoon lines
+            add_strip(5, 0, flat);
+
+            let height = self.plopper_way(next + wall, next + wall + 1)[Z];
+            let texture_xy = texture_box(left, right, 0.0, height * WALL_TEXTURE_SCALE);
+            self.plopper_add_quad(plop, 4, [next + wall, next + wall + 1, s + wall + 1, s + wall], texture_xy);
+        }
+    }
+
+    fn plopper_make_decals(&mut self, plop: Plop) {
+        // The texture has 4 by 4 pictures
+        let picture = plop.what.width & 15;
+        let (x, y) = ((picture & 3) as f32 * 0.25, (picture >> 2) as f32 * 0.25);
+        let texture_xy = texture_box(x + 0.0078125, x + 0.2421875, y + 0.0078125, y + 0.2421875);
+        for i in 0..plop.first {
+            let s = plop.first + i * 4;
+            self.plopper_add_quad(plop, 29, [s, s + 1, s + 2, s + 3], texture_xy);
+        }
+    }
+
+    fn plopper_make_pavement(&mut self, plop: Plop) {
+        for i in 0..plop.num_segment {
+            let s = plop.first + i * 2;
+            // The stones don't get cut
+            let [left, right] = [s, s + 1].map(|s| {
+                let length = self.plopper_distance(s, s + 2) * WALL_TEXTURE_SCALE * 4.0 + 0.25;
+                (length * 4.0) as i32 as f32 * 0.25
+            });
+            let texture_xy = [[0.0, 0.0], [0.0, left], [1.0, right], [1.0, 0.0]];
+            self.plopper_add_quad(plop, 17, [s, s + 2, s + 3, s + 1], texture_xy);
+        }
+    }
+
+    /// Where the texture ends in a segment that has its texture from `start` on.  The left and the right
+    /// side may not have the same length.
+    fn plopper_texture_end(&self, start: f32, left: [usize; 2], right: [usize; 2]) -> f32 {
+        let [left, right] =
+            [left, right].map(|[from, to]| start + self.plopper_distance(from, to) * WALL_TEXTURE_SCALE * 2.0);
+        (left + right) * 0.5
+    }
+
+    fn plopper_make_border(&mut self, plop: Plop) {
+        let texture = (plop.what.ledge_height - 2) & 31;
+        let mut start = 0.0;
+        for i in 0..plop.num_segment {
+            let s = plop.first + i * 2;
+            let end = self.plopper_texture_end(start, [s, s + 2], [s + 1, s + 3]);
+            let texture_xy = [[start, 0.0625], [end, 0.0625], [end, 0.9375], [start, 0.9375]];
+            self.plopper_add_quad(plop, texture, [s, s + 2, s + 3, s + 1], texture_xy);
+            start = end;
+        }
+    }
+
+    fn plopper_make_mine_track(&mut self, plop: Plop) {
+        let mut start = 0.0;
+        for i in 0..plop.num_segment {
+            let s = plop.first + i * 10;
+            let next = s + 10;
+            let end = self.plopper_texture_end(start, [s + 8, next + 8], [s + 9, next + 9]);
+
+            for rail in [0, 4] {
+                let (s, next) = (s + rail, next + rail);
+                let mut texture_xy = [[0.0; 2]; 4];
+                for (side, after) in [(0, 1), (1, 2), (2, 3), (3, 0)] {
+                    let (top, bottom) = (side as f32 * 0.25, (side + 1) as f32 * 0.25);
+                    texture_xy = [[start * 0.25, top], [end * 0.25, top], [end * 0.25, bottom], [start * 0.25, bottom]];
+                    self.plopper_add_quad(plop, 14, [s + side, next + side, next + after, s + after], texture_xy);
+                }
+                // The ends of the track
+                if i == 0 {
+                    self.plopper_add_quad(plop, 14, [s, s + 1, s + 2, s + 3], texture_xy);
+                }
+                if i + 1 == plop.num_segment {
+                    self.plopper_add_quad(plop, 14, [next, next + 3, next + 2, next + 1], texture_xy);
+                }
+            }
+
+            // Wooden ties
+            let texture_xy = [[start, 0.0], [end, 0.0], [end, 1.0], [start, 1.0]];
+            self.plopper_add_quad(plop, 15, [s + 8, next + 8, next + 9, s + 9], texture_xy);
+            start = end;
+        }
     }
 }

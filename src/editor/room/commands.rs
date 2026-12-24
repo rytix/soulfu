@@ -4,6 +4,7 @@
 
 //! What the room editor's script (`datadir/WROOMER.SRC`) asks for.
 
+use crate::editor::room::plopper::HardPlopper;
 use crate::prelude::*;
 use crate::script::system::*;
 
@@ -54,14 +55,14 @@ impl Game {
             SYS_ROOMWELDVERTICES => self.room_srf_weld_selected_vertices(file),
             SYS_ROOMPLOPTRIANGLE => {
                 if selected > 2 {
-                    self.room_srf_add_texture_triangle(file, sub_number as u8, first, second, third, NULL, NULL, NULL);
+                    self.room_srf_add_texture_triangle(file, sub_number as u8, [first, second, third], [[0.0; 2]; 3]);
                     self.room.room_select_num = 0;
                     self.room_srf_autotexture(file);
                 }
             }
             SYS_ROOMPLOPFAN => {
                 if selected > 2 {
-                    self.room_srf_add_texture_triangle(file, sub_number as u8, first, second, third, NULL, NULL, NULL);
+                    self.room_srf_add_texture_triangle(file, sub_number as u8, [first, second, third], [[0.0; 2]; 3]);
                     // Keep the first and the last ones for the next triangle of the fan...
                     let first_xyz = self.mem.u32(ROOM_SELECT_DATA);
                     let third_xyz = self.mem.u32(ROOM_SELECT_DATA + 8);
@@ -82,15 +83,15 @@ impl Game {
                 // sub_number is the width/normalization/other info (size in lower 8 bits) (normalization flag in
                 // bit 8 (256)) (base vertex ledge flag in bit 9 (512)) (randomize ledge flag in bit 10 (1024))
                 // (ledge height in bits 11,12,13,14,15), value is the hard plopper type (0==fence, 1==stairs)
-                self.room_srf_hardplopper(
-                    file,
-                    sub_number as u8,
-                    (sub_number >> 8) as u8 & 1,
-                    value as u8,
-                    (sub_number >> 9) as u8 & 1,
-                    (sub_number >> 10) as u8 & 1,
-                    ((sub_number >> 11) as u8 & 31) + 2,
-                );
+                let what = HardPlopper {
+                    kind: value as u8,
+                    width: sub_number as u8,
+                    normalize: sub_number >> 8 & 1 != 0,
+                    has_ledge_base: sub_number >> 9 & 1 != 0,
+                    is_ledge_random: sub_number >> 10 & 1 != 0,
+                    ledge_height: ((sub_number >> 11) as u8 & 31) + 2,
+                };
+                self.room_srf_hardplopper(file, what);
             }
 
             // Textures

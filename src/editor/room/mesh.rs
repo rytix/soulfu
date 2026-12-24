@@ -283,102 +283,50 @@ impl Game {
     }
 
     /// This function adds a new triangle to a room, under a given texture (MAX_ROOM_TEXTURE), and connected to three
-    /// vertices (va, vb, vc)...  It also adds tex vertices and sets their positions according to tvaxy, tvbxy, tvcxy...
-    /// 0.0, 0.0 if tv?xy is NULL...  Always tries to add 3 tex vertices...  Vertices should get autowelded later...
-    /// Returns TRUE if it worked...
+    /// vertices...  It always tries to add 3 tex vertices too, at these positions...  They should get autowelded
+    /// later...  Returns TRUE if it worked...
     pub fn room_srf_add_texture_triangle(
         &mut self,
         data: Ptr,
         texture: u8,
-        va: u16,
-        vb: u16,
-        vc: u16,
-        tvaxy: Ptr,
-        tvbxy: Ptr,
-        tvcxy: Ptr,
+        vertices: [u16; 3],
+        texture_xy: [[f32; 2]; 3],
     ) -> bool {
-        // Error check...
         if texture >= MAX_ROOM_TEXTURE as u8 {
             return false;
         }
 
-        // Find our data...
-        let vertex_data = data + self.sdf_read_unsigned_int(data + SRF_VERTEX_OFFSET);
-        let num_vertex = self.sdf_read_unsigned_short(vertex_data);
+        // Skip the triangles of the textures before this one
+        let num_vertex = self.sdf_read_unsigned_short(data + self.sdf_read_unsigned_int(data + SRF_VERTEX_OFFSET));
         let mut triangle_data = data + self.sdf_read_unsigned_int(data + SRF_TRIANGLE_OFFSET);
-        let mut num_triangle: u16;
-        for _i in 0..texture as u16 {
-            // Skip this texture-triangle set...
-            num_triangle = self.sdf_read_unsigned_short(triangle_data);
-            triangle_data += 2;
-            triangle_data += num_triangle as u32 * 12;
+        for _ in 0..texture {
+            triangle_data += 2 + self.sdf_read_unsigned_short(triangle_data) as u32 * 12;
         }
-        num_triangle = self.sdf_read_unsigned_short(triangle_data);
-        triangle_data += 2;
-
-        // Make sure all of our vertices are valid...
-        if va >= num_vertex || vb >= num_vertex || vc >= num_vertex {
+        let num_triangle = self.sdf_read_unsigned_short(triangle_data);
+        if vertices.iter().any(|vertex| *vertex >= num_vertex) {
             return false;
         }
 
-        // Add tex vertices...
-        let mut x: f32 = 0.0;
-        let mut y: f32 = 0.0;
-        if tvaxy != NULL {
-            x = self.mem.f32(tvaxy);
-            y = self.mem.f32(tvaxy + 4);
-        }
-        let tva: u16;
-        if self.room_srf_add_tex_vertex(data, x, y) {
-            tva = self.room.global_new_tex_vertex;
+        // These come before the triangles in the file, so each one moves the triangles back
+        let mut tex_vertices = [0; 3];
+        for (i, [x, y]) in texture_xy.into_iter().enumerate() {
+            if !self.room_srf_add_tex_vertex(data, x, y) {
+                return false;
+            }
+            tex_vertices[i] = self.room.global_new_tex_vertex;
             triangle_data += 4;
-        } else {
-            return false;
-        }
-        // Add tex vertices...
-        x = 0.0;
-        y = 0.0;
-        if tvbxy != NULL {
-            x = self.mem.f32(tvbxy);
-            y = self.mem.f32(tvbxy + 4);
-        }
-        let tvb: u16;
-        if self.room_srf_add_tex_vertex(data, x, y) {
-            tvb = self.room.global_new_tex_vertex;
-            triangle_data += 4;
-        } else {
-            return false;
-        }
-        // Add tex vertices...
-        x = 0.0;
-        y = 0.0;
-        if tvcxy != NULL {
-            x = self.mem.f32(tvcxy);
-            y = self.mem.f32(tvcxy + 4);
-        }
-        let tvc: u16;
-        if self.room_srf_add_tex_vertex(data, x, y) {
-            tvc = self.room.global_new_tex_vertex;
-            triangle_data += 4;
-        } else {
-            return false;
         }
 
-        // Add the triangle to the texture-triangle data...
-        if num_triangle < 65535 && self.sdf_insert_data(triangle_data, NULL, 12) {
-            // New triangle added successfully...  Now set the positions...
-            self.sdf_write_unsigned_short(triangle_data, va);
-            self.sdf_write_unsigned_short(triangle_data + 2, tva);
-            self.sdf_write_unsigned_short(triangle_data + 4, vb);
-            self.sdf_write_unsigned_short(triangle_data + 6, tvb);
-            self.sdf_write_unsigned_short(triangle_data + 8, vc);
-            self.sdf_write_unsigned_short(triangle_data + 10, tvc);
-            num_triangle += 1;
-            triangle_data -= 2;
-            self.sdf_write_unsigned_short(triangle_data, num_triangle);
-            return true;
+        // The new one is the first of its texture
+        if num_triangle == 65535 || !self.sdf_insert_data(triangle_data + 2, NULL, 12) {
+            return false;
         }
-        false
+        for i in 0..3 {
+            self.sdf_write_unsigned_short(triangle_data + 2 + i * 4, vertices[i as usize]);
+            self.sdf_write_unsigned_short(triangle_data + 4 + i * 4, tex_vertices[i as usize]);
+        }
+        self.sdf_write_unsigned_short(triangle_data, num_triangle + 1);
+        true
     }
 
     /// This function replaces any non-floor triangle's tex vertex if it can find a lower number'd one that's in
@@ -1048,12 +996,8 @@ impl Game {
                     self.room_srf_add_texture_triangle(
                         data,
                         self.room.room_copy_triangle_texture[i as usize] as u8,
-                        vertex[0],
-                        vertex[1],
-                        vertex[2],
-                        ROOM_COPY_TRIANGLE_TEX_VERTEX_XY + i as u32 * 24,
-                        ROOM_COPY_TRIANGLE_TEX_VERTEX_XY + i as u32 * 24 + 8,
-                        ROOM_COPY_TRIANGLE_TEX_VERTEX_XY + i as u32 * 24 + 16,
+                        vertex,
+                        [0, 8, 16].map(|j| self.mem.floats(ROOM_COPY_TRIANGLE_TEX_VERTEX_XY + i as u32 * 24 + j)),
                     );
                 }
             }
