@@ -39,8 +39,6 @@ layout! {
     MAIN_CHARACTER_SCRIPT_NAME: [[u8; 8]; 128];
     MAIN_PARTICLE_SCRIPT_NAME: [[u8; 8]; 4096];
     MAIN_WINDOW_SCRIPT_NAME: [[u8; 8]; 16];
-    /// Tags for the properties...  the x of window.x...
-    PROPERTY_TOKEN: [[u8; 8]; 256];
     /// Palette data in 24-bit format
     PCX_PALETTE: [u8; 768];
     GLOBAL_BASE_NUM_VERTEX: u16;
@@ -71,38 +69,7 @@ layout! {
     CLIP_EQUATION: [f64; 4];
     /// The alternate text...  Tool tips...
     MOUSE_TEXT: [u8; 256];
-    /// A place to put the pieces
-    TOKEN_BUFFER: [[u8; 128]; 64];
-    /// For figurin' out the RPN data
-    TOKEN_EXTENSION: [i32; 64];
-    /// ex. "TRUE"
-    DEFINE_TOKEN: [[u8; 128]; 2048];
-    /// ex. "1"
-    DEFINE_VALUE: [[u8; 128]; 2048];
-    /// Stick the RUN file here while building it...
-    SRC_BUFFER: [u8; 65550];
     /// Argument lists for basic functions
-    ARG_LIST_NONE: [u8; 1];
-    ARG_LIST_INT: [u8; 2];
-    ARG_LIST_INT_INT: [u8; 3];
-    ARG_LIST_FLOAT: [u8; 2];
-    ARG_LIST_FLOAT_FLOAT: [u8; 3];
-    ARG_LIST_III: [u8; 4];
-    ARG_LIST_IIF: [u8; 4];
-    ARG_LIST_IIII: [u8; 5];
-    ARG_LIST_IFFI: [u8; 5];
-    ARG_LIST_IIIII: [u8; 6];
-    ARG_LIST_IFFFI: [u8; 6];
-    ARG_LIST_FFIII: [u8; 6];
-    ARG_LIST_IFFIII: [u8; 7];
-    ARG_LIST_FFIIII: [u8; 7];
-    ARG_LIST_FFIIIII: [u8; 8];
-    ARG_LIST_FFFI: [u8; 5];
-    ARG_LIST_FFFIIII: [u8; 8];
-    ARG_LIST_FFFFI: [u8; 6];
-    ARG_LIST_FFFFIII: [u8; 8];
-    ARG_LIST_FFFFIIIIII: [u8; 11];
-    ARG_LIST_FFFFFFFFFFFFIII: [u8; 16];
     /// The page animation
     PAGE_XY: [[f32; 54]; 32];
     MESSAGE_BUFFER: [[u8; 128]; 16];
@@ -172,27 +139,6 @@ layout! {
 }
 
 pub fn init_statics(mem: &mut Mem) {
-    mem.set_str(ARG_LIST_NONE, "");
-    mem.set_str(ARG_LIST_INT, "I");
-    mem.set_str(ARG_LIST_INT_INT, "II");
-    mem.set_str(ARG_LIST_FLOAT, "F");
-    mem.set_str(ARG_LIST_FLOAT_FLOAT, "FF");
-    mem.set_str(ARG_LIST_III, "III");
-    mem.set_str(ARG_LIST_IIF, "IIF");
-    mem.set_str(ARG_LIST_IIII, "IIII");
-    mem.set_str(ARG_LIST_IFFI, "IFFI");
-    mem.set_str(ARG_LIST_IIIII, "IIIII");
-    mem.set_str(ARG_LIST_IFFFI, "IFFFI");
-    mem.set_str(ARG_LIST_FFIII, "FFIII");
-    mem.set_str(ARG_LIST_IFFIII, "IFFIII");
-    mem.set_str(ARG_LIST_FFIIII, "FFIIII");
-    mem.set_str(ARG_LIST_FFIIIII, "FFIIIII");
-    mem.set_str(ARG_LIST_FFFI, "FFFI");
-    mem.set_str(ARG_LIST_FFFIIII, "FFFIIII");
-    mem.set_str(ARG_LIST_FFFFI, "FFFFI");
-    mem.set_str(ARG_LIST_FFFFIII, "FFFFIII");
-    mem.set_str(ARG_LIST_FFFFIIIIII, "FFFFIIIIII");
-    mem.set_str(ARG_LIST_FFFFFFFFFFFFIII, "FFFFFFFFFFFFIII");
     mem.set_str(SDF_EXTENSION, "BAD");
     mem.set_str(SDF_EXTENSION + 4, "TXT");
     mem.set_str(SDF_EXTENSION + 8, "JPG");

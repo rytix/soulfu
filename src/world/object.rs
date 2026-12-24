@@ -25,7 +25,6 @@ pub const GLOBAL_SPAWN_SUBTYPE: i32 = 3;
 pub const GLOBAL_SPAWN_CLASS: i32 = 4;
 pub const MAX_WINDOW: u32 = 16; // The maximum number of windows a machine can have open
 pub const WINDOW_SIZE: i32 = 616; // The number of bytes for a window's data
-pub const MAX_PROPERTY: i32 = 256; // Must be 256...  Or else script props need to have 2 byte extensions...
 
 pub struct ObjectState {
     pub global_spawn_owner: u16,
@@ -40,8 +39,6 @@ pub struct ObjectState {
     pub property_type: [u8; 256],
     /// Offset of data for this property
     pub property_offset: [u16; 256],
-    /// The number of registered properties
-    pub obj_num_property: i32,
     pub main_character_on: [u8; 128],
     pub main_character_reserve_on: [u8; 128],
     pub main_particle_on: [u8; 4096],
@@ -69,7 +66,6 @@ impl Default for ObjectState {
             main_window_script_start: [NULL; 16],
             property_type: [0; 256],
             property_offset: [0; 256],
-            obj_num_property: 0,
             main_character_on: [0; 128],
             main_character_reserve_on: [0; 128],
             main_particle_on: [0; 4096],
@@ -442,53 +438,6 @@ impl Game {
             self.object.main_window_order[self.object.main_used_window_count as usize] = window as u16;
             self.object.main_used_window_count += 1;
         }
-    }
-
-    /// This function clears out our properties
-    pub fn obj_reset_property(&mut self) {
-        self.object.obj_num_property = 0;
-    }
-
-    /// This function registers a new property index...  The x in window.x for example.
-    /// Tag is the name of the property, type is F or I or something, offset is the
-    /// location of the data for this property relative to the start of the object's
-    /// data (and is stored in ASCII text... "202" not the number 202).
-    pub fn obj_add_property(&mut self, tag: Ptr, mut type_: u8, offset: Ptr) {
-        if self.object.obj_num_property < MAX_PROPERTY {
-            // Copy the name
-            let mut i: i32 = 0;
-            while i < 8 {
-                self.mem[PROPERTY_TOKEN + self.object.obj_num_property as u32 * 8 + i as u32] =
-                    self.mem[tag + i as u32];
-                i += 1;
-            }
-            self.mem[PROPERTY_TOKEN + self.object.obj_num_property as u32 * 8 + 7] = 0;
-
-            // Copy the type (auto-promote file pointer properties on 64-bit)
-            if type_ == b'I' && (self.mem.strcmp(tag, "IMAGE") == 0 || self.mem.strcmp(tag, "IMAGE2") == 0) {
-                type_ = VAR_FILE;
-            }
-            self.object.property_type[self.object.obj_num_property as usize] = type_;
-
-            // Copy the offset
-            if let Some(t1) = self.mem.scan_int(offset) {
-                i = t1;
-            }
-            self.object.property_offset[self.object.obj_num_property as usize] = i as u16;
-            self.object.obj_num_property += 1;
-        }
-    }
-
-    /// This function returns the index of the first property that matches token.  If there
-    /// aren't any matches, it returns -1.
-    pub fn obj_get_property(&self, token: Ptr) -> i32 {
-        // Check each define...
-        for i in 0..self.object.obj_num_property {
-            if self.mem.strcmp(token, PROPERTY_TOKEN + i as u32 * 8) == 0 {
-                return i;
-            }
-        }
-        -1
     }
 
     /// This function gets an 8 character filename for each object's script.

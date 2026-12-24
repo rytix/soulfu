@@ -283,6 +283,3 @@ pub const SRF_BRIDGE_OFFSET: u32 = 68;
 pub const SRF_MINIMAP_OFFSET: u32 = 72;
 pub const SRF_OBJECT_GROUP_OFFSET: u32 = 76;
 pub const SRF_EDGE_LINE_OFFSET: u32 = 80;
-pub const SRC_HEADERIZE: u8 = 1; // The first stage of compilation
-pub const SRC_COMPILERIZE: u8 = 2; // The second stage of compilation
-pub const SRC_FUNCTIONIZE: u8 = 3; // The third stage of compilation

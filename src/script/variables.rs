@@ -6,6 +6,16 @@
 
 use crate::prelude::*;
 
+// The types of the variables and properties
+pub const VAR_INT: u8 = b'I';
+pub const VAR_FLOAT: u8 = b'F';
+// Only properties have these
+pub const VAR_STRING: u8 = b'S';
+pub const VAR_TEXT: u8 = b'T';
+pub const VAR_BYTE: u8 = b'B';
+pub const VAR_WORD: u8 = b'W';
+pub const VAR_FILE: u8 = b'P'; // The data of a file
+
 /// Scripts have integers and floats, and they turn one into the other when they have to.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum Number {

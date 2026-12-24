@@ -48,9 +48,9 @@ impl Game {
         self.ddd_magic_update_thing(SDF_FLAG_WAS_UPDATED);
         self.render_crunch_all(SDF_FLAG_WAS_UPDATED);
         if !DEVTOOL {
-            self.compiler.compiler_error = false;
+            self.compiler.has_errors = false;
         }
-        while !self.src_stage_compile(SRC_FUNCTIONIZE, SDF_ALL) {}
+        self.link_scripts();
 
         // Twiddle this and that
         self.datafile.update_active = false;
@@ -76,13 +76,13 @@ impl Game {
 
         // Recompile all of the SRC files that've been updated...
         crate::base::logfile::reset_errors();
-        self.src_define_setup();
-        self.compiler.compiler_error = false;
-        self.src_stage_compile(SRC_HEADERIZE, SDF_FLAG_WAS_UPDATED);
-        self.src_stage_compile(SRC_COMPILERIZE, SDF_FLAG_WAS_UPDATED);
+        self.load_definitions();
+        self.compiler.has_errors = false;
+        self.make_script_headers(SDF_FLAG_WAS_UPDATED);
+        self.compile_scripts(SDF_FLAG_WAS_UPDATED);
 
         // Relink the RUN files...
-        while !self.src_stage_compile(SRC_FUNCTIONIZE, SDF_ALL) {}
+        self.link_scripts();
         self.damage_setup(); // Need to keep track of PNUMBER.RUN...
 
         // Fill in the object script addresses based on the names...
@@ -97,7 +97,7 @@ impl Game {
         if moved.is_empty() {
             return;
         }
-        while !self.src_stage_compile(SRC_FUNCTIONIZE, SDF_ALL) {}
+        self.link_scripts();
 
         // Slots have the number of the file plus 1, and 0 for none.  The ones that still had a deleted file don't
         // get the one that's in its place now

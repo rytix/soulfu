@@ -3,7 +3,6 @@
 // Free software under the GNU General Public License, version 3 or later.  See main.rs.
 
 use crate::prelude::*;
-use crate::script::variables::*;
 
 pub const MODEL_BASE_FILE: i32 = 256;
 pub const MODEL_RIDER_FILE: i32 = 496;
@@ -84,6 +83,23 @@ impl Game {
         self.fast_run_script(script, function, object);
         self.script.current_object_data = current_object;
         self.script.current_object_item = current_item;
+    }
+
+    /// Runs a function that the game knows, if the script has it.
+    pub fn fast_run_script(&mut self, file_start: Ptr, fast_function: u32, object_data: Ptr) {
+        self.script.current_object_data = object_data;
+        self.script.current_object_item = 0;
+        self.script.fast_run_offset = self.sdf_read_unsigned_short(file_start + fast_function) as i32;
+        if self.script.fast_run_offset != 0 {
+            if self.script.looking_for_fast_function {
+                self.script.fast_function_found = 1;
+            }
+            self.script.looking_for_fast_function = false;
+            self.run_script(file_start + self.script.fast_run_offset as u32, file_start, 0, NULL, 0, NULL);
+            if self.script.current_object_data != object_data {
+                self.mem.set_str(DEBUG_STRING, "CURRENT_OBJECT WAS CORRUPTED!!!");
+            }
+        }
     }
 
     /// What the current script is for.

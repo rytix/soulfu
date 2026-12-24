@@ -256,35 +256,40 @@ impl Mem {
         self.bytes[at as usize..(at + len) as usize].fill(value);
     }
 
-    /// Parses a leading integer the way `sscanf("%d")` does.
+    /// The number that a string starts with.
     pub fn scan_int(&self, at: Ptr) -> Option<i32> {
-        let text = self.cstr(at).trim_ascii_start();
-        let (negative, digits) = match text.first() {
-            Some(b'-') => (true, &text[1..]),
-            Some(b'+') => (false, &text[1..]),
-            _ => (false, text),
-        };
-        let count = digits.iter().take_while(|b| b.is_ascii_digit()).count();
-        if count == 0 {
-            return None;
-        }
-        let value = digits[..count].iter().fold(0i64, |v, b| (v * 10 + (b - b'0') as i64).min(1 << 40));
-        let value = if negative { -value } else { value };
-        Some(value.clamp(i32::MIN as i64, i32::MAX as i64) as i32)
+        scan_int(self.cstr(at))
     }
+}
 
-    /// Parses a leading number the way `sscanf("%f")` does.
-    pub fn scan_float(&self, at: Ptr) -> Option<f32> {
-        let text = self.cstr(at).trim_ascii_start();
-        let sign = matches!(text.first(), Some(b'-' | b'+')) as usize;
-        let mut end = sign;
-        let mut dot = false;
-        while end < text.len() && (text[end].is_ascii_digit() || (text[end] == b'.' && !dot)) {
-            dot |= text[end] == b'.';
-            end += 1;
-        }
-        std::str::from_utf8(&text[..end]).ok()?.parse().ok()
+/// Parses a leading integer the way `sscanf("%d")` does.
+pub fn scan_int(text: &[u8]) -> Option<i32> {
+    let text = text.trim_ascii_start();
+    let (negative, digits) = match text.first() {
+        Some(b'-') => (true, &text[1..]),
+        Some(b'+') => (false, &text[1..]),
+        _ => (false, text),
+    };
+    let count = digits.iter().take_while(|b| b.is_ascii_digit()).count();
+    if count == 0 {
+        return None;
     }
+    let value = digits[..count].iter().fold(0i64, |v, b| (v * 10 + (b - b'0') as i64).min(1 << 40));
+    let value = if negative { -value } else { value };
+    Some(value.clamp(i32::MIN as i64, i32::MAX as i64) as i32)
+}
+
+/// Parses a leading number the way `sscanf("%f")` does.
+pub fn scan_float(text: &[u8]) -> Option<f32> {
+    let text = text.trim_ascii_start();
+    let sign = matches!(text.first(), Some(b'-' | b'+')) as usize;
+    let mut end = sign;
+    let mut dot = false;
+    while end < text.len() && (text[end].is_ascii_digit() || (text[end] == b'.' && !dot)) {
+        dot |= text[end] == b'.';
+        end += 1;
+    }
+    std::str::from_utf8(&text[..end]).ok()?.parse().ok()
 }
 
 #[cfg(test)]
@@ -321,7 +326,7 @@ mod tests {
         mem.set_str(32, "  -12abc");
         assert_eq!(mem.scan_int(32), Some(-12));
         mem.set_str(32, "3.25F");
-        assert_eq!(mem.scan_float(32), Some(3.25));
+        assert_eq!(scan_float(mem.cstr(32)), Some(3.25));
         mem.set_str(32, "WINDOW.X");
         assert_eq!(mem.strpbrk(32, "."), 38);
         assert_eq!(mem.strcmp(32u32, "WINDOW.X"), 0);

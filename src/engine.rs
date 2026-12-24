@@ -337,7 +337,7 @@ impl Game {
 
             // Draw the debug string
             self.display_color(WHITE);
-            if self.compiler.compiler_error {
+            if self.compiler.has_errors {
             } else {
                 if DEVTOOL {
                     if self.input.key_down[SCANCODE_F11] {

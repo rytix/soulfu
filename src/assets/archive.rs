@@ -104,10 +104,7 @@ impl Game {
 
         // Each script needs to know the functions of all others before it can be compiled
         self.get_mainbuffer();
-        if !(self.src_define_setup()
-            && self.src_compile_archive(SRC_HEADERIZE as _)
-            && self.src_compile_archive(SRC_COMPILERIZE as _))
-        {
+        if !(self.load_definitions() && self.make_script_headers(SDF_ALL) && self.compile_scripts(SDF_ALL)) {
             return Err("some scripts have errors, see the log".into());
         }
         self.sdf_flag_clear(SDF_FLAG_WAS_UPDATED);

@@ -145,8 +145,8 @@ impl Game {
         if !self.random_setup(self.random.game_seed as _) {
             return Err("random_setup() failed".into());
         }
-        if !self.src_define_setup() {
-            return Err("src_define_setup() failed".into());
+        if !self.load_definitions() {
+            return Err("load_definitions() failed".into());
         }
 
         // Decode all of the files...
@@ -162,9 +162,9 @@ impl Game {
         self.message_setup();
 
         // The scripts in the archive have already gone through the other compilation stages
-        self.compiler.compiler_error = Default::default();
-        self.src_compile_archive(SRC_FUNCTIONIZE as _);
-        self.display_loadin(0.60 + 0.1 * SRC_FUNCTIONIZE as f32);
+        self.compiler.has_errors = false;
+        self.link_scripts();
+        self.display_loadin(0.90);
 
         self.damage_setup();
         self.input_setup();

@@ -34,14 +34,6 @@ pub const OBFUSCATED: u8 = 37;
 
 pub struct DatafileState {
     pub sdf_index: Ptr,
-    /// A pointer to the current read position for sdf_open
-    pub sdf_read_file: Ptr,
-    /// FALSE until sdf_read_line has been called...
-    pub sdf_read_first_line: i32,
-    /// The current line number
-    pub sdf_read_line_number: i32,
-    /// The number of bytes left to read
-    pub sdf_read_remaining: i32,
     /// Did we load the datafile yet?
     pub sdf_is_loaded: i32,
     /// The number of files in the datafile after it has been loaded
@@ -62,10 +54,6 @@ impl Default for DatafileState {
     fn default() -> Self {
         Self {
             sdf_index: NULL,
-            sdf_read_file: NULL,
-            sdf_read_first_line: 0,
-            sdf_read_line_number: 0,
-            sdf_read_remaining: 0,
             sdf_is_loaded: 0,
             sdf_num_files: 0,
             sdf_extra_files: 0,
@@ -91,6 +79,12 @@ impl Game {
             return self.mem.u32(SDF_FILE_DATA_PTRS + num as u32 * 4);
         }
         NULL
+    }
+
+    /// What's in a file
+    pub fn sdf_file(&self, index: Ptr) -> &[u8] {
+        let size = self.sdf_read_unsigned_int(index + 4) & 0x00FFFFFF;
+        self.mem.slice(self.sdf_index_get_data(index), size)
     }
 
     /// Set file data pointer via index pointer
@@ -271,9 +265,6 @@ impl Game {
         self.sdf_unload();
 
         if self.datafile.sdf_is_loaded == 0 {
-            self.datafile.sdf_read_first_line = 0; // FALSE until sdf_read_line has been called...
-            self.datafile.sdf_read_line_number = 0; // The current line number
-            self.datafile.sdf_read_remaining = 0; // The number of bytes left to read
             self.datafile.sdf_num_files = num_files as i32; // The number of files in the datafile after it has been loaded
             self.datafile.sdf_extra_files = SDF_EXTRA_INDEX >> 4; // The number of files we can still add
             self.datafile.sdf_can_save = 0; // Has the datafile been decompressed?
@@ -679,39 +670,6 @@ impl Game {
         self.mem.leave(stack);
     }
 
-    /// This function places sdf_read_file at the start of the next good line in a file
-    /// opened by sdf_open().  If something goes wrong, it returns FALSE.  If something
-    /// goes right, it returns TRUE.
-    /// Make sure we have an open file
-    pub fn sdf_read_line(&mut self) -> bool {
-        // Make sure we have an open file
-        if self.datafile.sdf_read_file != NULL {
-            // Don't advance the read head on the first call...
-            if self.datafile.sdf_read_first_line == 0 {
-                self.datafile.sdf_read_first_line = 1;
-            } else {
-                // Skip over the line until we hit a 0
-                while self.mem[self.datafile.sdf_read_file] != 0 && self.datafile.sdf_read_remaining > 0 {
-                    self.datafile.sdf_read_remaining -= 1;
-                    self.datafile.sdf_read_file += 1;
-                }
-            }
-
-            // Skip any 0's, so sdf_read_file starts on some good characters...
-            while self.mem[self.datafile.sdf_read_file] == 0 && self.datafile.sdf_read_remaining > 0 {
-                self.datafile.sdf_read_remaining -= 1;
-                self.datafile.sdf_read_file += 1;
-                self.datafile.sdf_read_line_number += 1;
-            }
-
-            // Make sure we didn't run out of data...
-            if self.datafile.sdf_read_remaining != 0 {
-                return true;
-            }
-        }
-        false
-    }
-
     /// This function adds some bytes to a file, at any location within the file.
     pub fn sdf_insert_data(&mut self, file_pos: Ptr, data_to_add: Ptr, bytes_to_add: i32) -> bool {
         // First find the index information for the file, by checking every entry we've got...
@@ -950,22 +908,6 @@ impl Game {
         if index != NULL {
             self.mem[index + 4] |= flag;
         }
-    }
-
-    /// This function opens a file in the database for reading line by line like a text
-    /// document.  It returns TRUE if the file was found, or FALSE if not.
-    pub fn sdf_open(&mut self, filename: impl Text) -> bool {
-        self.datafile.sdf_read_line_number = 0;
-        self.datafile.sdf_read_remaining = 0;
-        self.datafile.sdf_read_first_line = 0;
-        let index = self.sdf_find_index(filename);
-        if index == NULL {
-            self.datafile.sdf_read_file = NULL;
-            return false;
-        }
-        self.datafile.sdf_read_remaining = (self.sdf_read_unsigned_int(index + 4) & 0x00FFFFFF) as i32;
-        self.datafile.sdf_read_file = self.sdf_index_get_data(index);
-        true
     }
 
     /// This function loads the datafile, by checking the header, allocating memory, and

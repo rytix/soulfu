@@ -6,6 +6,8 @@
 
 /// Turns the source of a script into instructions
 pub mod compiler;
+/// The instructions, and how they're called in the source
+pub mod instructions;
 /// Runs the instructions
 pub mod interpreter;
 /// What the scripts do with texts

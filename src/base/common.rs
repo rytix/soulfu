@@ -91,15 +91,6 @@ impl Game {
         }
     }
 
-    /// This function returns the number of spaces at the start of string
-    pub fn count_indentation(&self, string: Ptr) -> i32 {
-        let mut count: i32 = 0;
-        while self.mem[string + count as u32] == b' ' {
-            count += 1;
-        }
-        count
-    }
-
     /// This function crosses two vectors, A and B, and gives the result in C.  C should be
     /// a different location than either A or B...
     pub fn cross_product(&mut self, a_xyz: Ptr, b_xyz: Ptr, c_xyz: Ptr) {

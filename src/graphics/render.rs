@@ -3,8 +3,8 @@
 // Free software under the GNU General Public License, version 3 or later.  See main.rs.
 
 use crate::prelude::*;
+use crate::script::compiler::Source;
 
-pub const MAX_SHADOW_TEXTURE: i32 = 256;
 pub const MAX_JOINT: u16 = 256;
 pub const MAX_VERTEX: u16 = 16384;
 pub const MAX_TEX_VERTEX: u16 = 16384;
@@ -560,30 +560,28 @@ impl Game {
 
     /// This function fills in the shadow_texture table
     pub fn setup_shadow(&mut self) {
-        // Clear out the table
         log!("INFO:   Setting up the shadow texture...");
-        for i in 0..MAX_SHADOW_TEXTURE {
-            self.render.shadow_texture[i as usize] = 0;
+        self.render.shadow_texture.fill(0);
+        let index = self.sdf_find_index("SHADOW.TXT");
+        if index == NULL {
+            return;
         }
 
-        // Fill in the table
-        let mut i: i32 = 0;
-        if self.sdf_open("SHADOW.TXT") {
-            while self.sdf_read_line() && i < MAX_SHADOW_TEXTURE {
-                // Check for a file...
-                if self.src_read_token(TOKEN_BUFFER) {
-                    if self.mem[TOKEN_BUFFER] == b'-' || self.mem[TOKEN_BUFFER] == b'=' {
-                        self.src_read_token(TOKEN_BUFFER + 1);
-                    }
-                    let mut data = self.sdf_find_index(TOKEN_BUFFER);
-                    let mut value: u32 = 0;
-                    if data != NULL {
-                        data = self.sdf_index_get_data(data);
-                        value = self.mem.u32(data + 2);
-                    }
-                    self.render.shadow_texture[i as usize] = value;
-                    i += 1;
+        // Each line has the name of a file.  It may start with one of these symbols
+        let mut names = vec![];
+        let mut source = Source::new(self.sdf_file(index));
+        while source.next_line().is_some() {
+            if let Some(mut name) = source.next_word() {
+                if name[0] == b'-' || name[0] == b'=' {
+                    name.extend(source.next_word().unwrap_or_default());
                 }
+                names.push(name);
+            }
+        }
+        for (i, name) in names.iter().take(self.render.shadow_texture.len()).enumerate() {
+            let index = self.sdf_find_index(&name[..]);
+            if index != NULL {
+                self.render.shadow_texture[i] = self.mem.u32(self.sdf_index_get_data(index) + 2);
             }
         }
     }
