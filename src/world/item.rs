@@ -94,12 +94,13 @@ impl Game {
             return false;
         }
         character_index &= MAX_CHARACTER - 1;
-        let mut character_rdy_file = self.model_slot_get_ptr(character_ptr(character_index as u32) + 256);
+        let ch = Character::nth(character_index as u32);
+        let mut character_rdy_file = self.model_slot_get_ptr(ch.base_model().ptr());
         let mut item_rdy_file: Ptr;
         if character_bone_name == LEFT_BONE {
-            item_rdy_file = self.model_slot_get_ptr(character_ptr(character_index as u32) + 520);
+            item_rdy_file = self.model_slot_get_ptr(ch.left_model().ptr());
         } else {
-            item_rdy_file = self.model_slot_get_ptr(character_ptr(character_index as u32) + 544);
+            item_rdy_file = self.model_slot_get_ptr(ch.right_model().ptr());
         }
         if item_rdy_file == NULL || character_rdy_file == NULL {
             return false;
@@ -131,7 +132,7 @@ impl Game {
             self.script_matrix_good_bone(
                 self.character.temp_character_bone_number[character_bone_name as usize],
                 self.character.temp_character_bone_frame[character_index as usize],
-                character_ptr(character_index as u32),
+                ch,
             );
 
             // Generate joint positions for the item...  Assume frame 1...

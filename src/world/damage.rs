@@ -6,6 +6,7 @@ use crate::prelude::*;
 
 pub const MAX_DAMAGE_TYPE: i32 = 7;
 pub const DAMAGE_ACID: usize = 2;
+pub const DAMAGE_FIRE: u32 = 3;
 pub const DAMAGE_WOUND: u8 = 6;
 
 pub struct DamageState {
@@ -66,15 +67,14 @@ impl Game {
             // Make sure script doesn't blow up...
             let backup_data = self.script.current_object_data;
             let backup_item = self.script.current_object_item;
-            let character_data = character_ptr(character as u32);
-            let friendly_fire =
-                attacker_team == self.mem[character_data + 78] || self.mem[character_data + 78] == TEAM_NEUTRAL;
+            let ch = Character::nth(character as u32);
+            let friendly_fire = attacker_team == self.mem[ch.team()] || self.mem[ch.team()] == TEAM_NEUTRAL;
             // Neutral characters are able to damage others because explodie barrels need to
             // deal damage...
-            let start_hits = self.mem[character_data + 82];
+            let start_hits = self.mem[ch.hits()];
 
             // Do the damage...  Reduce amounts by defense...  Tap wounds...
-            let mut resistance = self.mem[character_data + (97 + damage_type as u32)] as i8;
+            let mut resistance = self.mem[ch.defense(damage_type as u32)] as i8;
             if resistance < 0 {
                 // Character is susceptible to damage...  Character takes an extra point
                 // for a point, up to the limit marked by the resistance...
@@ -90,7 +90,7 @@ impl Game {
                 damage_amount =
                     if damage_amount as i32 > resistance as i32 { damage_amount - resistance as u16 } else { 0 };
             }
-            resistance = self.mem[character_data + 103] as i8;
+            resistance = self.mem[ch.defense(DAMAGE_WOUND as u32)] as i8;
             if resistance < 0 {
                 // Character is susceptible to wounding...  Character takes an extra point
                 // for a point, up to the limit marked by the resistance...
@@ -108,35 +108,33 @@ impl Game {
             }
 
             // Modify damage for petrification...
-            if self.mem.u16(character_data + 42) > 0 {
+            if self.mem.get(ch.petrify_timer()) > 0 {
                 damage_amount >>= 1;
             }
             // Apply damage...
             if friendly_fire {
-                if self.mem[character_data + 78] == TEAM_NEUTRAL
-                    && self.mem.u16(character_data + 60) & CHAR_CAN_BE_MOUNTED == 0
-                {
+                if self.mem[ch.team()] == TEAM_NEUTRAL && self.mem.get(ch.flags()) & CHAR_CAN_BE_MOUNTED == 0 {
                     // Friendly fire against neutral target (that isn't a mount)...  Don't lower hits below half of max...
                     damage_amount += wound_amount; // No wound damage...
-                    let mut min_hits = self.mem[character_data + 80] >> 1;
+                    let mut min_hits = self.mem[ch.hits_max()] >> 1;
                     if min_hits == 0 {
                         // Should never kill...
                         min_hits += 1;
                     }
-                    if self.mem[character_data + 82] < min_hits {
+                    if self.mem[ch.hits()] < min_hits {
                         // Hmmm...  That's weird...  Let's not do anything...
                     } else {
-                        let temp = self.mem[character_data + 82] as i16 - damage_amount as i16;
-                        self.mem[character_data + 82] = temp as u8;
+                        let temp = self.mem[ch.hits()] as i16 - damage_amount as i16;
+                        self.mem[ch.hits()] = temp as u8;
                         if temp < min_hits as i16 {
-                            self.mem[character_data + 82] = min_hits;
+                            self.mem[ch.hits()] = min_hits;
                         }
                     }
                 }
             } else {
                 // Apply normal damage...
-                self.mem[character_data + 82] = if self.mem[character_data + 82] as u16 > damage_amount {
-                    self.mem[character_data + 82] - damage_amount as u8
+                self.mem[ch.hits()] = if self.mem[ch.hits()] as u16 > damage_amount {
+                    self.mem[ch.hits()] - damage_amount as u8
                 } else {
                     0
                 };
@@ -144,28 +142,27 @@ impl Game {
 
             // Apply wound damage...
             if !friendly_fire {
-                self.mem[character_data + 82] = if self.mem[character_data + 82] as u16 > wound_amount {
-                    self.mem[character_data + 82] - wound_amount as u8
+                self.mem[ch.hits()] = if self.mem[ch.hits()] as u16 > wound_amount {
+                    self.mem[ch.hits()] - wound_amount as u8
                 } else {
                     0
                 };
-                if (self.mem[character_data + 81] as i32 + wound_amount as i32) < self.mem[character_data + 80] as i32 {
-                    self.mem[character_data + 81] += wound_amount as u8;
+                if (self.mem[ch.hits_tapped()] as i32 + wound_amount as i32) < self.mem[ch.hits_max()] as i32 {
+                    self.mem[ch.hits_tapped()] += wound_amount as u8;
                 } else {
-                    self.mem[character_data + 81] = self.mem[character_data + 80];
+                    self.mem[ch.hits_tapped()] = self.mem[ch.hits_max()];
                 }
             }
 
             // Spawn the bouncing number particle, but only for things that aren't invincible (255 max hits)
-            if self.mem[character_data + 80] < 255 {
+            if self.mem[ch.hits_max()] < 255 {
                 // Okay to spawn it...
                 if self.damage.pnumber_file != NULL && damage_type != DAMAGE_WOUND {
-                    damage_amount = start_hits as u16 - self.mem[character_data + 82] as u16;
+                    damage_amount = start_hits as u16 - self.mem[ch.hits()] as u16;
                     self.damage.global_damage_amount = damage_amount as i16;
-                    spawn_xyz[X] = self.mem.f32(character_data);
-                    spawn_xyz[Y] = self.mem.f32(character_data + 4);
-                    spawn_xyz[Z] =
-                        self.mem.f32(character_data + 8) + (self.mem[character_data + 175] as i32 - 1) as f32;
+                    spawn_xyz[X] = self.mem.get(ch.x());
+                    spawn_xyz[Y] = self.mem.get(ch.y());
+                    spawn_xyz[Z] = self.mem.get(ch.z()) + (self.mem[ch.height()] as i32 - 1) as f32;
 
                     let child_data = self.obj_spawn(
                         PARTICLE,
@@ -188,11 +185,11 @@ impl Game {
             }
 
             // Run the damage event on the target
-            self.mem[character_data + 67] = EVENT_DAMAGED;
+            self.mem[ch.event()] = EVENT_DAMAGED;
             self.fast_run_script(
                 self.object.main_character_script_start[character as usize],
                 FAST_FUNCTION_EVENT,
-                character_data,
+                ch.ptr(),
             );
             self.script.current_object_item = backup_item;
             self.script.current_object_data = backup_data;

@@ -28,6 +28,7 @@ pub use crate::world::damage::*;
 pub use crate::world::item::*;
 pub use crate::world::map::*;
 pub use crate::world::object::*;
+pub use crate::world::records::*;
 pub use crate::world::room::*;
 pub use crate::DEVTOOL;
 pub(crate) use crate::{log, playtest};

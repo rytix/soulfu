@@ -28,7 +28,7 @@ impl Game {
     pub fn experience_function_character(
         &mut self,
         mut character: u16,
-        mut experience_type: u8,
+        experience_type: u8,
         mut experience_amount: i16,
         affecting_single_character: bool,
     ) -> u16 {
@@ -38,10 +38,10 @@ impl Game {
             && self.object.main_character_on[character as usize] != 0
         {
             // Check some stuff...
-            let mut character_data = character_ptr(character as u32);
+            let mut ch = Character::nth(character as u32);
 
             // Pass along effect to rider if target character is a mount...
-            let rider = self.mem.u16(character_data + 106);
+            let rider = self.mem.get(ch.rider());
             if rider < MAX_CHARACTER {
                 // Don't pass it along if it's a team effect (or rider would be hit twice)
                 if self.object.main_character_on[rider as usize] != 0
@@ -49,7 +49,7 @@ impl Game {
                     && affecting_single_character
                 {
                     character = rider;
-                    character_data = character_ptr(character as u32);
+                    ch = Character::nth(character as u32);
                 }
             }
 
@@ -57,9 +57,9 @@ impl Game {
             if experience_type < EXPERIENCE_VIRTUE_COMPASSION {
                 // Really giving experience, not virtue...  Check level...
                 // Level 0 characters (monsters) aren't elligible for experience...
-                let good_guy = self.mem[character_data + 78] == TEAM_GOOD; // Bad guys don't worry about badges...
-                let level = self.mem[character_data + 73];
-                if self.mem[character_data + 90] == 255 {
+                let good_guy = self.mem[ch.team()] == TEAM_GOOD; // Bad guys don't worry about badges...
+                let level = self.mem[ch.level()];
+                if self.mem[ch.virtue(1)] == 255 {
                     // The character has the badge of dilligence...  Let's only give 'em half experience...
                     experience_amount = ((experience_amount as i32 + 1) >> 1) as i16;
                 }
@@ -67,7 +67,7 @@ impl Game {
                     // Figure out how much experience is needed for the character's next level...
                     let mut number_of_badges: u8 = 0;
                     for i in 0..5u8 {
-                        if self.mem[character_data + (89 + i as u32)] == 255 {
+                        if self.mem[ch.virtue(i as u32)] == 255 {
                             number_of_badges += 1;
                         }
                     }
@@ -81,42 +81,39 @@ impl Game {
 
                         // Able to gain experience...  So gain it already...
                         // But first modify the amount by our intelligence...
-                        let mut intelligence = self.mem[character_data + 88];
+                        let mut intelligence = self.mem[ch.intelligence()];
                         intelligence = if intelligence > 50 { 50 } else { intelligence };
                         intelligence += 10;
                         experience_amount = (experience_amount as i32 * intelligence as i32 / 25) as i16;
                         if affecting_single_character && experience_amount == 0 {
                             experience_amount += 1;
                         }
-                        self.mem
-                            .set_u16(character_data + 70, self.mem.u16(character_data + 70) + experience_amount as u16);
+                        self.mem.set(ch.experience(), self.mem.get(ch.experience()) + experience_amount as u16);
 
                         // Check for level ups...
-                        if self.mem.u16(character_data + 70) >= self.experience.level_experience_needed[level as usize]
-                        {
+                        if self.mem.get(ch.experience()) >= self.experience.level_experience_needed[level as usize] {
                             // Character leveled up...  Reset experience to start of level...
-                            self.mem
-                                .set_u16(character_data + 70, self.experience.level_experience_needed[level as usize]);
-                            self.mem[character_data + 73] = level + 1;
+                            self.mem.set(ch.experience(), self.experience.level_experience_needed[level as usize]);
+                            self.mem[ch.level()] = level + 1;
                             if self.engine.paying_customer != 0 {
                                 // Paying customers get 5 stat points per level...
-                                self.mem[character_data + 74] += 5;
+                                self.mem[ch.stat_points()] += 5;
                             } else {
                                 // Demo players only get 2 stat points per level...
-                                self.mem[character_data + 74] += 2;
+                                self.mem[ch.stat_points()] += 2;
                             }
-                            if self.mem[character_data + 74] > 100 {
-                                self.mem[character_data + 74] = 100;
+                            if self.mem[ch.stat_points()] > 100 {
+                                self.mem[ch.stat_points()] = 100;
                             }
 
                             // Run the level up event...
                             let backup_data = self.script.current_object_data;
                             let backup_item = self.script.current_object_item;
-                            self.mem[character_data + 67] = EVENT_LEVEL_UP;
+                            self.mem[ch.event()] = EVENT_LEVEL_UP;
                             self.fast_run_script(
                                 self.object.main_character_script_start[character as usize],
                                 FAST_FUNCTION_EVENT,
-                                character_data,
+                                ch.ptr(),
                             );
                             self.script.current_object_item = backup_item;
                             self.script.current_object_data = backup_data;
@@ -126,13 +123,13 @@ impl Game {
             } else {
                 // Giving virtue to the character...
                 // Make sure we don't have a badge already...
-                experience_type += 87; // Offset into character data...
-                if self.mem[character_data + experience_type as u32] != 255 {
+                let virtue = ch.virtue((experience_type - EXPERIENCE_VIRTUE_COMPASSION) as u32);
+                if self.mem[virtue] != 255 {
                     // The character doesn't have this badge yet...
-                    experience_amount += self.mem[character_data + experience_type as u32] as i16;
+                    experience_amount += self.mem[virtue] as i16;
                     experience_amount = if experience_amount < 0 { 0 } else { experience_amount };
                     experience_amount = if experience_amount > 100 { 100 } else { experience_amount };
-                    self.mem[character_data + experience_type as u32] = experience_amount as u8;
+                    self.mem[virtue] = experience_amount as u8;
                 }
             }
         }

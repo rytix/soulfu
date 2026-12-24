@@ -164,9 +164,9 @@ impl Game {
     pub fn network_find_remote_character(&self, ip_address_of_remote: u32, local_index_on_remote: u8) -> u16 {
         for i in 0..MAX_CHARACTER {
             if self.object.main_character_on[i as usize] != 0 {
-                let character_data = character_ptr(i as u32);
-                if self.mem.u32(character_data + 252) == ip_address_of_remote
-                    && self.mem[character_data + 250] == local_index_on_remote
+                let ch = Character::nth(i as u32);
+                if self.mem.get(ch.remote_address()) == ip_address_of_remote
+                    && self.mem[ch.remote_number()] == local_index_on_remote
                 {
                     return i;
                 }
@@ -210,9 +210,9 @@ impl Game {
                             // Start to kill off any of this host's characters...
                             for i in 0..MAX_CHARACTER {
                                 if self.object.main_character_on[i as usize] != 0 {
-                                    let character_data = character_ptr(i as u32);
-                                    if self.mem.u32(character_data + 252) == self.network.packet_sender {
-                                        self.mem[character_data + 82] = 0; // Give 'em 0 hits...
+                                    let ch = Character::nth(i as u32);
+                                    if self.mem.get(ch.remote_address()) == self.network.packet_sender {
+                                        self.mem[ch.hits()] = 0; // Give 'em 0 hits...
                                     }
                                 }
                             }
@@ -306,28 +306,23 @@ impl Game {
                                     script_file_start = self.sdf_find_filetype(filename, SDF_FILE_IS_RUN);
                                     if script_file_start != NULL {
                                         script_file_start = self.sdf_index_get_data(script_file_start);
-                                        let character_data =
-                                            self.obj_spawn(CHARACTER, x, y, z, script_file_start, 65535);
-                                        if character_data != NULL
-                                            && character_data >= character_ptr(0)
-                                            && character_data <= character_ptr(MAX_CHARACTER as u32 - 1)
-                                        {
+                                        let spawned = self.obj_spawn(CHARACTER, x, y, z, script_file_start, 65535);
+                                        if let Some(ch) = Character::from_ptr(spawned) {
                                             self.network.network_script_newly_spawned = true;
-                                            i = ((character_data - character_ptr(0)) as i32 / CHARACTER_SIZE) as u16;
-                                            i &= MAX_CHARACTER - 1;
-                                            self.mem.set_u32(character_data + 252, self.network.packet_sender);
-                                            self.mem[character_data + 250] = self.network.network_script_remote_index;
+                                            i = ch.number();
+                                            self.mem.set(ch.remote_address(), self.network.packet_sender);
+                                            self.mem[ch.remote_number()] = self.network.network_script_remote_index;
                                         }
                                     }
                                 }
                                 // Now let's do this again and give the character a script function call, so we can handle the network data more precisely...
                                 if i < MAX_CHARACTER && self.object.main_character_on[i as usize] != 0 {
-                                    let character_data = character_ptr(i as u32);
-                                    self.mem[character_data + 67] = EVENT_NETWORK_UPDATE;
+                                    let ch = Character::nth(i as u32);
+                                    self.mem[ch.event()] = EVENT_NETWORK_UPDATE;
                                     self.fast_run_script(
                                         self.object.main_character_script_start[i as usize],
                                         FAST_FUNCTION_EVENT,
-                                        character_data,
+                                        ch.ptr(),
                                     );
                                 }
 
@@ -338,17 +333,17 @@ impl Game {
                             // Finish killing off any character whose hits haven't been reset...
                             for i in 0..MAX_CHARACTER {
                                 if self.object.main_character_on[i as usize] != 0 {
-                                    let character_data = character_ptr(i as u32);
-                                    if self.mem.u32(character_data + 252) == self.network.packet_sender
-                                        && self.mem[character_data + 82] == 0
+                                    let ch = Character::nth(i as u32);
+                                    if self.mem.get(ch.remote_address()) == self.network.packet_sender
+                                        && self.mem[ch.hits()] == 0
                                     {
-                                        self.mem[character_data + 67] = EVENT_DAMAGED;
+                                        self.mem[ch.event()] = EVENT_DAMAGED;
                                         self.damage.global_attacker = i;
-                                        self.damage.global_attack_spin = self.mem.u16(character_data + 56) + 32768;
+                                        self.damage.global_attack_spin = self.mem.get(ch.spin()) + 32768;
                                         self.fast_run_script(
                                             self.object.main_character_script_start[i as usize],
                                             FAST_FUNCTION_EVENT,
-                                            character_data,
+                                            ch.ptr(),
                                         );
                                     }
                                 }
@@ -446,13 +441,10 @@ impl Game {
                 // Only need to send characters that are used...
                 if self.object.main_character_on[i as usize] != 0 {
                     // Only need to send characters that are hosted locally...
-                    if self.mem[character_ptr(i as u32) + 252] == 0
-                        && self.mem[character_ptr(i as u32) + 253] == 0
-                        && self.mem[character_ptr(i as u32) + 254] == 0
-                        && self.mem[character_ptr(i as u32) + 255] == 0
-                    {
+                    let ch = Character::nth(i as u32);
+                    if self.mem.get(ch.remote_address()) == 0 {
                         // Is this character's script in NETLIST.DAT?
-                        if self.mem[character_ptr(i as u32) + 251] != 0 {
+                        if self.mem[ch.network_script()] != 0 {
                             // Looks like we've got one to send...
                             local_character_count += 1;
                         }
@@ -473,74 +465,70 @@ impl Game {
             self.packet_add_unsigned_char(local_character_count as u8);
             let mut i: u16 = 0;
             while i < MAX_CHARACTER && local_character_count > 0 {
+                let ch = Character::nth(i as u32);
                 if self.object.main_character_on[i as usize] != 0
-                    && self.mem[character_ptr(i as u32) + 252] == 0
-                    && self.mem[character_ptr(i as u32) + 253] == 0
-                    && self.mem[character_ptr(i as u32) + 254] == 0
-                    && self.mem[character_ptr(i as u32) + 255] == 0
-                    && self.mem[character_ptr(i as u32) + 251] != 0
+                    && self.mem.get(ch.remote_address()) == 0
+                    && self.mem[ch.network_script()] != 0
                 {
                     // This character is hosted on the local machine, so let's send it on over...
-                    let character_data = character_ptr(i as u32);
-                    let character_xyz = character_data;
                     self.packet_add_unsigned_char(i as u8); // Local index number
-                    self.packet_add_unsigned_char(self.mem[character_data + 251]); // Script index (in NETLIST.DAT)
-                    let x = (self.mem.f32(character_xyz) * ROOM_HEIGHTMAP_PRECISION + 512.0) as i32 as u16 & 1023;
-                    let y = (self.mem.f32(character_xyz + 4) * ROOM_HEIGHTMAP_PRECISION + 512.0) as i32 as u16 & 1023;
-                    let mut fz = (self.mem.f32(character_xyz + 8) - self.mem.f32(character_xyz + 44)) * 0.5;
+                    self.packet_add_unsigned_char(self.mem[ch.network_script()]); // Script index (in NETLIST.DAT)
+                    let x = (self.mem.get(ch.x()) * ROOM_HEIGHTMAP_PRECISION + 512.0) as i32 as u16 & 1023;
+                    let y = (self.mem.get(ch.y()) * ROOM_HEIGHTMAP_PRECISION + 512.0) as i32 as u16 & 1023;
+                    let mut fz = (self.mem.get(ch.z()) - self.mem.get(ch.floor_z())) * 0.5;
                     fz = fz.max(0.0).min(15.0);
                     let z = fz as i32 as u8;
                     let pmod = ((x >> 8) as u8) << 6 | ((y >> 8) as u8) << 4 | z;
                     self.packet_add_unsigned_char(pmod); // Position modifiers (top 2 bits for x) (mid 2 bits for y) (low 4 bits are z above floor)
                     self.packet_add_unsigned_char(x as u8); // X position (with modifier should range from 0-1023)
                     self.packet_add_unsigned_char(y as u8); // Y position (with modifier should range from 0-1023)
-                    let mut facing = self.mem.u16(character_data + 56);
+                    let mut facing = self.mem.get(ch.spin());
                     facing >>= 8;
                     self.packet_add_unsigned_char(facing as u8); // Facing (should range from 0-255)
-                    let mut action = self.mem[character_data + 65];
-                    if self.mem.u16(character_data + 60) & CHAR_FULL_NETWORK != 0 {
+                    let mut action = self.mem[ch.action()];
+                    if self.mem.get(ch.flags()) & CHAR_FULL_NETWORK != 0 {
                         action |= 128;
                     }
-                    let mount = self.mem.u16(character_data + 164);
+                    let mount = self.mem.get(ch.mount());
                     if mount < MAX_CHARACTER {
                         action |= 128;
                     }
                     self.packet_add_unsigned_char(action); // Action (high bit used if extra character data is to be sent...)
-                    let mut misc = self.mem[character_data + 78] << 6;
-                    if self.mem.u16(character_data + 40) > 0 {
+                    let mut misc = self.mem[ch.team()] << 6;
+                    if self.mem.get(ch.poison_timer()) > 0 {
                         misc |= 32;
                     }
-                    if self.mem.u16(character_data + 42) > 0 {
+                    if self.mem.get(ch.petrify_timer()) > 0 {
                         misc |= 16;
                     }
-                    if self.mem[character_data + 79] < 128 {
+                    if self.mem[ch.alpha()] < 128 {
                         misc |= 8;
                     }
-                    if self.mem[character_data + 216] & ENCHANT_FLAG_DEFLECT != 0 {
+                    if self.mem[ch.enchant_flags()] & ENCHANT_FLAG_DEFLECT != 0 {
                         misc |= 4;
                     }
-                    if self.mem[character_data + 216] & ENCHANT_FLAG_HASTE != 0 {
+                    if self.mem[ch.enchant_flags()] & ENCHANT_FLAG_HASTE != 0 {
                         misc |= 2;
                     }
-                    if self.mem[character_data + 216]
+                    if self.mem[ch.enchant_flags()]
                         & (ENCHANT_FLAG_SUMMON_3 | ENCHANT_FLAG_LEVITATE | ENCHANT_FLAG_INVISIBLE | ENCHANT_FLAG_MORPH)
                         != 0
                     {
                         misc |= 1;
                     }
                     self.packet_add_unsigned_char(misc); // Miscellaneous (top 2 bits are team) (then 1 bit for poison) (then 1 bit for petrify) (then 1 bit for low alpha) (then 1 bit for enchant_deflect) (then 1 bit for enchant_haste) (then 1 bit if enchanted in any way other than deflect & haste)
-                    self.packet_add_unsigned_char(self.mem[character_data + 242]); // EqLeft
-                    self.packet_add_unsigned_char(self.mem[character_data + 243]); // EqRight
-                    self.packet_add_unsigned_char(self.mem[character_data + 240]); // EqCol01
+                    self.packet_add_unsigned_char(self.mem[ch.weapon(0)]); // EqLeft
+                    self.packet_add_unsigned_char(self.mem[ch.weapon(1)]); // EqRight
+                    self.packet_add_unsigned_char(self.mem[ch.equip_colors(0)]); // EqCol01
                     if action & 128 != 0 {
                         // Character is a high-data character...  Extra character data is to be sent...
-                        self.packet_add_unsigned_char(self.mem[character_data + 241]); // EqCol23
-                        self.packet_add_unsigned_char(self.mem[character_data + 244]); // EqSpec1
-                        self.packet_add_unsigned_char(self.mem[character_data + 245]); // EqSpec2
-                        self.packet_add_unsigned_char(self.mem[character_data + 246]); // EqHelm
-                        self.packet_add_unsigned_char(self.mem[character_data + 247]); // EqBody
-                        self.packet_add_unsigned_char(self.mem[character_data + 248]); // EqLegs
-                        self.packet_add_unsigned_char(self.mem[character_data + 204]); // Character class
+                        self.packet_add_unsigned_char(self.mem[ch.equip_colors(1)]); // EqCol23
+                        self.packet_add_unsigned_char(self.mem[ch.weapon(2)]); // EqSpec1
+                        self.packet_add_unsigned_char(self.mem[ch.weapon(3)]); // EqSpec2
+                        self.packet_add_unsigned_char(self.mem[ch.helmet()]); // EqHelm
+                        self.packet_add_unsigned_char(self.mem[ch.body_armor()]); // EqBody
+                        self.packet_add_unsigned_char(self.mem[ch.leg_armor()]); // EqLegs
+                        self.packet_add_unsigned_char(self.mem[ch.class()]); // Character class
                         if mount < MAX_CHARACTER {
                             self.packet_add_unsigned_char(mount as u8); // Local index number of mount
                         } else {

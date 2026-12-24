@@ -223,7 +223,8 @@ impl Game {
         let mut state = HASH;
         let characters = (0..MAX_CHARACTER as u32).filter(|i| self.object.main_character_on[*i as usize] != 0);
         let particles = (0..MAX_PARTICLE as u32).filter(|i| self.object.main_particle_on[*i as usize] != 0);
-        for (i, data) in characters.map(|i| (i, character_ptr(i))).chain(particles.map(|i| (i, particle_ptr(i)))) {
+        for (i, data) in characters.map(|i| (i, Character::nth(i).ptr())).chain(particles.map(|i| (i, particle_ptr(i))))
+        {
             state = hash(hash(state, &i.to_le_bytes()), self.mem.slice(data, 24));
         }
         let picture = with(|playtest| {

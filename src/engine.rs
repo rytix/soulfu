@@ -221,7 +221,7 @@ impl Game {
                 self.script.enchant_cursor_active = false;
                 if self.script.enchant_cursor_character < MAX_CHARACTER
                     && self.object.main_character_on[self.script.enchant_cursor_character as usize] != 0
-                    && self.mem[character_ptr(self.script.enchant_cursor_character as u32) + 82] > 0
+                    && self.mem[Character::nth(self.script.enchant_cursor_character as u32).hits()] > 0
                 {
                     self.script.enchant_cursor_active = true;
                 }

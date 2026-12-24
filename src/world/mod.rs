@@ -18,5 +18,7 @@ pub mod map;
 pub mod object;
 /// Particles: moving, hitting and drawing
 pub mod particle;
+/// What characters are made of
+pub mod records;
 /// Rooms: building one from its file, finding the way through it and drawing
 pub mod room;

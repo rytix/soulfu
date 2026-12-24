@@ -22,14 +22,14 @@ impl Game {
             self.mem.leave(stack);
             return false;
         }
-        let character_data = character_ptr(character as u32);
-        let mut data = self.model_slot_get_ptr(character_data + 256);
+        let ch = Character::nth(character as u32);
+        let mut data = self.model_slot_get_ptr(ch.base_model().ptr());
         if data == NULL {
             self.mem.leave(stack);
             return false;
         }
         let rdy_start = data;
-        let frame = self.mem.u16(character_data + 178);
+        let frame = self.mem.get(ch.frame());
 
         // Start reading the RDY file...
         data += 3;
@@ -89,7 +89,7 @@ impl Game {
                 // Go through each model segment...
                 for j in 0..10u16 {
                     // Find out some stuff about our sub-model...
-                    data = self.model_slot_get_ptr(character_data + 256 + j as u32 * 24);
+                    data = self.model_slot_get_ptr(ch.base_model().ptr() + j as u32 * 24);
                     if data != NULL {
                         let rdy_start_j = data;
                         data += 3;
@@ -976,11 +976,11 @@ impl Game {
                     // Figger out who we're stuck to...
                     let mut bone = self.mem[particle_data + 64] as u16;
                     let character = self.mem.u16(particle_data + 86) & (MAX_CHARACTER - 1);
-                    let character_data = character_ptr(character as u32);
-                    let mut data = self.model_slot_get_ptr(character_data + 256);
+                    let ch = Character::nth(character as u32);
+                    let mut data = self.model_slot_get_ptr(ch.base_model().ptr());
                     if self.object.main_character_on[character as usize] != 0 && data != NULL {
                         let rdy_start2 = data;
-                        let mut frame = self.mem.u16(character_data + 178);
+                        let mut frame = self.mem.get(ch.frame());
 
                         // Start reading the RDY file...
                         data += 3;
@@ -1212,30 +1212,29 @@ impl Game {
                     collide_distance *= 0.5;
                     let mut character: u16 = 0;
                     while character < MAX_CHARACTER {
-                        let character_data = character_ptr(character as u32);
+                        let ch = Character::nth(character as u32);
                         if self.object.main_character_on[character as usize] != 0
-                            && self.mem[character_data + 104] & MORE_FLAG_DOOR != 0
-                            && self.mem.u16(character_data + 170) == 0
+                            && self.mem[ch.more_flags()] & MORE_FLAG_DOOR != 0
+                            && self.mem.get(ch.invincible_timer()) == 0
                         {
                             // The character is an open/closed door...
                             // Open doors stop particless from going through 'em if the particle is too high up (like an
                             // arrow flying through the wall above the door)...
-                            let x = self.mem.f32(particle_data) - self.mem.f32(character_data);
-                            let y = self.mem.f32(particle_data + 4) - self.mem.f32(character_data + 4);
+                            let x = self.mem.f32(particle_data) - self.mem.get(ch.x());
+                            let y = self.mem.f32(particle_data + 4) - self.mem.get(ch.y());
                             let mut distance = x * x + y * y;
-                            let mut z = collide_distance + self.mem.f32(character_data + 160);
+                            let mut z = collide_distance + self.mem.get(ch.box_size());
                             z = z * z; // Minimum distance between two before a collision (squared to make check easier)
                             if distance < z {
                                 // Then check the dot to divide the door in two (front and back)...
-                                distance =
-                                    self.mem.f32(character_data + 120) * x + self.mem.f32(character_data + 124) * y;
+                                distance = self.mem.get(ch.front_x()) * x + self.mem.get(ch.front_y()) * y;
                                 distance = collide_distance + 0.5 - distance;
                                 if distance > 0.0 {
                                     // Particle is on the other side of the door...  Might be okay if the
                                     // door is open (Knock Out)...
-                                    z = self.mem.f32(character_data + 8) + self.mem[character_data + 175] as f32
+                                    z = self.mem.get(ch.z()) + self.mem[ch.height()] as f32
                                         - (self.mem.f32(particle_data + 8) + self.mem.f32(particle_data + 80)); // Distance between particle and top of door passage (in feet)
-                                    if self.mem[character_data + 66] != ACTION_KNOCK_OUT || z < 0.0 {
+                                    if self.mem[ch.default_action()] != ACTION_KNOCK_OUT || z < 0.0 {
                                         // We have a collision...  Run the bump event...
                                         if flags & PART_CHAR_COLLISION_ON != 0 {
                                             // Particle is some sort of attack particle...
@@ -1246,8 +1245,8 @@ impl Game {
                                             if stuckto != character {
                                                 // Check to see if the door is "blocking" (frame event flags on metal grate door - so it triggers a blocked hit animation...)
                                                 let frame_event_flags: u8;
-                                                let frame = self.mem.u16(character_data + 178);
-                                                let mut data = self.model_slot_get_ptr(character_data + 256) + 3;
+                                                let frame = self.mem.get(ch.frame());
+                                                let mut data = self.model_slot_get_ptr(ch.base_model().ptr()) + 3;
                                                 let num_base_model = self.mem[data] as u16;
                                                 data += 1;
                                                 let num_bone_frame = self.mem.u16(data);
@@ -1302,34 +1301,29 @@ impl Game {
                     while j < self.character.num_character_collision_list {
                         // Check teams...
                         let character = self.character.character_collision_list[j as usize];
-                        let character_data = character_ptr(character as u32);
+                        let ch = Character::nth(character as u32);
 
                         // X and Y collision...
-                        let x = self.mem.f32(character_data) - self.mem.f32(particle_data);
-                        let y = self.mem.f32(character_data + 4) - self.mem.f32(particle_data + 4);
+                        let x = self.mem.get(ch.x()) - self.mem.f32(particle_data);
+                        let y = self.mem.get(ch.y()) - self.mem.f32(particle_data + 4);
                         let mut distance = x * x + y * y;
-                        let mut z = self.mem.f32(character_data + 160);
+                        let mut z = self.mem.get(ch.box_size());
                         z += collide_distance;
                         z = z * z; // distance to check square'd...
                         if distance < z {
-                            distance = self.mem.f32(character_data + 8) - self.mem.f32(particle_data + 8);
+                            distance = self.mem.get(ch.z()) - self.mem.f32(particle_data + 8);
                             if distance < 0.0 {
-                                distance = -(distance + self.mem[character_data + 175] as f32);
+                                distance = -(distance + self.mem[ch.height()] as f32);
                             }
                             if distance < collide_distance {
                                 // Make sure character isn't invincible, or the particle's owner...
-                                // (*((unsigned short*) (character_data+170)) == 0)
-                                // (*((unsigned short*) (particle_data+76)) != character)
-                                // (*((unsigned short*) (particle_data+76)) != *((unsigned short*) (character_data+106)))
-                                // (*((unsigned short*)(particle_data+60)) & PART_HIT_OWNER_ON)
-                                // (character_data[105] & VIRTUE_FLAG_IMMUNE)
                                 // ((character.invincible == 0) || (part.flags & PART_IGNORE_INTIMER)) && (((particle.owner != character.index) && (particle.owner != character.rider)) || ((particle.flags & PART_HIT_OWNER_ON) && !(character.vflags & VIRTUE_FLAG_IMMUNE)) )
-                                if (self.mem.u16(character_data + 170) == 0
+                                if (self.mem.get(ch.invincible_timer()) == 0
                                     || self.mem.u16(particle_data + 60) & PART_IGNORE_INTIMER != 0)
                                     && ((self.mem.u16(particle_data + 76) != character
-                                        && self.mem.u16(particle_data + 76) != self.mem.u16(character_data + 106))
+                                        && self.mem.u16(particle_data + 76) != self.mem.get(ch.rider()))
                                         || (self.mem.u16(particle_data + 60) & PART_HIT_OWNER_ON != 0
-                                            && self.mem[character_data + 105] & VIRTUE_FLAG_IMMUNE == 0))
+                                            && self.mem[ch.virtue_flags()] & VIRTUE_FLAG_IMMUNE == 0))
                                 {
                                     // Make sure the particle is still on...  May have poofed on a wall...  Also make sure it's still doing collisions...
                                     if self.object.main_particle_on[i as usize] != 0
@@ -1341,8 +1335,8 @@ impl Game {
                                         // But the particle might've been blocked...  Check for that...
                                         // Need to get the frame event flags...
                                         let mut frame_event_flags: u8 = 0;
-                                        let frame = self.mem.u16(character_data + 178);
-                                        let mut data = self.model_slot_get_ptr(character_data + 256) + 3;
+                                        let frame = self.mem.get(ch.frame());
+                                        let mut data = self.model_slot_get_ptr(ch.base_model().ptr()) + 3;
                                         let num_base_model = self.mem[data] as u16;
                                         data += 1;
                                         let num_bone_frame = self.mem.u16(data);
@@ -1355,18 +1349,18 @@ impl Game {
                                             frame_event_flags = self.mem[data + 1];
                                         }
                                         if frame_event_flags & FRAME_EVENT_BLOCK != 0
-                                            && self.mem.u16(character_data + 42) == 0
+                                            && self.mem.get(ch.petrify_timer()) == 0
                                         {
                                             // Character is trying to block particle collision...  Need to check facing against particle velocity...
-                                            let joint_data = character_data + 120; // Character forward normal vector
+                                            let joint_data = ch.front().ptr(); // Character forward normal vector
                                             if flags & PART_STUCK_ON != 0 {
                                                 // Use stuck character's fore normal for particle direction...
-                                                // stuckto and target_data here refers to the attacker (who's weapon the particle is stuck to)...
+                                                // stuckto and target_ch.ptr() here refers to the attacker (who's weapon the particle is stuck to)...
                                                 let stuckto = self.mem.u16(particle_data + 86) & (MAX_CHARACTER - 1);
-                                                let target_data = character_ptr(stuckto as u32);
-                                                scalar_xyz[X] = self.mem.f32(target_data + 120);
-                                                scalar_xyz[Y] = self.mem.f32(target_data + 124);
-                                                scalar_xyz[Z] = self.mem.f32(target_data + 128);
+                                                let target_ch = Character::nth(stuckto as u32);
+                                                scalar_xyz[X] = self.mem.get(target_ch.front_x());
+                                                scalar_xyz[Y] = self.mem.get(target_ch.front_y());
+                                                scalar_xyz[Z] = self.mem.get(target_ch.front_z());
                                             } else {
                                                 // Use particle velocity for it's direction...
                                                 scalar_xyz[X] = self.mem.f32(particle_data + 24);
@@ -1379,22 +1373,22 @@ impl Game {
                                             if distance < 0.0 {
                                                 // Character is facing particle...  Block was successful...
                                                 self.mem[particle_data + 67] = EVENT_BLOCKED;
-                                                if self.mem[character_data + 216] & ENCHANT_FLAG_MIRROR_DEFLECT != 0
+                                                if self.mem[ch.enchant_flags()] & ENCHANT_FLAG_MIRROR_DEFLECT != 0
                                                     && flags & PART_STUCK_ON == 0
                                                 {
                                                     self.mem[particle_data + 67] = EVENT_DEFLECTED;
                                                 }
 
                                                 // Tell character that block worked...
-                                                self.mem[character_data + 67] = EVENT_BLOCKED;
+                                                self.mem[ch.event()] = EVENT_BLOCKED;
                                                 self.fast_run_script(
                                                     self.object.main_character_script_start[character as usize],
                                                     FAST_FUNCTION_EVENT,
-                                                    character_data,
+                                                    ch.ptr(),
                                                 );
                                             }
                                         }
-                                        if self.mem[character_data + 216] & ENCHANT_FLAG_DEFLECT != 0
+                                        if self.mem[ch.enchant_flags()] & ENCHANT_FLAG_DEFLECT != 0
                                             && flags & PART_STUCK_ON == 0
                                         {
                                             self.mem[particle_data + 67] = EVENT_DEFLECTED;

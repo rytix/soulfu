@@ -74,9 +74,9 @@ impl Game {
                 if self.input.player_device_type[i as usize] != 0
                     && self.mem.u16(LOCAL_PLAYER_CHARACTER + i as u32 * 2) < MAX_CHARACTER
                 {
-                    let character_xyz = character_ptr(self.mem.u16(LOCAL_PLAYER_CHARACTER + i as u32 * 2) as u32);
-                    if self.mem.f32(character_xyz + 8) < self.room.room_water_level - 4.0 {
-                        let z = self.room.room_water_level - 4.0 - self.mem.f32(character_xyz + 8);
+                    let ch = Character::nth(self.mem.u16(LOCAL_PLAYER_CHARACTER + i as u32 * 2) as u32);
+                    if self.mem.get(ch.z()) < self.room.room_water_level - 4.0 {
+                        let z = self.room.room_water_level - 4.0 - self.mem.get(ch.z());
                         if z > 5.0 {
                             alpha = 70;
                             i = MAX_LOCAL_PLAYER as u16;

@@ -450,11 +450,16 @@ impl Game {
             self.fast_run_script(
                 self.item.item_type_script[self.script.enchant_cursor_itemindex as usize],
                 FAST_FUNCTION_ENCHANTUSAGE,
-                character_ptr(self.script.enchant_cursor_character as u32),
+                Character::nth(self.script.enchant_cursor_character as u32).ptr(),
             );
             self.script.current_object_data = backup_object_data;
             self.script.current_object_item = backup_object_item as u16;
         }
+    }
+
+    /// The character that the current script is for, if it's for one.
+    pub fn current_character(&self) -> Option<Character> {
+        Character::from_ptr(self.script.current_object_data)
     }
 
     pub fn autoaim_helper(
@@ -535,28 +540,27 @@ impl Game {
             // Now go through all characters in the room, looking for a target...
             for i in 0..MAX_CHARACTER {
                 if self.object.main_character_on[i as usize] != 0 {
-                    let target_data = character_ptr(i as u32);
-                    if self.mem[target_data + 78] != team
-                        && self.mem[target_data + 65] != ACTION_RIDE
-                        && (self.mem[target_data + 65] < ACTION_KNOCK_OUT_BEGIN
-                            || self.mem[target_data + 65] > ACTION_KNOCK_OUT_END
+                    let target_ch = Character::nth(i as u32);
+                    if self.mem[target_ch.team()] != team
+                        && self.mem[target_ch.action()] != ACTION_RIDE
+                        && (self.mem[target_ch.action()] < ACTION_KNOCK_OUT_BEGIN
+                            || self.mem[target_ch.action()] > ACTION_KNOCK_OUT_END
                             || team != TEAM_GOOD)
-                        && self.mem.u16(target_data + 60) & CHAR_NO_COLLISION == 0
+                        && self.mem.get(target_ch.flags()) & CHAR_NO_COLLISION == 0
                     {
                         // Looks like a valid character, but is it closer than our best one?
-                        let target_xyz = target_data;
-                        distance_xyz[X] = self.mem.f32(target_xyz) - self.mem.f32(character_xyz);
-                        distance_xyz[Y] = self.mem.f32(target_xyz + 4) - self.mem.f32(character_xyz + 4);
-                        distance_xyz[Z] = self.mem.f32(target_xyz + 8) - self.mem.f32(character_xyz + 8);
+                        distance_xyz[X] = self.mem.get(target_ch.x()) - self.mem.f32(character_xyz);
+                        distance_xyz[Y] = self.mem.get(target_ch.y()) - self.mem.f32(character_xyz + 4);
+                        distance_xyz[Z] = self.mem.get(target_ch.z()) - self.mem.f32(character_xyz + 8);
                         let mut distance = distance_xyz[X] * distance_xyz[X]
                             + distance_xyz[Y] * distance_xyz[Y]
                             + distance_xyz[Z] * distance_xyz[Z] * 0.2; // Actually distance squared, but that should be good enough for what we're doin'...
-                        if self.mem[target_data + 78] == TEAM_NEUTRAL {
+                        if self.mem[target_ch.team()] == TEAM_NEUTRAL {
                             // Neutral targets are not as important as enemies...
                             distance += 4.0;
                             distance *= 4.0;
                         }
-                        if (self.mem.f32(target_xyz + 8) + self.mem[target_data + 175] as f32)
+                        if (self.mem.get(target_ch.z()) + self.mem[target_ch.height()] as f32)
                             < self.room.room_water_level
                             && self.mem.f32(character_xyz + 8) > self.room.room_water_level
                         {
@@ -580,14 +584,12 @@ impl Game {
             precise_velocity_xyz[Z] = random_velocity_xyz[Z];
             if self.script.autoaim_target < MAX_CHARACTER {
                 // We found a target to aim at...
-                let target_data = character_ptr(self.script.autoaim_target as u32);
-                let target_xyz = target_data;
-                let target_vel_xyz = target_data + 24;
+                let target_ch = Character::nth(self.script.autoaim_target as u32);
 
-                distance_xyz[X] = self.mem.f32(target_xyz) - self.mem.f32(character_xyz);
-                distance_xyz[Y] = self.mem.f32(target_xyz + 4) - self.mem.f32(character_xyz + 4);
-                distance_xyz[Z] = self.mem.f32(target_xyz + 8) - self.mem.f32(character_xyz + 8)
-                    + (self.mem[target_data + 175] as i16 as i32 - height as i16 as i32) as f32 * 0.5;
+                distance_xyz[X] = self.mem.get(target_ch.x()) - self.mem.f32(character_xyz);
+                distance_xyz[Y] = self.mem.get(target_ch.y()) - self.mem.f32(character_xyz + 4);
+                distance_xyz[Z] = self.mem.get(target_ch.z()) - self.mem.f32(character_xyz + 8)
+                    + (self.mem[target_ch.height()] as i16 as i32 - height as i16 as i32) as f32 * 0.5;
                 let mut distance = sqrt(
                     distance_xyz[X] * distance_xyz[X]
                         + distance_xyz[Y] * distance_xyz[Y]
@@ -601,10 +603,10 @@ impl Game {
                     frames = distance / speed_xy;
 
                     // Lead the target by that many frames...  Only lead in xy...
-                    distance_xyz[X] =
-                        self.mem.f32(target_xyz) - self.mem.f32(character_xyz) + self.mem.f32(target_vel_xyz) * frames;
-                    distance_xyz[Y] = self.mem.f32(target_xyz + 4) - self.mem.f32(character_xyz + 4)
-                        + self.mem.f32(target_vel_xyz + 4) * frames;
+                    distance_xyz[X] = self.mem.get(target_ch.x()) - self.mem.f32(character_xyz)
+                        + self.mem.get(target_ch.velocity_x()) * frames;
+                    distance_xyz[Y] = self.mem.get(target_ch.y()) - self.mem.f32(character_xyz + 4)
+                        + self.mem.get(target_ch.velocity_y()) * frames;
                     distance = sqrt(
                         distance_xyz[X] * distance_xyz[X]
                             + distance_xyz[Y] * distance_xyz[Y]
@@ -693,10 +695,9 @@ impl Game {
     /// This function fills in script_matrix from a bone's position...  Used to
     /// attach weapons/riders to bones.  Bone is the actual bone index...  Data_start is a pointer
     /// to the bone frame block of a character (generated...  without 11 byte header...)
-    /// Data is a pointer to a character's data block...
-    pub fn script_matrix_good_bone(&mut self, mut bone: u8, mut data_start: Ptr, mut data: Ptr) {
+    pub fn script_matrix_good_bone(&mut self, mut bone: u8, mut data_start: Ptr, ch: Character) {
         // Figure out how many bones we have, and what the joints are for our bone...
-        data = self.model_slot_get_ptr(data + 256); // Data is now start of character's model data...
+        let mut data = self.model_slot_get_ptr(ch.base_model().ptr()); // Data is now start of character's model data...
         let rdy_start = data;
 
         // Go to base model 0...  Count bones of that one...
@@ -2148,7 +2149,7 @@ impl Game {
                                         self.fast_run_script(
                                             self.object.main_character_script_start[j as usize],
                                             m as u32,
-                                            character_ptr(j as u32),
+                                            Character::nth(j as u32).ptr(),
                                         );
                                         self.script.current_object_data = call_address;
                                         self.script.current_object_item = self.script.script_temp_i as u16;
@@ -2518,11 +2519,8 @@ impl Game {
                                 self.item.weapon_refresh_xyz[Y] = 0.0;
                                 self.item.weapon_refresh_xyz[Z] = -500.0;
 
-                                if self.script.current_object_data >= character_ptr(0)
-                                    && self.script.current_object_data <= character_ptr(MAX_CHARACTER as u32 - 1)
-                                {
-                                    i = (self.script.current_object_data - character_ptr(0)) as i32 / CHARACTER_SIZE;
-                                    i &= MAX_CHARACTER as i32 - 1;
+                                if let Some(ch) = self.current_character() {
+                                    i = ch.number() as i32;
                                     self.item_find_random_xyz(i as u16, self.item.global_item_bone_name);
                                 }
                             }
@@ -2672,11 +2670,11 @@ impl Game {
                                             if self.input.player_device_type[k as usize] != 0
                                                 && self.mem.u16(LOCAL_PLAYER_CHARACTER + k as u32 * 2) < MAX_CHARACTER
                                             {
-                                                if character_ptr(
-                                                    self.mem.u16(LOCAL_PLAYER_CHARACTER + k as u32 * 2) as u32
-                                                ) == m as u32
-                                                {
-                                                    if self.mem.u16(m as u32 + 176) == 0 {
+                                                let player = Character::nth(
+                                                    self.mem.u16(LOCAL_PLAYER_CHARACTER + k as u32 * 2) as u32,
+                                                );
+                                                if player.ptr() == m as u32 {
+                                                    if self.mem.get(player.ai_timer()) == 0 {
                                                         i = self.mem.u16(LOCAL_PLAYER_CHARACTER + k as u32 * 2) as i32;
                                                         k = MAX_LOCAL_PLAYER;
                                                     }
@@ -2686,7 +2684,8 @@ impl Game {
                                                         == self.mem.u16(LOCAL_PLAYER_CHARACTER + k as u32 * 2)
                                                     {
                                                         // The given character data is owned by this player (k)...
-                                                        i = (m as u32 - character_ptr(0)) as i32 / CHARACTER_SIZE;
+                                                        i = (m as u32 - Character::nth(0).ptr()) as i32
+                                                            / CHARACTER_SIZE;
                                                         k = MAX_LOCAL_PLAYER;
                                                     }
                                                 }
@@ -2711,16 +2710,12 @@ impl Game {
                                         } else {
                                             // The given pointer is a reference to a non-player-character's data...
                                             // Use the AI's self.target as the target and use right away...
-                                            if m as u32 >= character_ptr(0)
-                                                && (m as u32) <= character_ptr(MAX_CHARACTER as u32 - 1)
-                                            {
+                                            if let Some(ch) = Character::from_ptr(m as u32) {
                                                 self.script.script_temp_i = self.script.enchant_cursor_character as i32;
                                                 self.script.script_temp_j = self.script.enchant_cursor_itemindex as i32;
-                                                self.script.enchant_cursor_character =
-                                                    ((m as u32 - character_ptr(0)) as i32 / CHARACTER_SIZE) as u16;
-                                                self.script.enchant_cursor_character &= MAX_CHARACTER - 1;
+                                                self.script.enchant_cursor_character = ch.number();
                                                 self.script.enchant_cursor_itemindex = self.item.global_item_index;
-                                                self.script.enchant_cursor_target = self.mem.u16(m as u32 + 62);
+                                                self.script.enchant_cursor_target = self.mem.get(ch.target());
                                                 self.script.enchant_cursor_target_item = 0;
                                                 self.call_enchantment_function();
                                                 self.script.enchant_cursor_itemindex = self.script.script_temp_j as u16;
@@ -2847,21 +2842,22 @@ impl Game {
                                     }
                                     for j in 0..MAX_CHARACTER as i32 {
                                         if self.object.main_character_on[j as usize] != 0 {
-                                            k = self.mem[character_ptr(j as u32) + 249] as i32;
+                                            let ch = Character::nth(j as u32);
+                                            k = self.mem[ch.room_object()] as i32;
                                             if k < 64 {
                                                 opcode = 0;
                                                 for m in 0..MAX_LOCAL_PLAYER {
                                                     opcode = (opcode != 0
-                                                        || self.mem.u16(character_ptr(j as u32) + 76)
+                                                        || self.mem.get(ch.owner())
                                                             == self.mem.u16(LOCAL_PLAYER_CHARACTER + m as u32 * 2))
                                                         as u8;
                                                 }
-                                                if self.mem[character_ptr(j as u32) + 78] == TEAM_GOOD && opcode != 0 {
+                                                if self.mem[ch.team()] == TEAM_GOOD && opcode != 0 {
                                                 } else {
                                                     self.mem[MAP_ROOM_DATA
                                                         + self.map.map_current_room as u32 * 40
                                                         + (32 + (k >> 3) as u32)] &= 255 - (1 << (k & 7)) as u8;
-                                                    self.mem[character_ptr(j as u32) + 249] = 255;
+                                                    self.mem[ch.room_object()] = 255;
                                                 }
                                             }
                                         }
@@ -2872,7 +2868,7 @@ impl Game {
                             SYS_MAPOBJECTDEFEATED => {
                                 // m is the character to remove from map...  Usually not needed, unless it's to be removed without poofing (or poof comes later)...
                                 if m < MAX_CHARACTER as i32 && m >= 0 {
-                                    self.mem[character_ptr(m as u32) + 249] = 255;
+                                    self.mem[Character::nth(m as u32).room_object()] = 255;
                                 }
                             }
                             SYS_MAPDOOROPEN => {
@@ -2931,11 +2927,12 @@ impl Game {
                                 // k and m are the character indices...
                                 if k < MAX_CHARACTER as i32 && k >= 0 && m < MAX_CHARACTER as i32 && m >= 0 {
                                     // Swap the data...
-                                    for j in 0..CHARACTER_SIZE {
-                                        opcode = self.mem[character_ptr(k as u32) + j as u32];
-                                        self.mem[character_ptr(k as u32) + j as u32] =
-                                            self.mem[character_ptr(m as u32) + j as u32];
-                                        self.mem[character_ptr(m as u32) + j as u32] = opcode;
+                                    let first = Character::nth(k as u32).ptr();
+                                    let second = Character::nth(m as u32).ptr();
+                                    for j in 0..CHARACTER_SIZE as u32 {
+                                        opcode = self.mem[first + j];
+                                        self.mem[first + j] = self.mem[second + j];
+                                        self.mem[second + j] = opcode;
                                     }
 
                                     // Now the script names...
@@ -2998,7 +2995,7 @@ impl Game {
                                 opcode = TEAM_NEUTRAL;
                                 if m < MAX_CHARACTER as i32 && m >= 0 && self.object.main_character_on[m as usize] != 0
                                 {
-                                    opcode = self.mem[character_ptr(m as u32) + 78]; // The attacker's team;
+                                    opcode = self.mem[Character::nth(m as u32).team()]; // The attacker's team;
                                     if m == j {
                                         // character is attacking itself...
                                         if opcode == TEAM_GOOD {
@@ -3165,7 +3162,7 @@ impl Game {
                                             self.object.main_character_reserve_on[i as usize],
                                             self.script.savefile,
                                         );
-                                        self.fwrite(character_ptr(i as u32), 1, 255, self.script.savefile);
+                                        self.fwrite(Character::nth(i as u32).ptr(), 1, 255, self.script.savefile);
                                         self.files.write_str(
                                             self.script.savelog,
                                             &format!(
@@ -3405,7 +3402,7 @@ impl Game {
                                             self.files.get(self.script.loadfile) as u8;
                                         self.object.main_character_reserve_on[i as usize] =
                                             self.files.get(self.script.loadfile) as u8;
-                                        self.fread(character_ptr(i as u32), 1, 255, self.script.loadfile);
+                                        self.fread(Character::nth(i as u32).ptr(), 1, 255, self.script.loadfile);
                                         self.files.write_str(
                                             self.script.savelog,
                                             &format!(
@@ -3429,7 +3426,11 @@ impl Game {
                                             // Clear out model assigns...
                                             self.script.x = 256;
                                             while self.script.x < 616 {
-                                                self.mem.fill(character_ptr(i as u32) + self.script.x as u32, 0, 24);
+                                                self.mem.fill(
+                                                    Character::nth(i as u32).ptr() + self.script.x as u32,
+                                                    0,
+                                                    24,
+                                                );
                                                 self.script.x += 24;
                                             }
 
@@ -3440,7 +3441,7 @@ impl Game {
                                             self.fast_run_script(
                                                 self.object.main_character_script_start[i as usize],
                                                 FAST_FUNCTION_MODELSETUP,
-                                                character_ptr(i as u32),
+                                                Character::nth(i as u32).ptr(),
                                             );
                                             self.script.current_object_data = call_address;
                                             self.script.current_object_item = self.script.script_temp_i as u16;
@@ -5272,23 +5273,17 @@ impl Game {
                         i = self.obj_spawn(opcode, e, f, self.script.script_temp_e, call_address, 65535) as i32;
                         if opcode == CHARACTER {
                             // Set the current frame to be the first frame of the current action...
-                            self.script.current_object_data = i as u32;
-                            if self.script.current_object_data != NULL {
-                                call_address = self.model_slot_get_ptr(self.script.current_object_data + 256);
+                            if let Some(ch) = Character::from_ptr(i as u32) {
+                                call_address = self.model_slot_get_ptr(ch.base_model().ptr());
                                 if call_address != NULL {
-                                    file_address = call_address
-                                        + 6
-                                        + ((self.mem[self.script.current_object_data + 65] as u32) << 1);
-                                    self.mem.set_u16(self.script.current_object_data + 178, self.mem.u16(file_address));
-                                    if self.mem.u16(self.script.current_object_data + 178) == 65535 {
+                                    file_address = call_address + 6 + ((self.mem[ch.action()] as u32) << 1);
+                                    self.mem.set(ch.frame(), self.mem.u16(file_address));
+                                    if self.mem.get(ch.frame()) == 65535 {
                                         // Desired action from Spawn() not found, so default to stand action...
-                                        self.mem[self.script.current_object_data + 65] = ACTION_STAND;
-                                        self.mem[self.script.current_object_data + 66] = ACTION_STAND;
-                                        file_address = call_address
-                                            + 6
-                                            + ((self.mem[self.script.current_object_data + 65] as u32) << 1);
-                                        self.mem
-                                            .set_u16(self.script.current_object_data + 178, self.mem.u16(file_address));
+                                        self.mem[ch.action()] = ACTION_STAND;
+                                        self.mem[ch.default_action()] = ACTION_STAND;
+                                        file_address = call_address + 6 + ((self.mem[ch.action()] as u32) << 1);
+                                        self.mem.set(ch.frame(), self.mem.u16(file_address));
                                     }
                                 }
                             }
@@ -5309,7 +5304,7 @@ impl Game {
                         if i == POOF_TARGET {
                             i = self.mem.u16(self.script.current_object_data + 62) as i32;
                             if i < MAX_CHARACTER as i32 {
-                                self.obj_destroy(character_ptr(i as u32));
+                                self.obj_destroy(Character::nth(i as u32).ptr());
                             }
                         }
                         if i == POOF_ALL_OTHER_WINDOWS {
@@ -5349,11 +5344,8 @@ impl Game {
                         if i == POOF_STUCK_PARTICLES || i == POOF_TARGET_STUCK_PARTICLES {
                             // Find the character we're dealin' with...
                             if i == POOF_STUCK_PARTICLES {
-                                if self.script.current_object_data >= character_ptr(0)
-                                    && self.script.current_object_data <= character_ptr(MAX_CHARACTER as u32 - 1)
-                                {
-                                    i = (self.script.current_object_data - character_ptr(0)) as i32 / CHARACTER_SIZE;
-                                    i &= MAX_CHARACTER as i32 - 1;
+                                if let Some(ch) = self.current_character() {
+                                    i = ch.number() as i32;
                                 }
                             } else {
                                 i = self.mem.u16(self.script.current_object_data + 62) as i32;
@@ -5383,17 +5375,14 @@ impl Game {
                     OPCODE_DISMOUNT => {
                         // Knock the rider off its mount...
                         // Make sure we're dealin' with a character...
-                        if self.script.current_object_data >= character_ptr(0)
-                            && self.script.current_object_data <= character_ptr(MAX_CHARACTER as u32 - 1)
-                        {
+                        if let Some(ch) = self.current_character() {
                             // Figger if mount is kickin' rider off, or if rider is jumpin' off...
-                            let mut j = ((self.script.current_object_data - character_ptr(0)) as i32 / CHARACTER_SIZE)
-                                & (MAX_CHARACTER as i32 - 1);
-                            i = self.mem.u16(self.script.current_object_data + 106) as i32;
+                            let mut j = ch.number() as i32;
+                            i = self.mem.get(ch.rider()) as i32;
                             if i >= MAX_CHARACTER as i32 {
                                 // Self.rider is invalid, so current char must be the rider jumpin' off the mount...
                                 i = j;
-                                j = self.mem.u16(self.script.current_object_data + 164) as i32;
+                                j = self.mem.get(ch.mount()) as i32;
                             }
 
                             // i should be rider and j should be mount...
@@ -5402,48 +5391,44 @@ impl Game {
                                 && self.object.main_character_on[i as usize] != 0
                                 && self.object.main_character_on[j as usize] != 0
                             {
+                                let rider = Character::nth(i as u32);
+                                let mount = Character::nth(j as u32);
                                 call_address = self.script.current_object_data;
                                 self.script.script_temp_i = self.script.current_object_item as i32;
-                                self.mem[character_ptr(i as u32) + 67] = EVENT_DISMOUNTED;
+                                self.mem[rider.event()] = EVENT_DISMOUNTED;
                                 self.fast_run_script(
                                     self.object.main_character_script_start[i as usize],
                                     FAST_FUNCTION_EVENT,
-                                    character_ptr(i as u32),
+                                    rider.ptr(),
                                 );
-                                self.mem[character_ptr(j as u32) + 67] = EVENT_DISMOUNTED;
+                                self.mem[mount.event()] = EVENT_DISMOUNTED;
                                 self.fast_run_script(
                                     self.object.main_character_script_start[j as usize],
                                     FAST_FUNCTION_EVENT,
-                                    character_ptr(j as u32),
+                                    mount.ptr(),
                                 );
                                 self.script.current_object_data = call_address;
                                 self.script.current_object_item = self.script.script_temp_i as u16;
-                                self.mem.set_u16(character_ptr(i as u32) + 106, 65535);
-                                self.mem.set_u16(character_ptr(i as u32) + 164, 65535);
-                                self.mem.set_u16(character_ptr(j as u32) + 106, 65535);
-                                self.mem.set_u16(character_ptr(j as u32) + 164, 65535);
+                                self.mem.set(rider.rider(), 65535);
+                                self.mem.set(rider.mount(), 65535);
+                                self.mem.set(mount.rider(), 65535);
+                                self.mem.set(mount.mount(), 65535);
 
                                 // Set actions & velocities for rider...
-                                self.mem[character_ptr(i as u32) + 65] = ACTION_JUMP_BEGIN;
-                                self.mem[character_ptr(i as u32) + 66] = ACTION_JUMP;
-                                if self.mem.u16(character_ptr(i as u32) + 60) & CHAR_IN_WATER != 0 {
+                                self.mem[rider.action()] = ACTION_JUMP_BEGIN;
+                                self.mem[rider.default_action()] = ACTION_JUMP;
+                                if self.mem.get(rider.flags()) & CHAR_IN_WATER != 0 {
                                     // Rider is in water, so make sure we don't get stuck unable to dismount...
-                                    self.mem.set_u16(character_ptr(i as u32) + 166, 30);
+                                    self.mem.set(rider.no_collision_timer(), 30);
                                 }
 
-                                self.mem.set_u16(
-                                    character_ptr(i as u32) + 60,
-                                    self.mem.u16(character_ptr(i as u32) + 60) | CHAR_FALL_ON,
-                                );
-                                self.mem.set_f32(character_ptr(i as u32) + 24, 0.0);
-                                self.mem.set_f32(character_ptr(i as u32) + 28, 0.0);
-                                self.mem.set_f32(character_ptr(i as u32) + 32, 0.65);
+                                self.mem.set(rider.flags(), self.mem.get(rider.flags()) | CHAR_FALL_ON);
+                                self.mem.set(rider.velocity_x(), 0.0);
+                                self.mem.set(rider.velocity_y(), 0.0);
+                                self.mem.set(rider.velocity_z(), 0.65);
 
                                 // Make sure rider isn't flag'd to stand on platform (in case mount is also a platform)
-                                self.mem.set_u16(
-                                    character_ptr(i as u32) + 60,
-                                    self.mem.u16(character_ptr(i as u32) + 60) & !CHAR_ON_PLATFORM,
-                                );
+                                self.mem.set(rider.flags(), self.mem.get(rider.flags()) & !CHAR_ON_PLATFORM);
                             }
                         }
                     }
@@ -5462,8 +5447,7 @@ impl Game {
 
                         // Setup volume and pan...
                         opcode = 128; // Pan
-                        if (self.script.current_object_data >= character_ptr(0)
-                            && self.script.current_object_data <= character_ptr(MAX_CHARACTER as u32 - 1))
+                        if self.current_character().is_some()
                             || (self.script.current_object_data >= particle_ptr(0)
                                 && self.script.current_object_data <= particle_ptr(MAX_PARTICLE as u32 - 1))
                         {
@@ -5668,14 +5652,14 @@ impl Game {
                         while i < MAX_CHARACTER as i32 {
                             // Is this character on?
                             if self.object.main_character_on[i as usize] != 0 {
-                                arg_address = character_ptr(i as u32);
+                                let target = Character::nth(i as u32);
 
                                 // First check team...
-                                if (self.mem[arg_address + 78] == TEAM_NEUTRAL && j & ACQUIRE_SEE_NEUTRAL != 0)
-                                    || (self.mem[arg_address + 78] > TEAM_NEUTRAL
-                                        && self.mem[arg_address + 78] != self.mem[self.script.current_object_data + 78]
+                                if (self.mem[target.team()] == TEAM_NEUTRAL && j & ACQUIRE_SEE_NEUTRAL != 0)
+                                    || (self.mem[target.team()] > TEAM_NEUTRAL
+                                        && self.mem[target.team()] != self.mem[self.script.current_object_data + 78]
                                         && j & ACQUIRE_SEE_ENEMY != 0)
-                                    || (self.mem[arg_address + 78] == self.mem[self.script.current_object_data + 78]
+                                    || (self.mem[target.team()] == self.mem[self.script.current_object_data + 78]
                                         && j & ACQUIRE_SEE_FRIENDLY != 0)
                                 {
                                     // Team is valid...  Now check specified script...
@@ -5683,52 +5667,43 @@ impl Game {
                                         || self.object.main_character_script_start[i as usize] == call_address
                                     {
                                         // Script is okay or not specified...  But let's check for some other miscellaneous stuff...
-                                        if self.mem[arg_address + 65] != ACTION_RIDE
-                                            && self.mem.u16(arg_address + 170) < 1000
+                                        if self.mem[target.action()] != ACTION_RIDE
+                                            && self.mem.get(target.invincible_timer()) < 1000
                                             && (j & ACQUIRE_IGNORE_COLLISION != 0
-                                                || self.mem.u16(arg_address + 60) & CHAR_NO_COLLISION == 0)
+                                                || self.mem.get(target.flags()) & CHAR_NO_COLLISION == 0)
                                         {
                                             // Check for mimic hiding...
-                                            if !(self.mem[arg_address + 105] & VIRTUE_FLAG_STILL_HIDE != 0
-                                                && self.mem[arg_address + 65] == ACTION_STAND)
+                                            if !(self.mem[target.virtue_flags()] & VIRTUE_FLAG_STILL_HIDE != 0
+                                                && self.mem[target.action()] == ACTION_STAND)
                                                 || j & ACQUIRE_SEE_INVISIBLE != 0
                                             {
                                                 // Limit to open mounts if that's what we're after...
-                                                if (self.mem.u16(arg_address + 60) & CHAR_CAN_BE_MOUNTED != 0
-                                                    && self.mem.u16(arg_address + 42) == 0
-                                                    && self.mem[arg_address + 66] != ACTION_KNOCK_OUT
-                                                    && self.mem.u16(arg_address + 106) >= MAX_CHARACTER)
+                                                if (self.mem.get(target.flags()) & CHAR_CAN_BE_MOUNTED != 0
+                                                    && self.mem.get(target.petrify_timer()) == 0
+                                                    && self.mem[target.default_action()] != ACTION_KNOCK_OUT
+                                                    && self.mem.get(target.rider()) >= MAX_CHARACTER)
                                                     || j & ACQUIRE_OPEN_MOUNT_ONLY == 0
                                                 {
                                                     // Limit to standing characters if that's what we're after...
-                                                    if self.mem[arg_address + 65] < ACTION_KNOCK_OUT_BEGIN
-                                                        || self.mem[arg_address + 65] > ACTION_KNOCK_OUT_END
+                                                    if self.mem[target.action()] < ACTION_KNOCK_OUT_BEGIN
+                                                        || self.mem[target.action()] > ACTION_KNOCK_OUT_END
                                                         || j & ACQUIRE_STANDING_ONLY == 0
                                                     {
                                                         // Looks like a valid character, but is it in front of us (or can we see behind us)?
-                                                        e = self.mem.f32(arg_address)
+                                                        e = self.mem.get(target.x())
                                                             - self.mem.f32(self.script.current_object_data);
-                                                        f = self.mem.f32(arg_address + 4)
+                                                        f = self.mem.get(target.y())
                                                             - self.mem.f32(self.script.current_object_data + 4);
                                                         self.script.script_temp_j = j & ACQUIRE_SEE_BEHIND;
-                                                        if self.script.current_object_data >= character_ptr(0)
-                                                            && self.script.current_object_data
-                                                                <= character_ptr(MAX_CHARACTER as u32 - 1)
-                                                        {
+                                                        if let Some(ch) = self.current_character() {
                                                             // We're dealing with a character, so do a dot product with our matrix...
-                                                            self.script.script_temp_j |= (e * self
-                                                                .mem
-                                                                .f32(self.script.current_object_data + 120)
-                                                                + f * self
-                                                                    .mem
-                                                                    .f32(self.script.current_object_data + 124)
-                                                                > 0.0)
-                                                                as i32;
+                                                            self.script.script_temp_j |=
+                                                                (e * self.mem.get(ch.front_x())
+                                                                    + f * self.mem.get(ch.front_y())
+                                                                    > 0.0)
+                                                                    as i32;
                                                             // Also make sure we don't return our own mount or ourself...
-                                                            if i == self.mem.u16(self.script.current_object_data + 164)
-                                                                as i32
-                                                                || arg_address == self.script.current_object_data
-                                                            {
+                                                            if i == self.mem.get(ch.mount()) as i32 || target == ch {
                                                                 self.script.script_temp_j = 0;
                                                             }
                                                         } else {
@@ -5744,7 +5719,7 @@ impl Game {
                                                         if self.script.script_temp_j != 0 {
                                                             // It's either in front of us, or we've got wrap-around eyes...
                                                             e = e * e + f * f;
-                                                            if !(self.mem[arg_address + 79] > 100
+                                                            if !(self.mem[target.alpha()] > 100
                                                                 || j & ACQUIRE_SEE_INVISIBLE != 0)
                                                             {
                                                                 // Our target is invisible, and we can't see 'em...  But we can still smell 'em at close range...
@@ -5754,7 +5729,7 @@ impl Game {
                                                             // But is it within the specified radius?
                                                             if e < self.script.script_temp_f {
                                                                 // Shorten the distance depending on max hits of opponent
-                                                                e /= (self.mem[arg_address + 80] as u16 as i32 + 1)
+                                                                e /= (self.mem[target.hits_max()] as u16 as i32 + 1)
                                                                     as f32;
 
                                                                 // Is it our best distance yet?
@@ -5780,15 +5755,13 @@ impl Game {
                         // Modify gotoxy to be better...
                         // Make sure we're dealin' with a character...
                         let mut m: i32 = 0; // return code...
-                        if self.script.current_object_data >= character_ptr(0)
-                            && self.script.current_object_data <= character_ptr(MAX_CHARACTER as u32 - 1)
-                        {
+                        if let Some(ch) = self.current_character() {
                             m = self.room_findpath(
                                 self.common.roombuffer,
-                                self.script.current_object_data,
-                                self.script.current_object_data + 12,
-                                self.script.current_object_data + 12,
-                                self.script.current_object_data,
+                                ch.position().ptr(),
+                                ch.goto().ptr(),
+                                ch.goto().ptr(),
+                                ch,
                             ) as i32;
                         }
                         int_stack.push(m);
@@ -5798,11 +5771,8 @@ impl Game {
                         let j = int_stack.pop(); // button
                         i = int_stack.pop(); // code...
                                              // Make sure we're dealin' with a character...
-                        if self.script.current_object_data >= character_ptr(0)
-                            && self.script.current_object_data <= character_ptr(MAX_CHARACTER as u32 - 1)
-                        {
-                            self.script.script_temp_i =
-                                (self.script.current_object_data - character_ptr(0)) as i32 / CHARACTER_SIZE;
+                        if let Some(ch) = self.current_character() {
+                            self.script.script_temp_i = ch.number() as i32;
                             self.character_button_function(self.script.script_temp_i as u16, i as u8, j as u8, k as u8);
                         }
                     }
@@ -5829,9 +5799,7 @@ impl Game {
                             }
                         } else {
                             // Doin' the big bad crunch...  Or trying anyway...  Make sure we're dealin' with a character first...
-                            if self.script.current_object_data >= character_ptr(0)
-                                && self.script.current_object_data <= character_ptr(MAX_CHARACTER as u32 - 1)
-                            {
+                            if let Some(ch) = self.current_character() {
                                 self.autoaim_helper(
                                     e,
                                     f,
@@ -5839,7 +5807,7 @@ impl Game {
                                     self.script.script_temp_j as u8,
                                     i as u8,
                                     j as u16,
-                                    self.mem[self.script.current_object_data + 175],
+                                    self.mem[ch.height()],
                                     k as u8,
                                 );
                             } else {
@@ -7513,7 +7481,7 @@ impl Game {
                         i = self.mem.u16(self.script.current_object_data + 220) as i32;
                         if i < MAX_CHARACTER as i32 {
                             if self.object.main_character_on[i as usize] != 0 {
-                                i = character_ptr(i as u32) as i32;
+                                i = Character::nth(i as u32).ptr() as i32;
                             } else {
                                 i = 0;
                             }
@@ -7526,7 +7494,7 @@ impl Game {
                         i = self.mem.u16(self.script.current_object_data + 62) as i32;
                         if i < MAX_CHARACTER as i32 {
                             if self.object.main_character_on[i as usize] != 0 {
-                                i = character_ptr(i as u32) as i32;
+                                i = Character::nth(i as u32).ptr() as i32;
                             } else {
                                 i = 0;
                             }
@@ -7539,7 +7507,7 @@ impl Game {
                         i = self.mem.u16(self.script.current_object_data + 76) as i32;
                         if i < MAX_CHARACTER as i32 {
                             if self.object.main_character_on[i as usize] != 0 {
-                                i = character_ptr(i as u32) as i32;
+                                i = Character::nth(i as u32).ptr() as i32;
                             } else {
                                 i = 0;
                             }
@@ -7554,9 +7522,8 @@ impl Game {
                         // Returns 65535 if bad...
                         call_address = int_stack.pop() as u32;
                         i = 65535;
-                        if call_address >= character_ptr(0) && call_address <= character_ptr(MAX_CHARACTER as u32 - 1) {
-                            i = (call_address - character_ptr(0)) as i32 / CHARACTER_SIZE;
-                            i &= MAX_CHARACTER as i32 - 1;
+                        if let Some(ch) = Character::from_ptr(call_address) {
+                            i = ch.number() as i32;
                         } else if call_address >= particle_ptr(0)
                             && call_address <= particle_ptr(MAX_PARTICLE as u32 - 1)
                         {
@@ -7570,7 +7537,7 @@ impl Game {
                         i = int_stack.pop();
                         if i < MAX_CHARACTER as i32 {
                             if self.object.main_character_on[i as usize] != 0 {
-                                i = character_ptr(i as u32) as i32;
+                                i = Character::nth(i as u32).ptr() as i32;
                             } else {
                                 i = 0;
                             }
@@ -7641,18 +7608,14 @@ impl Game {
 
                         // Make sure we're dealin' with a character...
                         i = 0;
-                        if self.script.current_object_data >= character_ptr(0)
-                            && self.script.current_object_data <= character_ptr(MAX_CHARACTER as u32 - 1)
-                        {
+                        if let Some(ch) = self.current_character() {
                             // XY Vector to spot...
-                            e -= self.mem.f32(self.script.current_object_data);
-                            f -= self.mem.f32(self.script.current_object_data + 4);
+                            e -= self.mem.get(ch.x());
+                            f -= self.mem.get(ch.y());
 
                             // Dot vector with front and side normals...
-                            self.script.script_temp_e = e * self.mem.f32(self.script.current_object_data + 120)
-                                + f * self.mem.f32(self.script.current_object_data + 124); // Front dot...
-                            self.script.script_temp_f = e * self.mem.f32(self.script.current_object_data + 108)
-                                + f * self.mem.f32(self.script.current_object_data + 112); // Side dot...
+                            self.script.script_temp_e = e * self.mem.get(ch.front_x()) + f * self.mem.get(ch.front_y()); // Front dot...
+                            self.script.script_temp_f = e * self.mem.get(ch.side_x()) + f * self.mem.get(ch.side_y()); // Side dot...
                             e = self.script.script_temp_e;
                             f = self.script.script_temp_f;
                             e = e.abs();
@@ -7678,8 +7641,9 @@ impl Game {
                         let m = self.mem.u16(self.script.current_object_data + 62) as i32; // The target
                         if m < MAX_CHARACTER as i32 && self.object.main_character_on[m as u16 as usize] != 0 {
                             // Looks like target is valid...  Find out who the attacker is...
+                            let target = Character::nth(m as u32);
                             self.damage.global_attacker = MAX_CHARACTER;
-                            self.damage.global_attack_spin = self.mem.u16(character_ptr(m as u16 as u32) + 56) + 32768;
+                            self.damage.global_attack_spin = self.mem.get(target.spin()) + 32768;
                             self.script.script_temp_i = 1;
                             if self.script.current_object_data >= particle_ptr(0)
                                 && self.script.current_object_data <= particle_ptr(MAX_PARTICLE as u32 - 1)
@@ -7690,14 +7654,9 @@ impl Game {
                                     // Set global attack spin from particle's location instead of owner's...
                                     self.script.script_temp_i = 0;
                                 }
-                            } else if self.script.current_object_data >= character_ptr(0)
-                                && self.script.current_object_data <= character_ptr(MAX_CHARACTER as u32 - 1)
-                            {
+                            } else if let Some(ch) = self.current_character() {
                                 // Thing doin' damage is a character...
-                                self.damage.global_attacker =
-                                    ((self.script.current_object_data - character_ptr(0)) as i32 / CHARACTER_SIZE)
-                                        as u16
-                                        & (MAX_CHARACTER - 1); // character is doing attack...
+                                self.damage.global_attacker = ch.number(); // character is doing attack...
                                 if self.damage.global_attacker as i32 == m {
                                     // Character is hurting itself...  We'll allow that as non-friendly fire...
                                     if opcode == TEAM_GOOD {
@@ -7711,15 +7670,13 @@ impl Game {
                                 if self.object.main_character_on[self.damage.global_attacker as usize] != 0 {
                                     if self.script.script_temp_i != 0 {
                                         // Direction from attacker's position relative to target...
-                                        e = self.mem.f32(character_ptr(m as u16 as u32))
-                                            - self.mem.f32(character_ptr(self.damage.global_attacker as u32));
-                                        f = self.mem.f32(character_ptr(m as u16 as u32) + 4)
-                                            - self.mem.f32(character_ptr(self.damage.global_attacker as u32) + 4);
+                                        let attacker = Character::nth(self.damage.global_attacker as u32);
+                                        e = self.mem.get(target.x()) - self.mem.get(attacker.x());
+                                        f = self.mem.get(target.y()) - self.mem.get(attacker.y());
                                     } else {
                                         // Direction from particle's position relative to target...
-                                        e = self.mem.f32(character_ptr(m as u16 as u32))
-                                            - self.mem.f32(self.script.current_object_data);
-                                        f = self.mem.f32(character_ptr(m as u16 as u32) + 4)
+                                        e = self.mem.get(target.x()) - self.mem.f32(self.script.current_object_data);
+                                        f = self.mem.get(target.y())
                                             - self.mem.f32(self.script.current_object_data + 4);
                                     }
                                     self.damage.global_attack_spin =
@@ -7742,10 +7699,10 @@ impl Game {
                         if k != 0 {
                             // Give experience to all of target's enemies (characters on different team than target)...
                             if (m as u16) < MAX_CHARACTER && self.object.main_character_on[m as usize] != 0 {
-                                k = self.mem[character_ptr(m as u32) + 78] as i32; // k is now target's team...
+                                k = self.mem[Character::nth(m as u32).team()] as i32; // k is now target's team...
                                 for m in 0..MAX_CHARACTER as i32 {
                                     if self.object.main_character_on[m as usize] != 0
-                                        && self.mem[character_ptr(m as u32) + 78] != k as u8
+                                        && self.mem[Character::nth(m as u32).team()] != k as u8
                                     {
                                         // Character is active and on different team than target...
                                         self.experience_function_character(m as u16, i as u8, j as i16, false);

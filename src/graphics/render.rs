@@ -1112,15 +1112,15 @@ impl Game {
         if self.display.drawing_world {
             self.mem.set_f32(
                 distance_xyz,
-                self.mem.f32(self.character.onscreen_joint_character_data) - self.mem.f32(CAMERA_XYZ),
+                self.mem.get(self.character.onscreen_joint_character_data.x()) - self.mem.f32(CAMERA_XYZ),
             );
             self.mem.set_f32(
                 distance_xyz + 4,
-                self.mem.f32(self.character.onscreen_joint_character_data + 4) - self.mem.f32(CAMERA_XYZ + 4),
+                self.mem.get(self.character.onscreen_joint_character_data.y()) - self.mem.f32(CAMERA_XYZ + 4),
             );
             self.mem.set_f32(
                 distance_xyz + 8,
-                self.mem.f32(self.character.onscreen_joint_character_data + 8) + 3.00 - self.mem.f32(CAMERA_XYZ + 8),
+                self.mem.get(self.character.onscreen_joint_character_data.z()) + 3.00 - self.mem.f32(CAMERA_XYZ + 8),
             );
             distance_to_camera = self.mem.f32(distance_xyz) * self.mem.f32(CAMERA_FORE_XYZ)
                 + self.mem.f32(distance_xyz + 4) * self.mem.f32(CAMERA_FORE_XYZ + 4)
@@ -1296,7 +1296,7 @@ impl Game {
                                     self.object.main_character_script_start
                                         [self.character.onscreen_joint_character as usize],
                                     FAST_FUNCTION_GETNAME,
-                                    character_ptr(self.character.onscreen_joint_character as u32),
+                                    Character::nth(self.character.onscreen_joint_character as u32).ptr(),
                                 );
                                 self.mem.strcpy(MOUSE_TEXT, NAME_STRING);
                             }
@@ -1315,16 +1315,16 @@ impl Game {
                         // What distance are we at?
                         self.mem.set_f32(
                             distance_xyz,
-                            self.mem.f32(self.character.onscreen_joint_character_data) - self.mem.f32(CAMERA_XYZ),
+                            self.mem.get(self.character.onscreen_joint_character_data.x()) - self.mem.f32(CAMERA_XYZ),
                         );
                         self.mem.set_f32(
                             distance_xyz + 4,
-                            self.mem.f32(self.character.onscreen_joint_character_data + 4)
+                            self.mem.get(self.character.onscreen_joint_character_data.y())
                                 - self.mem.f32(CAMERA_XYZ + 4),
                         );
                         self.mem.set_f32(
                             distance_xyz + 8,
-                            self.mem.f32(self.character.onscreen_joint_character_data + 8)
+                            self.mem.get(self.character.onscreen_joint_character_data.z())
                                 - self.mem.f32(CAMERA_XYZ + 8),
                         );
                         dot = self.mem.f32(distance_xyz) * self.mem.f32(distance_xyz)
@@ -2663,7 +2663,7 @@ impl Game {
     pub fn render_rdy_character_shadow(
         &mut self,
         mut data: Ptr,
-        character_data: Ptr,
+        ch: Character,
         mut main_alpha: u8,
         scale: f32,
         z: f32,
@@ -2672,11 +2672,11 @@ impl Game {
         let vertex_xyz = self.mem.alloca(12); // [f32; 3]
         let data_start = data;
 
-        let x = self.mem.f32(character_data);
-        let y = self.mem.f32(character_data + 4);
+        let x = self.mem.get(ch.x());
+        let y = self.mem.get(ch.y());
         self.mem.set_f32(vertex_xyz + 8, z + SHADOW_Z_CORRECTION);
-        main_alpha = ((main_alpha as i32 * self.mem[character_data + 79] as i32) >> 8) as u8; // Modulate by character alpha...
-        let mut frame = self.mem.u16(character_data + 178);
+        main_alpha = ((main_alpha as i32 * self.mem[ch.alpha()] as i32) >> 8) as u8; // Modulate by character alpha...
+        let mut frame = self.mem.get(ch.frame());
 
         data += 2;
         data += 1;
@@ -2721,15 +2721,15 @@ impl Game {
                 display_texpos_xy(0.0, 0.0);
                 self.mem.set_f32(
                     vertex_xyz,
-                    (self.mem.f32(character_data + 108) * self.mem.f32(data)
-                        + self.mem.f32(character_data + 120) * self.mem.f32(data + 4))
+                    (self.mem.get(ch.side_x()) * self.mem.f32(data)
+                        + self.mem.get(ch.front_x()) * self.mem.f32(data + 4))
                         * scale
                         + x,
                 );
                 self.mem.set_f32(
                     vertex_xyz + 4,
-                    (self.mem.f32(character_data + 112) * self.mem.f32(data)
-                        + self.mem.f32(character_data + 124) * self.mem.f32(data + 4))
+                    (self.mem.get(ch.side_y()) * self.mem.f32(data)
+                        + self.mem.get(ch.front_y()) * self.mem.f32(data + 4))
                         * scale
                         + y,
                 );
@@ -2739,15 +2739,15 @@ impl Game {
                 display_texpos_xy(1.0, 0.0);
                 self.mem.set_f32(
                     vertex_xyz,
-                    (self.mem.f32(character_data + 108) * self.mem.f32(data)
-                        + self.mem.f32(character_data + 120) * self.mem.f32(data + 4))
+                    (self.mem.get(ch.side_x()) * self.mem.f32(data)
+                        + self.mem.get(ch.front_x()) * self.mem.f32(data + 4))
                         * scale
                         + x,
                 );
                 self.mem.set_f32(
                     vertex_xyz + 4,
-                    (self.mem.f32(character_data + 112) * self.mem.f32(data)
-                        + self.mem.f32(character_data + 124) * self.mem.f32(data + 4))
+                    (self.mem.get(ch.side_y()) * self.mem.f32(data)
+                        + self.mem.get(ch.front_y()) * self.mem.f32(data + 4))
                         * scale
                         + y,
                 );
@@ -2757,15 +2757,15 @@ impl Game {
                 display_texpos_xy(1.0, 1.0);
                 self.mem.set_f32(
                     vertex_xyz,
-                    (self.mem.f32(character_data + 108) * self.mem.f32(data)
-                        + self.mem.f32(character_data + 120) * self.mem.f32(data + 4))
+                    (self.mem.get(ch.side_x()) * self.mem.f32(data)
+                        + self.mem.get(ch.front_x()) * self.mem.f32(data + 4))
                         * scale
                         + x,
                 );
                 self.mem.set_f32(
                     vertex_xyz + 4,
-                    (self.mem.f32(character_data + 112) * self.mem.f32(data)
-                        + self.mem.f32(character_data + 124) * self.mem.f32(data + 4))
+                    (self.mem.get(ch.side_y()) * self.mem.f32(data)
+                        + self.mem.get(ch.front_y()) * self.mem.f32(data + 4))
                         * scale
                         + y,
                 );
@@ -2775,15 +2775,15 @@ impl Game {
                 display_texpos_xy(0.0, 1.0);
                 self.mem.set_f32(
                     vertex_xyz,
-                    (self.mem.f32(character_data + 108) * self.mem.f32(data)
-                        + self.mem.f32(character_data + 120) * self.mem.f32(data + 4))
+                    (self.mem.get(ch.side_x()) * self.mem.f32(data)
+                        + self.mem.get(ch.front_x()) * self.mem.f32(data + 4))
                         * scale
                         + x,
                 );
                 self.mem.set_f32(
                     vertex_xyz + 4,
-                    (self.mem.f32(character_data + 112) * self.mem.f32(data)
-                        + self.mem.f32(character_data + 124) * self.mem.f32(data + 4))
+                    (self.mem.get(ch.side_y()) * self.mem.f32(data)
+                        + self.mem.get(ch.front_y()) * self.mem.f32(data + 4))
                         * scale
                         + y,
                 );

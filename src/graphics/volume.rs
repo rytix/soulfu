@@ -343,12 +343,11 @@ impl Game {
             // Is character on?
             if self.object.main_character_on[i as usize] != 0 {
                 // Check character's alpha
-                if self.mem[character_ptr(i as u32) + 79] > 128
-                    && self.mem[character_ptr(i as u32) + 104] & MORE_FLAG_NOSHADOW == 0
-                {
+                let ch = Character::nth(i as u32);
+                if self.mem[ch.alpha()] > 128 && self.mem[ch.more_flags()] & MORE_FLAG_NOSHADOW == 0 {
                     // Draw this character's shadow
-                    let mut frame = self.mem.u16(character_ptr(i as u32) + 178);
-                    let mut model_data = character_ptr(i as u32) + 256;
+                    let mut frame = self.mem.get(ch.frame());
+                    let mut model_data = ch.base_model().ptr();
                     self.volume_rdy_find_temp_stuff(self.model_slot_get_ptr(model_data), frame);
 
                     // Main model
@@ -373,7 +372,7 @@ impl Game {
                     }
 
                     // Draw the animated eyes...
-                    frame = self.mem.u16(character_ptr(i as u32) + 182);
+                    frame = self.mem.get(ch.eye_frame());
                     if self.model_slot_get_ptr(model_data) != NULL {
                         self.volume_rdy_character_shadow(
                             self.model_slot_get_ptr(model_data),
@@ -384,7 +383,7 @@ impl Game {
                     model_data += 24;
 
                     // Draw the animated mouth...
-                    frame = self.mem.u16(character_ptr(i as u32) + 184);
+                    frame = self.mem.get(ch.mouth_frame());
                     if self.model_slot_get_ptr(model_data) != NULL {
                         self.volume_rdy_character_shadow(
                             self.model_slot_get_ptr(model_data),
@@ -425,7 +424,7 @@ impl Game {
                             self.script_matrix_good_bone(
                                 self.character.temp_character_bone_number[j as usize + 1],
                                 self.character.temp_character_bone_frame[i as usize],
-                                character_ptr(i as u32),
+                                ch,
                             );
                             self.render_generate_model_world_data(
                                 self.model_slot_get_ptr(model_data),
@@ -456,12 +455,11 @@ impl Game {
             // Is character on?
             if self.object.main_character_on[i as usize] != 0 {
                 // Check character's alpha
-                if self.mem[character_ptr(i as u32) + 79] > 128
-                    && self.mem[character_ptr(i as u32) + 104] & MORE_FLAG_NOSHADOW == 0
-                {
+                let ch = Character::nth(i as u32);
+                if self.mem[ch.alpha()] > 128 && self.mem[ch.more_flags()] & MORE_FLAG_NOSHADOW == 0 {
                     // Draw this character's shadow
-                    let mut frame = self.mem.u16(character_ptr(i as u32) + 178);
-                    let mut model_data = character_ptr(i as u32) + 256;
+                    let mut frame = self.mem.get(ch.frame());
+                    let mut model_data = ch.base_model().ptr();
                     self.volume_rdy_find_temp_stuff(self.model_slot_get_ptr(model_data), frame);
 
                     // Main model
@@ -486,7 +484,7 @@ impl Game {
                     }
 
                     // Draw the animated eyes...
-                    frame = self.mem.u16(character_ptr(i as u32) + 182);
+                    frame = self.mem.get(ch.eye_frame());
                     if self.model_slot_get_ptr(model_data) != NULL {
                         self.volume_rdy_character_shadow(
                             self.model_slot_get_ptr(model_data),
@@ -497,7 +495,7 @@ impl Game {
                     model_data += 24;
 
                     // Draw the animated mouth...
-                    frame = self.mem.u16(character_ptr(i as u32) + 184);
+                    frame = self.mem.get(ch.mouth_frame());
                     if self.model_slot_get_ptr(model_data) != NULL {
                         self.volume_rdy_character_shadow(
                             self.model_slot_get_ptr(model_data),
@@ -538,7 +536,7 @@ impl Game {
                             self.script_matrix_good_bone(
                                 self.character.temp_character_bone_number[j as usize + 1],
                                 self.character.temp_character_bone_frame[i as usize],
-                                character_ptr(i as u32),
+                                ch,
                             );
                             self.render_generate_model_world_data(
                                 self.model_slot_get_ptr(model_data),

@@ -1323,9 +1323,10 @@ impl Game {
                 // Find this player's character
                 let character = self.mem.u16(LOCAL_PLAYER_CHARACTER + i as u32 * 2);
                 if character < MAX_CHARACTER && self.object.main_character_on[character as usize] != 0 {
-                    target_temp_xyz[X] += self.mem.f32(character_ptr(character as u32));
-                    target_temp_xyz[Y] += self.mem.f32(character_ptr(character as u32) + 4);
-                    target_temp_xyz[Z] += self.mem.f32(character_ptr(character as u32) + 8) + 4.0; // Plus 4 so we center more on character faces...
+                    let ch = Character::nth(character as u32);
+                    target_temp_xyz[X] += self.mem.get(ch.x());
+                    target_temp_xyz[Y] += self.mem.get(ch.y());
+                    target_temp_xyz[Z] += self.mem.get(ch.z()) + 4.0; // Plus 4 so we center more on character faces...
                     num_local_player += 1;
                 }
             }
@@ -1349,12 +1350,9 @@ impl Game {
                     // Find this player's character
                     let character = self.mem.u16(LOCAL_PLAYER_CHARACTER + i as u32 * 2);
                     if character < MAX_CHARACTER && self.object.main_character_on[character as usize] != 0 {
-                        self.mem
-                            .set_f32(offset_xyz, target_temp_xyz[X] - self.mem.f32(character_ptr(character as u32)));
-                        self.mem.set_f32(
-                            offset_xyz + 4,
-                            target_temp_xyz[Y] - self.mem.f32(character_ptr(character as u32) + 4),
-                        );
+                        let ch = Character::nth(character as u32);
+                        self.mem.set_f32(offset_xyz, target_temp_xyz[X] - self.mem.get(ch.x()));
+                        self.mem.set_f32(offset_xyz + 4, target_temp_xyz[Y] - self.mem.get(ch.y()));
                         self.mem.set_f32(offset_xyz + 8, 0.0);
                         centrid_distance += self.vector_length(offset_xyz);
                     }
@@ -1372,7 +1370,7 @@ impl Game {
                 // Find this player's character
                 let character = self.mem.u16(LOCAL_PLAYER_CHARACTER + i as u32 * 2);
                 if character < MAX_CHARACTER && self.object.main_character_on[character as usize] != 0 {
-                    let mount = self.mem.u16(character_ptr(character as u32) + 164);
+                    let mount = self.mem.get(Character::nth(character as u32).mount());
                     if mount < MAX_CHARACTER {
                         found = true;
                     }

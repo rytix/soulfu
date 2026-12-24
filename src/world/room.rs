@@ -1611,17 +1611,17 @@ impl Game {
                                     );
                                     if child_data != NULL {
                                         // Set the current frame to be the first frame of the stand action...
-                                        if type_ == CHARACTER {
-                                            let mut model_data = self.model_slot_get_ptr(child_data + 256);
+                                        if let Some(ch) = Character::from_ptr(child_data) {
+                                            let mut model_data = self.model_slot_get_ptr(ch.base_model().ptr());
                                             if model_data != NULL {
                                                 model_data += 8;
-                                                self.mem.set_u16(child_data + 178, self.mem.u16(model_data));
+                                                self.mem.set(ch.frame(), self.mem.u16(model_data));
                                             }
                                             // Set the aitimer
-                                            self.mem.set_u16(child_data + 176, 1);
+                                            self.mem.set(ch.ai_timer(), 1);
 
                                             // Set the object number...
-                                            self.mem[child_data + 249] = object_number;
+                                            self.mem[ch.room_object()] = object_number;
                                         } else {
                                             // Set misc7 for particles...
                                             self.mem[child_data + 75] = self.mem[object_group_data + 13] & 15;
@@ -1742,19 +1742,19 @@ impl Game {
                         self.object.global_spawn_subtype |= door_wall;
                         let child_data =
                             self.obj_spawn(CHARACTER, center_xyz[X], center_xyz[Y], center_xyz[Z], script, 65535);
-                        if child_data != NULL {
+                        if let Some(ch) = Character::from_ptr(child_data) {
                             // Set the current frame to be the first frame of the stand action...
-                            let mut model_data = self.model_slot_get_ptr(child_data + 256);
+                            let mut model_data = self.model_slot_get_ptr(ch.base_model().ptr());
                             if model_data != NULL {
                                 model_data += 8;
-                                self.mem.set_u16(child_data + 178, self.mem.u16(model_data));
+                                self.mem.set(ch.frame(), self.mem.u16(model_data));
                             }
                             // Set the aitimer
-                            self.mem.set_u16(child_data + 176, 1);
+                            self.mem.set(ch.ai_timer(), 1);
 
                             // Set the facing too...
-                            self.mem.set_u16(
-                                child_data + 56,
+                            self.mem.set(
+                                ch.spin(),
                                 (f64::atan2(temp_xyz[Y] as f64, temp_xyz[X] as f64) * 10430.37835047) as i32 as i16
                                     as u16
                                     + 16384,
@@ -4170,7 +4170,7 @@ impl Game {
     /// best path from the from_xy location to the to_xy location...  The next
     /// waypoint's location (or to_xy if that's better) is written into write_xy...
     /// Returns TRUE if a path was found, FALSE if not...
-    pub fn room_findpath(&mut self, data: Ptr, from_xy: Ptr, to_xy: Ptr, write_xy: Ptr, character_data: Ptr) -> bool {
+    pub fn room_findpath(&mut self, data: Ptr, from_xy: Ptr, to_xy: Ptr, write_xy: Ptr, ch: Character) -> bool {
         let mut return_code = true;
         let mut waypoint_data = data + self.mem.u32(data + SRF_WAYPOINT_OFFSET);
         let num_waypoint = self.mem[waypoint_data];
@@ -4222,10 +4222,9 @@ impl Game {
                 }
 
                 // Check old character data...
-                if from_waypoint == self.mem[character_data + 51] && best_distance > 25.0 {
-                    // nextway
+                if from_waypoint == self.mem[ch.next_waypoint()] && best_distance > 25.0 {
                     // Hasn't gotten close enough to next waypoint yet, so retain last waypoint as our starting point...
-                    from_waypoint = self.mem[character_data + 50]; // lastway
+                    from_waypoint = self.mem[ch.last_waypoint()];
                 }
 
                 if from_waypoint == to_waypoint {
@@ -4247,8 +4246,8 @@ impl Game {
                     self.mem.set_f32(write_xy + 4, self.mem.f32(waypoint_xy + 4));
 
                     // Record new character data...
-                    self.mem[character_data + 50] = from_waypoint;
-                    self.mem[character_data + 51] = to_waypoint;
+                    self.mem[ch.last_waypoint()] = from_waypoint;
+                    self.mem[ch.next_waypoint()] = to_waypoint;
                 }
             }
         } else {

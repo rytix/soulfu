@@ -178,127 +178,59 @@ impl Game {
                         z = floor_z;
                     }
                     self.object.main_character_on[i as usize] = 1;
-                    self.mem.set_f32(character_ptr(i as u32), x);
-                    self.mem.set_f32(character_ptr(i as u32) + 4, y);
-                    self.mem.set_f32(character_ptr(i as u32) + 8, z);
+                    let ch = Character::nth(i as u32);
+                    self.mem.fill(ch.ptr(), 0, CHARACTER_SIZE as u32);
+                    self.mem.set(ch.x(), x);
+                    self.mem.set(ch.y(), y);
+                    self.mem.set(ch.z(), z);
                     // Load default data...
-                    self.mem.set_f32(character_ptr(i as u32) + 12, x);
-                    self.mem.set_f32(character_ptr(i as u32) + 16, y);
-                    self.mem.set_f32(character_ptr(i as u32) + 20, z);
-                    self.mem.set_f32(character_ptr(i as u32) + 24, 0.0);
-                    self.mem.set_f32(character_ptr(i as u32) + 28, 0.0);
-                    self.mem.set_f32(character_ptr(i as u32) + 32, 0.0);
-                    self.mem.set_u32(character_ptr(i as u32) + 36, 0);
-                    self.mem.set_u32(character_ptr(i as u32) + 40, 0);
-                    self.mem.set_f32(character_ptr(i as u32) + 44, floor_z);
-                    self.mem.set_u32(character_ptr(i as u32) + 48, 0);
-                    self.mem[character_ptr(i as u32) + 48] = 255; // Flatness
-                    self.mem[character_ptr(i as u32) + 49] = 0; // Drown Timer
-                    self.mem[character_ptr(i as u32) + 50] = 255; // Last waypoint
-                    self.mem[character_ptr(i as u32) + 51] = 255; // Next waypoint
-                    self.mem.set_u32(character_ptr(i as u32) + 52, 0);
-                    self.mem.set_u32(character_ptr(i as u32) + 56, 0);
-                    self.mem.set_u32(character_ptr(i as u32) + 60, 0);
-                    self.mem.set_u16(character_ptr(i as u32) + 62, i); // Target = self...
-                    self.mem[character_ptr(i as u32) + 64] = NO_BONE;
-                    self.mem[character_ptr(i as u32) + 65] = ACTION_STAND;
-                    self.mem[character_ptr(i as u32) + 66] = ACTION_STAND;
-                    self.mem[character_ptr(i as u32) + 67] = 0;
-                    self.mem.set_u32(character_ptr(i as u32) + 68, 0);
-                    self.mem.set_u32(character_ptr(i as u32) + 72, 0);
-                    self.mem.set_u32(character_ptr(i as u32) + 76, 0);
-                    self.mem.set_u32(character_ptr(i as u32) + 80, 0);
-                    self.mem.set_u32(character_ptr(i as u32) + 84, 0);
-                    self.mem.set_u32(character_ptr(i as u32) + 88, 0);
-                    self.mem.set_u32(character_ptr(i as u32) + 92, 0);
-                    self.mem.set_u32(character_ptr(i as u32) + 96, 0);
-                    self.mem.set_u32(character_ptr(i as u32) + 100, 0);
-                    self.mem.set_u32(character_ptr(i as u32) + 104, 0);
-
-                    self.mem.set_f32(character_ptr(i as u32) + 108, 1.0);
-                    self.mem.set_f32(character_ptr(i as u32) + 112, 0.0);
-                    self.mem.set_f32(character_ptr(i as u32) + 116, 0.0);
-                    self.mem.set_f32(character_ptr(i as u32) + 120, 0.0);
-                    self.mem.set_f32(character_ptr(i as u32) + 124, 1.0);
-                    self.mem.set_f32(character_ptr(i as u32) + 128, 0.0);
-                    self.mem.set_f32(character_ptr(i as u32) + 132, 0.0);
-                    self.mem.set_f32(character_ptr(i as u32) + 136, 0.0);
-                    self.mem.set_f32(character_ptr(i as u32) + 140, 1.0);
-
-                    self.mem.set_u32(character_ptr(i as u32) + 144, 0);
-                    self.mem.set_u32(character_ptr(i as u32) + 148, 0);
-                    self.mem.set_u32(character_ptr(i as u32) + 152, 0);
-                    self.mem.set_u32(character_ptr(i as u32) + 156, 0);
-
-                    self.mem.set_f32(character_ptr(i as u32) + 160, 1.0);
-                    self.mem.set_u32(character_ptr(i as u32) + 164, 0);
-                    self.mem.set_f32(character_ptr(i as u32) + 168, 0.0);
-                    self.mem.set_u32(character_ptr(i as u32) + 172, 0);
-                    self.mem.set_u32(character_ptr(i as u32) + 176, 0);
-                    self.mem.set_u32(character_ptr(i as u32) + 180, 0);
-                    self.mem.set_u32(character_ptr(i as u32) + 184, 0);
-                    self.mem.set_u32(character_ptr(i as u32) + 188, 0);
-                    self.mem.set_u32(character_ptr(i as u32) + 192, 0);
-                    self.mem.set_u32(character_ptr(i as u32) + 196, 0);
-                    self.mem.set_u32(character_ptr(i as u32) + 200, 0);
-                    self.mem.set_u32(character_ptr(i as u32) + 204, 0);
-                    self.mem.set_u32(character_ptr(i as u32) + 208, 0);
-                    self.mem.set_f32(character_ptr(i as u32) + 212, 0.95); // Default flying friction...
-                    self.mem[character_ptr(i as u32) + 216] = 0; // Enchant flags...
-
-                    self.mem[character_ptr(i as u32) + 204] = new_class; // Character class
-                    self.mem[character_ptr(i as u32) + 206] = 255; // Brightness
-                    self.mem[character_ptr(i as u32) + 79] = 255; // Alpha
-                    self.mem[character_ptr(i as u32) + 175] = 5; // Height
+                    self.mem.set(ch.goto_x(), x);
+                    self.mem.set(ch.goto_y(), y);
+                    self.mem.set(ch.hover_z(), z);
+                    self.mem.set(ch.floor_z(), floor_z);
+                    self.mem[ch.flatness()] = 255;
+                    self.mem[ch.last_waypoint()] = 255;
+                    self.mem[ch.next_waypoint()] = 255;
+                    self.mem[ch.bone()] = NO_BONE;
+                    self.mem[ch.action()] = ACTION_STAND;
+                    self.mem[ch.default_action()] = ACTION_STAND;
+                    self.mem.set(ch.side_x(), 1.0);
+                    self.mem.set(ch.front_y(), 1.0);
+                    self.mem.set(ch.up_z(), 1.0);
+                    self.mem.set(ch.box_size(), 1.0);
+                    self.mem.set(ch.flying_friction(), 0.95);
+                    self.mem[ch.class()] = new_class;
+                    self.mem[ch.brightness()] = 255;
+                    self.mem[ch.alpha()] = 255;
+                    self.mem[ch.height()] = 5;
 
                     // Fill in owner, target and team...
-                    self.mem.set_u16(character_ptr(i as u32) + 76, new_owner);
-                    self.mem.set_u16(character_ptr(i as u32) + 62, new_target);
-                    self.mem[character_ptr(i as u32) + 78] = new_team;
-
-                    // Clear out inventory & equipment...
-                    let mut j: u16 = 224;
-                    while j < 252 {
-                        self.mem.set_u32(character_ptr(i as u32) + j as u32, 0);
-                        j += 4;
-                    }
+                    self.mem.set(ch.owner(), new_owner);
+                    self.mem.set(ch.target(), new_target);
+                    self.mem[ch.team()] = new_team;
 
                     // Default to no rider/mount...
-                    self.mem.set_u16(character_ptr(i as u32) + 106, 65535); // self.rider
-                    self.mem.set_u16(character_ptr(i as u32) + 164, 65535); // self.mount
+                    self.mem.set(ch.rider(), 65535);
+                    self.mem.set(ch.mount(), 65535);
 
                     // Fill in subtype (equipment colors 0 & 1...)
-                    self.mem[character_ptr(i as u32) + 240] = new_subtype;
+                    self.mem[ch.equip_colors(0)] = new_subtype;
 
                     // Fill in mana cost (so players without mana can buy it with stat points...)
-                    self.mem[character_ptr(i as u32) + 217] = 5;
+                    self.mem[ch.mana_cost()] = 5;
 
-                    // Clear out model assigns (each 24-byte model slot stores file numbers, not pointers)
-                    j = 256;
-                    while j < 616 {
-                        self.mem.fill(character_ptr(i as u32) + j as u32, 0, 24);
-                        j += 24;
-                    }
-
-                    // Clear the object spawn number...
-                    self.mem[character_ptr(i as u32) + 249] = 255;
-
-                    // Clear the remote index & IP Address...
-                    self.mem[character_ptr(i as u32) + 250] = 0; // Remote index
-                    self.mem[character_ptr(i as u32) + 252] = 0;
-                    self.mem[character_ptr(i as u32) + 253] = 0;
-                    self.mem[character_ptr(i as u32) + 254] = 0;
-                    self.mem[character_ptr(i as u32) + 255] = 0;
+                    // It isn't one of the room's objects...
+                    self.mem[ch.room_object()] = 255;
 
                     self.object.main_character_script_start[i as usize] = script_file_start;
                     self.obj_get_script_name(
                         self.object.main_character_script_start[i as usize],
                         MAIN_CHARACTER_SCRIPT_NAME + i as u32 * 8,
                     );
-                    self.mem[character_ptr(i as u32) + 251] =
+                    self.mem[ch.network_script()] =
                         self.network_find_script_index(MAIN_CHARACTER_SCRIPT_NAME + i as u32 * 8);
-                    self.fast_run_script(script_file_start, FAST_FUNCTION_SPAWN, character_ptr(i as u32));
-                    return character_ptr(i as u32);
+                    self.fast_run_script(script_file_start, FAST_FUNCTION_SPAWN, ch.ptr());
+                    return ch.ptr();
                 }
                 PARTICLE => {
                     if force_index < MAX_PARTICLE {
@@ -379,17 +311,15 @@ impl Game {
                     self.mem.set_f32(window_ptr(i as u32) + 8, z);
                     self.mem.set_u16(window_ptr(i as u32) + 220, MAX_CHARACTER);
 
-                    // Clear out inventory & equipment...
-                    let mut j: u16 = 224;
-                    while j < 252 {
-                        self.mem.set_u32(character_ptr(i as u32) + j as u32, 0);
-                        j += 4;
-                    }
+                    // Clear out inventory & equipment...  (Of the character with the same number, as
+                    // the original game does)
+                    let ch = Character::nth(i as u32);
+                    self.mem.fill(ch.item(0).ptr(), 0, 28);
 
                     // Clear out model assigns...
-                    j = 256;
+                    let mut j: u16 = 256;
                     while j < 616 {
-                        self.mem.set_u32(character_ptr(i as u32) + j as u32, NULL);
+                        self.mem.set_u32(ch.ptr() + j as u32, NULL);
                         j += 24;
                     }
 
@@ -419,10 +349,9 @@ impl Game {
                 self.object.main_unused_particle_count += 1;
                 self.object.main_particle_on[i as usize] = 0;
             }
-        } else if object_data >= character_ptr(0) && object_data <= character_ptr(MAX_CHARACTER as u32 - 1) {
+        } else if let Some(ch) = Character::from_ptr(object_data) {
             // It's a character, so destroy it...
-            let mut i = (object_data - character_ptr(0)) as i32 / CHARACTER_SIZE;
-            i &= MAX_CHARACTER as i32 - 1;
+            let i = ch.number() as i32;
             if self.object.main_character_on[i as usize] != 0 {
                 self.object.main_character_on[i as usize] = 0;
                 if self.object.main_character_reserve_on[i as usize] == 0 {
@@ -653,7 +582,7 @@ impl Game {
                     if index != NULL {
                         self.object.main_character_script_start[i as usize] = self.sdf_index_get_data(index);
                     } else {
-                        self.obj_destroy(character_ptr(i as u32));
+                        self.obj_destroy(Character::nth(i as u32).ptr());
                         i -= 1;
                     }
                 }

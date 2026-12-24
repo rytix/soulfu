@@ -8,6 +8,8 @@
 pub mod common;
 /// Numbers that the scripts know too
 pub mod defs;
+/// Names for the values in the memory
+pub mod field;
 /// Reading and writing loose files
 pub mod files;
 /// Where the global arrays live in the game's memory

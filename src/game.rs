@@ -83,11 +83,6 @@ pub fn atan2(y: f32, x: f32) -> f32 {
     (y as f64).atan2(x as f64) as f32
 }
 
-/// Address of a character's data.
-pub fn character_ptr(i: u32) -> Ptr {
-    MAIN_CHARACTER_DATA + i * CHARACTER_SIZE as u32
-}
-
 /// Address of a particle's data.
 pub fn particle_ptr(i: u32) -> Ptr {
     MAIN_PARTICLE_DATA + i * PARTICLE_SIZE as u32
