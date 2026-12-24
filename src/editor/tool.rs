@@ -690,4 +690,112 @@ impl Game {
         }
         self.mem.leave(stack);
     }
+
+    /// How many kanji there are.
+    pub fn kanji_count(&self) -> i32 {
+        if self.display.kanji_data == NULL {
+            return 0;
+        }
+        self.sdf_read_unsigned_short(self.display.kanji_data) as i32
+    }
+
+    pub fn kanji_triangle_count(&self, kanji: i32) -> i32 {
+        if kanji >= self.kanji_count() {
+            return 0;
+        }
+        let data = self.kanji_start(kanji);
+        self.mem[data + ((self.mem[data] as u32) << 1) + 1] as i32
+    }
+
+    /// Where the file tells where a kanji starts.
+    fn kanji_offset(&self, kanji: i32) -> Ptr {
+        self.display.kanji_data + 2 + ((kanji as u32) << 2)
+    }
+
+    fn kanji_start(&self, kanji: i32) -> Ptr {
+        self.display.kanji_data + self.sdf_read_unsigned_int(self.kanji_offset(kanji))
+    }
+
+    /// The number of bytes of the kanji that starts here:  The vertices have 2 bytes and the triangles
+    /// have 3, and there's one with how many there are before each.
+    fn kanji_size(&self, data: Ptr) -> i32 {
+        let vertices = (self.mem[data] as i32) << 1;
+        let triangles = self.mem[data + vertices as u32 + 1] as i32 * 3;
+        vertices + 1 + triangles + 1
+    }
+
+    /// Adds a copy of the kanji that was picked, after the given one.
+    pub fn kanji_paste(&mut self, after: i32) {
+        let count = self.kanji_count();
+        if self.tool.kanji_copy_from as i32 >= count || after >= count {
+            return;
+        }
+        let size = self.kanji_size(self.kanji_start(self.tool.kanji_copy_from as i32));
+
+        // Figure out where to write...
+        let mut to = self.kanji_start(after);
+        to += self.kanji_size(to) as u32;
+
+        // Add a new offset block...
+        let new = after + 1;
+        if !self.sdf_insert_data(self.kanji_offset(new), NULL, 4) {
+            return;
+        }
+        to += 4;
+        if self.tool.kanji_copy_from as i32 >= new {
+            self.tool.kanji_copy_from += 1;
+        }
+        self.sdf_write_unsigned_int(self.kanji_offset(new), to - self.display.kanji_data);
+
+        // Add the new kanji block...
+        if !self.sdf_insert_data(to, NULL, size) {
+            return;
+        }
+
+        // Go through all offsets, bumping them back as needed...
+        for kanji in 0..count + 1 {
+            let mut offset = self.sdf_read_unsigned_int(self.kanji_offset(kanji));
+            if kanji < new {
+                // Comes before added kanji...  Still need to bump back because we added an offset...
+                offset += 4;
+            } else if kanji > new {
+                // Comes after added kanji...  Have to bump back for offset and data...
+                offset += 4 + size as u32;
+            }
+            self.sdf_write_unsigned_int(self.kanji_offset(kanji), offset);
+        }
+
+        // Fill in the new kanji block...
+        let from = self.kanji_start(self.tool.kanji_copy_from as i32);
+        self.mem.copy(to, from, size as u32);
+
+        // Increase the kanji count...
+        self.sdf_write_unsigned_short(self.display.kanji_data, count as u16 + 1);
+    }
+
+    pub fn kanji_delete(&mut self, deleted: i32) {
+        let count = self.kanji_count();
+        if deleted >= count || count <= 1 {
+            return;
+        }
+
+        // Delete the kanji block, and then its offset block...
+        let data = self.kanji_start(deleted);
+        let size = self.kanji_size(data);
+        if !self.sdf_insert_data(data, NULL, -size) || !self.sdf_insert_data(self.kanji_offset(deleted), NULL, -4) {
+            return;
+        }
+
+        // Update the number of kanji...
+        let count = count - 1;
+        self.sdf_write_unsigned_short(self.display.kanji_data, count as u16);
+
+        // Go through all offsets, bumping them as needed...
+        for kanji in 0..count {
+            let mut offset = self.sdf_read_unsigned_int(self.kanji_offset(kanji));
+            // The ones before the deleted kanji still need it because we deleted an offset...
+            offset -= if kanji < deleted { 4 } else { 4 + size as u32 };
+            self.sdf_write_unsigned_int(self.kanji_offset(kanji), offset);
+        }
+    }
 }

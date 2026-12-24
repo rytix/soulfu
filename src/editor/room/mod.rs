@@ -4,6 +4,8 @@
 
 //! What the room editor (`datadir/WROOMER.SRC`) does to a room.
 
+/// What the script asks for
+pub mod commands;
 /// Vertices, triangles and their textures
 pub mod mesh;
 /// Exterior walls, the minimap, waypoints, bridges and objects

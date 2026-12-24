@@ -546,6 +546,29 @@ impl Game {
         }
     }
 
+    /// Finds the length of the wall that goes around the selected vertices, for the autotrim, and how
+    /// much its texture has to be stretched to fit.
+    pub fn room_autotrim_measure(&mut self) {
+        self.room.autotrim_length = 0.0;
+        self.room.autotrim_offset = 0.0;
+        self.room.autotrim_scaling = WALL_TEXTURE_SCALE;
+        let count = self.room.room_select_num as u32;
+        if count > 1 {
+            for i in 0..count {
+                let (from, to) = (ROOM_SELECT_XYZ + i * 12, ROOM_SELECT_XYZ + (i + 1) % count * 12);
+                let x = self.mem.f32(to) - self.mem.f32(from);
+                let y = self.mem.f32(to + 4) - self.mem.f32(from + 4);
+                self.room.autotrim_length += sqrt(x * x + y * y);
+            }
+            if self.room.autotrim_length > 0.0 {
+                let repeats = self.room.autotrim_length * WALL_TEXTURE_SCALE;
+                self.room.autotrim_scaling = repeats as i32 as f32 / repeats;
+                self.room.autotrim_scaling *= WALL_TEXTURE_SCALE;
+            }
+        }
+        self.mem.set_str(DEBUG_STRING, &format!("Autotrim length == {:.6}", self.room.autotrim_length));
+    }
+
     /// This function assigns tex vertex locations in an srf file for the selected vertices...
     /// Selected vertices must be divided into three types (wall top, floor edge, wall other)...
     /// For texturing walls and transition area of floor...  Autotrim length should also be set

@@ -468,6 +468,12 @@ impl Game {
         Window::at(self.script.current_object_data)
     }
 
+    /// Brings the current window to the front, after all of them were drawn.
+    pub fn promote_current_window(&mut self) {
+        self.object.promotion_buffer[(self.object.promotion_count & 15) as usize] = self.current_window().number();
+        self.object.promotion_count += 1;
+    }
+
     /// The particle that the current script is for, if it's for one.
     pub fn current_particle(&self) -> Option<Particle> {
         Particle::from_ptr(self.script.current_object_data)
@@ -1310,11 +1316,7 @@ impl Game {
                             }
                             SYS_TOPWINDOW => {
                                 // Delay window ordering effect until after all windows have been drawn...
-                                {
-                                    self.object.promotion_buffer[(self.object.promotion_count & 15) as usize] =
-                                        self.current_window().number();
-                                    self.object.promotion_count += 1;
-                                }
+                                self.promote_current_window();
                             }
                             SYS_SFXVOLUME => {
                                 self.sound.master_sfx_volume = m as u8;
@@ -1357,516 +1359,14 @@ impl Game {
                             SYS_CURSORDRAW => {
                                 self.input.mouse_draw = m as u8;
                             }
-                            SYS_MODELVIEW => {
-                                self.render.selection_view = m as u8;
-                            }
-                            SYS_MODELMOVE => {
-                                self.render.selection_move = m as u8;
-                            }
-                            SYS_MODELPLOP => {
-                                if self.input.key_down[SCANCODE_LSHIFT] || self.input.key_down[SCANCODE_RSHIFT] {
-                                    // Snapped to nearest quarter foot plop...
-                                    self.mem.set_f32(
-                                        SELECT_CENTER_XYZ,
-                                        (self.mem.f32(SELECT_CENTER_XYZ) * 4.0) as i32 as f32 * 0.25,
-                                    );
-                                    self.mem.set_f32(
-                                        SELECT_CENTER_XYZ + 4,
-                                        (self.mem.f32(SELECT_CENTER_XYZ + 4) * 4.0) as i32 as f32 * 0.25,
-                                    );
-                                    self.mem.set_f32(
-                                        SELECT_CENTER_XYZ + 8,
-                                        (self.mem.f32(SELECT_CENTER_XYZ + 8) * 4.0) as i32 as f32 * 0.25,
-                                    );
-                                    self.render_insert_vertex(j as u32, k as u16, SELECT_CENTER_XYZ, 0, MAX_VERTEX);
-                                } else {
-                                    // Normal plop vertex...
-                                    self.render_insert_vertex(j as u32, k as u16, SELECT_CENTER_XYZ, 0, MAX_VERTEX);
-                                }
-                            }
-                            SYS_MODELSELECT => {
-                                if j == SELECT_CONNECTED {
-                                    self.render.selection_close_type = BORDER_SPECIAL_SELECT_CONNECTED;
-                                } else if j == SELECT_INVERT {
-                                    self.render.selection_close_type = BORDER_SPECIAL_SELECT_INVERT;
-                                } else if j == SELECT_SWAP {
-                                    if m < self.render.select_num as i32 && k < self.render.select_num as i32 {
-                                        j = self.render.select_list[m as usize] as i32;
-                                        e = self.mem.f32(SELECT_XYZ + m as u32 * 12);
-                                        f = self.mem.f32(SELECT_XYZ + m as u32 * 12 + 4);
-                                        self.script.script_temp_e = self.mem.f32(SELECT_XYZ + m as u32 * 12 + 8);
-                                        call_address = self.mem.u32(SELECT_DATA + m as u32 * 4);
-
-                                        self.render.select_list[m as usize] = self.render.select_list[k as usize];
-                                        self.mem.set_f32(
-                                            SELECT_XYZ + m as u32 * 12,
-                                            self.mem.f32(SELECT_XYZ + k as u32 * 12),
-                                        );
-                                        self.mem.set_f32(
-                                            SELECT_XYZ + m as u32 * 12 + 4,
-                                            self.mem.f32(SELECT_XYZ + k as u32 * 12 + 4),
-                                        );
-                                        self.mem.set_f32(
-                                            SELECT_XYZ + m as u32 * 12 + 8,
-                                            self.mem.f32(SELECT_XYZ + k as u32 * 12 + 8),
-                                        );
-                                        self.mem.set_u32(
-                                            SELECT_DATA + m as u32 * 4,
-                                            self.mem.u32(SELECT_DATA + k as u32 * 4),
-                                        );
-
-                                        self.render.select_list[k as usize] = j as u16;
-                                        self.mem.set_f32(SELECT_XYZ + k as u32 * 12, e);
-                                        self.mem.set_f32(SELECT_XYZ + k as u32 * 12, f);
-                                        self.mem.set_f32(SELECT_XYZ + k as u32 * 12, self.script.script_temp_e);
-                                        self.mem.set_u32(SELECT_DATA + k as u32 * 4, call_address);
-                                    }
-                                } else if j == SELECT_REMOVE {
-                                    self.select_remove(m as u16);
-                                } else if j == SELECT_ALL {
-                                    if m != 0 {
-                                        self.render.selection_close_type = BORDER_SPECIAL_SELECT_ALL;
-                                    } else {
-                                        {
-                                            self.render.select_num = 0;
-                                        }
-                                    }
-                                }
-                            }
-                            SYS_MODELDELETE => {
-                                if self.render.select_num > 0 {
-                                    i = 50000;
-                                    while i > 0 {
-                                        i -= 1;
-                                        if self.select_inlist(i as u16) {
-                                            self.render_insert_vertex(j as u32, k as u16, NULL, i as u16, MAX_VERTEX);
-                                        }
-                                    }
-                                    self.render.select_num = 0;
-                                }
-                            }
-                            SYS_MODELPLOPTRIANGLE => {
-                                self.render_insert_triangle(j as u32, k as u16, 1, m as u8);
-                            }
-                            SYS_MODELDELETETRIANGLE => {
-                                self.render_insert_triangle(j as u32, k as u16, 0, m as u8);
-                            }
-                            SYS_MODELREGENERATE => {
-                                self.render_generate_bone_normals(j as u32, k as u16);
-                            }
-                            SYS_MODELPLOPJOINT => {
-                                self.render_insert_joint(j as u32, k as u16, SELECT_CENTER_XYZ, 0, m as u8);
-                                if self.input.key_down[SCANCODE_X] {
-                                    self.mem.set_f32(SELECT_CENTER_XYZ, -self.mem.f32(SELECT_CENTER_XYZ));
-                                    self.render_insert_joint(j as u32, k as u16, SELECT_CENTER_XYZ, 0, m as u8);
-                                    self.mem.set_f32(SELECT_CENTER_XYZ, -self.mem.f32(SELECT_CENTER_XYZ));
-                                }
-                            }
-                            SYS_MODELPLOPBONE => {
-                                self.render_insert_bone(
-                                    j as u32,
-                                    k as u16,
-                                    self.render.select_list[0],
-                                    self.render.select_list[1],
-                                    true,
-                                    m as u8,
-                                );
-                            }
-                            SYS_MODELDELETEBONE => {
-                                self.render_insert_bone(
-                                    j as u32,
-                                    k as u16,
-                                    self.render.select_list[0],
-                                    self.render.select_list[1],
-                                    false,
-                                    0,
-                                );
-                            }
-                            SYS_MODELDELETEJOINT => {
-                                self.render_insert_joint(j as u32, k as u16, NULL, self.render.select_list[0], 0);
-                            }
-                            SYS_MODELJOINTSIZE => {
-                                i = 0;
-                                while i < self.render.select_num as i32 {
-                                    self.render_joint_size(
-                                        j as u32,
-                                        k as u16,
-                                        self.render.select_list[i as usize],
-                                        m as u8,
-                                    );
-                                    i += 1;
-                                }
-                            }
-                            SYS_MODELBONEID => {
-                                self.render_bone_id(
-                                    j as u32,
-                                    k as u16,
-                                    self.render.select_list[0],
-                                    self.render.select_list[1],
-                                    m as u8,
-                                );
-                            }
-                            SYS_MODELCRUNCH => {
-                                self.render_crunch_rdy(j as u32);
-                            }
-                            SYS_MODELROTATEBONES => {
-                                self.render_rotate_bones(j as u32, k as u16, m as i8, false);
-                            }
-                            SYS_MODELUNROTATEBONES => {
-                                self.render_rotate_bones(j as u32, k as u16, 0, true);
-                            }
-                            SYS_MODELHIDE => {
-                                self.hide_vertices(j as u32, k as u16, m as u8);
-                            }
-                            SYS_MODELTRIANGLELINES => {
-                                self.render.triangle_lines = (self.render.triangle_lines + 1) & 1;
-                            }
-                            SYS_MODELCOPYPASTE => {
-                                if m != 0 {
-                                    self.render_paste_selected(j as u32, k as u16, m as u8 - 1);
-                                } else {
-                                    self.render_copy_selected(j as u32, k as u16);
-                                }
-                            }
-                            SYS_MODELWELDVERTICES => {
-                                self.weld_selected_vertices(j as u32, k as u16, m as u8);
-                            }
-                            SYS_MODELWELDTEXVERTICES => {
-                                self.weld_selected_tex_vertices(j as u32, k as u16);
-                            }
-                            SYS_MODELFLIP => {
-                                self.flip_selected_vertices(j as u32, k as u16, m as u8);
-                            }
-                            SYS_MODELSCALE => {
-                                // Temporary tools...
-                                if m == Z as i32 {
-                                    self.break_anim_joints(j as u32, k as u16);
-                                } else {
-                                    if m == X as i32 {
-                                        self.rotate_selected_vertices(j as u32, k as u16);
-                                    } else {
-                                        self.scale_all_joints_and_vertices(j as u32, 1.25);
-                                    }
-                                }
-                            }
-                            SYS_MODELTEXSCALE => {
-                                self.scale_selected_tex_vertices(j as u32, k as u16, m as u8, 0.984375);
-                            }
-                            SYS_MODELANCHOR => {
-                                self.render.do_anchor_swap = true;
-                            }
-                            SYS_MODELTEXFLAGSALPHA => {
-                                call_address = self.get_start_of_triangles(j as u32, k as u16, (m >> 16) as u8);
-                                if call_address != NULL && self.mem[call_address] != 0 {
-                                    call_address += 1;
-                                    self.mem[call_address] = (m >> 8) as u8; // Flags
-                                    call_address += 1;
-                                    self.mem[call_address] = m as u8; // Alpha
-                                }
-                            }
-                            SYS_MODELADDFRAME => {
-                                self.render_insert_frame(j as u32, k as u16, m as u8);
-                                self.ddd_generate_model_action_list(j as u32);
-                            }
-                            SYS_MODELFRAMEFLAGS => {
-                                call_address = self.get_start_of_frame(j as u32, k as u16);
-                                if call_address != NULL {
-                                    self.mem[call_address + 1] = m as u8;
-                                }
-                            }
-                            SYS_MODELFRAMEACTIONNAME => {
-                                call_address = self.get_start_of_frame(j as u32, k as u16);
-                                if call_address != NULL {
-                                    self.mem[call_address] = m as u8;
-                                    self.ddd_generate_model_action_list(j as u32);
-                                }
-                            }
-                            SYS_MODELADDBASEMODEL => {
-                                self.render_insert_base_model(j as u32, k as u16, m as u8);
-                            }
-                            SYS_MODELFRAMEBASEMODEL => {
-                                self.render_change_frame_base_model(j as u32, k as u16, m as u16);
-                            }
-                            SYS_MODELEXTERNALFILENAME => {
-                                self.render_get_set_external_linkage(j as u32, k as u32);
-                            }
-                            SYS_MODELSHADOWTEXTURE => {
-                                call_address = j as u32;
-                                call_address += 6 + (ACTION_MAX << 1) + (k as u32 & 3);
-                                self.mem[call_address] = m as u8;
-                            }
-                            SYS_MODELSHADOWALPHA => {
-                                call_address = self.get_start_of_frame_shadows(j as u32, k as u16);
-                                self.script.script_temp_j = j;
-                                self.script.script_temp_k = k;
-                                if call_address != NULL {
-                                    self.script.script_temp_i = 0; // Number of bytes added to bone frame...
-                                    for j in 0..4i32 {
-                                        k = (m >> (j << 2) & 15) << 4; // k is the new alpha for the current shadow...  0 to 240
-                                        if self.mem[call_address] != 0 {
-                                            // Shadow is turned on...  Are we turning it off, or just modifying the opacity?
-                                            self.mem[call_address] = k as u8;
-                                            call_address += 1;
-                                            if k != 0 {
-                                                // Just modifying opacity...
-                                                call_address += 32;
-                                            } else {
-                                                // Turning it off...
-                                                self.sdf_insert_data(call_address, NULL, -32);
-                                                {
-                                                    self.render.select_num = 0;
-                                                }
-                                                self.script.script_temp_i -= 32;
-                                            }
-                                        } else {
-                                            // Shadow is turned off...  Are we turning it on?
-                                            self.mem[call_address] = k as u8;
-                                            call_address += 1;
-                                            if k != 0 {
-                                                // Turning it on...
-                                                self.sdf_insert_data(call_address, NULL, 32);
-                                                self.mem.set_f32(call_address, -1.3);
-                                                call_address += 4;
-                                                self.mem.set_f32(call_address, -1.3);
-                                                call_address += 4;
-
-                                                self.mem.set_f32(call_address, 1.3);
-                                                call_address += 4;
-                                                self.mem.set_f32(call_address, -1.3);
-                                                call_address += 4;
-
-                                                self.mem.set_f32(call_address, 1.3);
-                                                call_address += 4;
-                                                self.mem.set_f32(call_address, 1.3);
-                                                call_address += 4;
-
-                                                self.mem.set_f32(call_address, -1.3);
-                                                call_address += 4;
-                                                self.mem.set_f32(call_address, 1.3);
-                                                call_address += 4;
-                                                {
-                                                    self.render.select_num = 0;
-                                                }
-                                                k = j << 4;
-                                                self.select_add(k as u16, call_address - 32);
-                                                k += 1;
-                                                self.select_add(k as u16, call_address - 24);
-                                                k += 1;
-                                                self.select_add(k as u16, call_address - 16);
-                                                k += 1;
-                                                self.select_add(k as u16, call_address - 8);
-                                                self.script.script_temp_i += 32;
-                                            }
-                                        }
-                                    }
-
-                                    // Push around later bone frames...
-                                    if self.script.script_temp_i != 0 {
-                                        k = self.script.script_temp_k;
-                                        j = self.script.script_temp_j;
-                                        k += 1;
-                                        call_address = self.get_frame_pointer(j as u32, k as u16);
-                                        while call_address != NULL {
-                                            self.mem.set_u32(
-                                                call_address,
-                                                self.mem.u32(call_address) + self.script.script_temp_i as u32,
-                                            );
-                                            k += 1;
-                                            call_address = self.get_frame_pointer(j as u32, k as u16);
-                                        }
-                                    }
-                                }
-                            }
-                            SYS_MODELINTERPOLATE => {
-                                if m != 0 {
-                                    self.render_shadow_reset(j as u32, k as u16);
-                                } else {
-                                    self.render_interpolate(j as u32, k as u16);
-                                }
-                            }
-                            SYS_MODELCENTER => {
-                                self.render_center_frame(j as u32, k as u16, m as u8);
-                            }
-                            SYS_MODELDETEXTURE => {
-                                self.remove_all_tex_vertex(j as u32, k as u16);
-                            }
-                            SYS_MODELPLOPATSTRING => {
-                                self.mem.set_str(
-                                    DEBUG_STRING,
-                                    &format!(
-                                        "SPACE=Plop {:2.2}, {:2.2}, {:2.2} SHIFT=Snap",
-                                        self.mem.f32(SELECT_CENTER_XYZ),
-                                        self.mem.f32(SELECT_CENTER_XYZ + 4),
-                                        self.mem.f32(SELECT_CENTER_XYZ + 8)
-                                    ),
-                                );
-                            }
-                            SYS_MODELMARKFRAME => {
-                                self.render.render_marked_frame = k as u16;
-                            }
-                            SYS_MODELCOPYFRAME => {
-                                self.render_copy_frame(j as u32, k as u16);
-                            }
-                            SYS_MODELAUTOSHADOW => {
-                                self.render_auto_shadow(j as u32, k as u16, m as u8);
-                            }
                             SYS_WATERLAYERSACTIVE => {
                                 self.water.water_layers_active = m as u8;
                             }
                             SYS_CARTOONMODE => {
                                 self.display.line_mode = m as u8;
                             }
-                            SYS_KANJICOPY => {
-                                if DEVTOOL {
-                                    self.tool.kanji_copy_from = j as u16;
-                                }
-                            }
-                            SYS_KANJIPASTE => {
-                                if DEVTOOL && self.display.kanji_data != NULL {
-                                    i = self.sdf_read_unsigned_short(self.display.kanji_data) as i32;
-                                    if (self.tool.kanji_copy_from as i32) < i && j < i {
-                                        // Figure out where copy from is...
-                                        call_address = self.display.kanji_data
-                                            + self.sdf_read_unsigned_int(
-                                                self.display.kanji_data + 2 + ((self.tool.kanji_copy_from as u32) << 2),
-                                            );
-
-                                        // Figure out where new one goes...  One we're going to write after...
-                                        arg_address = self.display.kanji_data
-                                            + self
-                                                .sdf_read_unsigned_int(self.display.kanji_data + 2 + ((j as u32) << 2));
-
-                                        // Determine size of copy from...
-                                        i = self.mem[call_address] as i32;
-                                        self.script.script_temp_i =
-                                            self.mem[call_address + ((i as u32) << 1) + 1] as i32;
-                                        i = (i << 1) + 1 + self.script.script_temp_i * 3 + 1;
-
-                                        // Figure out where to write...
-                                        k = self.mem[arg_address] as i32;
-                                        arg_address += ((k as u32) << 1) + 1;
-                                        k = self.mem[arg_address] as i32;
-                                        arg_address += k as u32 * 3 + 1;
-
-                                        // Add a new offset block...
-                                        j += 1;
-                                        if self.sdf_insert_data(
-                                            self.display.kanji_data + 2 + ((j as u32) << 2),
-                                            NULL,
-                                            4,
-                                        ) {
-                                            // Bump back the pointers...
-                                            call_address += 4;
-                                            arg_address += 4;
-                                            if self.tool.kanji_copy_from as i32 >= j {
-                                                self.tool.kanji_copy_from += 1;
-                                            }
-
-                                            // Fill in the offset...
-                                            k = (arg_address - self.display.kanji_data) as i32;
-                                            self.sdf_write_unsigned_int(
-                                                self.display.kanji_data + 2 + ((j as u32) << 2),
-                                                k as u32,
-                                            );
-
-                                            // Add the new kanji block...
-                                            if self.sdf_insert_data(arg_address, NULL, i) {
-                                                // Go through all offsets, bumping them back as needed...
-                                                self.script.script_temp_i =
-                                                    self.sdf_read_unsigned_short(self.display.kanji_data) as i32 + 1;
-                                                for k in 0..self.script.script_temp_i {
-                                                    // Find offset for kurrent kanji...
-                                                    self.script.script_temp_j = self.sdf_read_unsigned_int(
-                                                        self.display.kanji_data + 2 + ((k as u32) << 2),
-                                                    )
-                                                        as i32;
-                                                    if k < j {
-                                                        // Comes before added kanji...  Still need to bump back because we added an offset...
-                                                        self.script.script_temp_j += 4;
-                                                    } else if k > j {
-                                                        // Comes after added kanji...  Have to bump back for offset and data...
-                                                        self.script.script_temp_j += 4 + i;
-                                                    }
-                                                    if k == self.tool.kanji_copy_from as i32 {
-                                                        call_address =
-                                                            self.display.kanji_data + self.script.script_temp_j as u32;
-                                                    }
-                                                    self.sdf_write_unsigned_int(
-                                                        self.display.kanji_data + 2 + ((k as u32) << 2),
-                                                        self.script.script_temp_j as u32,
-                                                    );
-                                                }
-
-                                                // Fill in the new kanji block...
-                                                self.mem.copy(arg_address, call_address, i as u32);
-
-                                                // Increase the kanji count...
-                                                self.sdf_write_unsigned_short(
-                                                    self.display.kanji_data,
-                                                    self.script.script_temp_i as u16,
-                                                );
-                                            }
-                                        }
-                                    }
-                                }
-                            }
-                            SYS_KANJIDELETE => {
-                                if DEVTOOL && self.display.kanji_data != NULL {
-                                    i = self.sdf_read_unsigned_short(self.display.kanji_data) as i32;
-                                    if j < i && i > 1 {
-                                        // Figure out which one we're deleting...
-                                        arg_address = self.display.kanji_data
-                                            + self
-                                                .sdf_read_unsigned_int(self.display.kanji_data + 2 + ((j as u32) << 2));
-
-                                        // Determine size of deletion...
-                                        k = self.mem[arg_address] as i32;
-                                        self.script.script_temp_k =
-                                            self.mem[arg_address + ((k as u32) << 1) + 1] as i32;
-                                        k = (k << 1) + 1 + self.script.script_temp_k * 3 + 1;
-
-                                        // Delete the kanji block...
-                                        if self.sdf_insert_data(arg_address, NULL, -k) {
-                                            // Delete the offset block...
-                                            if self.sdf_insert_data(
-                                                self.display.kanji_data + 2 + ((j as u32) << 2),
-                                                NULL,
-                                                -4,
-                                            ) {
-                                                // Update the number of kanji...
-                                                i -= 1;
-                                                self.sdf_write_unsigned_short(self.display.kanji_data, i as u16);
-
-                                                // Go through all offsets, bumping them as needed...
-                                                self.script.script_temp_k = k;
-                                                for k in 0..i {
-                                                    // Find offset for kurrent kanji...
-                                                    self.script.script_temp_j = self.sdf_read_unsigned_int(
-                                                        self.display.kanji_data + 2 + ((k as u32) << 2),
-                                                    )
-                                                        as i32;
-                                                    if k < j {
-                                                        // Comes before deleted kanji...  Still need to bump because we deleted an offset...
-                                                        self.script.script_temp_j -= 4;
-                                                    } else {
-                                                        // Comes after deleted kanji...  Have to bump for offset and data...
-                                                        self.script.script_temp_j -= 4 + self.script.script_temp_k;
-                                                    }
-                                                    self.sdf_write_unsigned_int(
-                                                        self.display.kanji_data + 2 + ((k as u32) << 2),
-                                                        self.script.script_temp_j as u32,
-                                                    );
-                                                }
-                                            }
-                                        }
-                                    }
-                                }
-                            }
                             SYS_BLOCKKEYBOARD => {
                                 self.input.global_block_keyboard_timer = m as u16;
-                            }
-                            SYS_BILLBOARDACTIVE => {
-                                self.render.global_billboard_active = m as u8;
                             }
                             SYS_JOINGAME => {}
                             SYS_STARTGAME => {
@@ -2264,256 +1764,6 @@ impl Game {
                                 self.room.global_room_changed = true;
                                 self.common.main_timer_length = 32; // Reset the timer to do a few frames...
                             }
-                            SYS_ROOMPLOPATSTRING => {
-                                self.mem.set_str(
-                                    NAME_STRING,
-                                    &format!(
-                                        "{:3.2}, {:3.2}, {:3.2}",
-                                        self.mem.f32(SELECT_CENTER_XYZ),
-                                        self.mem.f32(SELECT_CENTER_XYZ + 4),
-                                        self.mem.f32(SELECT_CENTER_XYZ + 8)
-                                    ),
-                                );
-                            }
-                            SYS_ROOMSELECT => {
-                                if j == SELECT_CONNECTED {
-                                    self.render.selection_close_type = BORDER_SPECIAL_SELECT_CONNECTED;
-                                } else if j == SELECT_INVERT {
-                                    self.render.selection_close_type = BORDER_SPECIAL_SELECT_INVERT;
-                                } else if j == SELECT_ALL {
-                                    if m != 0 {
-                                        self.render.selection_close_type = BORDER_SPECIAL_SELECT_ALL;
-                                    } else {
-                                        {
-                                            self.room.room_select_num = 0;
-                                        }
-                                    }
-                                }
-                            }
-                            SYS_ROOMPLOPVERTEX => {
-                                // j is the file, m is TRUE if you want the vertex to be selected after being plop'd...
-                                self.room_srf_add_vertex(
-                                    j as u32,
-                                    self.mem.f32(SELECT_CENTER_XYZ),
-                                    self.mem.f32(SELECT_CENTER_XYZ + 4),
-                                    self.mem.f32(SELECT_CENTER_XYZ + 8),
-                                    m as u8,
-                                );
-                            }
-                            SYS_ROOMDELETEVERTEX => {
-                                if self.room.room_select_num > 0 {
-                                    i = 50000;
-                                    while i > 0 {
-                                        i -= 1;
-                                        if self.room_select_inlist(i as u16) {
-                                            self.room_srf_delete_vertex(j as u32, i as u16);
-                                        }
-                                    }
-                                    self.room.room_select_num = 0;
-                                    self.room_srf_autotexture(j as u32);
-                                }
-                            }
-                            SYS_ROOMWELDVERTICES => {
-                                self.room_srf_weld_selected_vertices(j as u32);
-                            }
-                            SYS_ROOMCLEAREXTERIORWALL => {
-                                self.room_srf_clear_exterior(j as u32, 0, true);
-                            }
-                            SYS_ROOMPLOPEXTERIORWALL => {
-                                if self.room.room_select_num > 0 {
-                                    k = self.room.room_select_list[self.room.room_select_num as usize - 1] as i32;
-                                    self.room_srf_add_next_exterior_wall(j as u32, k as u16);
-                                    self.room_srf_minimap_build(j as u32);
-                                }
-                            }
-                            SYS_ROOMEXTERIORWALLFLAGS => {
-                                // j is pointer to srf data, m is new flag data...
-                                if self.room.room_select_num > 1 {
-                                    i = self.room.room_select_list[self.room.room_select_num as usize - 2] as i32;
-                                    k = self.room.room_select_list[self.room.room_select_num as usize - 1] as i32;
-                                    self.room_srf_exterior_wall_flags(j as u32, i as u16, k as u16, true, m as u8);
-                                }
-                            }
-                            SYS_ROOMPLOPWAYPOINT => {
-                                self.room_srf_add_waypoint(
-                                    j as u32,
-                                    self.mem.f32(SELECT_CENTER_XYZ),
-                                    self.mem.f32(SELECT_CENTER_XYZ + 4),
-                                );
-                            }
-                            SYS_ROOMDELETEWAYPOINT => {
-                                if self.room.room_select_num > 0 {
-                                    i = 50000;
-                                    while i > 0 {
-                                        i -= 1;
-                                        if self.room_select_inlist(i as u16) {
-                                            self.room_srf_delete_waypoint(j as u32, i as u8);
-                                        }
-                                    }
-                                    self.room.room_select_num = 0;
-                                }
-                            }
-                            SYS_ROOMLINKWAYPOINT => {
-                                if self.room.room_select_num == 2 {
-                                    self.room_srf_link_waypoint(
-                                        j as u32,
-                                        self.room.room_select_list[0] as u8,
-                                        self.room.room_select_list[1] as u8,
-                                    );
-                                    self.room.room_select_num = 0;
-                                }
-                            }
-                            SYS_ROOMUNLINKWAYPOINT => {
-                                if self.room.room_select_num == 2 {
-                                    self.room_srf_unlink_waypoint(
-                                        j as u32,
-                                        self.room.room_select_list[0] as u8,
-                                        self.room.room_select_list[1] as u8,
-                                    );
-                                    self.room.room_select_num = 0;
-                                }
-                            }
-                            SYS_ROOMDELETEBRIDGE => {
-                                if self.room.room_select_num > 0 {
-                                    self.room_srf_delete_bridge(j as u32, (self.room.room_select_list[0] >> 1) as u8);
-                                    self.room.room_select_num = 0;
-                                }
-                            }
-                            SYS_ROOMPLOPTRIANGLE => {
-                                if self.room.room_select_num > 2 {
-                                    self.room_srf_add_texture_triangle(
-                                        j as u32,
-                                        k as u8,
-                                        self.room.room_select_list[0],
-                                        self.room.room_select_list[1],
-                                        self.room.room_select_list[2],
-                                        NULL,
-                                        NULL,
-                                        NULL,
-                                    );
-                                    self.room.room_select_num = 0;
-                                    self.room_srf_autotexture(j as u32);
-                                }
-                            }
-                            SYS_ROOMPLOPFAN => {
-                                if self.room.room_select_num > 2 {
-                                    self.room_srf_add_texture_triangle(
-                                        j as u32,
-                                        k as u8,
-                                        self.room.room_select_list[0],
-                                        self.room.room_select_list[1],
-                                        self.room.room_select_list[2],
-                                        NULL,
-                                        NULL,
-                                        NULL,
-                                    );
-                                    i = self.room.room_select_list[0] as i32;
-                                    k = self.mem.u32(ROOM_SELECT_DATA) as i32;
-
-                                    self.script.script_temp_i = self.room.room_select_list[2] as i32;
-                                    self.script.script_temp_k = self.mem.u32(ROOM_SELECT_DATA + 8) as i32;
-
-                                    self.room.room_select_num = 0;
-                                    self.room_srf_autotexture(j as u32);
-                                    self.room_select_add(i as u16, k as u32, 3);
-                                    self.room_select_add(
-                                        self.script.script_temp_i as u16,
-                                        self.script.script_temp_k as u32,
-                                        3,
-                                    );
-                                }
-                            }
-                            SYS_ROOMDELETETRIANGLE => {
-                                if self.room.room_select_num > 2 {
-                                    self.room_srf_delete_triangle(
-                                        j as u32,
-                                        self.room.room_select_list[0],
-                                        self.room.room_select_list[1],
-                                        self.room.room_select_list[2],
-                                    );
-                                    self.room.room_select_num = 0;
-                                    self.room_srf_autotexture(j as u32);
-                                }
-                            }
-                            SYS_ROOMGROUP => {
-                                if k == 0 {
-                                    self.room_group_set(j as u32, m as u16);
-                                } else if k == 1 {
-                                    self.room_group_add(j as u32, false);
-                                } else if k == 2 {
-                                    self.room_group_add(j as u32, true);
-                                }
-                            }
-                            SYS_ROOMOBJECT => {
-                                if k == 0 {
-                                    self.room_object_set(j as u32, m as u16);
-                                } else if k == 1 {
-                                    self.room_object_add(j as u32, false);
-                                } else if k == 2 {
-                                    self.room_object_add(j as u32, true);
-                                }
-                            }
-                            SYS_ROOMAUTOTEXTURE => {
-                                self.room_srf_autotexture(j as u32);
-                            }
-                            SYS_ROOMAUTOTRIM => {
-                                if m == 1 {
-                                    // 1 is used to define the length of the wall...
-                                    self.room.autotrim_length = 0.0;
-                                    self.room.autotrim_offset = 0.0;
-                                    self.room.autotrim_scaling = WALL_TEXTURE_SCALE;
-                                    if self.room.room_select_num > 1 {
-                                        for k in 0..self.room.room_select_num as i32 {
-                                            j = (k + 1) % self.room.room_select_num as i32;
-                                            e = self.mem.f32(ROOM_SELECT_XYZ + j as u32 * 12)
-                                                - self.mem.f32(ROOM_SELECT_XYZ + k as u32 * 12);
-                                            f = self.mem.f32(ROOM_SELECT_XYZ + j as u32 * 12 + 4)
-                                                - self.mem.f32(ROOM_SELECT_XYZ + k as u32 * 12 + 4);
-                                            self.room.autotrim_length += sqrt(e * e + f * f);
-                                        }
-                                        if self.room.autotrim_length > 0.0 {
-                                            self.room.autotrim_scaling =
-                                                (self.room.autotrim_length * WALL_TEXTURE_SCALE) as i32 as f32
-                                                    / (self.room.autotrim_length * WALL_TEXTURE_SCALE);
-                                            self.room.autotrim_scaling *= WALL_TEXTURE_SCALE;
-                                        }
-                                    }
-                                    self.mem.set_str(
-                                        DEBUG_STRING,
-                                        &format!("Autotrim length == {:.6}", self.room.autotrim_length),
-                                    );
-                                } else if m == 5 {
-                                    // 5 is used to do the autotrim...
-                                    self.room_srf_autotrim(j as u32);
-                                } else if m > 1 {
-                                    // 2, 3 and 4 are used to set markers...
-                                    self.room.room_autotrim_select_count[m as usize - 2] = self.room.room_select_num;
-                                }
-                            }
-                            SYS_ROOMTEXTUREFLAGS => {
-                                // j is the srf file, k is the texture (0-31), m is the new value for the flags...
-                                self.room_srf_textureflags(j as u32, k as u8, true, m as u8);
-                            }
-                            SYS_ROOMHARDPLOPPER => {
-                                // j is the srf file, k is the width/normalization/other info (size in lower 8 bits) (normalization flag in bit 8 (256)) (base vertex ledge flag in bit 9 (512)) (randomize ledge flag in bit 10 (1024)) (ledge height in bits 11,12,13,14,15), m is the hard plopper type (0==fence, 1==stairs)
-                                self.room_srf_hardplopper(
-                                    j as u32,
-                                    k as u8,
-                                    (k >> 8) as u8 & 1,
-                                    m as u8,
-                                    (k >> 9) as u8 & 1,
-                                    (k >> 10) as u8 & 1,
-                                    ((k >> 11) as u8 & 31) + 2,
-                                );
-                            }
-                            SYS_ROOMCOPYPASTE => {
-                                // j is the srf file, m is TRUE for paste (copy otherwise)...
-                                if m != 0 {
-                                    self.room_srf_paste(j as u32);
-                                } else {
-                                    self.room_srf_copy(j as u32);
-                                }
-                            }
                             SYS_MOUSETEXT => {
                                 // m is a pointer to a text string...
                                 self.mem.strcpy(MOUSE_TEXT, m as u32);
@@ -2521,11 +1771,6 @@ impl Game {
                             SYS_BUMPABORT => {
                                 // Stops the hard coded collision stuff after a collision event...
                                 self.render.global_bump_abort = true;
-                            }
-                            SYS_MODELAUTOVERTEX => {
-                                // Sets the shadow vertex to apply the auto shadow for...  (for modeler...)
-                                // m is the vertex (255 for all)...
-                                self.render.global_autoshadow_vertex = m as u8;
                             }
                             SYS_ITEMINDEX => {
                                 // Sets the index of the item that the current script is for...
@@ -2608,32 +1853,6 @@ impl Game {
                                     self.input.key_buffer_read = 0;
                                     self.input.key_buffer_write = 0;
                                 }
-                            }
-                            SYS_GNOMIFYVECTOR => {
-                                // Sets the g'nomify working direction between two joints on a model...  m has both joints stacked in it...
-                                self.script.script_temp_i = (m as u32 as u16) as i32; // joint one (start of vector)
-                                self.script.script_temp_j = (m as u32 >> 16) as u16 as i32; // joint two (end of vector)
-                                self.render_gnomify_working_direction(
-                                    j as u32,
-                                    k as u16,
-                                    self.script.script_temp_i as u16,
-                                    self.script.script_temp_j as u16,
-                                );
-                            }
-                            SYS_GNOMIFYJOINT => {
-                                // Moves a joint around by a specified amount...  m has joint number and percentage stacked in it...
-                                self.script.script_temp_i = (m as u32 as u16) as i32; // joint number
-                                self.script.script_temp_j = (m as u32 >> 16) as u16 as i32; // percentage
-                                self.render_gnomify_affect_joint(
-                                    j as u32,
-                                    k as u16,
-                                    self.script.script_temp_i as u16,
-                                    self.script.script_temp_j as u8,
-                                );
-                            }
-                            SYS_JOINTFROMVERTEX => {
-                                // Moves a joint to the location of a vertex...  Assumes last joint and last vertex are used...
-                                self.render_joint_from_vertex_location(j as u32, k as u16);
                             }
                             SYS_MESSAGESIZE => {
                                 // Sets the number of characters across that should be printed in the message window...
@@ -3555,19 +2774,7 @@ impl Game {
                                 }
                             }
                             ////End of Xuln's Saving System////
-                            SYS_MODELCHECKHACK if DEVTOOL => {
-                                log!("INFO:   Model Check Hack...");
-                                i = 0;
-                                while i < 15 {
-                                    let slot = self.current_object().model(i as u32).ptr();
-                                    k = self.model_slot_get_ptr(slot) as i32;
-                                    if self.sdf_find_index_by_data(k as u32) == 65535 {
-                                        log!("ERROR:    No match found for RDY slot {} ({:x} == {})", i, slot, k);
-                                    }
-                                    i += 1;
-                                }
-                            }
-                            _ => {}
+                            _ => self.editor_set(i, j, k, m),
                         }
                         int_stack.push(opcode as i32);
                     }
@@ -3718,20 +2925,6 @@ impl Game {
                                 k &= MAX_MOUSE_BUTTON - 1;
                                 i = self.input.mouse_down[k as usize] as i32;
                             }
-                            SYS_MODELSELECT => {
-                                i = self.render.select_num as i32;
-                            }
-                            SYS_MODELTEXFLAGSALPHA => {
-                                call_address = self.get_start_of_triangles(j as u32, k as u16, (k >> 16) as u8);
-                                i = 0;
-                                if call_address != NULL && self.mem[call_address] != 0 {
-                                    call_address += 1;
-                                    i = self.mem[call_address] as i32; // Flags
-                                    i <<= 8;
-                                    call_address += 1;
-                                    i += self.mem[call_address] as i32; // Alpha
-                                }
-                            }
                             SYS_MODELMAXFRAME => {
                                 i = self.mem.u16(j as u32 + 4) as i32;
                             }
@@ -3761,65 +2954,6 @@ impl Game {
                                     i = self.mem.u16(call_address + k as u32 * 2) as i32;
                                 }
                             }
-                            SYS_MODELFRAMEBASEMODEL => {
-                                i = self.render_change_frame_base_model(j as u32, k as u16, 65535) as i32;
-                            }
-                            SYS_MODELFRAMEOFFSETX => {
-                                call_address = self.get_start_of_frame(j as u32, k as u16);
-                                i = 0;
-                                if call_address != NULL {
-                                    i = (self.mem.f32(call_address + 3) * 256.0) as i32;
-                                }
-                            }
-                            SYS_MODELFRAMEOFFSETY => {
-                                call_address = self.get_start_of_frame(j as u32, k as u16);
-                                i = 0;
-                                if call_address != NULL {
-                                    i = (self.mem.f32(call_address + 7) * 256.0) as i32;
-                                }
-                            }
-                            SYS_MODELEXTERNALFILENAME => {
-                                i = self.render_get_set_external_linkage(j as u32, NULL) as i32;
-                            }
-                            SYS_MODELSHADOWTEXTURE => {
-                                call_address = j as u32;
-                                call_address += 6 + (ACTION_MAX << 1) + (k as u32 & 3);
-                                i = self.mem[call_address] as i32;
-                            }
-                            SYS_MODELSHADOWALPHA => {
-                                call_address = self.get_start_of_frame_shadows(j as u32, k as u16);
-                                i = 0;
-                                if call_address != NULL {
-                                    for j in 0..4i32 {
-                                        if self.mem[call_address] != 0 {
-                                            i |= ((self.mem[call_address] >> 4) as i32) << (j << 2);
-                                            call_address += 33;
-                                        } else {
-                                            call_address += 1;
-                                        }
-                                    }
-                                }
-                            }
-                            SYS_MODELNUMTRIANGLE => {
-                                i = 0;
-                                for m in 0..4i32 {
-                                    call_address = self.get_start_of_triangles(j as u32, k as u16, m as u8);
-                                    if call_address != NULL && self.mem[call_address] != 0 {
-                                        call_address += 3;
-                                        i += self.mem.u16(call_address) as i32;
-                                    }
-                                }
-                            }
-                            SYS_MODELNUMCARTOONLINE => {
-                                i = 0;
-                                call_address = self.get_start_of_triangles(j as u32, k as u16, 4);
-                                if call_address != NULL {
-                                    i = self.mem.u16(call_address) as i32;
-                                }
-                            }
-                            SYS_MODELSARELINKABLE => {
-                                i = (self.get_number_of_bones(j as u32) == self.get_number_of_bones(k as u32)) as i32;
-                            }
                             SYS_LASTKEYPRESSED => {
                                 if j == 1 {
                                     i = self.input.last_key_pressed as i32;
@@ -3843,31 +2977,6 @@ impl Game {
                             }
                             SYS_CURSORINOBJECT => {
                                 i = (self.input.mouse_last_object == self.script.current_object_data) as i32;
-                            }
-                            SYS_NUMKANJI => {
-                                i = 0;
-                                if self.display.kanji_data != NULL {
-                                    i = self.mem[self.display.kanji_data] as i32;
-                                    i <<= 8;
-                                    i += self.mem[self.display.kanji_data + 1] as i32;
-                                }
-                            }
-                            SYS_NUMKANJITRIANGLE => {
-                                i = 0;
-                                if self.display.kanji_data != NULL {
-                                    i = self.sdf_read_unsigned_short(self.display.kanji_data) as i32;
-                                    if j < i {
-                                        call_address = self.display.kanji_data + 2 + ((j as u32) << 2);
-                                        j = self.sdf_read_unsigned_int(call_address) as i32;
-                                        call_address = self.display.kanji_data + j as u32;
-                                        j = self.mem[call_address] as i32;
-                                        call_address += 1;
-                                        call_address += (j as u32) << 1;
-                                        i = self.mem[call_address] as i32;
-                                    } else {
-                                        i = 0;
-                                    }
-                                }
                             }
                             SYS_CURSORSCREENPOS => {
                                 if k == X as i32 {
@@ -4152,33 +3261,6 @@ impl Game {
                                     // !!!BAD!!!
                                     // !!!BAD!!!
                                 }
-                            }
-                            SYS_ROOMSELECT => {
-                                i = self.room.room_select_num as i32;
-                            }
-                            SYS_ROOMEXTERIORWALLFLAGS => {
-                                // j is pointer to srf data...
-                                i = 0;
-                                if self.room.room_select_num > 1 {
-                                    i = self.room.room_select_list[self.room.room_select_num as usize - 2] as i32;
-                                    k = self.room.room_select_list[self.room.room_select_num as usize - 1] as i32;
-                                    i = self.room_srf_exterior_wall_flags(j as u32, i as u16, k as u16, false, 0)
-                                        as i32;
-                                }
-                            }
-                            SYS_ROOMGROUP => {
-                                i = self.room.global_room_active_group as i32;
-                            }
-                            SYS_ROOMOBJECT => {
-                                if k == 0 {
-                                    i = self.room.global_room_active_object as i32;
-                                } else {
-                                    i = self.room.global_room_active_object_data as i32;
-                                }
-                            }
-                            SYS_ROOMTEXTUREFLAGS => {
-                                // j is the srf file, k is the texture (0-31)...
-                                i = self.room_srf_textureflags(j as u32, k as u8, false, 0) as i32;
                             }
                             SYS_MOUSELASTOBJECT => {
                                 i = self.input.mouse_last_object as i32;
@@ -4601,7 +3683,7 @@ impl Game {
                                 i = self.engine.pause_active as i32;
                             }
                             _ => {
-                                i = 1;
+                                i = self.editor_get(i, j, k);
                             }
                         }
                         int_stack.push(i);
@@ -5874,50 +4956,7 @@ impl Game {
                         {
                             if DEVTOOL && opcode != BORDER_DRAG {
                                 // Modeler tools...
-                                if opcode == BORDER_SELECT {
-                                    // Selection box thing
-                                    if !self.render.selection_box_on {
-                                        self.render.selection_box_on = true;
-                                        self.render.selection_box_tl[X] = self.input.mouse_x;
-                                        self.render.selection_box_tl[Y] = self.input.mouse_y;
-                                        self.render.selection_box_min[X] = self.script.script_window_x;
-                                        self.render.selection_box_min[Y] = self.script.script_window_y;
-                                        self.render.selection_box_max[X] =
-                                            self.script.script_window_x + i as f32 * self.script.script_window_scale;
-                                        self.render.selection_box_max[Y] =
-                                            self.script.script_window_y + j as f32 * self.script.script_window_scale;
-                                        if !self.input.key_down[SCANCODE_LSHIFT]
-                                            && !self.input.key_down[SCANCODE_RSHIFT]
-                                        {
-                                            {
-                                                self.render.select_num = 0;
-                                            }
-                                            {
-                                                self.room.room_select_num = 0;
-                                            }
-                                        }
-                                    }
-                                    self.render.selection_box_br[X] = self.input.mouse_x;
-                                    self.render.selection_box_br[Y] = self.input.mouse_y;
-                                } else if opcode == BORDER_CROSS_HAIRS {
-                                    self.render.selection_close_type = BORDER_CROSS_HAIRS;
-                                } else if opcode == BORDER_POINT_PICK {
-                                    if !self.render.select_pick_on {
-                                        self.render.selection_close_type = BORDER_POINT_PICK;
-                                    }
-                                    self.render.select_pick_on = true;
-                                } else if opcode == BORDER_MOVE {
-                                    // Movement or rotation or scaling...
-                                    if !self.render.select_move_on {
-                                        self.render.selection_close_type = BORDER_CROSS_HAIRS;
-                                        self.render.select_move_on = true;
-                                        self.render.rotation_view = self.render.selection_view;
-                                    } else {
-                                        if self.render.rotation_view == self.render.selection_view {
-                                            self.render.selection_close_type = BORDER_MOVE;
-                                        }
-                                    }
-                                }
+                                self.select_with_mouse(opcode, i, j);
                             } else {
                                 // Allow dragging
                                 self.mem.set(
@@ -5951,11 +4990,7 @@ impl Game {
                             if self.input.mouse_pressed[BUTTON0]
                                 && self.input.mouse_last_object == self.script.current_object_data
                             {
-                                {
-                                    self.object.promotion_buffer[(self.object.promotion_count & 15) as usize] =
-                                        self.current_window().number();
-                                    self.object.promotion_count += 1;
-                                }
+                                self.promote_current_window();
                             }
                             if opcode != 0
                                 && (self.input.mouse_pressed[BUTTON0] || self.input.mouse_last_item == DRAG_ITEM)
@@ -6032,11 +5067,7 @@ impl Game {
                                 if self.input.mouse_pressed[BUTTON0] && opcode < 129 {
                                     opcode = 129;
                                     // Delay window ordering effect until after all windows have been drawn...
-                                    {
-                                        self.object.promotion_buffer[(self.object.promotion_count & 15) as usize] =
-                                            self.current_window().number();
-                                        self.object.promotion_count += 1;
-                                    }
+                                    self.promote_current_window();
                                 } else {
                                     if opcode > 128 {
                                         // List is expanding
@@ -6200,11 +5231,7 @@ impl Game {
                                         self.input.mouse_current_item = self.script.current_object_item;
                                         self.input.mouse_current_object = self.script.current_object_data;
                                         // Delay window ordering effect until after all windows have been drawn...
-                                        {
-                                            self.object.promotion_buffer[(self.object.promotion_count & 15) as usize] =
-                                                self.current_window().number();
-                                            self.object.promotion_count += 1;
-                                        }
+                                        self.promote_current_window();
                                     }
                                 } else {
                                     // Vertical
@@ -6216,11 +5243,7 @@ impl Game {
                                         self.input.mouse_current_item = self.script.current_object_item;
                                         self.input.mouse_current_object = self.script.current_object_data;
                                         // Delay window ordering effect until after all windows have been drawn...
-                                        {
-                                            self.object.promotion_buffer[(self.object.promotion_count & 15) as usize] =
-                                                self.current_window().number();
-                                            self.object.promotion_count += 1;
-                                        }
+                                        self.promote_current_window();
                                     }
                                 }
                             }
@@ -6308,11 +5331,7 @@ impl Game {
                                 if self.input.mouse_pressed[BUTTON0] {
                                     k = 255;
                                     // Delay window ordering effect until after all windows have been drawn...
-                                    {
-                                        self.object.promotion_buffer[(self.object.promotion_count & 15) as usize] =
-                                            self.current_window().number();
-                                        self.object.promotion_count += 1;
-                                    }
+                                    self.promote_current_window();
                                 }
                             }
                         }
@@ -6638,11 +5657,7 @@ impl Game {
                                 }
 
                                 // Delay window ordering effect until after all windows have been drawn...
-                                {
-                                    self.object.promotion_buffer[(self.object.promotion_count & 15) as usize] =
-                                        self.current_window().number();
-                                    self.object.promotion_count += 1;
-                                }
+                                self.promote_current_window();
                             }
                         }
 
@@ -6651,353 +5666,12 @@ impl Game {
                     OPCODE_WINDOWEMACS => {
                         if DEVTOOL {
                             call_address = int_stack.pop() as u32; // file
-                            let mut m = int_stack.pop(); // cursorx,cursory,scrolldown
-                            let mut k = int_stack.pop(); // h
+                            let m = int_stack.pop(); // cursorx,cursory,scrolldown
+                            let k = int_stack.pop(); // h
                             i = int_stack.pop(); // w
                             f = float_stack.pop(); // y
                             e = float_stack.pop(); // x
-
-                            // Draw the text editor...
-                            e = e * self.script.script_window_scale + self.script.script_window_x; // Top left x
-                            f = f * self.script.script_window_scale + self.script.script_window_y; // Top left y
-                            self.display_emacs(
-                                e,
-                                f,
-                                i,
-                                k,
-                                m as u8 & 63,
-                                (m >> 6) as u8 & 63,
-                                (m >> 12) as u8,
-                                (m >> 20) as u16 & 4095,
-                                call_address,
-                                self.script.script_window_scale,
-                            );
-
-                            // Handle cursor clicks
-                            self.script.script_temp_e = e + self.script.script_window_scale * i as f32;
-                            self.script.script_temp_f = f + self.script.script_window_scale * k as f32;
-                            self.script.script_temp_i = (i >> 1) + i;
-                            self.script.script_temp_k = (k >> 1) + k;
-                            let mut j = m & 63; // curx
-                            k = m >> 6 & 63; // cury
-
-                            if self.input.mouse_x > e
-                                && self.input.mouse_y > f
-                                && self.input.mouse_x < self.script.script_temp_e
-                                && self.input.mouse_y < self.script.script_temp_f
-                            {
-                                self.input.mouse_current_object = self.script.current_object_data;
-                                self.input.mouse_current_item = self.script.current_object_item;
-                                if self.input.mouse_pressed[BUTTON0]
-                                    && self.input.mouse_last_object == self.script.current_object_data
-                                    && self.input.mouse_last_item == self.script.current_object_item
-                                {
-                                    // Only allow one input box to take from the keyboard...
-                                    self.input.last_input_object = self.script.current_object_data;
-                                    self.input.last_input_item = self.script.current_object_item;
-                                    {
-                                        self.input.key_buffer_read = 0;
-                                        self.input.key_buffer_write = 0;
-                                    }
-                                    self.input.last_input_cursor_pos = 0;
-
-                                    // Figure out the new cursor location...
-                                    j = ((self.input.mouse_x - e) / (self.script.script_temp_e - e)
-                                        * self.script.script_temp_i as f32)
-                                        as i32;
-                                    k = ((self.input.mouse_y - f) / (self.script.script_temp_f - f)
-                                        * self.script.script_temp_k as f32)
-                                        as i32;
-
-                                    // Delay window ordering effect until after all windows have been drawn...
-                                    {
-                                        self.object.promotion_buffer[(self.object.promotion_count & 15) as usize] =
-                                            self.current_window().number();
-                                        self.object.promotion_count += 1;
-                                    }
-                                }
-                            }
-                            i = m >> 12 & 255; // xscroll
-                            m = m >> 20 & 4095; // yscroll
-
-                            // Handle typematic input
-                            if self.input.last_input_object == self.script.current_object_data
-                                && self.input.last_input_item == self.script.current_object_item
-                            {
-                                // Emacs is active...  Check cursor movement
-                                self.input.input_active = 3;
-                                if self.input.key_pressed[SCANCODE_UP] || self.input.key_pressed[SCANCODE_KP_8] {
-                                    if k > 4 {
-                                        k -= 1;
-                                    } else if m > 0 {
-                                        m -= 1;
-                                    } else if k > 0 {
-                                        k -= 1;
-                                    }
-                                    self.script.emacs_buffer_write = 0;
-                                }
-                                if self.input.key_pressed[SCANCODE_DOWN] || self.input.key_pressed[SCANCODE_KP_2] {
-                                    if k < self.script.script_temp_k - 4 {
-                                        k += 1;
-                                    } else {
-                                        if m < 4095 {
-                                            m += 1;
-                                        } else if k < self.script.script_temp_k {
-                                            k += 1;
-                                        }
-                                    }
-                                    self.script.emacs_buffer_write = 0;
-                                }
-                                if self.input.key_pressed[SCANCODE_LEFT] || self.input.key_pressed[SCANCODE_KP_4] {
-                                    if j > 4 {
-                                        j -= 1;
-                                    } else if i > 0 {
-                                        i -= 1;
-                                    } else if j > 0 {
-                                        j -= 1;
-                                    }
-                                    self.script.emacs_buffer_write = 0;
-                                }
-                                if self.input.key_pressed[SCANCODE_RIGHT] || self.input.key_pressed[SCANCODE_KP_6] {
-                                    if j < self.script.script_temp_i - 4 {
-                                        j += 1;
-                                    } else if i < 255 {
-                                        i += 1;
-                                    } else if j < self.script.script_temp_i {
-                                        j += 1;
-                                    }
-                                    self.script.emacs_buffer_write = 0;
-                                }
-                                if self.input.key_pressed[SCANCODE_HOME] {
-                                    j = 0;
-                                    i = 0;
-                                    self.script.emacs_buffer_write = 0;
-                                }
-                                if self.input.key_pressed[SCANCODE_PAGEUP] {
-                                    m -= self.script.script_temp_k - 4;
-                                    if m < 0 {
-                                        k = 0;
-                                        m = 0;
-                                    }
-                                    self.script.emacs_buffer_write = 0;
-                                }
-                                if self.input.key_pressed[SCANCODE_PAGEDOWN] {
-                                    m += self.script.script_temp_k - 4;
-                                    if m > 4095 {
-                                        m = 4095;
-                                    }
-                                    self.script.emacs_buffer_write = 0;
-                                }
-
-                                // Figure out the current cursor position in the data
-                                self.mem[COLOR_TEMP] = self.script.script_temp_k as u8;
-                                self.script.script_temp_k = m + k;
-                                opcode = k as u8;
-                                k = 0;
-                                self.script.script_temp_j = 1;
-                                while self.script.script_temp_k > 0 && k < TEXT_SIZE {
-                                    self.script.script_temp_j = self.mem.strlen(call_address) + 1;
-                                    k += self.script.script_temp_j;
-                                    call_address += self.script.script_temp_j as u32;
-                                    self.script.script_temp_k -= 1;
-                                }
-                                k = opcode as i32;
-                                self.script.script_temp_k = self.mem.strlen(call_address);
-                                opcode = 0;
-                                if j + i > self.script.script_temp_k {
-                                    // Cursor is past end of text...
-                                    opcode = j as u8 + i as u8 - self.script.script_temp_k as u8;
-                                    call_address += self.script.script_temp_k as u32;
-                                } else {
-                                    call_address += j as u32 + i as u32;
-                                }
-
-                                // End key...  More difficult cursor movement...
-                                if self.input.key_pressed[SCANCODE_END] {
-                                    if opcode != 0 {
-                                        j += i;
-                                        j -= opcode as i32;
-                                    } else {
-                                        j += i;
-                                        j += self.mem.strlen(call_address);
-                                    }
-                                    i = 0;
-                                    if j > self.script.script_temp_i - 4 {
-                                        i = j - (self.script.script_temp_i - 4);
-                                        j = self.script.script_temp_i - 4;
-                                    }
-                                    self.script.emacs_buffer_write = 0;
-                                }
-
-                                // Check normal key presses and insert/delete data...
-                                self.script.script_temp_k = self.input_read_key_buffer() as i32;
-                                if self.script.script_temp_k != 0 {
-                                    // We have input...
-                                    'sw17: {
-                                        match self.script.script_temp_k {
-                                            8 => {
-                                                self.script.emacs_buffer_write = 0;
-                                                if i == 0 && j == 0 {
-                                                    // Go to end of last line...
-                                                    j += self.script.script_temp_j - 1;
-                                                    if j > self.script.script_temp_i - 4 {
-                                                        i = j - (self.script.script_temp_i - 4);
-                                                        j = self.script.script_temp_i - 4;
-                                                    }
-
-                                                    // Move the cursor...
-                                                    if k > 4 {
-                                                        k -= 1;
-                                                        call_address -= 1;
-                                                    } else if m > 0 {
-                                                        m -= 1;
-                                                        call_address -= 1;
-                                                    } else if k > 0 {
-                                                        k -= 1;
-                                                        call_address -= 1;
-                                                    } else {
-                                                        break 'sw17; // No data to left
-                                                    }
-                                                } else {
-                                                    // Move the cursor
-                                                    if j > 4 {
-                                                        j -= 1;
-                                                        call_address -= 1;
-                                                    } else if i > 0 {
-                                                        i -= 1;
-                                                        call_address -= 1;
-                                                    } else {
-                                                        j -= 1;
-                                                        call_address -= 1;
-                                                    }
-                                                }
-                                                // (falls through)
-                                                // Delete the text
-                                                self.script.emacs_buffer_write = 0;
-                                                if opcode == 0 {
-                                                    self.sdf_insert_data(call_address, NULL, -1);
-                                                }
-                                            }
-                                            // Fall through to delete...
-                                            127 => {
-                                                // Delete the text
-                                                self.script.emacs_buffer_write = 0;
-                                                if opcode == 0 {
-                                                    self.sdf_insert_data(call_address, NULL, -1);
-                                                }
-                                            }
-                                            13 => {
-                                                self.script.emacs_buffer_write = 0;
-                                                self.script.script_temp_k = self.mem[COLOR_TEMP] as i32;
-                                                self.mem[COLOR_TEMP] = 0;
-                                                self.sdf_insert_data(call_address, COLOR_TEMP, 1);
-                                                j = 0;
-                                                i = 0;
-                                                if k < self.script.script_temp_k - 4 {
-                                                    k += 1;
-                                                } else if m < 2047 {
-                                                    m += 1;
-                                                } else if k < self.script.script_temp_k {
-                                                    k += 1;
-                                                }
-                                            }
-                                            _ => {
-                                                if (self.input.key_down[SCANCODE_RCTRL]
-                                                    || self.input.key_down[SCANCODE_LCTRL])
-                                                    && (self.script.script_temp_k == b'x' as i32
-                                                        || self.script.script_temp_k == b'k' as i32
-                                                        || self.script.script_temp_k == b'c' as i32
-                                                        || self.script.script_temp_k == b'v' as i32
-                                                        || self.script.script_temp_k == b'h' as i32
-                                                        || self.script.script_temp_k == b'b' as i32)
-                                                {
-                                                    if self.script.script_temp_k == b'v' as i32 {
-                                                        self.emacs_paste(call_address);
-                                                        self.script.emacs_buffer_write = 0;
-                                                        while self.script.emacs_buffer_write
-                                                            < self.script.emacs_return_count
-                                                        {
-                                                            if k < self.mem[COLOR_TEMP] as i32 - 4 {
-                                                                k += 1;
-                                                            } else if m < 2047 {
-                                                                m += 1;
-                                                            } else if k < self.mem[COLOR_TEMP] as i32 {
-                                                                k += 1;
-                                                            }
-                                                            self.script.emacs_buffer_write += 1;
-                                                        }
-                                                        self.script.emacs_buffer_write = 0;
-                                                    } else if self.script.script_temp_k == b'c' as i32 {
-                                                        self.emacs_copy(call_address);
-                                                    } else if self.script.script_temp_k == b'b' as i32
-                                                        || self.script.script_temp_k == b'h' as i32
-                                                    {
-                                                        if k < self.mem[COLOR_TEMP] as i32 - 4 {
-                                                            k += 1;
-                                                        } else if m < 2047 {
-                                                            m += 1;
-                                                        } else if k < self.mem[COLOR_TEMP] as i32 {
-                                                            k += 1;
-                                                        }
-                                                        self.script.emacs_buffer_write = 0;
-                                                        self.mem[COLOR_TEMP] = b' ';
-                                                        while opcode > 0 {
-                                                            self.sdf_insert_data(call_address, COLOR_TEMP, 1);
-                                                            call_address += 1;
-                                                            opcode -= 1;
-                                                        }
-                                                        if self.script.script_temp_k == b'b' as i32 {
-                                                            self.sdf_insert_data(
-                                                                call_address,
-                                                                EMACS_BAD,
-                                                                EMACS_BAD_SIZE,
-                                                            );
-                                                        } else {
-                                                            self.sdf_insert_data(
-                                                                call_address,
-                                                                EMACS_HORIZ,
-                                                                EMACS_HORIZ_SIZE,
-                                                            );
-                                                        }
-                                                    } else {
-                                                        self.emacs_copy(call_address);
-                                                        self.emacs_delete(call_address);
-                                                    }
-                                                } else {
-                                                    self.script.emacs_buffer_write = 0;
-                                                    self.mem[COLOR_TEMP] = b' ';
-                                                    while opcode > 0 {
-                                                        self.sdf_insert_data(call_address, COLOR_TEMP, 1);
-                                                        call_address += 1;
-                                                        opcode -= 1;
-                                                    }
-                                                    self.mem[COLOR_TEMP] = self.script.script_temp_k as u8;
-                                                    self.sdf_insert_data(call_address, COLOR_TEMP, 1);
-                                                    if j < self.script.script_temp_i - 4 {
-                                                        j += 1;
-                                                    } else if i < 255 {
-                                                        i += 1;
-                                                    } else if j < self.script.script_temp_i {
-                                                        j += 1;
-                                                    }
-                                                }
-                                            }
-                                        }
-                                    }
-                                }
-                            } else {
-                                // Emacs is not active...
-                                j = 63;
-                                k = 63;
-                            }
-                            self.script.current_object_item += 1;
-
-                            // Throw back the new cursor data
-                            j &= 63;
-                            j |= (k & 63) << 6;
-                            j |= (i & 255) << 12;
-                            j = j as u32 as i32 | ((m as u32 & 4095) as i32) << 20;
-                            int_stack.push(j);
+                            int_stack.push(self.window_emacs(e, f, i, k, m, call_address));
                         }
                     }
                     OPCODE_WINDOWMEGAIMAGE => {

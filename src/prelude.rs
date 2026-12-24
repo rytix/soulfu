@@ -12,7 +12,6 @@ pub use crate::base::files::*;
 pub use crate::base::layout::*;
 pub use crate::base::mem::{Ptr, Text, NULL};
 pub use crate::editor::selection::*;
-pub use crate::editor::text::*;
 pub use crate::game::*;
 pub use crate::graphics::display::*;
 pub(crate) use crate::graphics::gl;

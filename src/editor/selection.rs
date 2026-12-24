@@ -88,6 +88,61 @@ impl Game {
         }
     }
 
+    /// Starts and continues what a window of the editors does while the mouse button is held in it, which
+    /// depends on its border.  Its size is in letters.
+    pub fn select_with_mouse(&mut self, border: u8, w: i32, h: i32) {
+        match border {
+            BORDER_SELECT => {
+                // Selection box thing
+                let mouse = [self.input.mouse_x, self.input.mouse_y];
+                if !self.render.selection_box_on {
+                    let scale = self.script.script_window_scale;
+                    let [x, y] = [self.script.script_window_x, self.script.script_window_y];
+                    self.render.selection_box_on = true;
+                    self.render.selection_box_tl = mouse;
+                    self.render.selection_box_min = [x, y];
+                    self.render.selection_box_max = [x + w as f32 * scale, y + h as f32 * scale];
+                    if !self.input.key_down[SCANCODE_LSHIFT] && !self.input.key_down[SCANCODE_RSHIFT] {
+                        self.render.select_num = 0;
+                        self.room.room_select_num = 0;
+                    }
+                }
+                self.render.selection_box_br = mouse;
+            }
+            BORDER_CROSS_HAIRS => self.render.selection_close_type = BORDER_CROSS_HAIRS,
+            BORDER_POINT_PICK => {
+                if !self.render.select_pick_on {
+                    self.render.selection_close_type = BORDER_POINT_PICK;
+                }
+                self.render.select_pick_on = true;
+            }
+            BORDER_MOVE => {
+                // Movement or rotation or scaling...
+                if !self.render.select_move_on {
+                    self.render.selection_close_type = BORDER_CROSS_HAIRS;
+                    self.render.select_move_on = true;
+                    self.render.rotation_view = self.render.selection_view;
+                } else if self.render.rotation_view == self.render.selection_view {
+                    self.render.selection_close_type = BORDER_MOVE;
+                }
+            }
+            _ => {}
+        }
+    }
+
+    /// Swaps two selected things.
+    pub fn select_swap(&mut self, first: usize, second: usize) {
+        let (first_xyz, second_xyz) = (SELECT_XYZ + first as u32 * 12, SELECT_XYZ + second as u32 * 12);
+        let (first_data, second_data) = (SELECT_DATA + first as u32 * 4, SELECT_DATA + second as u32 * 4);
+        let (z, data) = (self.mem.f32(first_xyz + 8), self.mem.u32(first_data));
+        self.render.select_list.swap(first, second);
+        self.mem.copy(first_xyz, second_xyz, 12);
+        self.mem.set_u32(first_data, self.mem.u32(second_data));
+        // The original writes x, y and z in the same place, so only the last one stays
+        self.mem.set_f32(second_xyz, z);
+        self.mem.set_u32(second_data, data);
+    }
+
     /// This function draws the selection box
     /// Check size...
     pub fn render_box(&mut self) {

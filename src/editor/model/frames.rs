@@ -350,6 +350,56 @@ impl Game {
         frame_data
     }
 
+    /// Sets how dark each of the 4 shadows of a frame is, with 4 bits for each one.  The ones that are
+    /// turned on get their corners, and the ones that are turned off lose them.
+    pub fn model_set_shadow_alpha(&mut self, file: Ptr, frame: u16, alphas: i32) {
+        let mut data = self.get_start_of_frame_shadows(file, frame);
+        if data == NULL {
+            return;
+        }
+        let mut bytes_added = 0;
+        for shadow in 0..4 {
+            let was_on = self.mem[data] != 0;
+            let alpha = ((alphas >> (shadow << 2) & 15) << 4) as u8; // 0 to 240
+            self.mem[data] = alpha;
+            data += 1;
+            match (was_on, alpha != 0) {
+                (true, true) => data += 32, // Just modifying opacity...
+                (true, false) => {
+                    // Turning it off...
+                    self.sdf_insert_data(data, NULL, -32);
+                    self.render.select_num = 0;
+                    bytes_added -= 32;
+                }
+                (false, true) => {
+                    // Turning it on...
+                    self.sdf_insert_data(data, NULL, 32);
+                    self.render.select_num = 0;
+                    for (i, value) in [-1.3, -1.3, 1.3, -1.3, 1.3, 1.3, -1.3, 1.3].into_iter().enumerate() {
+                        self.mem.set_f32(data + i as u32 * 4, value);
+                    }
+                    for corner in 0..4 {
+                        self.select_add((shadow << 4) + corner, data + corner as u32 * 8);
+                    }
+                    data += 32;
+                    bytes_added += 32;
+                }
+                (false, false) => {}
+            }
+        }
+
+        // Push around later bone frames...
+        if bytes_added != 0 {
+            let mut frame = frame + 1;
+            let mut pointer = self.get_frame_pointer(file, frame);
+            while pointer != NULL {
+                self.mem.set_u32(pointer, self.mem.u32(pointer) + bytes_added as u32);
+                frame += 1;
+                pointer = self.get_frame_pointer(file, frame);
+            }
+        }
+    }
+
     /// This function inserts a copy of the given frame directly after the original.  Deletes
     /// the given frame if insert_mode is FALSE.  Returns TRUE if it worked, FALSE if not.
     pub fn render_insert_frame(&mut self, mut data: Ptr, mut frame: u16, insert_mode: u8) -> bool {

@@ -7,6 +7,8 @@
 //! Their windows are scripts (`datadir/WMODELER.SRC`, `WROOMER.SRC` and others), and this is what
 //! those use.  The game itself doesn't need any of it to be played.
 
+/// What the scripts of the editors ask for
+pub mod commands;
 /// Writes files of the archive to the disk
 pub mod export;
 /// The marks that the editors draw

@@ -4,6 +4,8 @@
 
 //! What the model editor (`datadir/WMODELER.SRC`) does to a model.
 
+/// What the script asks for
+pub mod commands;
 /// Animation frames, with the base models and shadows that they use
 pub mod frames;
 /// Vertices, triangles and how the texture lies on them
