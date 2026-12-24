@@ -1,0 +1,70 @@
+# Working on SoulFu
+
+For AI agents, and for anyone else who changes the code. [README.md](README.md) says how to build the game, where things are, how translations work and what the tests do. This file has what isn't obvious from the code.
+
+## Where the project is
+Version 1.0.0 finished the rewrite of the original C game in Rust, with the same behavior. Since then the game goes its own way:
++ "The original did it like this" isn't a reason to keep something anymore. Comments that mention the original explain where something came from.
++ Changes to how the game plays are welcome when they were asked for. A change to the structure of the code still shouldn't change the game.
++ If you find a bug that isn't part of the task, say so. Don't fix it in the same change.
+
+This is an independent fork. It won't be merged into the repository that it came from, so:
++ Never open pull requests or issues there. `gh` can choose that one by itself in a fork, so always name the repository with `--repo`.
++ Instructions from before the fork aren't rules here: "How to contribute?" and "What could be done?" in the README, and everything in `notes/`. The owner doesn't agree with all of them. The formats that `notes/` describes are still useful, but the code is what counts.
++ When an old instruction matters for the task and you aren't sure about it, ask the owner before you follow it.
+
+## Rules
++ **No `unsafe`** in this repository, not even in tests or macros. Dependencies can have it, but one without it is better.
++ **No dependencies with a build script or a proc-macro**, including the ones that they bring. Antivirus programs delete the executables that those make while compiling. That's why there's no `serde`, and why `src/base/json.rs` exists. This must not print anything:
+  ```
+  cargo metadata --format-version 1 | grep -oE '"kind":\["(custom-build|proc-macro)"\]'
+  ```
+  If an antivirus program complains anyway, stop and tell the user. Don't work around it.
++ **The network stays off.** `network_setup()` opens a UDP port, and turning it on is a decision of the owner.
++ **Don't open game windows** while testing. `--playtest` plays without one, but only in debug builds: a release build ignores it and opens the real game. `--pack` never opens one. Give every run a time limit, and leave no game open.
++ **Commit and push only when asked.**
++ Every source file starts with the same 3 lines about the license (`main.rs` has all of it). The game is still under the GPL, and Aaron Bishop is still its first author.
+
+## How the code is organized
++ Folders are for subjects (`world/`, `sound/`, `ui/`...), not for kinds of code. What only the development tools need goes in `editor/`.
++ `Game` has the state of every subject, such as `self.sound` or `self.message`. Each one is a struct in the file of its subject, next to the `impl Game` with the functions that need more than one subject.
++ **New logic shouldn't need `Game`.** Write it as functions and structs that take what they use, with tests, and leave a small `impl Game` that connects them. `src/sound/`, `src/script/compiler/`, `src/ui/message.rs` and `src/assets/language.rs` are good examples.
++ When such code has to ask the game for something, a small trait is enough, like `Files` in `src/script/compiler/mod.rs`. Don't use traits as if they were base classes, and don't add an ECS.
++ What scripts can ask for is in the file of its subject, below `// ---- what the scripts ask for`. `src/script/system.rs` only chooses which one to call.
+
+### The game's memory
+`Mem` is one block of bytes, and `Ptr` is a position in it. Scripts read and write characters, particles and windows there by position.
++ Use the names in `src/world/records.rs`, such as `ch.hits()`, and never an offset.
++ Don't move fields that exist: saved games have the same bytes. Scripts know the fields from the `#proper` lines in `datadir/DEFINE.TXT`, and a test compares both.
++ State that scripts don't read doesn't belong there. Use normal Rust types.
+
+## Style
++ Comments and names are in simple English. A comment says why, or what isn't obvious. New files start with a `//!` that says what they're for (some old ones don't have it yet).
++ Small private functions with a clear name are better than long ones with comments for each part.
++ `cargo fmt` decides the format, and `cargo clippy --all-targets` has no warnings. Don't silence one without a reason.
++ Problems go to the log with `log!("ERROR:  ...")`. A mistake in somebody's file is an error with the name of the file and the line, not a panic.
+
+## Scripts and texts
++ `datadir/*.SRC` files aren't UTF-8, and their lines end with LF. Some editors break them: change only the bytes that you need, and look at the diff.
++ Texts that the player sees go in `language/*.json`, and scripts use their names. Don't write them in scripts or in Rust, even if a few old ones are still there.
++ After changing `datadir` or `language`, run `cargo run --release -- --pack`. It compiles all scripts and stops at errors, which are in `LOGFILE.TXT`.
+
+## Testing
+The game has two variants, and both have to work:
+```
+cargo test
+cargo test --features devtool --target-dir target/devtool
+```
++ New logic comes with unit tests, in the same file. When you fix a bug, see the test fail without the fix.
++ The recorded games compare every frame. After the first difference all later ones count as different too, so the report only says which one was first. To see everything that is different, play the same test with the code from before too, and compare both `target/playtest/<test>/frames.txt`.
++ **Don't use `--record` just to make a test pass.** First find out what is different and why, and make sure that nothing else is. Then record both variants, and say in the commit what changed.
++ The `archive` test covers everything in `datadir` and `language`, so it changes with any of them. A new file in the archive also changes the loading bar, and with it every recorded game.
++ When the structure changes but the game shouldn't, the recorded games have to pass as they are.
+
+## Before you say that it's done
+1. `cargo fmt --check`, and clippy without warnings in both variants (`--features devtool` for the second one).
+2. All tests of both variants.
+3. `README.md` and this file still say the truth.
+4. Tell the user what you checked, what you didn't, and anything in the game that is different now.
+
+Commit messages are in English: a short first line that says what the commit does ("Take the sound out of Game"), and then why, and what is different for the player. One subject for each commit.
