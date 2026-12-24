@@ -4,8 +4,10 @@
 
 //! What's in the dungeon, and its rules.
 
-/// Characters: moving, bumping into each other, animation and drawing
+/// Characters: bumping into each other, bones, drawing and the players' buttons
 pub mod character;
+/// What happens to each character in a frame: animation, moving, water and timers
+pub mod character_update;
 /// Attacks
 pub mod damage;
 /// Enchantments, and picking their targets

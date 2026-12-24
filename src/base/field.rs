@@ -63,6 +63,17 @@ values! {
     f32: f32 set_f32;
 }
 
+impl<const N: usize> Value for [f32; N] {
+    #[inline(always)]
+    fn read(mem: &Mem, at: Ptr) -> Self {
+        mem.floats(at)
+    }
+    #[inline(always)]
+    fn write(self, mem: &mut Mem, at: Ptr) {
+        mem.set_floats(at, &self);
+    }
+}
+
 impl Mem {
     #[inline(always)]
     pub fn get<T: Value>(&self, field: Field<T>) -> T {

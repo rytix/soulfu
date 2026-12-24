@@ -25,6 +25,7 @@ record! {
         goto_y: f32 = 16, "gotoy";
         /// How high it flies, with `CHAR_HOVER_ON`
         hover_z: f32 = 20, "hoverz";
+        velocity: [f32; 3] = 24;
         velocity_x: f32 = 24, "vx";
         velocity_y: f32 = 28, "vy";
         velocity_z: f32 = 32, "vz";
@@ -92,6 +93,7 @@ record! {
         /// Number of the character that rides on this one, `MAX_CHARACTER` or more for nobody
         rider: u16 = 106, "rider";
         /// The directions that it has to its side, front and top
+        side: [f32; 3] = 108;
         side_x: f32 = 108, "sidex";
         side_y: f32 = 112, "sidey";
         side_z: f32 = 116, "sidez";
@@ -99,6 +101,7 @@ record! {
         front_x: f32 = 120, "frontx";
         front_y: f32 = 124, "fronty";
         front_z: f32 = 128, "frontz";
+        up: [f32; 3] = 132;
         up_x: f32 = 132, "upx";
         up_y: f32 = 136, "upy";
         up_z: f32 = 140, "upz";
