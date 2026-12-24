@@ -12,3 +12,7 @@ pub mod page;
 pub mod text;
 /// The pieces that windows are made of
 pub mod widgets;
+/// What the scripts put in their windows
+pub mod window;
+/// Models and rooms in windows
+pub mod window3d;
