@@ -3,6 +3,7 @@
 #define openfile      self.int0203
 
 #define MAX_HISCORE 100
+#define SCORES_START 384
 #define MAX_CLASS 8
 #define CLASS_MONSTER 254
 
@@ -12,19 +13,23 @@ Spawn()
   self = FindSelf()
   button_one = 0
   scroll = 0
-  openfile = FileOpen("CONFIG.DAT", FILE_NORMAL)
-  if(openfile)
-    openfile = openfile+384
+  openfile = OpenScores()
+
+//-----------------------------------------------------------------------
+// The scores come after the settings, 20 bytes each...  Returns 0 if they aren't there.
+int OpenScores()
+  int file
+  file = FileOpen("CONFIG.DAT", FILE_NORMAL)
+  if(file)
+    return (file+SCORES_START)
+  return 0
 
 //-----------------------------------------------------------------------
 DeleteEntry(int entry)
   int i, temp, scorefile
   if(entry >= 0 && entry < MAX_HISCORE)
-    scorefile = FileOpen("CONFIG.DAT", FILE_NORMAL)
+    scorefile = OpenScores()
     if(scorefile)
-      scorefile = scorefile+384
-
-
       // Shuffle up all the entries below...
       entry++
       while(entry < MAX_HISCORE)
@@ -35,6 +40,7 @@ DeleteEntry(int entry)
           i++
         entry++
       // Add a null entry on the last one...
+      entry = MAX_HISCORE-1
       i = 0
       while(i < 20)
         FileWriteByte(scorefile, (entry*20)+i, 0)
@@ -45,20 +51,17 @@ DeleteEntry(int entry)
 InsertEntry(int target, int score, int entry)
   int i, temp, scorefile, current, badge
   if(target && entry >= 0 && entry < MAX_HISCORE)
-    scorefile = FileOpen("CONFIG.DAT", FILE_NORMAL)
+    scorefile = OpenScores()
     if(scorefile)
-      scorefile = scorefile+384
-
-
       // Shuffle down all the entries below...
-      current = MAX_HISCORE
+      current = MAX_HISCORE-1
       while(current > entry)
-        current--
         i = 0
         while(i < 20)
           temp = FileReadByte(scorefile, ((current-1)*20)+i)
           FileWriteByte(scorefile, (current*20)+i, temp)
           i++
+        current--
       // Add the new entry
       i = 0
       while(i < 20)
@@ -96,11 +99,8 @@ AddCharacter(int target_index)
 
   target = FindByIndex(target_index)
   if(target && IndexIsLocalPlayer(target_index))
-    scorefile = FileOpen("CONFIG.DAT", FILE_NORMAL)
+    scorefile = OpenScores()
     if(scorefile && !StringCompare(target.name, "Test"))
-      scorefile = scorefile+384
-
-
       target_score = target.exp
       target_score = target_score + (target.vircomp<<1)
       target_score = target_score + (target.virdill<<1)
@@ -143,6 +143,8 @@ AddCharacter(int target_index)
         if(score > target_score)
           // Oops, the current entry has a higher score, so let's insert below...
           i++
+          if(i >= MAX_HISCORE)
+            return FALSE
           InsertEntry(target, target_score, i)
           return TRUE
         else

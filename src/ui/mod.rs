@@ -8,6 +8,8 @@
 pub mod message;
 /// How the pages of a book turn
 pub mod page;
+#[cfg(test)]
+mod score_tests;
 /// Letters, kanji and lines of text
 pub mod text;
 /// The pieces that windows are made of
