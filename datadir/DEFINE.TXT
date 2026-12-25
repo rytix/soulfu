@@ -491,7 +491,7 @@
 #define SYS_JOINTFROMVERTEX         189
 #define SYS_ROOMWATERLEVEL          190
 #define SYS_ROOMWATERTYPE           191
-#define SYS_MAPSIDENORMAL           192
+#define SYS_MAPSIDENORMAL           192 // The last number is 0, or a character number plus 1 for the camera of that player
 #define SYS_MESSAGESIZE             193
 #define SYS_LASTINPUTCURSORPOS      194
 #define SYS_MESSAGERESET            195
@@ -607,6 +607,12 @@
 #define   ITEM_INFO_WOUND_HIGH        4
 #define   ITEM_INFO_USABLE            5 // SystemGet(SYS_ITEMINFO, ITEM_INFO_USABLE, item) is TRUE if it does something when it's used in the inventory...  Works for any item
 #define SYS_BACKDROP                245 // SystemSet(SYS_BACKDROP, 0, 0, TRUE) draws the picture behind the menus while there's no game
+#define SYS_VIEW                    246 // The part of the screen that each local player may have, see src/graphics/split.rs...  Needs one of these...
+#define   VIEW_PLAYER                 0 // SystemSet puts what the window draws from now on in the part of a player, or anywhere with 255...  SystemGet is TRUE if it's in one...  SYS_SCREENPARAMS and the mouse are for that part then, and SYS_WINDOWSCALE only for this window
+#define   VIEW_IS_SPLIT               1 // TRUE while everybody has a part
+#define   VIEW_WANTED                 2 // SystemSet lets the players have one
+#define   VIEW_POSSIBLE               3 // TRUE if there are players for that, and enough space
+#define SYS_SEETHROUGH              247 // SystemSet(SYS_SEETHROUGH, character number, 0, least alpha) lets the players see through something that's in front of the camera
 #define SYS_MODELCHECKHACK          255
 
 

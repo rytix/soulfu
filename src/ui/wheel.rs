@@ -109,11 +109,11 @@ fn whole_stick(value: f32) -> f32 {
     }
 }
 
-/// Where the wheel of a player is on the screen, and how big its units are.  Everybody has a corner.
-fn layout(player: usize, screen_width: f32) -> ([f32; 2], f32) {
-    let unit = f32::min(3.6, screen_width / 58.0);
-    let x = if player & 1 == 0 { 14.0 * unit } else { screen_width - 14.0 * unit };
-    let y = if player < 2 { 17.0 * unit } else { 266.0 - 17.0 * unit };
+/// Where a wheel is on the screen, and how big its units are.  Everybody has a corner.
+fn layout(corner: usize, [width, height]: [f32; 2]) -> ([f32; 2], f32) {
+    let unit = f32::min(3.6, width / 58.0);
+    let x = if corner & 1 == 0 { 14.0 * unit } else { width - 14.0 * unit };
+    let y = if corner < 2 { 17.0 * unit } else { height - 34.0 - 17.0 * unit };
     ([x, y], unit)
 }
 
@@ -138,9 +138,8 @@ impl Game {
 
         let input = self.input.player_device_xy[player];
         let aim = if self.input.player_device_type[player] == PLAYER_DEVICE_KEYBOARD {
-            let ([x, y], unit) = layout(player, self.display.virtual_x);
-            let mouse = [self.input.mouse_x - x, self.input.mouse_y - y].map(|value| value / (unit * MOUSE_RADIUS));
-            Aim::Keyboard(input, mouse)
+            let (([x, y], unit), mouse) = self.wheel_layout(player);
+            Aim::Keyboard(input, [mouse[X] - x, mouse[Y] - y].map(|value| value / (unit * MOUSE_RADIUS)))
         } else {
             Aim::Stick(input)
         };
@@ -152,6 +151,13 @@ impl Game {
         }
         self.wheel.wheels[player] = Some(wheel);
         !wheel.is_hidden(frame)
+    }
+
+    /// Where the wheel of a player is, and the mouse.  With a part of the screen for each, all are in the same
+    /// corner of it.
+    fn wheel_layout(&self, player: usize) -> (([f32; 2], f32), [f32; 2]) {
+        let (size, mouse) = self.player_screen(player);
+        (layout(if self.split.is_on() { 0 } else { player }, size), mouse)
     }
 
     pub fn wheel_close(&mut self, player: usize) {
@@ -171,16 +177,11 @@ const WHEEL_COUNT: i32 = 6;
 const WHEEL_HIDDEN: i32 = 7;
 
 impl Game {
-    fn wheel_player(&self, character: i32) -> Option<usize> {
-        (0..MAX_LOCAL_PLAYER as usize)
-            .find(|player| self.mem.u16(LOCAL_PLAYER_CHARACTER + *player as u32 * 2) as i32 == character)
-    }
-
     /// Opens a wheel with so many sectors, or closes it with 0.  The button is the one that the character is told
     /// about now.  `WHEEL_PICKED` picks one of them, whatever the player points to.
     /// `WHEEL_HIDDEN` hides it for so many frames.
     pub fn wheel_set(&mut self, character: i32, what: i32, value: i32) {
-        let Some(player) = self.wheel_player(character) else { return };
+        let Some(player) = self.character_player(character) else { return };
         let value = value.clamp(0, 64) as u8;
         let frame = self.engine.main_game_frame;
         match what {
@@ -206,9 +207,9 @@ impl Game {
 
     /// 0 for everything if the character has none.
     pub fn wheel_get(&self, character: i32, what: i32) -> i32 {
-        let Some(player) = self.wheel_player(character) else { return 0 };
+        let Some(player) = self.character_player(character) else { return 0 };
         let Some(wheel) = self.wheel.wheels[player] else { return 0 };
-        let ([x, y], unit) = layout(player, self.display.virtual_x);
+        let (([x, y], unit), _) = self.wheel_layout(player);
         let frame = self.engine.main_game_frame;
         match what {
             WHEEL_SECTORS => wheel.sectors as i32,
@@ -324,7 +325,7 @@ mod tests {
     fn everybody_has_a_corner() {
         for width in [400.0, 533.0] {
             for player in 0..4 {
-                let ([x, y], unit) = layout(player, width);
+                let ([x, y], unit) = layout(player, [width, 300.0]);
                 assert!(x >= 13.9 * unit && x <= width - 13.9 * unit && y >= 16.9 * unit && y <= 300.0 - 16.0 * unit);
                 assert_eq!((x < width / 2.0, y < 150.0), (player % 2 == 0, player < 2));
             }

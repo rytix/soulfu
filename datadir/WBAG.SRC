@@ -508,7 +508,7 @@ Draw(float y, int is_above)
   if(is_above)
     y = y-(lines*ROW)
   // Long ones would leave the screen...
-  bottom = (300.0-self.y)/((SystemGet(SYS_WINDOWSCALE, 0, 0)/600.0)+6.0)
+  bottom = (WSTATUS.ViewHeight()-self.y)/((SystemGet(SYS_WINDOWSCALE, 0, 0)/600.0)+6.0)
   bottom = bottom-0.75-(lines*ROW)
   if(y > bottom)
     y = bottom

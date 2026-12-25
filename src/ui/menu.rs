@@ -107,6 +107,8 @@ pub struct MenuState {
 
     /// Who writes with the letters on the screen
     writer: Option<usize>,
+    /// The player whose part of the screen the letters are in, if there is one
+    writer_view: Option<usize>,
     letters: Letters,
 
     /// There's a picture behind the menus, while there's no game
@@ -154,6 +156,7 @@ impl Game {
             self.menu.begin_window(self.engine.play_game_active);
             let script = self.object.main_window_script_start[window.number() as usize];
             self.fast_run_script(script, FAST_FUNCTION_REFRESH, window.ptr());
+            self.end_window_view();
             if DEVTOOL && self.script.current_object_data != window.ptr() {
                 self.mem.set_str(DEBUG_STRING, "Window current object corrupted...");
                 log!("ERROR:  Window current object corrupted...");
@@ -336,6 +339,7 @@ impl Game {
             kind,
             layer: self.menu.layer,
             first: std::mem::take(&mut self.menu.first),
+            view: self.split.shown,
             origin: [self.mem.get(window.x()), self.mem.get(window.y())],
             area,
         };
@@ -390,6 +394,7 @@ impl Game {
     /// Somebody wants to write in the current text.  Without a keyboard there are letters on the screen.
     pub fn menu_write(&mut self) {
         self.menu.writer = self.menu.user.filter(|user| self.menu.users[*user].device == Device::Pad);
+        self.menu.writer_view = self.split.shown;
         self.menu.letters = Letters::default();
     }
 
@@ -403,16 +408,18 @@ impl Game {
         }
         let mut letters = std::mem::take(&mut self.menu.letters);
         let mut focus = std::mem::take(&mut self.menu.users[user].focus);
+        self.enter_window_view(self.menu.writer_view);
         if let Some(letter) = self.letters_update(&mut letters, &mut focus, window) {
             self.input_write_key_buffer(letter);
         }
+        self.enter_window_view(None);
         (self.menu.letters, self.menu.users[user].focus) = (letters, focus);
     }
 
     /// Where the alternate text of a button goes when no mouse is over it.
     pub fn menu_text_place(&self) -> Option<[f32; 2]> {
         let user = self.menu.users.iter().find(|user| user.device != Device::Mouse && user.focus.place().is_some())?;
-        user.focus.place().map(|widget| [widget.area[0], widget.area[3]])
+        user.focus.place().map(|widget| self.place_on_screen(widget.view, [widget.area[0], widget.area[3]]))
     }
 
     // ---- the end of the frame
@@ -431,7 +438,9 @@ impl Game {
             let is_waiting = is_open && number != EVERYBODY;
             if user.device != Device::Mouse && user.list.is_none() && !is_waiting {
                 if let Some(widget) = user.focus.place() {
+                    self.enter_window_view(widget.view);
                     self.draw_focus(widget.area);
+                    self.enter_window_view(None);
                 }
             }
         }
@@ -450,14 +459,7 @@ impl Game {
             ([255, 255, brightness, 255], [low[X], top, left, bottom]),
             ([255, 255, brightness, 255], [right, top, high[X], bottom]),
         ] {
-            self.mem.slice_mut(COLOR_TEMP, 4).copy_from_slice(&color);
-            self.display_color_alpha(COLOR_TEMP);
-            display_start_fan();
-            display_vertex_xy(x, y);
-            display_vertex_xy(right, y);
-            display_vertex_xy(right, bottom);
-            display_vertex_xy(x, bottom);
-            display_end();
+            self.display_rectangle(color, [x, y, right, bottom]);
         }
         display_texture_on();
         self.display_color(WHITE);

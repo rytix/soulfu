@@ -14,6 +14,7 @@
 #define fastandugly_on    self.stat09l
 #define flip_pan_on       self.stat09h
 #define skip_intro_on     self.stat10l
+#define split_on          self.stat10h
 
 //-----------------------------------------------------------------------
 LoadSettings()
@@ -34,6 +35,7 @@ LoadSettings()
   cartoon_mode      = FileReadByte(file, 100)
   fastandugly_on    = FileReadByte(file, 101)
   flip_pan_on       = FileReadByte(file, 102)
+  split_on          = (FileReadByte(file, 103) == 1)
   button_one = 0
   button_two = 0
 
@@ -55,6 +57,7 @@ Cancel()
   SystemSet(SYS_CARTOONMODE, 0, 0, cartoon_mode)
   SystemSet(SYS_WATERLAYERSACTIVE, 0, 0, pretty_water_on)
   SystemSet(SYS_FLIPPAN, 0, 0, flip_pan_on)
+  SystemSet(SYS_VIEW, VIEW_WANTED, 0, split_on)
   if(had_mip != mip_on || was_fast != fastandugly_on)
     SystemSet(SYS_MIPMAPACTIVE, 0, 0, mip_on)
     SystemSet(SYS_FASTANDUGLY, 0, 0, fastandugly_on)
@@ -87,6 +90,7 @@ Refresh()
     FileWriteByte(file, 100, cartoon_mode)
     FileWriteByte(file, 101, fastandugly_on)
     FileWriteByte(file, 102, flip_pan_on)
+    FileWriteByte(file, 103, split_on)
 
 
     // Save settings and mark video as needing a test if changed...
@@ -121,7 +125,7 @@ Refresh()
 
 
   // Title bar (no drag)
-  TitleBar(FALSE, 0.0, -8.5, StringLanguage(TEXT_MENU_SETTINGS))   // Settings
+  TitleBar(FALSE, 0.0, -9.5, StringLanguage(TEXT_MENU_SETTINGS))   // Settings
 
 
 
@@ -133,12 +137,18 @@ Refresh()
 
 
   // Main window
-  WindowBorder(FALSE, -10.0, -8.5, 20, 19, BORDER_FULL)
+  WindowBorder(FALSE, -10.0, -9.5, 20, 20, BORDER_FULL)
 
 
   // Button images
-  button_one = ButtonImage(button_one, 0.0, 15.0, 20.0, 2.0, StringLanguage(TEXT_BUTTONS_SAVE_CHANGES))
-  button_two = ButtonImage(button_two, 0.0, 17.0, 20.0, 2.0, StringLanguage(TEXT_BUTTONS_CANCEL))
+  button_one = ButtonImage(button_one, 0.0, 16.0, 20.0, 2.0, StringLanguage(TEXT_BUTTONS_SAVE_CHANGES))
+  button_two = ButtonImage(button_two, 0.0, 18.0, 20.0, 2.0, StringLanguage(TEXT_BUTTONS_CANCEL))
+
+
+  // A part of the screen for each player
+  split_on = WindowYesBox(split_on, 0.5, 15.0)
+  WindowString(White, 2.0, 15.0, StringLanguage(TEXT_SETTINGS_SPLIT_SCREEN))
+  SystemSet(SYS_VIEW, VIEW_WANTED, 0, split_on)
 
 
   // Skip intro on/off

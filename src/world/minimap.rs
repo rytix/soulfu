@@ -78,7 +78,6 @@ impl Game {
     }
 
     fn draw_players(&mut self, [room_x, room_y]: Point) {
-        let forward = camera_forward(self.display.map_side_xy);
         for (player, color) in PLAYER_COLORS.into_iter().enumerate() {
             let number = self.mem.u16(LOCAL_PLAYER_CHARACTER + player as u32 * 2);
             if number >= MAX_CHARACTER || self.object.main_character_on[number as usize] == 0 {
@@ -86,6 +85,7 @@ impl Game {
             }
             let ch = Character::nth(number as u32);
             let place = [room_x + self.mem.get(ch.x()), room_y + self.mem.get(ch.y())];
+            let forward = camera_forward(self.player_side(player));
             self.draw_mark(INK, arrow(place, forward, true));
             self.draw_mark(color, arrow(place, forward, false));
         }

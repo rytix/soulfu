@@ -254,6 +254,8 @@ pub const SYS_SHAPE: i32 = 242;
 pub const SYS_MENU: i32 = 243;
 pub const SYS_ITEMINFO: i32 = 244;
 pub const SYS_BACKDROP: i32 = 245;
+pub const SYS_VIEW: i32 = 246;
+pub const SYS_SEETHROUGH: i32 = 247;
 pub const SYS_MODELCHECKHACK: i32 = 255;
 // What to do with SYS_MODELSELECT and SYS_ROOMSELECT...
 pub const SELECT_ALL: i32 = 0;
@@ -371,9 +373,9 @@ impl Game {
                 self.display_camera_position(1, 0.0, 0.0);
             }
             SYS_CAMERAZOOM => {
-                self.display.camera_to_distance = (value as f32).clamp(MIN_CAMERA_DISTANCE, MAX_CAMERA_DISTANCE);
+                self.set_cameras_distance(value as f32);
             }
-            SYS_CAMERASPIN => self.mem.set_u16(CAMERA_ROTATION_XY, value as u16),
+            SYS_CAMERASPIN => self.turn_cameras(value as u16),
             SYS_WATERLAYERSACTIVE => self.water.water_layers_active = value as u8,
             SYS_WATERTEXTURE => {
                 // number is TRUE for shimmer, FALSE for water...  value is the RGB file
@@ -434,6 +436,8 @@ impl Game {
             SYS_MENU => self.menu_set(number, value),
             SYS_ITEMINFO => self.item_info_set(number, value),
             SYS_BACKDROP => self.menu.has_backdrop = value != 0,
+            SYS_VIEW => self.view_set(number, value),
+            SYS_SEETHROUGH => self.see_through_set(number, value),
             SYS_PULLGOODIES => self.pull_goodies(number),
             SYS_KEEPITEM => self.script.global_keep_item = value,
             SYS_ITEMDEFENSERATING => self.item_run_function(value as u16, FAST_FUNCTION_DEFENSERATING),
@@ -640,7 +644,7 @@ impl Game {
                 5 => (self.display.virtual_y as f64 * 256.0) as i32,
                 _ => 0,
             },
-            SYS_CAMERAZOOM => self.display.camera_to_distance as i32,
+            SYS_CAMERAZOOM => self.cameras_distance() as i32,
             SYS_CAMERASPIN => self.mem.u16(CAMERA_ROTATION_XY) as i32,
             SYS_LOCALPLAYERZ => {
                 // Returns the z level that the camera is lookin' at...
@@ -648,8 +652,11 @@ impl Game {
             }
             SYS_MAPSIDENORMAL => {
                 // Returns the vector components that tell which way the camera is facing...  Multiplied by
-                // 100 to fit to int...  number is the axis...
-                (self.display.map_side_xy[(number & 1) as usize] * 100.0) as i32
+                // 100 to fit to int...  number is the axis...  sub_number is 0, or 1 more than a character
+                // whose player may have another camera
+                let player = self.character_player(sub_number - 1);
+                let side = player.map_or(self.display.map_side_xy, |player| self.player_side(player));
+                (side[(number & 1) as usize] * 100.0) as i32
             }
 
             // Models
@@ -703,6 +710,7 @@ impl Game {
             SYS_CANTAME => self.can_tame(number, sub_number) as i32,
             SYS_SHAPE => self.shape_get(number, sub_number),
             SYS_MENU => self.menu_get(number, sub_number),
+            SYS_VIEW => self.view_get(number),
             SYS_ITEMINFO => self.item_info_get(number, sub_number),
             SYS_ITEMREGISTRYNAME => {
                 // Runs the GetName() function for the given item type...

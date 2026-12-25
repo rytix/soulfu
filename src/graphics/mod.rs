@@ -4,6 +4,8 @@
 
 //! Drawing.
 
+/// A camera that follows somebody
+pub mod camera;
 /// The screen: drawing settings, fading and the camera
 pub mod display;
 /// The functions of OpenGL that the original game used
@@ -14,6 +16,8 @@ pub mod raster;
 pub mod render;
 /// The sky
 pub mod skybox;
+/// A part of the screen for each player
+pub mod split;
 /// Loads the pictures of the datafile as textures
 pub mod texture;
 /// Volumetric shadows

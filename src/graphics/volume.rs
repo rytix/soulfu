@@ -548,35 +548,34 @@ impl Game {
             self.mem.f32(CAMERA_XYZ + 8) - (self.mem.f32(ROTATE_CAMERA_MATRIX + 36) * CORNER_FORE_SCALE),
         );
 
+        // Narrow parts of a split screen show more, see `split.rs`
+        let wide = self.display.screen_frustum_y / 0.3;
+        let corner_side = self.display.virtual_x / self.display.virtual_y * 1.26 * ZNEAR * wide;
+        let corner_up = CORNER_UP_SCALE * wide;
+
         // Top corners...
         let mut corner: u16 = 0;
         for i in 0..2u16 {
             self.mem.set_f32(
                 screen_corner_xyz + corner as u32 * 12,
                 self.mem.f32(CAMERA_XYZ)
-                    + self.mem.f32(ROTATE_CAMERA_MATRIX)
-                        * (self.display.virtual_x / self.display.virtual_y * 1.26 * ZNEAR)
-                        * (((i as i32) << 1) - 1) as f32
+                    + self.mem.f32(ROTATE_CAMERA_MATRIX) * corner_side * (((i as i32) << 1) - 1) as f32
                     + self.mem.f32(ROTATE_CAMERA_MATRIX + 4) * CORNER_FORE_SCALE
-                    + self.mem.f32(ROTATE_CAMERA_MATRIX + 8) * CORNER_UP_SCALE,
+                    + self.mem.f32(ROTATE_CAMERA_MATRIX + 8) * corner_up,
             );
             self.mem.set_f32(
                 screen_corner_xyz + corner as u32 * 12 + 4,
                 self.mem.f32(CAMERA_XYZ + 4)
-                    + self.mem.f32(ROTATE_CAMERA_MATRIX + 16)
-                        * (self.display.virtual_x / self.display.virtual_y * 1.26 * ZNEAR)
-                        * (((i as i32) << 1) - 1) as f32
+                    + self.mem.f32(ROTATE_CAMERA_MATRIX + 16) * corner_side * (((i as i32) << 1) - 1) as f32
                     + self.mem.f32(ROTATE_CAMERA_MATRIX + 20) * CORNER_FORE_SCALE
-                    + self.mem.f32(ROTATE_CAMERA_MATRIX + 24) * CORNER_UP_SCALE,
+                    + self.mem.f32(ROTATE_CAMERA_MATRIX + 24) * corner_up,
             );
             self.mem.set_f32(
                 screen_corner_xyz + corner as u32 * 12 + 8,
                 self.mem.f32(CAMERA_XYZ + 8)
-                    + self.mem.f32(ROTATE_CAMERA_MATRIX + 32)
-                        * (self.display.virtual_x / self.display.virtual_y * 1.26 * ZNEAR)
-                        * (((i as i32) << 1) - 1) as f32
+                    + self.mem.f32(ROTATE_CAMERA_MATRIX + 32) * corner_side * (((i as i32) << 1) - 1) as f32
                     + self.mem.f32(ROTATE_CAMERA_MATRIX + 36) * CORNER_FORE_SCALE
-                    + self.mem.f32(ROTATE_CAMERA_MATRIX + 40) * CORNER_UP_SCALE,
+                    + self.mem.f32(ROTATE_CAMERA_MATRIX + 40) * corner_up,
             );
             corner += 1;
         }
@@ -586,29 +585,23 @@ impl Game {
             self.mem.set_f32(
                 screen_corner_xyz + corner as u32 * 12,
                 self.mem.f32(CAMERA_XYZ)
-                    + self.mem.f32(ROTATE_CAMERA_MATRIX)
-                        * (self.display.virtual_x / self.display.virtual_y * 1.26 * ZNEAR)
-                        * (((i as i32) << 1) - 1) as f32
+                    + self.mem.f32(ROTATE_CAMERA_MATRIX) * corner_side * (((i as i32) << 1) - 1) as f32
                     + self.mem.f32(ROTATE_CAMERA_MATRIX + 4) * CORNER_FORE_SCALE
-                    + self.mem.f32(ROTATE_CAMERA_MATRIX + 8) * -CORNER_UP_SCALE,
+                    + self.mem.f32(ROTATE_CAMERA_MATRIX + 8) * -corner_up,
             );
             self.mem.set_f32(
                 screen_corner_xyz + corner as u32 * 12 + 4,
                 self.mem.f32(CAMERA_XYZ + 4)
-                    + self.mem.f32(ROTATE_CAMERA_MATRIX + 16)
-                        * (self.display.virtual_x / self.display.virtual_y * 1.26 * ZNEAR)
-                        * (((i as i32) << 1) - 1) as f32
+                    + self.mem.f32(ROTATE_CAMERA_MATRIX + 16) * corner_side * (((i as i32) << 1) - 1) as f32
                     + self.mem.f32(ROTATE_CAMERA_MATRIX + 20) * CORNER_FORE_SCALE
-                    + self.mem.f32(ROTATE_CAMERA_MATRIX + 24) * -CORNER_UP_SCALE,
+                    + self.mem.f32(ROTATE_CAMERA_MATRIX + 24) * -corner_up,
             );
             self.mem.set_f32(
                 screen_corner_xyz + corner as u32 * 12 + 8,
                 self.mem.f32(CAMERA_XYZ + 8)
-                    + self.mem.f32(ROTATE_CAMERA_MATRIX + 32)
-                        * (self.display.virtual_x / self.display.virtual_y * 1.26 * ZNEAR)
-                        * (((i as i32) << 1) - 1) as f32
+                    + self.mem.f32(ROTATE_CAMERA_MATRIX + 32) * corner_side * (((i as i32) << 1) - 1) as f32
                     + self.mem.f32(ROTATE_CAMERA_MATRIX + 36) * CORNER_FORE_SCALE
-                    + self.mem.f32(ROTATE_CAMERA_MATRIX + 40) * -CORNER_UP_SCALE,
+                    + self.mem.f32(ROTATE_CAMERA_MATRIX + 40) * -corner_up,
             );
             corner -= 1;
         }

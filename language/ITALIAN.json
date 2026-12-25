@@ -38,6 +38,9 @@
     "resume": "Riprendi",
     "minimap_on": "Minimappa: sì",
     "minimap_off": "Minimappa: no",
+    "camera_shared": "Telecamera: unica",
+    "camera_split": "Telecamera: divisa",
+    "camera_no_space": "La finestra è troppo piccola",
     "messages": "Messaggi",
     "really_exit": "Lasciare la partita?",
     "not_saved": "Ciò che non è salvato andrà perso",
@@ -51,6 +54,7 @@
   },
   "settings": {
     "skip_intro": "259 Riservato",
+    "split_screen": "Schermo diviso",
     "reverse_speakers": "Altoparlanti invertiti",
     "fast_and_ugly": "Veloce e brutto",
     "pretty_shadows": "Ombre graziose",

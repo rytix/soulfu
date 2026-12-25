@@ -66,6 +66,27 @@ int UsePanels(int self, int owner)
   return TRUE
 
 //-----------------------------------------------------------------------
+PutInView(int self, int whose)
+  // Completely in the part of the screen of the player, if there's one...
+  float unit, rows, limit
+  rows = 5.0
+  if(gem0)
+    rows = 26.0
+  if(!WSTATUS.BeginView(whose, 20.2, rows))
+    return 0
+  unit = WSTATUS.WindowUnit()
+  limit = SystemGet(SYS_SCREENPARAMS, 0, 2)-(10.1*unit)
+  if(self.x > limit)
+    self.x = limit
+  if(self.x < 10.1*unit)
+    self.x = 10.1*unit
+  limit = WSTATUS.ViewHeight()-((rows-2.5)*unit)
+  if(self.y > limit)
+    self.y = limit
+  if(self.y < 2.5*unit)
+    self.y = 2.5*unit
+
+//-----------------------------------------------------------------------
 Refresh()
   int    self, binding
   int    length, c
@@ -80,6 +101,10 @@ Refresh()
       GoPoof(POOF_SELF)
     if(!UsePanels(self, binding.owner))
       button_one = 250
+    c = WSTATUS.PlayerOf(binding.owner)
+    if(c > 3)
+      c = WSTATUS.PlayerOf(self.binding)
+    PutInView(self, c)
 
 
     // Button actions

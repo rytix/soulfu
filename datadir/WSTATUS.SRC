@@ -59,6 +59,7 @@
 #define look_item self.stat09w
 #define bag_item  self.stat10w
 #define gem4      self.stat18l  // The list of helpers
+#define place     self.stat18h  // One of the PLACEs below
 #define spawn_delay self.stat19l
 #define start_spawn self.stat19h
 #define shop_pet  self.stat20l
@@ -85,6 +86,15 @@
 #define DETAILS_HEIGHT 5.75
 #define VIRTUE_HEIGHT  7.75
 #define HELPERS_HEIGHT 8.75
+
+// Where the window is...
+#define PLACE_SHARED 0  // On the screen of everybody
+#define PLACE_VIEW   1  // In the part of the player
+#define PLACE_NEW    2
+
+// How many letters the panels are wide, and what's above and below them...
+#define PANEL_WIDTH 20.2
+#define PANEL_SPACE 4.35
 
 // The order for those who don't have a mouse...
 #define PAGE_ITEMS   0
@@ -806,6 +816,7 @@ Spawn()
   bag_step = STEP_BROWSE
   look_item = ITEM_NONE
   self.binding = SystemGet(SYS_LOCALPLAYER, player, 0)
+  place = PLACE_NEW
   JustifyVertical(self, TRUE)
 
   shop_pet = FALSE
@@ -841,6 +852,41 @@ float WindowUnit()
   return ((SystemGet(SYS_WINDOWSCALE, 0, 0) * 0.00166666666) + 6.0)
 
 //-----------------------------------------------------------------------
+float ViewHeight()
+  // Of the screen, or of the part of it that the window is in...
+  return SystemGet(SYS_SCREENPARAMS, 0, 3)
+
+//-----------------------------------------------------------------------
+FitLetters(float size, float letters)
+  // Makes them smaller until so many fit...
+  float unit
+  unit = size/letters
+  if(unit < WindowUnit())
+    SystemSet(SYS_WINDOWSCALE, 0, 0, (unit-6.0)*600.0)
+
+//-----------------------------------------------------------------------
+int PlayerOf(int index)
+  // The local player of a character, or 255...
+  int i
+  i = 0
+  while(i < 4)
+    if(SystemGet(SYS_LOCALPLAYER, i, 0) == index && index < MAX_CHARACTER)
+      return i
+    i++
+  return 255
+
+//-----------------------------------------------------------------------
+int BeginView(int whose, float columns, float rows)
+  // Puts a window in the part of the screen of a player, with letters that fit...  Returns FALSE if there's only
+  // one screen for everybody
+  SystemSet(SYS_VIEW, VIEW_PLAYER, 0, whose)
+  if(!SystemGet(SYS_VIEW, VIEW_PLAYER, 0))
+    return FALSE
+  FitLetters(SystemGet(SYS_SCREENPARAMS, 0, 2), columns)
+  FitLetters(ViewHeight(), rows)
+  return TRUE
+
+//-----------------------------------------------------------------------
 float Height(int self)
   // How many letters all panels that are shown need...
   float size
@@ -867,7 +913,10 @@ int HasRoom(int self)
   gem2 = TRUE
   size = Height(self)+2.0
   gem2 = FALSE
-  return (size*WindowUnit() < 300.0)
+  if(place == PLACE_VIEW)
+    // Letters can be a bit smaller...
+    return ((size+PANEL_SPACE)*5.0 < ViewHeight())
+  return (size*WindowUnit() < ViewHeight())
 
 //-----------------------------------------------------------------------
 CenterVertical(int self)
@@ -878,14 +927,45 @@ CenterVertical(int self)
   gem3 = TRUE
   gem2 = HasRoom(self)
   scale = WindowUnit()
-  self.y = ((300.0-(Height(self)*scale))*0.5) + scale
+  self.y = ((ViewHeight()-(Height(self)*scale))*0.5) + scale
 
 //-----------------------------------------------------------------------
 JustifyVertical(int self, int force)
   float size
   size = Height(self)*WindowUnit()
-  if(self.y + size > 300.0 || force)
-    self.y = 300.0 - size
+  if(self.y + size > ViewHeight() || force)
+    self.y = ViewHeight() - size
+
+//-----------------------------------------------------------------------
+PutInPlace(int self)
+  // At the bottom of the part of the player, or next to the windows of the others...
+  int i, count, before
+  float width
+  if(BeginView(player, PANEL_WIDTH, Height(self)+PANEL_SPACE))
+    place = PLACE_VIEW
+    self.x = SystemGet(SYS_SCREENPARAMS, 0, 2)*0.5
+    JustifyVertical(self, TRUE)
+    return 0
+
+  count = 0
+  before = 0
+  i = 0
+  while(i < 4)
+    if(SystemGet(SYS_LOCALPLAYER, i, 0) < MAX_CHARACTER)
+      count++
+      if(i < player)
+        before++
+    i++
+  if(count < 1)
+    count = 1
+  width = SystemGet(SYS_SCREENPARAMS, 0, 2)
+  width = width/count
+  FitLetters(width, PANEL_WIDTH)
+  if(place != PLACE_SHARED)
+    if(place == PLACE_VIEW)
+      self.x = (before+0.5)*width
+    place = PLACE_SHARED
+    JustifyVertical(self, TRUE)
 
 //-----------------------------------------------------------------------
 int ShowPage(int self, int page)
@@ -987,7 +1067,7 @@ int DrawHelpers(int self, int binding)
           x = self.x + (20.0*WindowUnit())
           if(x + (9.0*WindowUnit()) > 400.0)
             x = 10.5*WindowUnit()
-          child = Spawn(WINDOW, x, 300.0-(24.0*WindowUnit()), 0.0, "FILE:WHELPER.RUN")
+          child = Spawn(WINDOW, x, ViewHeight()-(24.0*WindowUnit()), 0.0, "FILE:WHELPER.RUN")
           if(child)
             SystemSet(SYS_MENU, MENU_HERE, 0, child)
             child.binding = FindIndex(target)
@@ -1011,7 +1091,7 @@ KeyLabel(float x, float y, int button)
 DrawHelp(int self)
   // What the buttons do in the panels, or how to get there...
   int text, device, is_casting
-  if(NumLocalPlayer() > 2)
+  if(NumLocalPlayer() > 2 && place != PLACE_VIEW)
     // There isn't enough room...
     return 0
   text = String(1)
@@ -1069,13 +1149,18 @@ int SpecialDragDropStuff()
   if(binding)
     icon_drop = FALSE
     if(icon_drag)
-      x = SystemGet(SYS_CURSORPOS, 0, 0)*0.01
-      y = SystemGet(SYS_CURSORPOS, 0, 1)*0.01
       c = SystemGet(SYS_CURSORBUTTONDOWN, 0, 0)
       if(c)
+        // It may be over the part of another player...
+        worked = SystemGet(SYS_VIEW, VIEW_PLAYER, 0)
+        SystemSet(SYS_VIEW, VIEW_PLAYER, 0, 255)
+        x = SystemGet(SYS_CURSORPOS, 0, 0)*0.01
+        y = SystemGet(SYS_CURSORPOS, 0, 1)*0.01
         if(RowIcon(icon_drag, x-1.0, y-1.0) == ITEM_NONE)
           icon_drag = 0
           icon_drop = FALSE
+        if(worked)
+          SystemSet(SYS_VIEW, VIEW_PLAYER, 0, player)
       else
         // Put the icon down...
         icon_drop = TRUE
@@ -1144,6 +1229,7 @@ Refresh()
   // Make sure our binding is valid
   self = FindSelf()
   self.binding = SystemGet(SYS_LOCALPLAYER, player, 0)
+  PutInPlace(self)
   binding = FindBinding()
   if(!binding)
     if(is_open)

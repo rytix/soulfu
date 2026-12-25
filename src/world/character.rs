@@ -1091,6 +1091,12 @@ impl Game {
         }
     }
 
+    /// The local player who plays a character.
+    pub fn character_player(&self, character: i32) -> Option<usize> {
+        (0..MAX_LOCAL_PLAYER as usize)
+            .find(|player| self.mem.u16(LOCAL_PLAYER_CHARACTER + *player as u32 * 2) as i32 == character)
+    }
+
     /// This function updates the characters controlled by the local players, so that
     /// their gotoxy's & stuff are set correctly...
     pub fn character_local_player_control(&mut self) {
@@ -1109,12 +1115,11 @@ impl Game {
 
                         // Generate gotoxy, based on camera rotation...  Map_side_xy shouldn't have gotten corrupted
                         // by window cameras...
+                        let side = self.player_side(i as usize);
                         let mut x = self.mem.get(ch.x());
                         let mut y = self.mem.get(ch.y());
-                        x += (direction[X] * self.display.map_side_xy[X] - direction[Y] * self.display.map_side_xy[Y])
-                            * 10.0;
-                        y += (direction[X] * self.display.map_side_xy[Y] + direction[Y] * self.display.map_side_xy[X])
-                            * 10.0;
+                        x += (direction[X] * side[X] - direction[Y] * side[Y]) * 10.0;
+                        y += (direction[X] * side[Y] + direction[Y] * side[X]) * 10.0;
                         self.mem.set(ch.goto_x(), x);
                         self.mem.set(ch.goto_y(), y);
 

@@ -38,6 +38,9 @@
     "resume": "Reprendre",
     "minimap_on": "Mini-carte : oui",
     "minimap_off": "Mini-carte : non",
+    "camera_shared": "Caméra : commune",
+    "camera_split": "Caméra : séparée",
+    "camera_no_space": "La fenêtre est trop petite",
     "messages": "Messages",
     "really_exit": "Quitter la partie ?",
     "not_saved": "Ce qui n'est pas sauvé sera perdu",
@@ -51,6 +54,7 @@
   },
   "settings": {
     "skip_intro": "259 Réservé",
+    "split_screen": "Écran partagé",
     "reverse_speakers": "Haut-parleurs inversés",
     "fast_and_ugly": "Rapide et laid",
     "pretty_shadows": "Jolies ombres",

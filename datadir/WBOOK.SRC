@@ -13,6 +13,7 @@
 #define rog_active    self.stat10h
 #define rog_moves     self.stat11w
 #define ROG_MAXCHAR   15
+#define is_in_view    self.stat12l
 
 #define CLEAR_FULL    0
 #define CLEAR_PARTIAL 1
@@ -66,6 +67,7 @@ Spawn()
   icon0 = 0
   file = NULL
   rog_active = FALSE
+  is_in_view = FALSE
 
 
 //-----------------------------------------------------------------------
@@ -1381,12 +1383,31 @@ int UseMenu()
 
 
 //-----------------------------------------------------------------------
+PutInView(int self)
+  // In the part of the screen of who reads it, if there's one...
+  int reader
+  reader = WSTATUS.PlayerOf(self.binding)
+  if(WSTATUS.BeginView(reader, 42.0, 28.0))
+    if(!is_in_view)
+      // It covers the panel of the reader...
+      SystemSet(SYS_TOPWINDOW, 0, 0, 0)
+    is_in_view = TRUE
+    self.x = (SystemGet(SYS_SCREENPARAMS, 0, 2)*0.5)-(2.0*WSTATUS.WindowUnit())
+    self.y = WSTATUS.ViewHeight()*0.5
+  else
+    if(is_in_view)
+      is_in_view = FALSE
+      self.x = SystemGet(SYS_SCREENPARAMS, 0, 2)*0.5
+      self.y = 150.0
+
+//-----------------------------------------------------------------------
 Refresh()
   int    self, i, count, lastpageturn, button
 
 
   // Close the window if we're done with it...
   self = FindSelf()
+  PutInView(self)
   if(icon0 == 255 || file == NULL)
     if(icon0 == 255)
       DebugMessage("WBOOK QUIT")
@@ -1414,7 +1435,10 @@ Refresh()
 
 
   // Do all of the Roguelike stuff here...
-  SystemSet(SYS_MENU, MENU_USER, 0, MENU_EVERYBODY)
+  if(is_in_view)
+    SystemSet(SYS_MENU, MENU_USER, 0, WSTATUS.PlayerOf(self.binding))
+  else
+    SystemSet(SYS_MENU, MENU_USER, 0, MENU_EVERYBODY)
   SystemSet(SYS_MENU, MENU_STAY, 0, TRUE)
   if(file == "FILE:BKROGUE.DAT")
     if(pageturn == ROG_PAGETURN)

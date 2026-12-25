@@ -27,7 +27,7 @@ impl Game {
 
     fn mouse_is_inside(&self, left: f32, top: f32, right: f32, bottom: f32) -> bool {
         let (x, y) = (self.input.mouse_x, self.input.mouse_y);
-        x > left && y > top && x < right && y < bottom
+        !self.input.mouse_is_elsewhere && x > left && y > top && x < right && y < bottom
     }
 
     /// Whether the mouse was over the current item, the last time that everything was drawn.

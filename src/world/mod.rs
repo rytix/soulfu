@@ -51,6 +51,8 @@ pub mod room_build;
 pub mod room_light;
 /// Saved games
 pub mod save;
+/// Doors and trees that are between the camera and the players
+pub mod see_through;
 /// Druids turn into animals
 pub mod shape;
 /// Elves tame animals

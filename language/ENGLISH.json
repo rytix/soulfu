@@ -38,6 +38,9 @@
     "resume": "Resume",
     "minimap_on": "Minimap: On",
     "minimap_off": "Minimap: Off",
+    "camera_shared": "Camera: Shared",
+    "camera_split": "Camera: Split",
+    "camera_no_space": "The window is too small to split",
     "messages": "Messages",
     "really_exit": "Leave this game?",
     "not_saved": "What you didn't save will be lost",
@@ -51,6 +54,7 @@
   },
   "settings": {
     "skip_intro": "Skip intro",
+    "split_screen": "Split screen",
     "reverse_speakers": "Reverse Speakers",
     "fast_and_ugly": "Fast & Ugly",
     "pretty_shadows": "Pretty Shadows",

@@ -87,6 +87,11 @@ Spawn()
   SystemSet(SYS_FLIPPAN, 0, 0, value)
 
 
+  // A part of the screen for each player
+  value = FileReadByte(file, 103)
+  SystemSet(SYS_VIEW, VIEW_WANTED, 0, value == 1)
+
+
   // Turn on control devices for the players, according to
   // last configuration
   SetupControls(0)

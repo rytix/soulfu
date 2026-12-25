@@ -61,15 +61,7 @@ int Refresh()
   self.intimer = 10
 
 
-  x = -0.01 * SystemGet(SYS_MAPSIDENORMAL, 1, 0)
-  y = 0.01 * SystemGet(SYS_MAPSIDENORMAL, 0, 0)
-  dot = (self.frontx*x) + (self.fronty*y)
-  temp = (dot*200.0)+192.0
-  if(temp > 255)
-    temp = 255
-  if(temp < 128)
-    temp = 128
-  self.alpha = temp
+  SystemSet(SYS_SEETHROUGH, FindIndex(self), 0, 128)
 
 
 //-----------------------------------------------------------------------

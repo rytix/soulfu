@@ -33,7 +33,8 @@ impl Game {
 
         // Set viewport...  GL Likes lower left corner...  Cartesian coordinates
         let bottom = self.display.screen_y as f32 - y - h;
-        display_viewport(x as i32, bottom as i32, w as i32, h as i32);
+        let [left, bottom] = [self.display.screen_left + x as i32, self.display.screen_bottom + bottom as i32];
+        display_viewport(left, bottom, w as i32, h as i32);
         display_zbuffer_on();
 
         // Make depth work...
@@ -42,7 +43,8 @@ impl Game {
 
     pub fn window_3d_end(&mut self) {
         self.gl_load_matrix(WINDOW_CAMERA_MATRIX);
-        display_viewport(0, 0, self.display.screen_x, self.display.screen_y);
+        let (left, bottom) = (self.display.screen_left, self.display.screen_bottom);
+        display_viewport(left, bottom, self.display.screen_x, self.display.screen_y);
         display_zbuffer_off();
         display_depth_scene();
         display_blend_trans();

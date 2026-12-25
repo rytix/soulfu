@@ -38,6 +38,9 @@
     "resume": "Seguir",
     "minimap_on": "Minimapa: sí",
     "minimap_off": "Minimapa: no",
+    "camera_shared": "Cámara: común",
+    "camera_split": "Cámara: dividida",
+    "camera_no_space": "La ventana es muy pequeña",
     "messages": "Mensajes",
     "really_exit": "¿Salir de la partida?",
     "not_saved": "Lo que no guardaste se perderá",
@@ -51,6 +54,7 @@
   },
   "settings": {
     "skip_intro": "259 Reservado",
+    "split_screen": "Pantalla dividida",
     "reverse_speakers": "Altavoces invertidos",
     "fast_and_ugly": "Rápido y Feo",
     "pretty_shadows": "Sombras bonitas",

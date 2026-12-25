@@ -2,6 +2,7 @@
 // Copyright (C) 2007 Aaron Bishop
 // Free software under the GNU General Public License, version 3 or later.  See main.rs.
 
+use super::camera::{Camera, Goal};
 use crate::platform::WindowOptions;
 use crate::prelude::*;
 
@@ -74,6 +75,9 @@ pub struct DisplayState {
     pub drawing_world: bool,
     /// The x screen size
     pub screen_x: i32,
+    /// Where the part that's drawn now begins, in pixels.  Only a split screen has more than one, see `split.rs`.
+    pub screen_left: i32,
+    pub screen_bottom: i32,
     pub screen_sizes_xy: [[u16; 2]; 16],
     /// = FALSE;
     pub fast_and_ugly_active: u8,
@@ -127,6 +131,8 @@ impl Default for DisplayState {
             virtual_x: 400.0,
             drawing_world: false,
             screen_x: 400,
+            screen_left: 0,
+            screen_bottom: 0,
             screen_sizes_xy: [
                 [320, 200],
                 [320, 240],
@@ -334,29 +340,43 @@ impl Game {
         self.display.screen_y = h;
         self.display.virtual_y = 300.0;
         self.display.virtual_x = self.display.screen_x as f32 * self.display.virtual_y / self.display.screen_y as f32;
-        display_viewport(0, 0, self.display.screen_x, self.display.screen_y);
+        self.display_set_lens([self.display.virtual_x / 1000.0, self.display.virtual_y / 1000.0]);
+    }
+
+    /// Draws in the current part of the screen, which shows so much to each side.
+    pub fn display_set_lens(&mut self, [x, y]: [f32; 2]) {
+        display_viewport(
+            self.display.screen_left,
+            self.display.screen_bottom,
+            self.display.screen_x,
+            self.display.screen_y,
+        );
 
         // Recalculate projection matrix
         gl::matrix_mode(gl::PROJECTION);
         gl::load_identity();
-        self.display.screen_frustum_x = self.display.virtual_x / 1000.0;
-        self.display.screen_frustum_y = self.display.virtual_y / 1000.0;
-        gl::frustum(
-            -(self.display.screen_frustum_x as f64),
-            self.display.screen_frustum_x as f64,
-            -(self.display.screen_frustum_y as f64),
-            self.display.screen_frustum_y as f64,
-            ZNEAR as f64,
-            MAX_TERRAIN_DISTANCE as f64,
-        );
+        (self.display.screen_frustum_x, self.display.screen_frustum_y) = (x, y);
+        gl::frustum(-(x as f64), x as f64, -(y as f64), y as f64, ZNEAR as f64, MAX_TERRAIN_DISTANCE as f64);
 
         // Recalculate window camera matrix
         gl::matrix_mode(gl::MODELVIEW);
         gl::load_identity();
         gl::scalef(1.0, -1.0, 1.0);
-        gl::translatef(-2.0 * self.display.screen_frustum_x, -2.0 * self.display.screen_frustum_y, -2.0 * ZNEAR);
+        gl::translatef(-2.0 * x, -2.0 * y, -2.0 * ZNEAR);
         gl::scalef(0.004, 0.004, 1.0);
         self.gl_get_matrix(gl::MODELVIEW_MATRIX, WINDOW_CAMERA_MATRIX);
+    }
+
+    /// Fills left, top, right and bottom with a color, without a texture.
+    pub fn display_rectangle(&mut self, color: [u8; 4], [left, top, right, bottom]: [f32; 4]) {
+        self.mem.slice_mut(COLOR_TEMP, 4).copy_from_slice(&color);
+        self.display_color_alpha(COLOR_TEMP);
+        display_start_fan();
+        display_vertex_xy(left, top);
+        display_vertex_xy(right, top);
+        display_vertex_xy(right, bottom);
+        display_vertex_xy(left, bottom);
+        display_end();
     }
 
     /// Sets up the matrices and GL state for a freshly opened window...
@@ -644,181 +664,100 @@ impl Game {
         }
     }
 
-    /// This function generates the camera's xyz position, based on its rotation...
-    pub fn display_camera_position(&mut self, mut times_to_slog: u16, slog_weight: f32, slog_z_weight: f32) {
-        let stack = self.mem.enter();
-        let offset_xyz = self.mem.alloca(12); // [f32; 3]
-        let mut target_temp_xyz: [f32; 3] = [0.0; 3];
+    /// The camera that shows everybody together.  Saved games have a part of it.
+    pub fn shared_camera(&self) -> Camera {
+        Camera {
+            turn: [self.mem.u16(CAMERA_ROTATION_XY), self.mem.u16(CAMERA_ROTATION_XY + 2)],
+            turn_add: self.display.camera_rotation_add_xy,
+            distance: self.display.camera_distance,
+            wanted_distance: self.display.camera_to_distance,
+            target: self.mem.floats(TARGET_XYZ),
+        }
+    }
 
-        // Track local player characters...  Centrid of local players is the camera target...
-        target_temp_xyz[X] = 0.0;
-        target_temp_xyz[Y] = 0.0;
-        target_temp_xyz[Z] = 0.0;
-        let mut num_local_player: u16 = 0;
-        for i in 0..MAX_LOCAL_PLAYER as u16 {
-            // Is this player active?
-            if self.input.player_device_type[i as usize] != 0 {
-                // Find this player's character
-                let character = self.mem.u16(LOCAL_PLAYER_CHARACTER + i as u32 * 2);
-                if character < MAX_CHARACTER && self.object.main_character_on[character as usize] != 0 {
-                    let ch = Character::nth(character as u32);
-                    target_temp_xyz[X] += self.mem.get(ch.x());
-                    target_temp_xyz[Y] += self.mem.get(ch.y());
-                    target_temp_xyz[Z] += self.mem.get(ch.z()) + 4.0; // Plus 4 so we center more on character faces...
-                    num_local_player += 1;
-                }
+    pub fn set_shared_camera(&mut self, camera: &Camera) {
+        self.mem.set_u16(CAMERA_ROTATION_XY, camera.turn[X]);
+        self.mem.set_u16(CAMERA_ROTATION_XY + 2, camera.turn[Y]);
+        self.display.camera_rotation_add_xy = camera.turn_add;
+        self.display.camera_distance = camera.distance;
+        self.display.camera_to_distance = camera.wanted_distance;
+        self.mem.set_floats(TARGET_XYZ, &camera.target);
+        self.mem.set_floats(CAMERA_XYZ, &camera.place());
+    }
+
+    /// Everything after this is drawn from there.
+    pub fn display_look_from(&mut self, camera: &Camera) {
+        self.set_shared_camera(camera);
+        self.display_look_at(CAMERA_XYZ, TARGET_XYZ);
+    }
+
+    /// The middle of the local players, and more distance if they're far from each other or if one is riding.
+    fn players_goal(&self) -> Option<Goal> {
+        let mut players = vec![];
+        for i in 0..MAX_LOCAL_PLAYER as usize {
+            let character = self.mem.u16(LOCAL_PLAYER_CHARACTER + i as u32 * 2);
+            if self.input.player_device_type[i] != 0
+                && character < MAX_CHARACTER
+                && self.object.main_character_on[character as usize] != 0
+            {
+                players.push(Character::nth(character as u32));
             }
         }
-        if num_local_player > 0 {
-            target_temp_xyz[X] /= num_local_player as f32;
-            target_temp_xyz[Y] /= num_local_player as f32;
-            target_temp_xyz[Z] /= num_local_player as f32;
-        } else {
-            target_temp_xyz[X] = self.mem.f32(TARGET_XYZ);
-            target_temp_xyz[Y] = self.mem.f32(TARGET_XYZ + 4);
-            target_temp_xyz[Z] = self.mem.f32(TARGET_XYZ + 8);
+        if players.is_empty() {
+            return None;
         }
 
-        let mut centrid_distance: f32 = 0.0;
-        if num_local_player > 1 {
-            // Do auto zoom out if more than one player...
-            for i in 0..MAX_LOCAL_PLAYER as u16 {
-                // Is this player active?
-                if self.input.player_device_type[i as usize] != 0 {
-                    // Find this player's character
-                    let character = self.mem.u16(LOCAL_PLAYER_CHARACTER + i as u32 * 2);
-                    if character < MAX_CHARACTER && self.object.main_character_on[character as usize] != 0 {
-                        let ch = Character::nth(character as u32);
-                        self.mem.set_f32(offset_xyz, target_temp_xyz[X] - self.mem.get(ch.x()));
-                        self.mem.set_f32(offset_xyz + 4, target_temp_xyz[Y] - self.mem.get(ch.y()));
-                        self.mem.set_f32(offset_xyz + 8, 0.0);
-                        centrid_distance += self.vector_length(offset_xyz);
-                    }
-                }
+        let count = players.len() as f32;
+        let mut place = [0.0; 3];
+        for ch in &players {
+            place[X] += self.mem.get(ch.x());
+            place[Y] += self.mem.get(ch.y());
+            place[Z] += self.mem.get(ch.z()) + 4.0; // Plus 4 so we center more on character faces...
+        }
+        let place = place.map(|sum| sum / count);
+
+        let mut extra_distance: f32 = 0.0;
+        if players.len() > 1 {
+            for ch in &players {
+                let [x, y] = [place[X] - self.mem.get(ch.x()), place[Y] - self.mem.get(ch.y())];
+                extra_distance += sqrt(x * x + y * y);
             }
-            centrid_distance /= num_local_player as f32;
-            centrid_distance += (num_local_player as i32 - 1) as f32 * 3.0;
+            extra_distance /= count;
+            extra_distance += (count - 1.0) * 3.0;
         }
-
-        // Do auto zoom out if any player is mounted...
-        let mut found = false;
-        for i in 0..MAX_LOCAL_PLAYER as u16 {
-            // Is this player active?
-            if self.input.player_device_type[i as usize] != 0 {
-                // Find this player's character
-                let character = self.mem.u16(LOCAL_PLAYER_CHARACTER + i as u32 * 2);
-                if character < MAX_CHARACTER && self.object.main_character_on[character as usize] != 0 {
-                    let mount = self.mem.get(Character::nth(character as u32).mount());
-                    if mount < MAX_CHARACTER {
-                        found = true;
-                    }
-                }
-            }
+        if players.iter().any(|ch| self.mem.get(ch.mount()) < MAX_CHARACTER) {
+            extra_distance += 20.0;
         }
-        if found {
-            centrid_distance += 20.0;
+        Some(Goal { place, extra_distance })
+    }
+
+    /// Moves all cameras.  The weights are for what they looked at before, see [`Camera::follow`].
+    pub fn display_camera_position(&mut self, frames: u16, weight: f32, z_weight: f32) {
+        let weights = [weight, z_weight];
+        let shake = self.screen_shake();
+        let mut camera = self.shared_camera();
+        let goal = self.players_goal().unwrap_or(Goal { place: camera.target, extra_distance: 0.0 });
+        camera.follow(goal, frames, weights);
+        if let Some(offset) = shake {
+            camera.shake(offset);
         }
+        self.set_shared_camera(&camera);
+        self.split_follow(frames, weights, shake);
+    }
 
-        // Slog the target so it's more squishy...
-        let inverse_weight = 1.0 - slog_weight;
-        let inverse_z_weight = 1.0 - slog_z_weight;
-        times_to_slog += 1;
-        for _i in 0..times_to_slog {
-            self.mem.set_f32(TARGET_XYZ, self.mem.f32(TARGET_XYZ) * slog_weight + target_temp_xyz[X] * inverse_weight);
-            self.mem.set_f32(
-                TARGET_XYZ + 4,
-                self.mem.f32(TARGET_XYZ + 4) * slog_weight + target_temp_xyz[Y] * inverse_weight,
-            );
-            self.mem.set_f32(
-                TARGET_XYZ + 8,
-                self.mem.f32(TARGET_XYZ + 8) * slog_z_weight + target_temp_xyz[Z] * inverse_z_weight,
-            );
-
-            self.display.camera_distance = self.display.camera_distance * 0.90
-                + self.display.camera_to_distance * 0.05
-                + (self.display.camera_distance + centrid_distance) * 0.05;
-            self.display.camera_to_distance = self.display.camera_to_distance * 0.99 + 35.0 * 0.01; // Gradually return camera to default zoom...
-
-            self.mem.set_u16(
-                CAMERA_ROTATION_XY,
-                self.mem.u16(CAMERA_ROTATION_XY) + (self.display.camera_rotation_add_xy[X] >> 4) as u16,
-            );
-            self.display.camera_rotation_add_xy[X] -= self.display.camera_rotation_add_xy[X] >> 4;
-            self.mem.set_u16(
-                CAMERA_ROTATION_XY + 2,
-                self.mem.u16(CAMERA_ROTATION_XY + 2) + (self.display.camera_rotation_add_xy[Y] >> 4) as u16,
-            );
-            self.display.camera_rotation_add_xy[Y] -= self.display.camera_rotation_add_xy[Y] >> 4;
+    /// How far the cameras are from where they should be now.
+    fn screen_shake(&mut self) -> Option<[f32; 3]> {
+        let timer = self.display.screen_shake_timer;
+        if timer <= 0 {
+            return None;
         }
-
-        // Limit camera rotation
-        if (self.mem.u16(CAMERA_ROTATION_XY + 2) as i16) < MIN_CAMERA_Y as i16 {
-            self.mem.set_u16(CAMERA_ROTATION_XY + 2, MIN_CAMERA_Y);
-        }
-        if self.mem.u16(CAMERA_ROTATION_XY + 2) > MAX_CAMERA_Y {
-            self.mem.set_u16(CAMERA_ROTATION_XY + 2, MAX_CAMERA_Y);
-        }
-
-        // Do screen shake effect...
-        if self.display.screen_shake_timer > 0 {
-            self.mem.set_f32(
-                offset_xyz,
-                (self.mem[self.random.random_table
-                    + ((self.display.screen_shake_timer as i32 >> 2) as u32 & self.random.and_random as u32)]
-                    as i32
-                    - 128) as f32
-                    * self.display.screen_shake_amount,
-            );
-            self.mem.set_f32(
-                offset_xyz + 4,
-                (self.mem[self.random.random_table
-                    + (((self.display.screen_shake_timer as i32 >> 2) as u32 + 1) & self.random.and_random as u32)]
-                    as i32
-                    - 128) as f32
-                    * self.display.screen_shake_amount,
-            );
-            self.mem.set_f32(
-                offset_xyz + 8,
-                (self.mem[self.random.random_table
-                    + (((self.display.screen_shake_timer as i32 >> 2) as u32 + 2) & self.random.and_random as u32)]
-                    as i32
-                    - 128) as f32
-                    * self.display.screen_shake_amount,
-            );
-            let shake_modifier = sin((self.display.screen_shake_timer as i32 & 3) as f32 * 0.7854);
-            self.mem.set_f32(offset_xyz, self.mem.f32(offset_xyz) * shake_modifier);
-            self.mem.set_f32(offset_xyz + 4, self.mem.f32(offset_xyz + 4) * shake_modifier);
-            self.mem.set_f32(offset_xyz + 8, self.mem.f32(offset_xyz + 8) * shake_modifier);
-
-            self.mem.set_f32(TARGET_XYZ, self.mem.f32(TARGET_XYZ) + self.mem.f32(offset_xyz));
-            self.mem.set_f32(TARGET_XYZ + 4, self.mem.f32(TARGET_XYZ + 4) + self.mem.f32(offset_xyz + 4));
-            self.mem.set_f32(TARGET_XYZ + 8, self.mem.f32(TARGET_XYZ + 8) + self.mem.f32(offset_xyz + 8));
-
-            self.display.screen_shake_timer -= self.engine.main_frame_skip as i16;
-        }
-        let mut angle_xy: [f32; 2] = [0.0; 2];
-
-        // !!!BAD!!!
-        // !!!BAD!!!  Use look up table...
-        // !!!BAD!!!
-        angle_xy[X] = (self.mem.u16(CAMERA_ROTATION_XY) as i32 * 2) as f32 * PI / 65536.0;
-        angle_xy[Y] = (self.mem.u16(CAMERA_ROTATION_XY + 2) as i32 * 2) as f32 * PI / 65536.0;
-        self.mem.set_f32(CAMERA_XYZ, sin(angle_xy[X]));
-        self.mem.set_f32(CAMERA_XYZ + 4, cos(angle_xy[X]));
-
-        self.mem.set_f32(CAMERA_XYZ + 8, cos(angle_xy[Y]));
-        self.mem.set_f32(CAMERA_XYZ, self.mem.f32(CAMERA_XYZ) * self.mem.f32(CAMERA_XYZ + 8));
-        self.mem.set_f32(CAMERA_XYZ + 4, self.mem.f32(CAMERA_XYZ + 4) * self.mem.f32(CAMERA_XYZ + 8));
-        self.mem.set_f32(CAMERA_XYZ + 8, sin(angle_xy[Y]));
-
-        self.mem.set_f32(CAMERA_XYZ, self.mem.f32(CAMERA_XYZ) * self.display.camera_distance);
-        self.mem.set_f32(CAMERA_XYZ + 4, self.mem.f32(CAMERA_XYZ + 4) * self.display.camera_distance);
-        self.mem.set_f32(CAMERA_XYZ + 8, self.mem.f32(CAMERA_XYZ + 8) * self.display.camera_distance);
-
-        self.mem.set_f32(CAMERA_XYZ, self.mem.f32(CAMERA_XYZ) + self.mem.f32(TARGET_XYZ));
-        self.mem.set_f32(CAMERA_XYZ + 4, self.mem.f32(CAMERA_XYZ + 4) + self.mem.f32(TARGET_XYZ + 4));
-        self.mem.set_f32(CAMERA_XYZ + 8, self.mem.f32(CAMERA_XYZ + 8) + self.mem.f32(TARGET_XYZ + 8));
-        self.mem.leave(stack);
+        self.display.screen_shake_timer -= self.engine.main_frame_skip as i16;
+        let modifier = sin((timer as i32 & 3) as f32 * 0.7854);
+        Some(std::array::from_fn(|i| {
+            let number = (timer as i32 >> 2) as u32 + i as u32;
+            let random = self.mem[self.random.random_table + (number & self.random.and_random as u32)];
+            (random as i32 - 128) as f32 * self.display.screen_shake_amount * modifier
+        }))
     }
 
     pub fn display_look_at(&mut self, lilcam_xyz: Ptr, liltarg_xyz: Ptr) {
@@ -989,8 +928,9 @@ impl Game {
     pub fn render_get_point_xyd(&self, x: f32, y: f32, z: f32) -> (f32, f32, f32) {
         match self.display_project([x, y, z]) {
             Some([x, y, depth]) => (
-                x * self.display.virtual_x / self.display.screen_x as f32,
-                self.display.virtual_y - y * self.display.virtual_y / self.display.screen_y as f32,
+                (x - self.display.screen_left as f32) * self.display.virtual_x / self.display.screen_x as f32,
+                self.display.virtual_y
+                    - (y - self.display.screen_bottom as f32) * self.display.virtual_y / self.display.screen_y as f32,
                 depth,
             ),
             None => (-9999.9, -9999.9, -9999.9),

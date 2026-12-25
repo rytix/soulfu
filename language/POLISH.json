@@ -38,6 +38,9 @@
     "resume": "Wróć do gry",
     "minimap_on": "Minimapa: tak",
     "minimap_off": "Minimapa: nie",
+    "camera_shared": "Kamera: wspólna",
+    "camera_split": "Kamera: osobna",
+    "camera_no_space": "Okno jest zbyt małe",
     "messages": "Wiadomości",
     "really_exit": "Opuścić grę?",
     "not_saved": "Niezapisane rzeczy przepadną",
@@ -51,6 +54,7 @@
   },
   "settings": {
     "skip_intro": "Pomiń czołówkę",
+    "split_screen": "Podzielony ekran",
     "reverse_speakers": "Zamień głośniki",
     "fast_and_ugly": "Szybko i brzydko",
     "pretty_shadows": "Fajne cienie",

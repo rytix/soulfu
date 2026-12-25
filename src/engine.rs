@@ -55,6 +55,38 @@ impl Default for EngineState {
 }
 
 impl Game {
+    /// Draws the room and what's in it, from where the camera is.
+    pub fn draw_world(&mut self) {
+        // Skyboxcode by MiR 2008
+        if self.mem[MAP_ROOM_DATA + self.map.map_current_room as u32 * 40 + 13] & MAP_ROOM_FLAG_OUTSIDE != 0 {
+            display_texture_on();
+            self.skybox_draw();
+        }
+        // End skybox code
+        // Draw the world scene...
+        self.display.drawing_world = true;
+        self.room_draw(self.common.roombuffer);
+        if self.display.volumetric_shadows_on {
+            self.volume_shadow_draw_all();
+        } else {
+            self.character_shadow_draw_all();
+        }
+        self.character_draw_all_prime();
+        self.character_draw_all(false, false);
+        if self.room.room_water_type == WATER_TYPE_WATER {
+            self.particle_draw_below_water();
+        }
+        self.water_draw_room(self.common.roombuffer);
+        self.character_draw_all(true, false);
+        if self.room.room_water_type == WATER_TYPE_WATER {
+            self.particle_draw_above_water();
+        } else {
+            self.particle_draw_below_water();
+            self.particle_draw_above_water();
+        }
+        self.character_draw_all(false, true);
+    }
+
     pub fn main_loop(&mut self) {
         log!("INFO:   Starting main loop");
         display_zbuffer_on();
@@ -81,6 +113,7 @@ impl Game {
                     self.mem[COLOR_TEMP + 2] = 255;
                 }
                 self.display_clear_buffers();
+                self.split_update();
 
                 if self.input.key_pressed[SCANCODE_F9] {
                     self.engine.pause_active = (self.engine.pause_active == 0) as u8;
@@ -134,39 +167,17 @@ impl Game {
                 self.display.map_side_xy[X] = self.display.camera_side_xyz[X];
                 self.display.map_side_xy[Y] = self.display.camera_side_xyz[Y];
 
-                // Skyboxcode by MiR 2008
-                if self.mem[MAP_ROOM_DATA + self.map.map_current_room as u32 * 40 + 13] & MAP_ROOM_FLAG_OUTSIDE != 0 {
-                    display_texture_on();
-                    self.skybox_draw();
-                }
-                // End skybox code
-                // Draw the world scene...
-                self.display.drawing_world = true;
-                self.room_draw(self.common.roombuffer);
-                if self.display.volumetric_shadows_on {
-                    self.volume_shadow_draw_all();
+                if self.split.is_on() {
+                    self.draw_views();
                 } else {
-                    self.character_shadow_draw_all();
+                    self.draw_world();
                 }
-                self.character_draw_all_prime();
-                self.character_draw_all(false, false);
-                if self.room.room_water_type == WATER_TYPE_WATER {
-                    self.particle_draw_below_water();
-                }
-                self.water_draw_room(self.common.roombuffer);
-                self.character_draw_all(true, false);
-                if self.room.room_water_type == WATER_TYPE_WATER {
-                    self.particle_draw_above_water();
-                } else {
-                    self.particle_draw_below_water();
-                    self.particle_draw_above_water();
-                }
-                self.character_draw_all(false, true);
             // Draw axis arrows...
             } else {
                 // Game isn't active, but still run our timers so the window scripts
                 // work right...
                 self.engine.pause_active = 0;
+                self.split_update();
                 self.display_clear_buffers();
                 self.character_bone_frame_clear();
                 self.engine.main_frame_skip = 0;

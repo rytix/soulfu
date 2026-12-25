@@ -26,7 +26,11 @@ int Effect(int self)
     type = SystemGet(SYS_ITEMINDEX, 0, 0)
 
     // Look for other book windows...
-    subwin = FindWindow(65535, "FILE:WBOOK.RUN")
+    if(SystemGet(SYS_VIEW, VIEW_IS_SPLIT, 0))
+      // Everybody can read another one...
+      subwin = FindWindow(FindIndex(self), "FILE:WBOOK.RUN")
+    else
+      subwin = FindWindow(65535, "FILE:WBOOK.RUN")
     if(subwin)
       // Tell it to close...
       subwin.stat04h = 255
@@ -36,6 +40,10 @@ int Effect(int self)
     // Open book window...
     subwin = Spawn(WINDOW, screenx / 2, 150.0, 1.0, "FILE:WBOOK.RUN")
     if(subwin)
+      subwin.binding = FindIndex(self)
+      if(SystemGet(SYS_VIEW, VIEW_IS_SPLIT, 0))
+        // There is no room next to the other windows, so it comes in front of them...
+        SystemSet(SYS_MENU, MENU_HERE, 0, subwin)
       if(type == ITEM_BOOK_5)
         subwin.int2829 = "FILE:BKGUIDE.DAT"
 //        subwin.int2829 = "FILE:BKVIRTUE.DAT"

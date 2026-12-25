@@ -52,6 +52,7 @@ This is an independent fork. It won't be merged into the repository that it came
 + Names in scripts don't care about upper and lower case, and share one space with the `#define`s and the functions. A variable called `window` or `character` is really the number of `WINDOW` or `CHARACTER`, without any error. There can be 256 `#proper` names, and almost all are taken.
 + Texts that the player sees go in `language/*.json`, and scripts use their names. Don't write them in scripts or in Rust, even if a few old ones are still there.
 + Every window has to work without a mouse. What `ButtonImage`, `WindowImage` and the others draw gets the focus of keyboards and gamepads by itself (`src/ui/menu.rs`), so usually a window only has to close with `ACT_BACK`, and in a game to say with `SYS_MENU` who can use it.
++ On a split screen (`src/graphics/split.rs`) the game still goes on only once, and only the drawing happens for each player. A window of one player calls `WSTATUS.BeginView` first, which puts it in the part of that player. Other windows are on the whole screen.
 + After changing `datadir` or `language`, run `cargo run --release -- --pack`. It compiles all scripts and stops at errors, which are in `LOGFILE.TXT`.
 
 ## Testing

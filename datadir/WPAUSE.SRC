@@ -8,6 +8,7 @@
 #define button_exit   self.stat03l
 #define button_stay   self.stat03h
 #define button_small  self.stat04l
+#define button_view   self.stat04h
 
 #define VIEW_MENU     0
 #define VIEW_MAP      1  // The map is another window
@@ -28,7 +29,25 @@ Spawn()
   button_exit = 0
   button_stay = 0
   button_small = 0
+  button_view = 0
   SystemSet(SYS_PAUSE, 0, 0, TRUE)
+
+
+//-----------------------------------------------------------------------
+int CanSplit()
+  // One player has all of the screen anyway...
+  return (NumLocalPlayer() > 1)
+
+
+//-----------------------------------------------------------------------
+ChangeView()
+  // Works right away, and it's in the settings too...
+  int is_wanted
+  is_wanted = !SystemGet(SYS_VIEW, VIEW_WANTED, 0)
+  SystemSet(SYS_VIEW, VIEW_WANTED, 0, is_wanted)
+  FileWriteByte("FILE:CONFIG.DAT", 103, is_wanted)
+  if(is_wanted && !SystemGet(SYS_VIEW, VIEW_POSSIBLE, 0))
+    LocalMessage(StringLanguage(TEXT_PAUSE_TITLE), StringLanguage(TEXT_PAUSE_CAMERA_NO_SPACE))
 
 
 //-----------------------------------------------------------------------
@@ -57,7 +76,7 @@ Leave()
 
 //-----------------------------------------------------------------------
 DrawMenu()
-  int self, text
+  int self, text, y
   self = FindSelf()
 
   if(SystemGet(SYS_MENU, MENU_TAKE, ACT_BACK))
@@ -66,7 +85,10 @@ DrawMenu()
     return 0
 
   TitleBar(FALSE, 0.0, -7.0, StringLanguage(TEXT_PAUSE_TITLE))
-  WindowBorder(FALSE, -9.0, -7.0, 18, 12, BORDER_FULL)
+  y = 6
+  if(CanSplit())
+    y = 8
+  WindowBorder(FALSE, -9.0, -7.0, 18, y+6, BORDER_FULL)
   SystemSet(SYS_MENU, MENU_FIRST, 0, TRUE)
   button_resume = ButtonImage(button_resume, 0.0, 0.0, 18.0, 2.0, StringLanguage(TEXT_PAUSE_RESUME))
   button_map = ButtonImage(button_map, 0.0, 2.0, 18.0, 2.0, StringLanguage(TEXT_WINDOWS_MAP))
@@ -75,13 +97,19 @@ DrawMenu()
   else
     text = StringLanguage(TEXT_PAUSE_MINIMAP_OFF)
   button_small = ButtonImage(button_small, 0.0, 4.0, 18.0, 2.0, text)
-  button_lines = ButtonImage(button_lines, 0.0, 6.0, 18.0, 2.0, StringLanguage(TEXT_PAUSE_MESSAGES))
+  if(CanSplit())
+    if(SystemGet(SYS_VIEW, VIEW_WANTED, 0))
+      text = StringLanguage(TEXT_PAUSE_CAMERA_SPLIT)
+    else
+      text = StringLanguage(TEXT_PAUSE_CAMERA_SHARED)
+    button_view = ButtonImage(button_view, 0.0, 6.0, 18.0, 2.0, text)
+  button_lines = ButtonImage(button_lines, 0.0, y, 18.0, 2.0, StringLanguage(TEXT_PAUSE_MESSAGES))
   if(CanSave())
     text = StringLanguage(TEXT_GAME_SAVE_GAME)
   else
     text = StringLanguage(TEXT_GAME_CANT_SAVE)
-  button_save = ButtonImage(button_save, 0.0, 8.0, 18.0, 2.0, text)
-  button_exit = ButtonImage(button_exit, 0.0, 10.0, 18.0, 2.0, StringLanguage(TEXT_GAME_EXIT_GAME))
+  button_save = ButtonImage(button_save, 0.0, y+2.0, 18.0, 2.0, text)
+  button_exit = ButtonImage(button_exit, 0.0, y+4.0, 18.0, 2.0, StringLanguage(TEXT_GAME_EXIT_GAME))
 
   if(button_resume == 250)
     ButtonSound()
@@ -93,6 +121,9 @@ DrawMenu()
   if(button_small == 250)
     ButtonSound()
     WMINIMAP.Toggle()
+  if(button_view == 250 && CanSplit())
+    ButtonSound()
+    ChangeView()
   if(button_lines == 250)
     ButtonSound()
     view = VIEW_LINES

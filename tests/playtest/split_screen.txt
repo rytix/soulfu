@@ -1,0 +1,101 @@
+# title: Partida com a tela dividida
+# config: split_screen
+# Three players on one screen, each one with a camera, and with a panel and a book of their own
+seed 42
+0 pad 0 9 0
+610 move 521 423
+615 button 0 1
+619 button 0 0
+640 move 344 104
+645 button 0 1
+649 button 0 0
+670 move 344 154
+675 button 0 1
+679 button 0 0
+710 move 513 726
+715 button 0 1
+719 button 0 0
+770 move 511 265
+775 button 0 1
+779 button 0 0
+830 move 690 716
+835 button 0 1
+839 button 0 0
+855 key 59 1 0
+858 key 59 0 0
+900 key 26 1 0
+950 key 26 0 0
+950 pad 0 24 1
+990 pad 0 24 0
+990 pad 0 27 1
+1050 pad 0 27 0
+1050 axis 0 0 20000
+1050 axis 0 1 0
+1110 axis 0 0 0
+1110 axis 0 1 0
+1110 key 80 1 0
+1150 key 80 0 0
+1160 picture
+1162 key 18 1 0
+1166 key 18 0 0
+1220 key 7 1 0
+1224 key 7 0 0
+1238 key 7 1 0
+1242 key 7 0 0
+1256 key 7 1 0
+1260 key 7 0 0
+1274 key 7 1 0
+1278 key 7 0 0
+1292 key 24 1 0
+1296 key 24 0 0
+1330 key 24 1 0
+1334 key 24 0 0
+1408 key 7 1 0
+1412 key 7 0 0
+1466 key 52 1 0
+1470 key 52 0 0
+1524 key 79 1 0
+1528 key 79 0 0
+1542 key 54 1 0
+1546 key 54 0 0
+1580 picture
+1582 key 12 1 0
+1586 key 12 0 0
+1640 key 12 1 0
+1644 key 12 0 0
+1688 key 55 1 0
+1692 key 55 0 0
+1736 key 55 1 0
+1740 key 55 0 0
+1784 move 300 600
+1790 button 0 1
+1794 button 0 0
+1802 move 600 300
+1808 button 0 1
+1812 button 0 0
+1830 move 200 200
+1846 key 41 1 0
+1850 key 41 0 0
+1894 key 81 1 0
+1898 key 81 0 0
+1912 key 81 1 0
+1916 key 81 0 0
+1930 key 81 1 0
+1934 key 81 0 0
+1948 key 40 1 0
+1952 key 40 0 0
+1986 key 41 1 0
+1990 key 41 0 0
+2064 picture
+2066 key 41 1 0
+2070 key 41 0 0
+2114 key 40 1 0
+2118 key 40 0 0
+2152 key 41 1 0
+2156 key 41 0 0
+2230 key 26 1 0
+2290 key 26 0 0
+2290 key 14 1 0
+2330 key 14 0 0
+2430 picture
+2492 end

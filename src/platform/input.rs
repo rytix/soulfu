@@ -68,6 +68,8 @@ pub struct InputState {
     pub mouse_last_x: f32,
     /// Last Up/Down cursor position, 0-299.99
     pub mouse_last_y: f32,
+    /// Something is drawn in the part of a player, and the mouse is in another one
+    pub mouse_is_elsewhere: bool,
     /// Distance from highlighted character (for finding nearest)
     pub mouse_character_distance: f32,
     /// Time mouse has been unmoved...
@@ -137,6 +139,7 @@ impl Default for InputState {
             mouse_y: 0.0,
             mouse_last_x: 0.0,
             mouse_last_y: 0.0,
+            mouse_is_elsewhere: false,
             mouse_character_distance: 0.0,
             mouse_idle_timer: 0,
             mouse_alpha: 255,
@@ -447,149 +450,90 @@ impl Game {
         }
     }
 
-    /// This function allows the players to rotate the camera and zoom in and out...
+    /// Lets the players rotate their camera, and zoom in and out.
     pub fn input_camera_controls(&mut self) {
-        if self.engine.play_game_active {
-            // Make sure the mouse isn't over a window...
-            if self.input.mouse_last_object == NULL {
-                // Also that camera control isn't turn'd off...
-                if self.input.mouse_camera_active {
-                    if self.input.mouse_down[BUTTON0] != 0
-                        || self.input.mouse_down[BUTTON1] != 0
-                        || self.input.mouse_down[BUTTON2] != 0
-                    {
-                        // Motion...
-                        let off_x = (self.input.mouse_x - self.input.mouse_last_x) as i32 as i16;
-                        let off_y = (self.input.mouse_y - self.input.mouse_last_y) as i32 as i16;
-
-                        // Keep the mouse in one spot...
-                        self.warp_mouse(self.input.mouse_last_x, self.input.mouse_last_y);
-                        self.input.mouse_x = self.input.mouse_last_x;
-                        self.input.mouse_y = self.input.mouse_last_y;
-
-                        // Count number of buttons pressed...
-                        let mut count: u8 = 0;
-                        if self.input.mouse_down[BUTTON0] != 0 {
-                            count += 1;
-                        }
-                        if self.input.mouse_down[BUTTON1] != 0 {
-                            count += 1;
-                        }
-                        if self.input.mouse_down[BUTTON2] != 0 {
-                            count += 1;
-                        }
-                        if self.input.mouse_down[BUTTON3] != 0 {
-                            count += 1;
-                        }
-
-                        // Zoom control if two buttons held...
-                        if count > 1 {
-                            // Zoom control...
-                            self.display.camera_to_distance += off_y as f32 * CAMERA_ZOOM_RATE;
-                            if self.display.camera_to_distance < MIN_CAMERA_DISTANCE {
-                                self.display.camera_to_distance = MIN_CAMERA_DISTANCE;
-                            }
-                            if self.display.camera_to_distance > MAX_CAMERA_DISTANCE {
-                                self.display.camera_to_distance = MAX_CAMERA_DISTANCE;
-                            }
-                        } else {
-                            // Rotational control...
-                            self.display.camera_rotation_add_xy[X] += (off_x as f32 * CAMERA_ROTATION_RATE) as i32;
-                            self.display.camera_rotation_add_xy[Y] -= (off_y as f32 * CAMERA_ROTATION_RATE) as i32;
-                        }
-                    } else {
-                        // No buttons down means we're done moving the camera...
-                        self.input.mouse_camera_active = false;
-                    }
-                } else {
-                    // Check for initiation of mouse camera control (clicking on empty area)...
-                    if self.input.mouse_pressed[BUTTON0]
-                        || self.input.mouse_pressed[BUTTON1]
-                        || self.input.mouse_pressed[BUTTON2]
-                    {
-                        // Allow camera movement next time...
-                        self.input.mouse_camera_active = true;
-                    }
-                }
+        if !self.engine.play_game_active {
+            return;
+        }
+        // Make sure the mouse isn't over a window...
+        if self.input.mouse_last_object == NULL {
+            self.input_mouse_camera();
+        }
+        if self.input.input_active == 0 && self.input.global_block_keyboard_timer == 0 {
+            // Also 7 and 9 on keypad for rotation...
+            let is_down = |keys: &[usize]| keys.iter().any(|key| self.input.key_down[*key]);
+            let ways = [
+                is_down(&[SCANCODE_KP_PLUS, SCANCODE_EQUALS]),
+                is_down(&[SCANCODE_KP_MINUS, SCANCODE_MINUS]),
+                is_down(&[SCANCODE_KP_7]),
+                is_down(&[SCANCODE_KP_9]),
+            ];
+            self.move_camera(self.mouse_camera_player(), ways);
+        }
+        for player in 0..MAX_LOCAL_PLAYER as usize {
+            if self.input.player_device_type[player] >= PLAYER_DEVICE_JOYSTICK_1 {
+                let joystick = (self.input.player_device_type[player] - PLAYER_DEVICE_JOYSTICK_1) as usize;
+                let ways = [
+                    PLAYER_DEVICE_BUTTON_MOVE_UP,
+                    PLAYER_DEVICE_BUTTON_MOVE_DOWN,
+                    PLAYER_DEVICE_BUTTON_MOVE_LEFT,
+                    PLAYER_DEVICE_BUTTON_MOVE_RIGHT,
+                ]
+                .map(|way| {
+                    let button = self.input.player_device_button[player][way];
+                    button < MAX_JOYSTICK_BUTTON && self.input.joystick_button_down[joystick][button as usize]
+                });
+                self.move_camera(Some(player), ways);
             }
+        }
+    }
 
-            // Allow special +/- zoom controls...  Also 7 and 9 on keypad for rotation...
-            if self.input.input_active == 0 && self.input.global_block_keyboard_timer == 0 {
-                // Zoom in
-                if self.input.key_down[SCANCODE_KP_PLUS] || self.input.key_down[SCANCODE_EQUALS] {
-                    self.display.camera_to_distance -= CAMERA_ZOOM_RATE * self.engine.main_frame_skip as f32;
-                    if self.display.camera_to_distance < MIN_CAMERA_DISTANCE {
-                        self.display.camera_to_distance = MIN_CAMERA_DISTANCE;
-                    }
-                }
-
-                // Zoom out
-                if self.input.key_down[SCANCODE_KP_MINUS] || self.input.key_down[SCANCODE_MINUS] {
-                    self.display.camera_to_distance += CAMERA_ZOOM_RATE * self.engine.main_frame_skip as f32;
-                    if self.display.camera_to_distance > MAX_CAMERA_DISTANCE {
-                        self.display.camera_to_distance = MAX_CAMERA_DISTANCE;
-                    }
-                }
-
-                // Rotation
-                let mut off_x: i16 = 0;
-                if self.input.key_down[SCANCODE_KP_7] {
-                    off_x += 3;
-                }
-                if self.input.key_down[SCANCODE_KP_9] {
-                    off_x -= 3;
-                }
-                self.display.camera_rotation_add_xy[X] +=
-                    (off_x as f32 * CAMERA_ROTATION_RATE * self.engine.main_frame_skip as f32) as i32;
+    /// Clicking on an empty place and moving the mouse turns a camera, or zooms with two buttons.
+    fn input_mouse_camera(&mut self) {
+        if !self.input.mouse_camera_active {
+            if [BUTTON0, BUTTON1, BUTTON2].into_iter().any(|button| self.input.mouse_pressed[button]) {
+                // Allow camera movement next time...
+                self.input.mouse_camera_active = true;
+                self.split.mouse_camera = self.mouse_camera_player();
             }
+            return;
+        }
+        if [BUTTON0, BUTTON1, BUTTON2].into_iter().all(|button| self.input.mouse_down[button] == 0) {
+            // No buttons down means we're done moving the camera...
+            self.input.mouse_camera_active = false;
+            return;
+        }
+        let x = (self.input.mouse_x - self.input.mouse_last_x) as i32 as f32;
+        let y = (self.input.mouse_y - self.input.mouse_last_y) as i32 as f32;
 
-            // Allow joystick players to move camera too...
-            for i in 0..MAX_LOCAL_PLAYER as u16 {
-                // Is the player a joystick player?
-                if self.input.player_device_type[i as usize] > 1 {
-                    // Yup...  Check buttons
-                    let joystick = self.input.player_device_type[i as usize] - PLAYER_DEVICE_JOYSTICK_1;
+        // Keep the mouse in one spot...
+        self.warp_mouse(self.input.mouse_last_x, self.input.mouse_last_y);
+        self.input.mouse_x = self.input.mouse_last_x;
+        self.input.mouse_y = self.input.mouse_last_y;
 
-                    // Zoom in button...
-                    let mut button = self.input.player_device_button[i as usize][PLAYER_DEVICE_BUTTON_MOVE_UP];
-                    if button < MAX_JOYSTICK_BUTTON
-                        && self.input.joystick_button_down[joystick as usize][button as usize]
-                    {
-                        self.display.camera_to_distance -= CAMERA_ZOOM_RATE * self.engine.main_frame_skip as f32;
-                        if self.display.camera_to_distance < MIN_CAMERA_DISTANCE {
-                            self.display.camera_to_distance = MIN_CAMERA_DISTANCE;
-                        }
-                    }
-
-                    // Zoom out button...
-                    button = self.input.player_device_button[i as usize][PLAYER_DEVICE_BUTTON_MOVE_DOWN];
-                    if button < MAX_JOYSTICK_BUTTON
-                        && self.input.joystick_button_down[joystick as usize][button as usize]
-                    {
-                        self.display.camera_to_distance += CAMERA_ZOOM_RATE * self.engine.main_frame_skip as f32;
-                        if self.display.camera_to_distance > MAX_CAMERA_DISTANCE {
-                            self.display.camera_to_distance = MAX_CAMERA_DISTANCE;
-                        }
-                    }
-
-                    // Rotate buttons...
-                    let mut off_x: i16 = 0;
-                    button = self.input.player_device_button[i as usize][PLAYER_DEVICE_BUTTON_MOVE_LEFT];
-                    if button < MAX_JOYSTICK_BUTTON
-                        && self.input.joystick_button_down[joystick as usize][button as usize]
-                    {
-                        off_x += 3;
-                    }
-                    button = self.input.player_device_button[i as usize][PLAYER_DEVICE_BUTTON_MOVE_RIGHT];
-                    if button < MAX_JOYSTICK_BUTTON
-                        && self.input.joystick_button_down[joystick as usize][button as usize]
-                    {
-                        off_x -= 3;
-                    }
-                    self.display.camera_rotation_add_xy[X] +=
-                        (off_x as f32 * CAMERA_ROTATION_RATE * self.engine.main_frame_skip as f32) as i32;
-                }
+        let has_two_buttons = (BUTTON0..=BUTTON3).filter(|button| self.input.mouse_down[*button] != 0).count() > 1;
+        self.change_camera(self.split.mouse_camera, |camera| {
+            if has_two_buttons {
+                camera.zoom(y * CAMERA_ZOOM_RATE);
+            } else {
+                camera.rotate([x, -y]);
             }
+        });
+    }
+
+    /// What somebody holds: nearer, farther, left and right.
+    fn move_camera(&mut self, player: Option<usize>, [nearer, farther, left, right]: [bool; 4]) {
+        let frames = self.engine.main_frame_skip as f32;
+        if nearer || farther || left || right {
+            self.change_camera(player, |camera| {
+                if nearer {
+                    camera.zoom(-CAMERA_ZOOM_RATE * frames);
+                }
+                if farther {
+                    camera.zoom(CAMERA_ZOOM_RATE * frames);
+                }
+                camera.rotate([(left as i32 - right as i32) as f32 * 3.0 * frames, 0.0]);
+            });
         }
     }
 }

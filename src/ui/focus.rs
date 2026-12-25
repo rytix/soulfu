@@ -204,6 +204,8 @@ pub struct Widget {
     /// Only the widgets of the highest layer can be picked.  The others are behind a question or a list.
     pub layer: u8,
     pub first: First,
+    /// The player whose part of the screen the window is in, if there is one
+    pub view: Option<usize>,
     /// Where the window is
     pub origin: [f32; 2],
     /// Left, top, right and bottom on the screen

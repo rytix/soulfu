@@ -106,7 +106,7 @@ impl Game {
             aim.moved = Some(frame);
             // Up is where the camera looks
             let [x, y] = self.input.player_device_xy[player];
-            let side = self.display.map_side_xy;
+            let side = self.player_side(player);
             aim.move_by([x * side[X] - y * side[Y], x * side[Y] + y * side[X]]);
         }
         self.aim.aims[player] = Some(aim);
@@ -145,15 +145,10 @@ const AIM_Y: i32 = 3;
 const AIM_MOVING: i32 = 4;
 
 impl Game {
-    fn aim_player(&self, character: i32) -> Option<usize> {
-        (0..MAX_LOCAL_PLAYER as usize)
-            .find(|player| self.mem.u16(LOCAL_PLAYER_CHARACTER + *player as u32 * 2) as i32 == character)
-    }
-
     /// `AIM_RANGE` opens it, for the item and the button that the character is told about now, and 0 closes it.
     /// Everything about places is in thousandths.
     pub fn aim_set(&mut self, character: i32, what: i32, value: i32) {
-        let Some(player) = self.aim_player(character) else { return };
+        let Some(player) = self.character_player(character) else { return };
         let ch = Character::nth(character as u32);
         let value = value as f32 * 0.001;
         let place = [ch.x(), ch.y()].map(|field| self.mem.get(field));
@@ -184,7 +179,7 @@ impl Game {
 
     /// 0 for everything if the character doesn't aim.
     pub fn aim_get(&self, character: i32, what: i32) -> i32 {
-        let Some(player) = self.aim_player(character) else { return 0 };
+        let Some(player) = self.character_player(character) else { return 0 };
         let Some(aim) = &self.aim.aims[player] else { return 0 };
         let ch = Character::nth(character as u32);
         match what {
