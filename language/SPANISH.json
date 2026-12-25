@@ -139,6 +139,27 @@
     "acid_defense": "Defensa Ácido",
     "electric_defense": "Defensa Eléctrica"
   },
+  "hints": {
+    "locked": "Está cerrado con llave.  Los pueblos venden llaves por 10 monedas.",
+    "bag_full": "Tu bolsa está llena.  Primero haz sitio.",
+    "too_expensive": "No tienes suficientes monedas.",
+    "wallet_full": "No puedes llevar tantas monedas.  Quédate con el objeto."
+  },
+  "favors": {
+    "mira": "Mira",
+    "bram": "Bram",
+    "fish_ask": "Mis gatitos tienen hambre.  Tráeme un pescado (FISH) y te daré tres llaves.",
+    "fish_remind": "Mis gatitos siguen esperando un pescado (FISH).",
+    "fish_no_room": "No puedes llevar tres llaves más.  Primero usa algunas.",
+    "fish_thanks": "Tres llaves, como prometí.  ¡Escucha cómo ronronean!",
+    "fish_done": "Los gatitos ya han comido.  ¡Gracias!",
+    "sword_too_early": "Vuelve en el nivel 3.  La guardia necesita ayuda.",
+    "sword_ask": "La guardia necesita una hoja.  Tráeme una espada corta normal (SHORT SWORD) y te daré 40 monedas.",
+    "sword_remind": "Todavía necesito una espada corta normal (SHORT SWORD).",
+    "sword_no_room": "No puedes llevar 40 monedas más.  Primero gasta algunas.",
+    "sword_thanks": "Una buena hoja para la guardia.  Aquí tienes 40 monedas.",
+    "sword_done": "La guardia tiene tu hoja.  ¡Gracias!"
+  },
   "high_scores": {
     "title": "Tabla de puntuaciones",
     "name": "Nombre",

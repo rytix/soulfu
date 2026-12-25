@@ -6,7 +6,7 @@
 //-----------------------------------------------------------------------
 int ChangeRoom(int next_room, int respawn)
   int self, target, i, current_room, old_target, script_file, owner, target_owner
-  int found, index, new_spin, old_spin, spin
+  int new_spin, old_spin, spin
   float x, y, z, pushback
 
   self = FindSelf()
@@ -25,18 +25,11 @@ int ChangeRoom(int next_room, int respawn)
 
 
   // Go through all of the characters, looking for reserved
-  // ones that are no longer needed...  Also look for chests
-  // and crates and barrels and statues...
-  found = 0 // Number of crates and stuff...
+  // ones that are no longer needed...
   i = 0
   while(i < MAX_CHARACTER)
     target = FindByIndex(i)
-    if(target)
-      // Is it a chest or crate or barrel or statue???
-      script_file = SystemGet(SYS_CHARACTERSCRIPTFILE, 0, i)
-      if(script_file == "FILE:CCHEST.RUN" || script_file == "FILE:CCRATE.RUN" || script_file == "FILE:CBARREL.RUN" || script_file == "FILE:CSTATUE.RUN")
-        found++
-    else
+    if(!target)
       if(SystemGet(SYS_RESERVECHARACTER, i, 0) == 255)
         // Characters reserved by PTRAP should be respawned,
         // since they'll need to go in the map object list
@@ -58,16 +51,6 @@ int ChangeRoom(int next_room, int respawn)
 
   // Record all of the characters...
   SystemSet(SYS_MAPOBJECTRECORD, 0, 0, 0)
-
-
-  // Cost players some dilligence if they left any stuff...
-  if(found)
-    i = 0
-    while(i < 4)
-      index = SystemGet(SYS_LOCALPLAYER, i, 0)
-      ExperienceFunction(index, EXPERIENCE_VIRTUE_DILLIGENCE, -found, FALSE)
-      i++
-
 
 
   // Move characters into next room (actually moved a bit further first so camera scrolls right)
@@ -187,6 +170,9 @@ int UnlockEffect(int self, int target, int cost_key)
       unlock_okay = TRUE
       if(cost_key)
         unlock_okay = (target.keys > 0)
+        if(!unlock_okay && self.rrtimer == 0 && IndexIsLocalPlayer(FindIndex(target)))
+          LocalMessage(StringLanguage(TEXT_NAMES_DOOR), StringLanguage(TEXT_HINTS_LOCKED))
+          self.rrtimer = 240
   if(unlock_okay)
     if(target && cost_key)
       target.keys--

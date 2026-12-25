@@ -139,6 +139,27 @@
     "acid_defense": "Säureschutz",
     "electric_defense": "Elektroschutz"
   },
+  "hints": {
+    "locked": "Es ist verschlossen.  In Städten gibt es Schlüssel für 10 Münzen.",
+    "bag_full": "Deine Tasche ist voll.  Mach erst etwas Platz.",
+    "too_expensive": "Du hast nicht genug Münzen.",
+    "wallet_full": "So viele Münzen kannst du nicht tragen.  Behalte den Gegenstand."
+  },
+  "favors": {
+    "mira": "Mira",
+    "bram": "Bram",
+    "fish_ask": "Meine Kätzchen haben Hunger.  Bring mir einen Fisch (FISH), und ich gebe dir drei Schlüssel.",
+    "fish_remind": "Meine Kätzchen warten noch auf einen Fisch (FISH).",
+    "fish_no_room": "Du kannst keine drei Schlüssel mehr tragen.  Benutze erst welche.",
+    "fish_thanks": "Drei Schlüssel, wie versprochen.  Hör nur, wie sie schnurren!",
+    "fish_done": "Die Kätzchen sind satt.  Danke!",
+    "sword_too_early": "Komm mit Stufe 3 wieder.  Die Wache braucht Hilfe.",
+    "sword_ask": "Die Wache braucht eine Klinge.  Bring mir ein einfaches Kurzschwert (SHORT SWORD), und ich gebe dir 40 Münzen.",
+    "sword_remind": "Ich brauche noch ein einfaches Kurzschwert (SHORT SWORD).",
+    "sword_no_room": "Du kannst keine 40 Münzen mehr tragen.  Gib erst welche aus.",
+    "sword_thanks": "Eine gute Klinge für die Wache.  Hier sind 40 Münzen.",
+    "sword_done": "Die Wache hat deine Klinge.  Danke!"
+  },
   "high_scores": {
     "title": "Highscore-Tabelle",
     "name": "Name",

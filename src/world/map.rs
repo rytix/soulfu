@@ -11,6 +11,7 @@ pub const MAP_ROOM_FLAG_TOWN: u8 = 32;
 pub const MAP_ROOM_FLAG_BOSS: u8 = 16;
 pub const MAP_ROOM_FLAG_VIRTUE: u8 = 8;
 pub const MAP_ROOM_FLAG_OUTSIDE: u8 = 4;
+pub const MAP_ROOM_FLAG_VISITED: u8 = 2;
 // What the scripts can ask about a room with SYS_MAPROOM...
 pub const MAP_ROOM_SRF: i32 = 0;
 pub const MAP_ROOM_X: i32 = 1;

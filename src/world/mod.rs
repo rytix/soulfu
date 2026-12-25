@@ -28,6 +28,8 @@ pub mod map;
 pub mod object;
 /// Particles: moving, hitting and drawing
 pub mod particle;
+#[cfg(test)]
+mod progress_tests;
 /// What characters, particles and windows are made of
 pub mod records;
 /// Rooms: what's in them, finding the way through them and drawing

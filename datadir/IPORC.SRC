@@ -19,9 +19,7 @@ int Effect(int self)
     if(self.food > 0)
       ExperienceFunction(FindIndex(self), EXPERIENCE_VIRTUE_FAITH, -25, FALSE)
       // Feed the character...
-      self.food = self.food + 24000
-      if(self.food > MAX_FOOD)
-        self.food = MAX_FOOD
+      self.food = MAX_FOOD
 
 
     // Heal undead helpers...
@@ -44,11 +42,8 @@ int Event()
 
   self = FindSelf()
   grip = SystemGet(SYS_WEAPONGRIP, 0, 0)
-  if(self.virfait != 255)
-    STANDARD.AutoReload(self, grip)
-    Effect(self)
-  else
-    BuzzerSound()
+  STANDARD.AutoReload(self, grip)
+  Effect(self)
   ButtonHandled()
 
 //-----------------------------------------------------------------------
@@ -58,11 +53,8 @@ int DirectUsage()
 
   self = FindBinding()
   if(self)
-    if(self.virfait != 255)
-      Effect(self)
-      SystemSet(SYS_KEEPITEM, 0, 0, FALSE)
-    else
-      BuzzerSound()
+    Effect(self)
+    SystemSet(SYS_KEEPITEM, 0, 0, FALSE)
 
 //-----------------------------------------------------------------------
 

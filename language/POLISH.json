@@ -139,6 +139,27 @@
     "acid_defense": "Obrona przed kwasem",
     "electric_defense": "Obrona przed prądem"
   },
+  "hints": {
+    "locked": "Zamknięte na klucz.  W miastach klucze kosztują 10 monet.",
+    "bag_full": "Twoja torba jest pełna.  Najpierw zrób trochę miejsca.",
+    "too_expensive": "Nie masz dość monet.",
+    "wallet_full": "Nie uniesiesz tylu monet.  Zatrzymaj przedmiot."
+  },
+  "favors": {
+    "mira": "Mira",
+    "bram": "Bram",
+    "fish_ask": "Moje kotki są głodne.  Przynieś mi rybę (FISH), a dam ci trzy klucze.",
+    "fish_remind": "Moje kotki wciąż czekają na rybę (FISH).",
+    "fish_no_room": "Nie uniesiesz jeszcze trzech kluczy.  Najpierw użyj kilku.",
+    "fish_thanks": "Trzy klucze, jak obiecałam.  Posłuchaj, jak mruczą!",
+    "fish_done": "Kotki są najedzone.  Dziękuję!",
+    "sword_too_early": "Wróć na poziomie 3.  Straż potrzebuje pomocy.",
+    "sword_ask": "Straż potrzebuje ostrza.  Przynieś mi zwykły krótki miecz (SHORT SWORD), a dam ci 40 monet.",
+    "sword_remind": "Wciąż potrzebuję zwykłego krótkiego miecza (SHORT SWORD).",
+    "sword_no_room": "Nie uniesiesz jeszcze 40 monet.  Najpierw wydaj kilka.",
+    "sword_thanks": "Dobre ostrze dla straży.  Oto 40 monet.",
+    "sword_done": "Straż ma twoje ostrze.  Dziękuję!"
+  },
   "high_scores": {
     "title": "Tabela najlepszych",
     "name": "Imię",

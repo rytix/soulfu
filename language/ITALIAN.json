@@ -139,6 +139,27 @@
     "acid_defense": "Difesa Acido",
     "electric_defense": "Difesa elettrica"
   },
+  "hints": {
+    "locked": "È chiuso a chiave.  Le città vendono chiavi a 10 monete.",
+    "bag_full": "La tua borsa è piena.  Prima fai un po' di spazio.",
+    "too_expensive": "Non hai abbastanza monete.",
+    "wallet_full": "Non puoi portare così tante monete.  Tieni l'oggetto."
+  },
+  "favors": {
+    "mira": "Mira",
+    "bram": "Bram",
+    "fish_ask": "I miei gattini hanno fame.  Portami un pesce (FISH), e ti darò tre chiavi.",
+    "fish_remind": "I miei gattini aspettano ancora un pesce (FISH).",
+    "fish_no_room": "Non puoi portare altre tre chiavi.  Prima usane qualcuna.",
+    "fish_thanks": "Tre chiavi, come promesso.  Senti come fanno le fusa!",
+    "fish_done": "I gattini hanno mangiato.  Grazie!",
+    "sword_too_early": "Torna al livello 3.  La guardia ha bisogno di aiuto.",
+    "sword_ask": "La guardia ha bisogno di una lama.  Portami una semplice spada corta (SHORT SWORD), e ti darò 40 monete.",
+    "sword_remind": "Mi serve ancora una semplice spada corta (SHORT SWORD).",
+    "sword_no_room": "Non puoi portare altre 40 monete.  Prima spendine qualcuna.",
+    "sword_thanks": "Una bella lama per la guardia.  Ecco 40 monete.",
+    "sword_done": "La guardia ha la tua lama.  Grazie!"
+  },
   "high_scores": {
     "title": "Tabella dei punteggi più alti",
     "name": "Nome",

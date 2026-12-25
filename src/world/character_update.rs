@@ -898,8 +898,8 @@ impl Game {
         }
         self.character_count_down(ch.no_collision_timer());
 
-        // Those who have no food from the start don't need any
-        if self.character_count_down(ch.food()) {
+        // Food lasts twice as long as its number says.  Those who have none from the start don't need any
+        if self.engine.main_game_frame & 1 == 0 && self.character_count_down(ch.food()) {
             self.character_starve(ch);
         }
         self.character_update_poison(ch);
@@ -915,8 +915,8 @@ impl Game {
     }
 
     fn character_starve(&mut self, ch: Character) {
-        // The time until it's hurt again
-        self.mem.set(ch.food(), 3600);
+        // It's hurt again after a minute
+        self.mem.set(ch.food(), 1800);
         if self.mem[ch.hits()] == 0 {
             return;
         }

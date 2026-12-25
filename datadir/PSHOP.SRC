@@ -20,6 +20,7 @@
 #define shop_x    wstatus_data.stat06w
 #define shop_y    wstatus_data.stat07w
 #define shop_on   wstatus_data.stat05l
+#define shop_kind wstatus_data.stat08l
 #define gem0      wstatus_data.stat00l
 #define gem1      wstatus_data.stat00h
 #define gem2      wstatus_data.stat01l
@@ -32,6 +33,78 @@
 #define shop_pet_two_name  wstatus_data.string1
 #define shop_pet_one_file  wstatus_data.int2223
 #define shop_pet_two_file  wstatus_data.int2425
+
+//-----------------------------------------------------------------------
+// Some merchants ask for a favor.  Returns the name of the merchant, or 0...
+int FavorName(int shop_type)
+  if(shop_type == SHOP_TYPE_GENERAL)
+    return StringLanguage(TEXT_FAVORS_MIRA)
+  if(shop_type == SHOP_TYPE_WEAPON)
+    return StringLanguage(TEXT_FAVORS_BRAM)
+  return 0
+
+
+//-----------------------------------------------------------------------
+// Takes an item out of a character's bag.  Returns FALSE if it isn't there...
+int TakeFromBag(int customer, int item)
+  int slot
+  slot = 224
+  while(slot < 240)
+    if(SystemGet(SYS_ITEMSLOT, customer, slot) == item)
+      SystemSet(SYS_ITEMSLOT, customer, slot, ITEM_NONE)
+      return TRUE
+    slot++
+  return FALSE
+
+
+//-----------------------------------------------------------------------
+// Mira wants a fish, and gives keys.  Returns the text that she says...
+int FishFavor(int customer)
+  if(customer.favors & FAVOR_FISH_DONE)
+    return TEXT_FAVORS_FISH_DONE
+  if(!(customer.favors & FAVOR_FISH_ASKED))
+    customer.favors = customer.favors | FAVOR_FISH_ASKED
+    return TEXT_FAVORS_FISH_ASK
+  if(customer.keys > (MAX_KEYS-3))
+    return TEXT_FAVORS_FISH_NO_ROOM
+  if(!TakeFromBag(customer, ITEM_FISH))
+    return TEXT_FAVORS_FISH_REMIND
+  customer.favors = customer.favors | FAVOR_FISH_DONE
+  customer.keys = customer.keys + 3
+  ExperienceFunction(FindIndex(customer), EXPERIENCE_GIVE, 60, FALSE)
+  return TEXT_FAVORS_FISH_THANKS
+
+
+//-----------------------------------------------------------------------
+// Bram wants a sword, and gives money.  Returns the text that he says...
+int SwordFavor(int customer)
+  if(customer.favors & FAVOR_SWORD_DONE)
+    return TEXT_FAVORS_SWORD_DONE
+  if(customer.level < 3)
+    return TEXT_FAVORS_SWORD_TOO_EARLY
+  if(!(customer.favors & FAVOR_SWORD_ASKED))
+    customer.favors = customer.favors | FAVOR_SWORD_ASKED
+    return TEXT_FAVORS_SWORD_ASK
+  if(customer.money > (MAX_MONEY-40))
+    return TEXT_FAVORS_SWORD_NO_ROOM
+  if(!TakeFromBag(customer, ITEM_SHORT_SWORD))
+    return TEXT_FAVORS_SWORD_REMIND
+  customer.favors = customer.favors | FAVOR_SWORD_DONE
+  customer.money = customer.money + 40
+  ExperienceFunction(FindIndex(customer), EXPERIENCE_GIVE, 120, FALSE)
+  return TEXT_FAVORS_SWORD_THANKS
+
+
+//-----------------------------------------------------------------------
+// Talks with the merchant of a shop...
+int AskForFavor(int customer, int shop_type)
+  int text
+  if(shop_type == SHOP_TYPE_GENERAL)
+    text = FishFavor(customer)
+  else
+    text = SwordFavor(customer)
+  LocalMessage(FavorName(shop_type), StringLanguage(text))
+
 
 //-----------------------------------------------------------------------
 SetupShopInventory(int wstatus_data, int shop_type)
@@ -49,6 +122,7 @@ SetupShopInventory(int wstatus_data, int shop_type)
         SystemSet(SYS_ITEMSLOT, wstatus_data, 140+i, ITEM_NONE)
         i++
       shop_pet = FALSE
+      shop_kind = shop_type
 
 
       if(shop_type == SHOP_TYPE_GENERAL)

@@ -70,6 +70,7 @@ int MorphTarget(int target, int script, int subtype)
       child.virhono = target.virhono
       child.virfait = target.virfait
       child.vircour = target.vircour
+      child.favors = target.favors
       child.pstimer = target.pstimer
       child.pttimer = target.pttimer
       child.class = target.class

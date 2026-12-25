@@ -8,7 +8,7 @@ int GetName()
 //-----------------------------------------------------------------------
 // What this item does when used...
 int Effect(int self)
-  int min_int, item_type, index, oldcomp
+  int min_int, item_type, index
   int child
   float testx, testy, testz
 
@@ -18,11 +18,7 @@ int Effect(int self)
       item_type = SystemGet(SYS_ITEMINDEX, 0, 0)
       min_int = SystemGet(SYS_ITEMREGISTRYINT, item_type, 0)
 
-      // Twiddle compassion - since animate shouldn't be limited
-      // by badge...
-      oldcomp = self.vircomp
-      self.vircomp = 0
-      if(self.int >= min_int && MagicWillWork(self.manamax, self.mana, MANA_COST) && self.virfait != 255 && ChildCount(self) < MaxHelpers(self, 2))
+      if(self.int >= min_int && MagicWillWork(self.manamax, self.mana, MANA_COST) && ChildCount(self) < MaxHelpers(self, 2))
         if(STANDARD.ItemReload(self))
           index = FindIndex(self)
           testx = self.x+self.frontx*(self.boxsize+3.0)
@@ -54,7 +50,6 @@ int Effect(int self)
       else
         if(IndexIsLocalPlayer(FindIndex(self)))
           BuzzerSound()
-      self.vircomp = oldcomp
 
 
 //-----------------------------------------------------------------------

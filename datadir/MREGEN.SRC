@@ -10,10 +10,14 @@ int Event()
       
 //-----------------------------------------------------------------------
 int PlayerManaTimer()
-  int self
+  int self, intelligence
   self = FindSelf()
   if(self.class == CLASS_WIZARD)
-    self.tetimer = (1800-(self.int*15))
+    // From 8 seconds down to 3
+    intelligence = self.int
+    if(intelligence > 50)
+      intelligence = 50
+    self.tetimer = (480-(intelligence*6))
   else
     self.tetimer = (1800-(self.int*10))
 
@@ -23,9 +27,9 @@ int PlayerManaNumber()
   self = FindSelf()
   if(self)
     child = Spawn(PARTICLE, self.x, self.y, self.z + (self.height - 1), "FILE:PNUMBER.RUN") 
-      child.red   = 0
-      child.green = 0
-      child.blue  = 255
-      child.number = 1
+    child.red   = 0
+    child.green = 0
+    child.blue  = 255
+    child.number = 1
 
 //-----------------------------------------------------------------------

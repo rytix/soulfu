@@ -24,6 +24,10 @@ const SAVED_PARTICLE: i32 = 8 + 1 + PARTICLE_SIZE + 2 * 8;
 const SAVED_REST: i32 =
     2 + 2 * MAX_LOCAL_PLAYER + MAX_CHARACTER as i32 * SAVED_CHARACTER + MAX_PARTICLE as i32 * SAVED_PARTICLE + 2;
 
+/// Rooms of the map, in the game's memory
+const SIZE_OF_ROOM: u32 = 40;
+const ROOM_FLAGS: usize = 13;
+
 /// Writes a line of the log.
 macro_rules! note {
     ($game:ident, $log:ident, $($text:tt)*) => {{
@@ -190,6 +194,7 @@ impl Game {
             }
             self.fread(room + 4, 1, 36, file);
         }
+        remember_visits(self.mem.slice_mut(MAP_ROOM_DATA, self.map.num_map_room as u32 * SIZE_OF_ROOM));
     }
 
     /// Writes in the log which characters the players have.
@@ -340,6 +345,20 @@ impl Game {
     }
 }
 
+/// Games from version 1.0 don't know which rooms the players have been to.  Then all rooms on the map count as
+/// visited, so that nobody gets a reward for going back to them.
+fn remember_visits(rooms: &mut [u8]) {
+    let flags = |room: &[u8]| room[ROOM_FLAGS];
+    let rooms = rooms.as_chunks_mut::<{ SIZE_OF_ROOM as usize }>().0;
+    // Every game starts in the first room
+    if rooms.first().is_none_or(|first| flags(first) & MAP_ROOM_FLAG_VISITED != 0) {
+        return;
+    }
+    for room in rooms.iter_mut().filter(|room| flags(*room) & MAP_ROOM_FLAG_FOUND != 0) {
+        room[ROOM_FLAGS] |= MAP_ROOM_FLAG_VISITED;
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -381,6 +400,21 @@ mod tests {
         assert!(has_them);
         let loaded = items.map(|(slot, _)| game.mem.item(slot));
         assert_eq!(loaded, [0x0300 | 200, 0x0f05, 0x0f04]);
+    }
+
+    #[test]
+    fn old_games_have_visited_all_of_their_map() {
+        const FOUND: u8 = MAP_ROOM_FLAG_FOUND | MAP_ROOM_FLAG_OUTSIDE;
+        const BOTH: u8 = FOUND | MAP_ROOM_FLAG_VISITED;
+        let loaded = |flags: [u8; 3]| {
+            let mut rooms = [0; 3 * SIZE_OF_ROOM as usize];
+            flags.iter().enumerate().for_each(|(i, flags)| rooms[i * SIZE_OF_ROOM as usize + ROOM_FLAGS] = *flags);
+            remember_visits(&mut rooms);
+            [0, 1, 2].map(|i| rooms[i * SIZE_OF_ROOM as usize + ROOM_FLAGS])
+        };
+        assert_eq!(loaded([FOUND, FOUND, MAP_ROOM_FLAG_BOSS]), [BOTH, BOTH, MAP_ROOM_FLAG_BOSS]);
+        assert_eq!(loaded([BOTH, FOUND, BOTH]), [BOTH, FOUND, BOTH], "the second one is from a map");
+        remember_visits(&mut []);
     }
 
     #[test]

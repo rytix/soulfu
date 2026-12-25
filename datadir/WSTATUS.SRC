@@ -43,7 +43,8 @@
 #define button1   self.stat05h
 #define shop_x    self.stat06w
 #define shop_y    self.stat07w
-// stat08w unused
+#define shop_kind self.stat08l
+#define button8   self.stat08h
 // stat09w unused
 // stat10w unused
 #define icon_from self.stat11w
@@ -134,179 +135,6 @@ DrawStatusBar(float x, float y, int color, int current, int max, int tap, int po
     color = GREEN
 //  WindowString(color, 17.0-StringLength(String(0)), y+0.1, String(0))
   CenterString(color, 11.75, y+0.1, String(0))
-
-
-//-----------------------------------------------------------------------
-int LoseLevels(int self, int levels_to_lose, int items_to_destroy)
-  int i, j, k, min_str, min_dex, min_int, min_mana, low, high
-  int best_slot, best_price, item, price, index
-
-//  DebugMessage("LoseLevels() called")
-  if(self)
-    // Early exit check for low level chars...
-    self.exp = 0
-    if(self.level < 2)
-      return TRUE
-
-
-
-    // Burn up some levels...
-    while(levels_to_lose > 0)
-      if(self.level > 1)
-//        DebugMessage("Lost LEVEL...")
-        self.level--
-        if(SystemGet(SYS_PAYINGCUSTOMER, 0, 0))
-          // Paying customers get 5 points per level gain, so
-          // they also lose 5 per level lost...
-          j = 5
-        else
-          // Other players only lose 2 points per level, 'cause we
-          // feel sorry for 'em...
-          j = 2
-        while(j > 0)
-          if(self.statpts > 0)
-            // Burn up any unused statpoints first...
-            self.statpts--
-//            DebugMessage("  Lost STATPTS")
-          else
-            // Now start bleeding off stats in a weighted-random fashion...
-            k = self.hitsmax + self.manamax + self.str + self.int + self.dex
-            k = RollDice(1, k)
-            if(k <= self.hitsmax)
-              // Take away from hits...
-              if(self.hitsmax > 1)
-                self.hitsmax--
-                if(self.hits > 1)
-                  self.hits--
-                else
-                  if(self.hitstap > 0)
-                    self.hitstap--
-//                DebugMessage("  Lost HITS")
-            else
-              k = k-self.hitsmax
-              if(k <= self.manamax)
-                // Take away from mana...
-                if(self.manamax > 1)
-                  self.manamax--
-                  if(self.mana > 0)
-                    self.mana--
-                  else
-                    if(self.manatap > 0)
-                      self.manatap--
-//                  DebugMessage("  Lost MANA")
-              else
-                k = k-self.manamax
-                if(k <= self.str)
-                  // Take away from strength
-                  if(self.str > 1)
-                    self.str--
-//                    DebugMessage("  Lost STR")
-                else
-                  k = k-self.str
-                  if(k <= self.dex)
-                    // Take away from dexterity
-                    if(self.dex > 1)
-                      self.dex--
-//                      DebugMessage("  Lost DEX")
-                  else
-                    // Take away from intelligence
-                    if(self.int > 1)
-//                      DebugMessage("  Lost INT")
-                      self.int--
-          j--
-      levels_to_lose--
-      
-
-    // Set experience to current level's halfway point...
-    if(self.level > 0)
-      if(self.level > 1)
-        self.level--
-        self.exp = ExperienceFunction(FindIndex(self), EXPERIENCE_GET_NEEDED, 1, FALSE)
-        self.level++
-      self.exp = (self.exp + ExperienceFunction(FindIndex(self), EXPERIENCE_GET_NEEDED, 1, FALSE))>>1
-
-
-    // Randomly discard inventory items...
-    while(items_to_destroy > 0)
-      i = RollDice(1, 16)-1
-      item = SystemGet(SYS_ITEMSLOT, self, 224+i)
-      price = SystemGet(SYS_ITEMREGISTRYPRICE, item, 0)
-      if(price > 0 && item != ITEM_GOLD_BAR && item != ITEM_ONE_UP)
-        SystemSet(SYS_ITEMSLOT, self, 224+i, ITEM_NONE)
-      items_to_destroy--
-
-
-    // Unequip items...
-    i = 0
-    while(i < 7)
-      k = SystemGet(SYS_ITEMSLOT, self, 242+i)
-      min_str = SystemGet(SYS_ITEMREGISTRYSTR, k, 0)
-      min_dex = SystemGet(SYS_ITEMREGISTRYDEX, k, 0)
-      min_int = SystemGet(SYS_ITEMREGISTRYINT, k, 0)
-      min_mana = SystemGet(SYS_ITEMREGISTRYMANA, k, 0)
-      if(self.str < min_str || self.dex < min_dex || self.int < min_int || self.manamax < min_mana)
-        // Equipped item doesn't meet stat requirements...
-        // First let's try moving it to an open slot in the character's
-        // inventory...
-        j = 0
-        while(j < 16)
-          if(SystemGet(SYS_ITEMSLOT, self, 224+j) == ITEM_NONE)
-            // We found an empty slot...
-            SystemSet(SYS_ITEMSLOT, self, 224+j, k)
-            SystemSet(SYS_ITEMSLOT, self, 242+i, ITEM_NONE)
-            j = 255
-          j++
-        if(j == 16)
-          // Our inventory is full, so let's try swapping items...
-          j = MODEL_LEFT_FILE
-          low = 1
-          high = ITEM_LAST
-          if(i == 1)
-            j = MODEL_RIGHT_FILE
-          if(i == 2)
-            j = MODEL_LEFT2_FILE
-          if(i == 3)
-            j = MODEL_RIGHT2_FILE
-          if(i == 4)
-            j = MODEL_HEAD_FILE
-            low = ITEM_HELM_1
-            high = ITEM_HELM_5
-          if(i == 5)
-            j = MODEL_CHEST_FILE
-            low = ITEM_BODY_1
-            high = ITEM_BODY_5
-          if(i == 6)
-            j = MODEL_LEGS_FILE
-            low = ITEM_LEGS_1
-            high = ITEM_LEGS_5
-          if(INONE.AutoEquipItem(self, j, low, high, TRUE) == FALSE)
-            // Swap failed too...  So let's throw out the least valuable
-            // item in inventory to make room for the equipped item...
-            best_slot = 255
-            best_price = 65535
-            j = 0
-            while(j < 16)
-              item = SystemGet(SYS_ITEMSLOT, self, 224+j)
-              price = SystemGet(SYS_ITEMREGISTRYPRICE, item, 0)
-              if(price < best_price && price > 0)
-                best_slot = j
-              j++
-            if(best_slot < 16)
-              // Let's discard the item we found...
-              SystemSet(SYS_ITEMSLOT, self, 224+best_slot, k)
-              SystemSet(SYS_ITEMSLOT, self, 242+i, ITEM_NONE)
-            else
-              // Wow...  We didn't even find anything to throw out...
-              // Let's just throw out the equipped item already...
-              SystemSet(SYS_ITEMSLOT, self, 242+i, ITEM_NONE)
-      i++
-
-
-    // We might've lost armor, or changed weapons, so let's
-    // setup the model again...
-    index = FindIndex(self)
-    SystemSet(SYS_CHARFASTFUNCTION, index, 0, FAST_FUNCTION_MODELSETUP)
-    SystemSet(SYS_CHARFASTFUNCTION, index, 0, FAST_FUNCTION_DEFENSERATING)
 
 
 //-----------------------------------------------------------------------
@@ -619,14 +447,18 @@ int IconSwap(int icon1, int icon2)
       // Do we have enough money for the transaction?
       if(amount_owed > binding.money)
         // Nope...
+        LocalMessage(StringLanguage(TEXT_STATUS_SHOP), StringLanguage(TEXT_HINTS_TOO_EXPENSIVE))
+        BuzzerSound()
+        return FALSE
+      if(amount_owed < 0 && (binding.money-amount_owed) > MAX_MONEY)
+        // Don't take an item without paying all of it...
+        LocalMessage(StringLanguage(TEXT_STATUS_SHOP), StringLanguage(TEXT_HINTS_WALLET_FULL))
         BuzzerSound()
         return FALSE
 
 
       // Yup...  Do the money transfer...
       binding.money = binding.money-amount_owed
-      if(binding.money > MAX_MONEY)
-        binding.money = MAX_MONEY
 
 
       // Then do the item exchange...
@@ -744,12 +576,6 @@ int RowIcon(int icon_index, float x, float y)
         color = DARK_RED
     if(item_flags & ITEM_FLAG_LEGS)
       if(!(binding.sflags & SCRIPT_ALLOW_LEGS))
-        color = DARK_RED
-    if(binding.virfait == 255)
-      if(item_type == ITEM_PORC || item_type == ITEM_PORC_ROTTEN || item_type == ITEM_MEAT || item_type == ITEM_MEAT_ROTTEN || item_type == ITEM_SPELL_ANIMATE_DEAD)
-        color = DARK_RED
-    if(binding.vircour == 255)
-      if(item_type == ITEM_HEAL || item_type == ITEM_SUPER_HEAL || item_type == ITEM_ONE_UP)
         color = DARK_RED
   overlay_file=SystemGet(SYS_ITEMREGISTRYOVERLAY, item_type, 0)
   if(item_type == ITEM_NONE && icon_index > 245)
@@ -1087,6 +913,7 @@ Spawn()
   button5 = 0
   button6 = 0
   button7 = 0
+  button8 = 0
 
   SystemSet(SYS_LOCALPLAYERINPUT, player, 0, TRUE)
   joy_mode = FALSE
@@ -1279,7 +1106,7 @@ Refresh()
   int    blue_green, alpha
   int    last_object, last_item, last_script, worked, item_type, target, index
   int    lowy, highy, mode, curroom, script_file, temp
-  int    statmax
+  int    statmax, level_start
   float  disx, disy
   float  x, y, ypos, size
 
@@ -1302,8 +1129,7 @@ Refresh()
         mode = MODE_CANRESPAWNTOWN
       else
         if(CharacterHasItem(binding, ITEM_ONE_UP, FALSE))
-          if(binding.vircour != 255)
-            mode = MODE_CANRESPAWN
+          mode = MODE_CANRESPAWN
 
 
       // Draw a little status window...
@@ -1342,10 +1168,9 @@ Refresh()
                 // Cost us a Wunnup's cup and a lot of Courage...
                 CharacterHasItem(binding, ITEM_ONE_UP, TRUE)
                 ExperienceFunction(self.binding, EXPERIENCE_VIRTUE_COURAGE, -100, FALSE)
-              else
-                // Cost us half of our levels to respawn in town...
-                // Also cost us some random items (if we actually lose a level)...
-                LoseLevels(binding, binding.level>>1, 8)
+              if(binding.hits == 0)
+                // It really died, and didn't just enter the game...
+                ExperienceFunction(self.binding, EXPERIENCE_RESET_PROGRESS, 0, FALSE)
               // !!!BAD!!!
               // !!!BAD!!! Position character better...
               // !!!BAD!!!
@@ -1357,6 +1182,8 @@ Refresh()
               binding.vz = 0.0
               binding.hits = binding.hitsmax
               binding.hitstap = 0
+              binding.mana = binding.manamax
+              binding.manatap = 0
               binding.rltimer = 30
               binding.rrtimer = 30
               binding.intimer = 60
@@ -1558,6 +1385,8 @@ Refresh()
           highy = 7
         if(shop_on && gem3)
           highy = 9
+          if(!shop_pet && PSHOP.FavorName(shop_kind))
+            highy = 10
         if(joy_y >= 5)
           if(x < -50.0)
             joy_timer = 1
@@ -1639,8 +1468,6 @@ Refresh()
           // Trying to buy pet type two...
           if(ChildCount(binding) < MaxHelpers(binding, 0))
             if(binding.money >= shop_pet_two_price*10)
-              ButtonSound()
-              binding.money = binding.money - shop_pet_two_price*10
               SetSpawnTeam(binding.team)
               SetSpawnOwner(self.binding)
               if(shop_pet_one_file == shop_pet_two_file)
@@ -1649,6 +1476,8 @@ Refresh()
                 SetSpawnSubtype((RollDice(1, 256)&240) | (binding.eqcol23>>4))
               child = Spawn(CHARACTER, binding.x, binding.y, binding.z, shop_pet_two_file)
               if(child)
+                ButtonSound()
+                binding.money = binding.money - shop_pet_two_price*10
                 child.spin = binding.spin
                 child.aitimer = 1
                 child.level = 1
@@ -1663,8 +1492,6 @@ Refresh()
           // Trying to buy pet type one...
           if(ChildCount(binding) < MaxHelpers(binding, 0))
             if(binding.money >= shop_pet_one_price*10)
-              ButtonSound()
-              binding.money = binding.money - shop_pet_one_price*10
               SetSpawnTeam(binding.team)
               SetSpawnOwner(self.binding)
               if(shop_pet_one_file == shop_pet_two_file)
@@ -1673,6 +1500,8 @@ Refresh()
                 SetSpawnSubtype((RollDice(1, 256)&240) | (binding.eqcol23>>4))
               child = Spawn(CHARACTER, binding.x, binding.y, binding.z, shop_pet_one_file)
               if(child)
+                ButtonSound()
+                binding.money = binding.money - shop_pet_one_price*10
                 child.spin = binding.spin
                 child.aitimer = 1
                 child.level = 1
@@ -1709,6 +1538,19 @@ Refresh()
             binding.keys++
           else
             BuzzerSound()
+
+
+        // Some merchants have something to ask...
+        if(PSHOP.FavorName(shop_kind))
+          x = StringLength(StringLanguage(TEXT_STATUS_SHOP))+0.5
+          button8 = ButtonImage(button8, x, 0.8, 17.0-x, 1.3, PSHOP.FavorName(shop_kind))
+          if(joy_mode && joy_y == 10)
+            DrawStatHighlight((x+17.0)*0.5, 1.45, (17.0-x)*0.5, 0.65, 1.0, timer, WHITE)
+            if(joy_hit < 4)
+              button8 = 255
+          if(button8 == 255)
+            ButtonSound()
+            PSHOP.AskForFavor(binding, shop_kind)
 
 
 
@@ -1891,7 +1733,12 @@ Refresh()
       WindowBorder(FALSE, -8.5, 0.0, 17, 8, BORDER_BOX)
       NumberString(binding.level, -1, TEXT_CHARACTERS_LEVEL, 13, 3.0, 0.0)
       // Stat points are next...
-      NumberString(binding.exp, ExperienceFunction(self.binding, EXPERIENCE_GET_NEEDED, 1, FALSE), TEXT_CHARACTERS_EXPERIENCE, 17, 1.0, 2.0)
+      if(binding.level < 10)
+        // From 0 to what this level needs...
+        level_start = ExperienceFunction(self.binding, EXPERIENCE_GET_LEVEL_BASE, 0, FALSE)
+        NumberString(binding.exp-level_start, ExperienceFunction(self.binding, EXPERIENCE_GET_NEEDED, 1, FALSE)-level_start, TEXT_CHARACTERS_EXPERIENCE, 17, 1.0, 2.0)
+      else
+        NumberString(ExperienceFunction(self.binding, EXPERIENCE_GET_SCORE_XP, 0, FALSE), -1, TEXT_CHARACTERS_EXPERIENCE, 17, 1.0, 2.0)
       NumberString(binding.hits, binding.hitsmax, TEXT_CHARACTERS_HITS, 17, x, 3.0)
       NumberString(binding.mana, binding.manamax, TEXT_CHARACTERS_MANA, 17, x, 4.0)
       NumberString(binding.str, -1, TEXT_CHARACTERS_STRENGTH, 17, x, 5.0)

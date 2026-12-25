@@ -185,6 +185,16 @@
 #define EXPERIENCE_VIRTUE_HONOR        4
 #define EXPERIENCE_VIRTUE_FAITH        5
 #define EXPERIENCE_VIRTUE_COURAGE      6
+#define EXPERIENCE_GET_LEVEL_BASE      7  // Experience that the character's level starts with
+#define EXPERIENCE_RESET_PROGRESS      8  // Back to the start of its level
+#define EXPERIENCE_GET_SCORE_XP        9  // All that it has earned, for scores
+
+
+// What a character did for the merchants (self.favors)...
+#define FAVOR_FISH_ASKED   1
+#define FAVOR_FISH_DONE    2
+#define FAVOR_SWORD_ASKED  4
+#define FAVOR_SWORD_DONE   8
 
 
 // Action names...
@@ -516,6 +526,7 @@
 #define MAP_ROOM_FLAG_BOSS        16
 #define MAP_ROOM_FLAG_VIRTUE      8
 #define MAP_ROOM_FLAG_OUTSIDE     4
+#define MAP_ROOM_FLAG_VISITED     2   // FOUND rooms can also come from a map
 
 
 // For SYS_MAPROOM...
@@ -889,7 +900,7 @@
 #proper virfait    B   92   // char
 #proper vircour    B   93   // char
 // Byte at 94 is unused
-// Byte at 95 is unused
+#proper favors     B   95   // char (What it did for the merchants, FAVOR_ASKED and the others...  Kept in saved games)
 #proper oflags     B   96   // char (Other flags)
 #proper defedge    B   97   // char (The character's defense ratings)
 #proper defbash    B   98   // char

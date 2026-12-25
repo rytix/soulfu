@@ -84,6 +84,8 @@ record! {
         intelligence: u8 = 88, "int";
         /// Compassion, diligence, honor, faith and courage
         virtue[5]: u8 = 89, "vircomp", "virdill", "virhono", "virfait", "vircour";
+        /// What it did for the merchants, `FAVOR_FISH_ASKED` and the others in `DEFINE.TXT`
+        favors: u8 = 95, "favors";
         other_flags: u8 = 96, "oflags";
         /// Against each type of damage, `DAMAGE_EDGE` and the others.  It's a signed number.
         defense[7]: u8 = 97, "defedge", "defbash", "defacid", "deffire", "defice", "defvolt", "defwoun";

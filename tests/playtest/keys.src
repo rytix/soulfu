@@ -5,6 +5,7 @@
   //   F8  get three companions           Home, Page Up and Page Down  get a Wuff, a Tanke or a Tranch to ride
   //   End hurt the companions, and leave a heart             Insert  make two Porcs that attack
   //   Delete  take all monsters out of the room
+  //   Keypad 1 and 2  go to a merchant with what they ask for           Keypad 3  starve
   player = FindByIndex(SystemGet(SYS_LOCALPLAYER, 0, 0))
   if(player)
     if(SystemGet(SYS_KEYPRESSED, 58, 0))
@@ -161,3 +162,16 @@
       player.eqhelm = RollDice(1, 250)
       player.eqbody = RollDice(1, 250)
       player.eqlegs = RollDice(1, 250)
+    if(SystemGet(SYS_KEYPRESSED, 89, 0))
+      player.item00 = ITEM_FISH
+      child = FindWindow(FindIndex(player), "FILE:WSTATUS.RUN")
+      PSHOP.SetupShopInventory(child, 0)
+    if(SystemGet(SYS_KEYPRESSED, 90, 0))
+      player.level = 3
+      player.exp = 250
+      player.item00 = ITEM_SHORT_SWORD
+      child = FindWindow(FindIndex(player), "FILE:WSTATUS.RUN")
+      PSHOP.SetupShopInventory(child, 1)
+    if(SystemGet(SYS_KEYPRESSED, 91, 0))
+      player.hits = 1
+      player.food = 1

@@ -21,7 +21,6 @@ pub struct Game {
     pub ddd: crate::assets::ddd::DddState,
     pub display: crate::graphics::display::DisplayState,
     pub engine: crate::engine::EngineState,
-    pub experience: crate::world::experience::ExperienceState,
     pub input: crate::platform::input::InputState,
     pub item: crate::world::item::ItemState,
     pub map: crate::world::map::MapState,

@@ -139,6 +139,27 @@
     "acid_defense": "Acid Defense",
     "electric_defense": "Electric Defense"
   },
+  "hints": {
+    "locked": "It's locked.  Towns sell keys for 10 coins.",
+    "bag_full": "Your bag is full.  Make some room first.",
+    "too_expensive": "You don't have enough coins.",
+    "wallet_full": "You can't carry that many coins.  Keep the item."
+  },
+  "favors": {
+    "mira": "Mira",
+    "bram": "Bram",
+    "fish_ask": "My kittens are hungry.  Bring me a fish, and I'll give you three keys.",
+    "fish_remind": "My kittens are still waiting for a fish.",
+    "fish_no_room": "You can't carry three more keys.  Use some first.",
+    "fish_thanks": "Three keys, as promised.  Listen to them purr!",
+    "fish_done": "The kittens are fed.  Thank you!",
+    "sword_too_early": "Come back at level 3.  The watch needs help.",
+    "sword_ask": "The watch needs a blade.  Bring me a plain short sword, and I'll give you 40 coins.",
+    "sword_remind": "I still need a plain short sword.",
+    "sword_no_room": "You can't carry 40 more coins.  Spend some first.",
+    "sword_thanks": "A fine blade for the watch.  Here are 40 coins.",
+    "sword_done": "The watch has your blade.  Thank you!"
+  },
   "high_scores": {
     "title": "High Score Table",
     "name": "Name",

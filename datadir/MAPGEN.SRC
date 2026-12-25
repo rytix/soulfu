@@ -29,39 +29,42 @@ int ClearLevel()
 
 
 //-----------------------------------------------------------------------
+int RewardExplorers(int room)
+  // Gives dilligence and experience to all the players, for a new room...
+  int i, target, index, amount
+
+  i = 0
+  while(i < 4)
+    index = SystemGet(SYS_LOCALPLAYER, i, 0)
+    target = FindByIndex(index)
+    if(target)
+      if(target.hits > 0 && target.team == TEAM_GOOD)
+        amount = 8
+        if(target.level >= 5)
+          amount = 24+(GetRoomLevel(room)*3)
+        ExperienceFunction(index, EXPERIENCE_VIRTUE_DILLIGENCE, 1, FALSE)
+        ExperienceFunction(index, EXPERIENCE_GIVE, amount, FALSE)
+    i++
+
+
+//-----------------------------------------------------------------------
 int SetCurrentRoom(int room)
   int num_room
   int srf_file
   int twset
   int flags
-  int i, target, index
 
 
   num_room = GetNumberOfRooms()
   if(room < num_room)
     SystemSet(SYS_MAPROOM, 0, MAP_ROOM_CURRENT, room)
     flags = SystemGet(SYS_MAPROOM, room, MAP_ROOM_FLAGS)
-    if(!(flags & MAP_ROOM_FLAG_FOUND))
-      // New room is unexplored...
-      flags = flags | MAP_ROOM_FLAG_FOUND
+    if(!(flags & MAP_ROOM_FLAG_VISITED))
+      // It can be on the map already, but nobody was here before...
+      flags = flags | MAP_ROOM_FLAG_VISITED | MAP_ROOM_FLAG_FOUND
       SystemSet(SYS_MAPROOM, room, MAP_ROOM_UPDATE_FLAGS, flags)
-      // Give dilligence to all the players
-      i = 0
-      while(i < 4)
-        index = SystemGet(SYS_LOCALPLAYER, i, 0)
-        ExperienceFunction(index, EXPERIENCE_VIRTUE_DILLIGENCE, 1, FALSE)
-        i++
-    else
-      // New room has already been explored...
-      // Take dilligence from all the players
-      i = 0
-      while(i < 4)
-        index = SystemGet(SYS_LOCALPLAYER, i, 0)
-        target = FindByIndex(index)
-        if(target)
-          if(target.virdill < 100)
-            ExperienceFunction(index, EXPERIENCE_VIRTUE_DILLIGENCE, -1, FALSE)
-        i++
+      if(room != 0)
+        RewardExplorers(room)
     if(flags & MAP_ROOM_FLAG_TOWN)
       SystemSet(SYS_MAPROOM, 0, MAP_ROOM_LAST_TOWN, room)
     srf_file = SystemGet(SYS_MAPROOM, room, MAP_ROOM_SRF)

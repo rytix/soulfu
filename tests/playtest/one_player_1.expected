@@ -1,6 +1,6 @@
 # Made with: cargo test --test playtest -- --record
 file .soulfu/CONFIG.DAT 2384 9b5e8089bf9e7bea
-file .soulfu/SAVE1.DAT 506232 c8145b6d353c6490
+file .soulfu/SAVE1.DAT 506232 248d2abf8517d9b6
 file SAVELOG.TXT 360970 192039366dcec36e
 errors 0
 picture frames.txt.500.bmp cb9b46150f1d4518

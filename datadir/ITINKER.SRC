@@ -142,7 +142,7 @@ int Event()
 int Unpressed()
   int self, expression, file, subtype, worked, child, index
   int attached, chance, damage, oldtarget
-  int items_to_destroy, i, item, price, oldcomp
+  int items_to_destroy, i, item, price
 
 
   self = FindSelf()
@@ -189,12 +189,7 @@ int Unpressed()
     if(expression == 1 || expression == 2 || expression == 3 || expression == 4)
       worked = GiveItemToCharacter(self, ITEM_NONE)
     else
-      // Twiddle compassion, since badge will disallow helpers...
-      // But these helpers are okay...
-      oldcomp = self.vircomp
-      self.vircomp = 0
       worked = (ChildCount(self) < MaxHelpers(self, 0))
-      self.vircomp = oldcomp
     if(worked)
       // Let's see if we blew ourself up...
       // Use 20 sided die becaue 100 sided gets skew'd results...

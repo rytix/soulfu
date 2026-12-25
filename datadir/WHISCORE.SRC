@@ -101,7 +101,7 @@ AddCharacter(int target_index)
   if(target && IndexIsLocalPlayer(target_index))
     scorefile = OpenScores()
     if(scorefile && !StringCompare(target.name, "Test"))
-      target_score = target.exp
+      target_score = ExperienceFunction(target_index, EXPERIENCE_GET_SCORE_XP, 0, FALSE)
       target_score = target_score + (target.vircomp<<1)
       target_score = target_score + (target.virdill<<1)
       target_score = target_score + (target.virhono<<1)

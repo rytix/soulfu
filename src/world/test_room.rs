@@ -51,6 +51,9 @@ impl TestRoom {
         game.sine_table_setup();
         assert!(game.random_setup(5) && game.load_definitions());
         game.sdf_decode(SDF_ALL, false);
+        let english = game.sdf_find_filetype("ENGLISH", SDF_FILE_IS_LAN);
+        game.engine.language_file[0] = game.sdf_index_get_data(english);
+        game.set_language(0);
         game.ddd_magic_update_thing(SDF_ALL);
         game.render_crunch_all(SDF_ALL);
         game.link_scripts();
@@ -74,13 +77,18 @@ impl TestRoom {
 
     /// Calls a function of a script, such as `WHISCORE.ADDCHARACTER`, for nobody.
     pub fn call(&mut self, function: &str, arguments: &[i32]) -> i32 {
-        self.call_for(Character::at(NULL), function, arguments)
+        self.call_as(NULL, function, arguments)
     }
 
     pub fn call_for(&mut self, ch: Character, function: &str, arguments: &[i32]) -> i32 {
+        self.call_as(ch.ptr(), function, arguments)
+    }
+
+    /// Calls it for any object, such as a window.
+    pub fn call_as(&mut self, object: Ptr, function: &str, arguments: &[i32]) -> i32 {
         let (script, name) = function.split_once('.').unwrap();
         let place = function_place(&**self, script.as_bytes(), name.as_bytes()).unwrap();
-        self.script.current_object_data = ch.ptr();
+        self.script.current_object_data = object;
         let run = self.file(script, SDF_FILE_IS_RUN);
         let stack = self.mem.enter();
         let list = self.mem.alloca(arguments.len() as u32 * 4 + 4);

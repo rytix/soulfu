@@ -144,6 +144,13 @@ int ModelSetup()
 
 
 //-----------------------------------------------------------------------
+int ChestHint(int self, int target, int text)
+  // Tells a player why it doesn't open, but not all the time...
+  if(self.rrtimer == 0 && IndexIsLocalPlayer(FindIndex(target)))
+    LocalMessage(StringLanguage(TEXT_NAMES_CHEST), StringLanguage(text))
+    self.rrtimer = 240
+
+//-----------------------------------------------------------------------
 int UnlockEffect(int self, int target, int cost_key)
   int item, level, metal_box_item
   int subtype
@@ -151,6 +158,8 @@ int UnlockEffect(int self, int target, int cost_key)
 
 
   subtype = self.eqcol01 >> 6
+  if(cost_key && target.keys == 0 && target.team == TEAM_GOOD && target.aitimer == 0)
+    ChestHint(self, target, TEXT_HINTS_LOCKED)
   if((target.keys > 0 || cost_key == FALSE) && target.team == TEAM_GOOD && target.aitimer == 0)
     level = self.misc5
 
@@ -177,6 +186,8 @@ int UnlockEffect(int self, int target, int cost_key)
 
       // Give the opener some dilligence...
       ExperienceFunction(FindIndex(target), EXPERIENCE_VIRTUE_DILLIGENCE, 2, FALSE)
+      if(IndexIsLocalPlayer(FindIndex(target)) && target.level >= 5)
+        ExperienceFunction(FindIndex(target), EXPERIENCE_GIVE, 15, FALSE)
 
       // Unlock...
       PITEM.Effect(target, item, self.x, self.y, self.z + 2.0)
@@ -207,6 +218,7 @@ int UnlockEffect(int self, int target, int cost_key)
       // Character's inventory is full...
       if(target.aitimer == 0)
         BuzzerSound()
+        ChestHint(self, target, TEXT_HINTS_BAG_FULL)
       self.rltimer = 60
   return FALSE
 

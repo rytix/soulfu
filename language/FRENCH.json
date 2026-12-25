@@ -139,6 +139,27 @@
     "acid_defense": "Défense Acide",
     "electric_defense": "Défense Électrique"
   },
+  "hints": {
+    "locked": "C'est verrouillé.  Les villes vendent des clés à 10 pièces.",
+    "bag_full": "Ton sac est plein.  Fais d'abord de la place.",
+    "too_expensive": "Tu n'as pas assez de pièces.",
+    "wallet_full": "Tu ne peux pas porter autant de pièces.  Garde l'objet."
+  },
+  "favors": {
+    "mira": "Mira",
+    "bram": "Bram",
+    "fish_ask": "Mes chatons ont faim.  Apporte-moi un poisson (FISH), et je te donnerai trois clés.",
+    "fish_remind": "Mes chatons attendent toujours un poisson (FISH).",
+    "fish_no_room": "Tu ne peux pas porter trois clés de plus.  Utilises-en d'abord.",
+    "fish_thanks": "Trois clés, comme promis.  Écoute-les ronronner !",
+    "fish_done": "Les chatons ont mangé.  Merci !",
+    "sword_too_early": "Reviens au niveau 3.  La garde a besoin d'aide.",
+    "sword_ask": "La garde a besoin d'une lame.  Apporte-moi une simple épée courte (SHORT SWORD), et je te donnerai 40 pièces.",
+    "sword_remind": "J'ai toujours besoin d'une simple épée courte (SHORT SWORD).",
+    "sword_no_room": "Tu ne peux pas porter 40 pièces de plus.  Dépenses-en d'abord.",
+    "sword_thanks": "Une belle lame pour la garde.  Voici 40 pièces.",
+    "sword_done": "La garde a ta lame.  Merci !"
+  },
   "high_scores": {
     "title": "Tableau des meilleurs scores",
     "name": "Nom",
