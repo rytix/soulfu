@@ -3,7 +3,7 @@
 //-----------------------------------------------------------------------
 Refresh()
   int key, text
-  SystemSet(SYS_HINTS, HINT_NAMES, 0, TEXT_HINTS_NAMES)
+  SystemSet(SYS_HINTS, HINT_NAMES, 0, TEXT_CORNER_NAMES)
   key = SystemGet(SYS_HINTS, HINT_BUTTON, 0)
   if(key)
     text = String(0)

@@ -36,7 +36,7 @@ const SMALL_VIEW: f32 = 250.0;
 const STATUS_HALF: f32 = 10.1;
 const STATUS_HEIGHT: f32 = 4.6;
 
-/// What a button does, in the order of `hints.names` in the language files.
+/// What a button does, in the order of `corner.names` in the language files.
 #[derive(Clone, Copy, Debug, PartialEq)]
 enum What {
     Walk,
@@ -821,7 +821,7 @@ mod tests {
         for entry in std::fs::read_dir("language").unwrap() {
             let path = entry.unwrap().path();
             let language = Language::read(&std::fs::read(&path).unwrap()).unwrap();
-            let names = language.texts("hints.names").unwrap_or_else(|| panic!("{} has none", path.display()));
+            let names = language.texts("corner.names").unwrap_or_else(|| panic!("{} has none", path.display()));
             assert_eq!(names.len(), What::Mouse as usize + 1, "{}", path.display());
             assert!(names.iter().all(|name| (1..=LONGEST_NAME).contains(&name.chars().count())), "{names:?}");
         }

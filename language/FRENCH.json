@@ -42,7 +42,7 @@
     "not_saved": "Ce qui n'est pas sauvé sera perdu",
     "stay": "Rester"
   },
-  "hints": {
+  "corner": {
     "_names": "In the order of What in src/ui/hints.rs, and at most 16 letters each",
     "names": [
       "Marcher",

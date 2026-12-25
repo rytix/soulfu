@@ -42,7 +42,7 @@
     "not_saved": "Nicht Gespeichertes geht verloren",
     "stay": "Bleiben"
   },
-  "hints": {
+  "corner": {
     "_names": "In the order of What in src/ui/hints.rs, and at most 16 letters each",
     "names": [
       "Laufen",

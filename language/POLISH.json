@@ -42,7 +42,7 @@
     "not_saved": "Niezapisane rzeczy przepadną",
     "stay": "Zostań"
   },
-  "hints": {
+  "corner": {
     "_names": "In the order of What in src/ui/hints.rs, and at most 16 letters each",
     "names": [
       "Idź",
