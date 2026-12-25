@@ -13,6 +13,15 @@ pub const DIVIDE_BY_255: f32 = 0.003921568627450980392156862745098;
 pub const SHADOW_Z_CORRECTION: f32 = 0.100;
 pub const SHADOW_MESH_SIZE: u16 = 5;
 
+/// The detailed Kenzorn models opt into thinner cartoon outlines with an exact DDD header marker.
+fn cartoon_outline_scale(flags: u16) -> f32 {
+    if flags == 0xB5A5 {
+        0.44
+    } else {
+        1.0
+    }
+}
+
 pub struct RenderState {
     pub global_render_light_color_rgb: [u8; 3],
     pub global_render_light_offset_xy: [f32; 2],
@@ -1157,7 +1166,7 @@ impl Game {
         }
         self.render_rdy_skin(&model, textures, alpha, petrify, eye_frame);
         if self.display.line_mode & 1 != 0 {
-            self.render_rdy_lines(&model, line_size);
+            self.render_rdy_lines(&model, line_size * cartoon_outline_scale(self.mem.u16(model.file)));
         }
         if DEVTOOL && self.render.triangle_lines != 0 {
             self.model_draw_triangle_lines(&model);
@@ -1933,5 +1942,18 @@ impl Game {
         let mut frame_data = data + num_base_model as u32 * 20 * DETAIL_LEVEL_MAX;
         frame_data = self.mem.u32(frame_data + frame as u32 * BONE_FRAME_ENTRY_SIZE);
         frame_data
+    }
+}
+
+#[cfg(test)]
+mod contour_tests {
+    use super::cartoon_outline_scale;
+
+    #[test]
+    fn only_the_exact_opt_in_marker_changes_line_width() {
+        assert_eq!(cartoon_outline_scale(0xB5A5), 0.44);
+        for flags in [0, 0xBFFF, 0xB5A4, 0xFFFF] {
+            assert_eq!(cartoon_outline_scale(flags), 1.0);
+        }
     }
 }

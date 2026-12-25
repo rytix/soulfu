@@ -18,6 +18,8 @@ mod class_tests;
 mod creature_tests;
 /// Attacks
 pub mod damage;
+#[cfg(test)]
+mod desert_art_tests;
 /// Enchantments, and picking their targets
 pub mod enchant;
 /// Experience points and levels
