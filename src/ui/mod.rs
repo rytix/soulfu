@@ -4,6 +4,8 @@
 
 //! What's drawn over the world: windows, text and messages.
 
+/// Pointing at a place in the room
+pub mod aim;
 /// Messages for the players, without the bad words
 pub mod message;
 /// How the pages of a book turn

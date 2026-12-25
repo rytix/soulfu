@@ -81,12 +81,13 @@
     "classes": [
       "Żołnierz",
       "Czarodziej",
-      "Uzdrowicielka",
+      "Kapłan",
       "Gnom",
       "Elf",
       "Mistyk",
       "Krasnolud",
-      "Łotrzyk"
+      "Łotrzyk",
+      "Druid"
     ],
     "jive": "Nocny ",
     "level": "Poziom:",
@@ -237,6 +238,66 @@
     "bazooka_ready": "Bazooka ma nowe rakiety.",
     "sniper_empty": "Brak naboi.  Zrób je: Majsterka, Snajperka.",
     "bazooka_empty": "Brak rakiet.  Zrób je: Majsterka, Bazooka."
+  },
+  "classes": {
+    "no_skill": "Twoja klasa nie może tego używać.",
+    "no_orbs": "Twoja klasa nie może używać magicznych kul.",
+    "no_shields": "Druidzi nie używają tarcz."
+  },
+  "rites": {
+    "title": "Obrzędy",
+    "names": [
+      "Święty pocisk",
+      "Sanktuarium",
+      "Osłona",
+      "Oczyszczenie",
+      "Błogosławieństwo",
+      "Konsekracja"
+    ],
+    "uses": [
+      "Trafia jednego wroga",
+      "Leczy sojuszników",
+      "Łagodzi trzy ciosy",
+      "Leczy truciznę",
+      "Lepsza broń",
+      "Trafia wrogów"
+    ],
+    "choose": "Wybierz obrzęd",
+    "aim": "Puść, aby celować",
+    "wait": "Jeszcze nie gotowe",
+    "locked": "Nie znasz jeszcze tego obrzędu.",
+    "no_mana": "Masz za mało many.",
+    "resting": "Konsekracja nie jest jeszcze gotowa.",
+    "no_target": "Nie ma w kogo celować.",
+    "not_there": "Nie dosięgniesz tego miejsca.",
+    "no_poison": "Nikt tam nie jest zatruty.",
+    "no_enemies": "Nie ma tam wrogów.",
+    "sanctuary_there": "Twoje Sanktuarium wciąż tam jest.",
+    "stronger": "Działa tam już silniejsze błogosławieństwo."
+  },
+  "tame": {
+    "title": "Oswajanie",
+    "no_animal": "Żadne zwierzę tam nie pójdzie za tobą.",
+    "busy": "Oswajanie...",
+    "interrupted": "Zwierzę się spłoszyło.",
+    "asks_again": "Twój towarzysz odejdzie.  Oswój to zwierzę jeszcze raz, aby potwierdzić.",
+    "done": "Teraz idzie za tobą!"
+  },
+  "shapes": {
+    "title": "Postacie",
+    "names": [
+      "Wilk",
+      "Pająk",
+      "Niedźwiedź",
+      "Nietoperz",
+      "Draco"
+    ],
+    "choose": "Wybierz postać",
+    "change": "Puść, aby zmienić",
+    "tap": "Stuknij: człowiek",
+    "needs": "wymaga",
+    "locked": "Potrzebujesz więcej siły do tej postaci.",
+    "no_room": "Nie ma tu miejsca na latanie."
   },
   "high_scores": {
     "title": "Tabela najlepszych",

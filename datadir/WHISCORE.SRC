@@ -4,7 +4,7 @@
 
 #define MAX_HISCORE 100
 #define SCORES_START 384
-#define MAX_CLASS 8
+#define MAX_CLASS 9
 #define CLASS_MONSTER 254
 
 //-----------------------------------------------------------------------

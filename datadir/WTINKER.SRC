@@ -43,17 +43,6 @@ int Icon(int invention)
   return "FILE:=INV0.RGB"
 
 //-----------------------------------------------------------------------
-int Caption(int color, float y, int text)
-  float x
-  x = 0.0 - (0.5*StringLength(text))
-  WindowString(1, x+0.08, y+0.12, text)
-  WindowString(color, x, y, text)
-
-//-----------------------------------------------------------------------
-int Picture(int image, float x, float y, float radius, int color)
-  WindowMegaImage(x-radius, y-radius, x+radius, y-radius, x+radius, y+radius, x-radius, y+radius, 0.0, 0.0, 1.0, 1.0, color, ALPHA_NONE, image)
-
-//-----------------------------------------------------------------------
 // The small mark next to an invention, or NULL...
 int Stamp(int self, int invention)
   int hat
@@ -97,21 +86,21 @@ int Sector(int self, int invention, int picked)
     nearx = dx*2.722
     neary = dy*2.722
     WindowMegaImage(farx-sx, fary-sy, farx+sx, fary+sy, nearx+sx, neary+sy, nearx-sx, neary-sy, 0.0, 0.0, 1.0, 1.0, WHITE, ALPHA_NONE, pointer)
-  Picture(Icon(invention), dx*9.63, dy*9.63, radius, color)
+  WWHEEL.Picture(Icon(invention), dx*9.63, dy*9.63, radius, color)
   mark = Stamp(self, invention)
   if(mark)
-    Picture(mark, dx*11.94, dy*11.94, 0.82, WHITE)
+    WWHEEL.Picture(mark, dx*11.94, dy*11.94, 0.82, WHITE)
 
 //-----------------------------------------------------------------------
 // Nothing is picked...  Returns the text for the bottom.
 int DrawCenter(int self, int has_keyboard)
-  Picture(Icon(0), 0.0, -1.7, 2.8, WHITE)
+  WWHEEL.Picture(Icon(0), 0.0, -1.7, 2.8, WHITE)
   if(has_keyboard)
-    Caption(GOLD_TEXT, 0.85, StringLanguage(TEXT_TINKER_CENTER_MOUSE))
-    Caption(WHITE, 2.27, StringLanguage(TEXT_TINKER_CENTER_KEYS))
+    WWHEEL.Caption(GOLD_TEXT, 0.85, StringLanguage(TEXT_TINKER_CENTER_MOUSE))
+    WWHEEL.Caption(WHITE, 2.27, StringLanguage(TEXT_TINKER_CENTER_KEYS))
   else
-    Caption(GOLD_TEXT, 0.85, StringLanguage(TEXT_TINKER_CENTER_STICK))
-    Caption(WHITE, 2.27, StringLanguage(TEXT_TINKER_CENTER_AIM))
+    WWHEEL.Caption(GOLD_TEXT, 0.85, StringLanguage(TEXT_TINKER_CENTER_STICK))
+    WWHEEL.Caption(WHITE, 2.27, StringLanguage(TEXT_TINKER_CENTER_AIM))
   if(self.eqright == ITEM_GONNE || self.eqright == ITEM_SNIPER || self.eqright == ITEM_BAZOOKA)
     return TEXT_TINKER_PICK_AMMO
   return TEXT_TINKER_CANCEL
@@ -167,9 +156,9 @@ int DescribeOther(int self, int invention)
 // Returns the text for the bottom...
 int DrawInvention(int self, int invention)
   int hint, color
-  Picture(Icon(invention), 0.0, -3.10, 2.15, WHITE)
-  Caption(GOLD_TEXT, -1.12, StringLanguage(TEXT_TINKER_NAMES+invention-1))
-  Caption(WHITE, 0.2, StringLanguage(TEXT_TINKER_USES+invention-1))
+  WWHEEL.Picture(Icon(invention), 0.0, -3.10, 2.15, WHITE)
+  WWHEEL.Caption(GOLD_TEXT, -1.12, StringLanguage(TEXT_TINKER_NAMES+invention-1))
+  WWHEEL.Caption(WHITE, 0.2, StringLanguage(TEXT_TINKER_USES+invention-1))
   StringClear(String(0))
   if(!INVENT.CanMake(self, invention))
     hint = DescribeNeeds(invention)
@@ -187,7 +176,7 @@ int DrawInvention(int self, int invention)
   color = GREEN_TEXT
   if(hint == TEXT_TINKER_LOCKED || hint == TEXT_TINKER_NO_ROOM)
     color = RED_TEXT
-  Caption(color, 1.75, String(0))
+  WWHEEL.Caption(color, 1.75, String(0))
   return hint
 
 //-----------------------------------------------------------------------
@@ -203,17 +192,10 @@ int Title(int invention)
 //-----------------------------------------------------------------------
 // Draws it for a player, from the window that shows the status...
 int Draw(int panel, int gnome, int player)
-  int number, picked, scale_before, scale, hint, i
-  float x, y, unit
+  int number, picked, scale_before, hint, i
   number = FindIndex(gnome)
   picked = SystemGet(SYS_WHEEL, number, WHEEL_PICKED)
-  scale_before = SystemGet(SYS_WINDOWSCALE, 0, 0)
-  scale = SystemGet(SYS_WHEEL, number, WHEEL_SCALE)
-  unit = 6.0 + (scale/600.0)
-  x = SystemGet(SYS_WHEEL, number, WHEEL_X)*0.001
-  y = SystemGet(SYS_WHEEL, number, WHEEL_Y)*0.001
-  SystemSet(SYS_WINDOWSCALE, 0, 0, scale)
-  WindowBorder(FALSE, (x-panel.x)/unit, (y-panel.y)/unit, -3, -3, BORDER_NONE)
+  scale_before = WWHEEL.Begin(panel, number)
 
 
   WindowMegaImage(-13.4, -13.4, 13.4, -13.4, 13.4, 13.4, -13.4, 13.4, 0.0, 0.0, 1.0, 1.0, WHITE, ALPHA_TRANS+237, "FILE:=WHLFACE.RGB")
@@ -225,19 +207,14 @@ int Draw(int panel, int gnome, int player)
   WindowMegaImage(-12.2, 13.35, 12.2, 13.35, 12.2, 16.4, -12.2, 16.4, 0.0, 0.0, 1.0, 1.0, WHITE, ALPHA_NONE, "FILE:=WHLBAND.RGB")
 
 
-  StringClear(String(1))
-  if(SystemGet(SYS_WHEEL, number, WHEEL_COUNT) > 1)
-    // Whose is it?
-    StringAppend(String(1), "P", 32)
-    StringAppendNumber(String(1), player+1, 32)
-    StringAppend(String(1), "  ", 32)
+  WWHEEL.BeginTitle(player)
   StringAppend(String(1), StringLanguage(Title(picked)), 32)
-  Caption(GOLD_TEXT, -15.46, String(1))
+  WWHEEL.Caption(GOLD_TEXT, -15.46, String(1))
   if(picked)
     hint = DrawInvention(gnome, picked)
   else
     hint = DrawCenter(gnome, SystemGet(SYS_WHEEL, number, WHEEL_KEYBOARD))
-  Caption(WHITE, 14.33, StringLanguage(hint))
+  WWHEEL.Caption(WHITE, 14.33, StringLanguage(hint))
   SystemSet(SYS_WINDOWSCALE, 0, 0, scale_before)
 
 //-----------------------------------------------------------------------

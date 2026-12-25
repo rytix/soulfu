@@ -81,12 +81,13 @@
     "classes": [
       "Soldat",
       "Zauberer",
-      "Heiler",
+      "Priester",
       "G'nome",
       "Elf",
       "Mystiker",
       "D'warf",
-      "Hubbin"
+      "Hubbin",
+      "Druide"
     ],
     "jive": "107 Reserviert",
     "level": "Stufe:",
@@ -237,6 +238,66 @@
     "bazooka_ready": "Die Bazooka hat neue Raketen.",
     "sniper_empty": "Keine Patronen.  Mach welche mit Basteln: Sniper.",
     "bazooka_empty": "Keine Raketen.  Mach welche mit Basteln: Bazooka."
+  },
+  "classes": {
+    "no_skill": "Deine Klasse kann das nicht benutzen.",
+    "no_orbs": "Deine Klasse kann keine magischen Kugeln benutzen.",
+    "no_shields": "Druiden benutzen keine Schilde."
+  },
+  "rites": {
+    "title": "Riten",
+    "names": [
+      "Heiliger Blitz",
+      "Zuflucht",
+      "Schutz",
+      "Reinigung",
+      "Segen",
+      "Weihe"
+    ],
+    "uses": [
+      "Trifft einen Feind",
+      "Heilt Verbündete",
+      "Dämpft drei Treffer",
+      "Heilt Gift",
+      "Bessere Waffen",
+      "Trifft alle Feinde"
+    ],
+    "choose": "Wähle einen Ritus",
+    "aim": "Loslassen und zielen",
+    "wait": "Noch nicht bereit",
+    "locked": "Du kennst diesen Ritus noch nicht.",
+    "no_mana": "Du hast nicht genug Mana.",
+    "resting": "Die Weihe ist noch nicht bereit.",
+    "no_target": "Da ist niemand zum Zielen.",
+    "not_there": "Diesen Ort erreichst du nicht.",
+    "no_poison": "Dort ist niemand vergiftet.",
+    "no_enemies": "Da sind keine Feinde.",
+    "sanctuary_there": "Deine Zuflucht ist noch da.",
+    "stronger": "Dort wirkt schon ein stärkerer Segen."
+  },
+  "tame": {
+    "title": "Zähmen",
+    "no_animal": "Kein Tier dort würde dir folgen.",
+    "busy": "Zähmen...",
+    "interrupted": "Das Tier hat sich erschreckt.",
+    "asks_again": "Dein Begleiter würde gehen.  Zähme dieses Tier noch einmal, um sicher zu sein.",
+    "done": "Es folgt dir jetzt!"
+  },
+  "shapes": {
+    "title": "Gestalten",
+    "names": [
+      "Wolf",
+      "Spinne",
+      "Bär",
+      "Fledermaus",
+      "Draco"
+    ],
+    "choose": "Wähle eine Gestalt",
+    "change": "Loslassen zum Wandeln",
+    "tap": "Tippen: Mensch",
+    "needs": "braucht",
+    "locked": "Du brauchst mehr Stärke für diese Gestalt.",
+    "no_room": "Hier ist kein Platz zum Fliegen."
   },
   "high_scores": {
     "title": "Highscore-Tabelle",

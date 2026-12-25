@@ -91,6 +91,8 @@ impl Now {
 impl Game {
     /// This function moves the characters around and stuff.
     pub fn character_update_all(&mut self) {
+        self.tame_update();
+        self.shape_update();
         for i in 0..MAX_CHARACTER {
             if self.object.main_character_on[i as usize] != 0 {
                 self.character_update(Character::nth(i as u32));
@@ -521,7 +523,7 @@ impl Game {
         false
     }
 
-    fn character_way_to_goto(&self, ch: Character) -> [f32; 2] {
+    pub fn character_way_to_goto(&self, ch: Character) -> [f32; 2] {
         let (goto, position) = (self.mem.get(ch.goto()), self.mem.get(ch.position()));
         [X, Y].map(|i| goto[i] - position[i])
     }
@@ -700,7 +702,9 @@ impl Game {
     fn character_fly(&mut self, now: &Now) {
         let ch = now.ch;
         let [old_x, old_y, velocity_z] = self.mem.get(ch.velocity());
-        let [velocity_x, velocity_y] = if (ACTION_JUMP_BEGIN..=ACTION_JUMP_END).contains(&now.action)
+        let [velocity_x, velocity_y] = if let Some(velocity) = self.shape_flight_velocity(ch) {
+            velocity
+        } else if (ACTION_JUMP_BEGIN..=ACTION_JUMP_END).contains(&now.action)
             || (ACTION_DOUBLE_BEGIN..=ACTION_DOUBLE_END).contains(&now.action)
         {
             // Jumping goes right to where the character wants to
@@ -986,6 +990,7 @@ impl Game {
     }
 
     fn character_killed_by(&mut self, ch: Character, attacker: u16) {
+        self.blessing.forget(ch.number());
         self.damage.global_attacker = attacker;
         self.damage.global_attack_spin = self.mem.get(ch.spin()).wrapping_add(32768);
         self.character_event(ch, EVENT_DAMAGED);

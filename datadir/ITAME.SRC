@@ -1,0 +1,73 @@
+// Elves tame an animal, that stays with them and grows with them...  Holding
+// the button aims, see AIMING.  src/world/tame.rs does the rest.
+
+//-----------------------------------------------------------------------
+int GetName()
+  STANDARD.ItemName("TAME", NULL, 255, 0, 0, 0, 0)
+
+//-----------------------------------------------------------------------
+// The player picked an animal, or nobody...
+int Begin(int self, int animal)
+  if(!animal)
+    return CLASSES.Refuse(self, TEXT_TAME_TITLE, TEXT_TAME_NO_ANIMAL)
+  SystemSet(SYS_TAME, FindIndex(self), TAME_ANIMAL, FindIndex(animal))
+  PCOLLECT.Effect(animal.x, animal.y, animal.z, 0.02, animal.boxsize, 20, 200)
+  CLASSES.Tell(self, TEXT_TAME_TITLE, TEXT_TAME_BUSY)
+  return TRUE
+
+//-----------------------------------------------------------------------
+int Event()
+  int self, index
+  self = FindSelf()
+  index = FindIndex(self)
+  ButtonHandled()
+  if(self.action != ACTION_STAND && self.action != ACTION_WALK)
+    return FALSE
+  if(SystemGet(SYS_AIM, index, AIM_STATE) || SystemGet(SYS_TAME, index, TAME_PROGRESS) == TAME_BUSY)
+    return FALSE
+  return AIMING.Start(self, 0, 6.0, 4.0)
+
+//-----------------------------------------------------------------------
+int Unpressed()
+  ButtonHandled()
+
+//-----------------------------------------------------------------------
+// Whether an animal stays with an Elf, or did and goes its own way now...
+// Some kinds only know how to attack, and need the AI of the others then.
+int IsPeaceful(int self)
+  int owner
+  if(self.team == TEAM_NEUTRAL)
+    return (self.aistate == STANDARD_AISTATE_WANDER)
+  if(self.team != TEAM_GOOD)
+    return FALSE
+  owner = FindOwner()
+  if(owner)
+    return (owner.class == CLASS_ELF)
+  return FALSE
+
+//-----------------------------------------------------------------------
+int Finish(int self, int progress)
+  int animal
+  if(progress == TAME_INTERRUPTED)
+    return CLASSES.Refuse(self, TEXT_TAME_TITLE, TEXT_TAME_INTERRUPTED)
+  if(progress == TAME_ASKS_AGAIN)
+    return CLASSES.Tell(self, TEXT_TAME_TITLE, TEXT_TAME_ASKS_AGAIN)
+  animal = FindByIndex(SystemGet(SYS_TAME, FindIndex(self), TAME_ANIMAL))
+  if(animal)
+    PFLASH.Effect(animal, "FILE:=MPDUST.RGB", 7471091, TRUE, 0.9)
+  PlaySound("FILE:COLLECT.RAW", 200, 255)
+  return CLASSES.Tell(self, TEXT_TAME_TITLE, TEXT_TAME_DONE)
+
+//-----------------------------------------------------------------------
+int Refresh()
+  int self, index, progress
+  self = FindSelf()
+  index = FindIndex(self)
+  progress = SystemGet(SYS_TAME, index, TAME_PROGRESS)
+  if(progress == 0 || progress == TAME_BUSY)
+    return FALSE
+  Finish(self, progress)
+  SystemSet(SYS_TAME, index, TAME_PROGRESS, 0)
+  return TRUE
+
+//-----------------------------------------------------------------------

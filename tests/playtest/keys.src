@@ -8,6 +8,7 @@
   //   Keypad 1 and 2  go to a merchant with what they ask for           Keypad 3  starve
   //   Keypad 4 become a G'nome with Tinker    Keypad 5, 6, 7 and 8  hold axes, a spear, a sniper or a bazooka
   //   Keypad 9 make two enemies that stand still
+  //   Keypad / * and -  become a Priest, an Elf or a Druid with everything     Keypad +  make an animal that waits for a moment
   player = FindByIndex(SystemGet(SYS_LOCALPLAYER, 0, 0))
   if(player)
     if(SystemGet(SYS_KEYPRESSED, 58, 0))
@@ -205,5 +206,26 @@
         child.hitsmax = 60
         child.hits = 60
         i++
+    if(SystemGet(SYS_KEYPRESSED, 87, 0))
+      SystemSet(SYS_GLOBALSPAWN, 0, GLOBAL_SPAWN_TEAM, TEAM_MONSTER)
+      child = Spawn(CHARACTER, player.x+player.frontx*4.0, player.y+player.fronty*4.0, player.z, "FILE:CWUFF.RUN")
+      child.aitimer = 70
+    i = CLASS_NONE
+    if(SystemGet(SYS_KEYPRESSED, 84, 0))
+      i = CLASS_PRIEST
+    if(SystemGet(SYS_KEYPRESSED, 85, 0))
+      i = CLASS_ELF
+    if(SystemGet(SYS_KEYPRESSED, 86, 0))
+      i = CLASS_DRUID
+    if(i != CLASS_NONE)
+      player.class = i
+      player.level = 10
+      player.str = 50
+      player.int = 50
+      player.eqleft = ITEM_NONE
+      player.eqright = ITEM_DAGGER
+      player.eqspec1 = ITEM_JUMP
+      player.eqspec2 = CLASSES.SkillOf(i)
+      SystemSet(SYS_CHARFASTFUNCTION, FindIndex(player), 0, FAST_FUNCTION_MODELSETUP)
     if(SystemGet(SYS_KEYPRESSED, 92, 0) || SystemGet(SYS_KEYPRESSED, 93, 0) || SystemGet(SYS_KEYPRESSED, 94, 0) || SystemGet(SYS_KEYPRESSED, 95, 0) || SystemGet(SYS_KEYPRESSED, 96, 0))
       SystemSet(SYS_CHARFASTFUNCTION, FindIndex(player), 0, FAST_FUNCTION_MODELSETUP)

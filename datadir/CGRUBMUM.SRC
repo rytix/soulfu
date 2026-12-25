@@ -153,6 +153,9 @@ int AIScript()
     return TRUE
   STANDARD.AIUseTripe()
   STANDARD.AIScript()
+  if(ITAME.IsPeaceful(self))
+    // No more grubs...
+    return TRUE
 
   if(RollDice(1, 255) < 10)
     if(ChildCount(self) < MaxHelpers(self, subtype+2))

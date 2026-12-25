@@ -382,7 +382,7 @@ int IconSwap(int icon1, int icon2)
     min_dex = SystemGet(SYS_ITEMREGISTRYDEX, value1, 0)
     min_int = SystemGet(SYS_ITEMREGISTRYINT, value1, 0)
     min_mana = SystemGet(SYS_ITEMREGISTRYMANA, value1, 0)
-    if(binding.str < min_str || binding.dex < min_dex || binding.int < min_int || binding.manamax < min_mana || !INVENT.CanUse(binding, value1))
+    if(binding.str < min_str || binding.dex < min_dex || binding.int < min_int || binding.manamax < min_mana || !CLASSES.CanUse(binding, value1))
       // Minimum stat requirement not met...
       BuzzerSound()
       return FALSE
@@ -394,7 +394,7 @@ int IconSwap(int icon1, int icon2)
     min_dex = SystemGet(SYS_ITEMREGISTRYDEX, value2, 0)
     min_int = SystemGet(SYS_ITEMREGISTRYINT, value2, 0)
     min_mana = SystemGet(SYS_ITEMREGISTRYMANA, value2, 0)
-    if(from_binding.str < min_str || from_binding.dex < min_dex || from_binding.int < min_int || from_binding.manamax < min_mana || !INVENT.CanUse(from_binding, value2))
+    if(from_binding.str < min_str || from_binding.dex < min_dex || from_binding.int < min_int || from_binding.manamax < min_mana || !CLASSES.CanUse(from_binding, value2))
       // Minimum stat requirement not met...  But don't bother if we're selling...
       if(icon2 < 140 || icon2 > 155)
         BuzzerSound()
@@ -566,7 +566,7 @@ int RowIcon(int icon_index, float x, float y)
   item_flags = SystemGet(SYS_ITEMREGISTRYFLAGS, item_type, 0)
   color = WHITE
   if(item_flags != 65535)
-    if(binding.str < min_str || binding.dex < min_dex || binding.int < min_int || binding.manamax < min_mana || !INVENT.CanUse(binding, item_type))
+    if(binding.str < min_str || binding.dex < min_dex || binding.int < min_int || binding.manamax < min_mana || !CLASSES.CanUse(binding, item_type))
       color = DARK_RED
     if(item_flags & ITEM_FLAG_HELM)
       if(!(binding.sflags & SCRIPT_ALLOW_HELM))
@@ -1107,7 +1107,7 @@ Refresh()
   int    self, c, binding, child, icon_index, max, bubble_string
   int    blue_green, alpha
   int    last_object, last_item, last_script, worked, item_type, target, index
-  int    lowy, highy, mode, curroom, script_file, temp
+  int    lowy, highy, mode, curroom, script_file, temp, sectors
   int    statmax, level_start
   float  disx, disy
   float  x, y, ypos, size
@@ -1768,7 +1768,7 @@ Refresh()
             BuzzerSound()
         if(button3 == 255 && binding.statpts > 0)
           button3 = 252
-          if(binding.manamax < statmax)
+          if(binding.manamax < statmax && binding.class != CLASS_DRUID)
             binding.statpts--
             if(binding.manamax == 0 && binding.manacst > 1)
               binding.manacst--
@@ -1808,7 +1808,9 @@ Refresh()
           StringAppendNumber(String(0), binding.manacst, 5)
           button3 = ButtonImage(button3, 15.5, 4.0, 2.0, 1.0, String(0))
         else
-          button3 = ButtonImage(button3, 15.5, 4.0, 2.0, 1.0, "+")
+          // Druids never have mana
+          if(binding.class != CLASS_DRUID)
+            button3 = ButtonImage(button3, 15.5, 4.0, 2.0, 1.0, "+")
         button4 = ButtonImage(button4, 15.5, 5.0, 2.0, 1.0, "+")
         button5 = ButtonImage(button5, 15.5, 6.0, 2.0, 1.0, "+")
         button6 = ButtonImage(button6, 15.5, 7.0, 2.0, 1.0, "+")
@@ -2026,9 +2028,15 @@ Refresh()
       DrawOverlay(8.5 + (0.5 * StringLength(name)), -2.5, timer<<1, "FILE:=OHUNGER.RGB", alpha, blue_green, 1.5)
 
 
-    // What to tinker...
-    if(SystemGet(SYS_WHEEL, self.binding, WHEEL_SECTORS))
-      WTINKER.Draw(self, binding, player)
+    // What to tinker, or which rite or shape...
+    sectors = SystemGet(SYS_WHEEL, self.binding, WHEEL_SECTORS)
+    if(sectors && !SystemGet(SYS_WHEEL, self.binding, WHEEL_HIDDEN))
+      if(sectors == INVENTION_LAST)
+        WTINKER.Draw(self, binding, player)
+      if(sectors == RITE_LAST)
+        WRITES.Draw(self, binding, player)
+      if(sectors == SHAPE_LAST)
+        WSHAPES.Draw(self, binding, player)
 
 
     timer = timer + SystemGet(SYS_MAINFRAMESKIP, 0, 0)*900

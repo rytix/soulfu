@@ -1,0 +1,57 @@
+// The Holy Bolt of a Priest, see IRITES...
+#define shot_damage self.misc4
+#define shot_bonus  self.misc5 // More for the undead
+
+//-----------------------------------------------------------------------
+int Cast(int priest, int target)
+  int child, rank
+  float x, y, z, distance
+  x = target.x-priest.x
+  y = target.y-priest.y
+  z = (target.z+(target.height*0.5)) - (priest.z+(priest.height*0.63))
+  distance = sqrt((x*x)+(y*y)+(z*z)) + 0.000001
+  x = x/distance
+  y = y/distance
+  z = z/distance
+  child = Spawn(PARTICLE, priest.x+(x*0.65), priest.y+(y*0.65), priest.z+(priest.height*0.63), 0)
+  if(!child)
+    return TEXT_RITES_NOT_THERE
+  rank = IRITES.RankOf(priest)
+  child.owner = FindIndex(priest)
+  child.team = priest.team
+  child.image = "FILE:SPARK4.RGB"
+  child.flags = PART_LIGHT_ON | PART_WALL_COLLISION_ON | PART_CHAR_COLLISION_ON
+  child.alpha = 250
+  child.red = 255
+  child.green = 218
+  child.blue = 132
+  child.width = 0.7
+  child.length = 1.05
+  child.colsize = 0.17
+  child.trail = 222
+  child.vx = x*0.56
+  child.vy = y*0.56
+  child.vz = z*0.56
+  child.misc4 = 2+rank
+  child.misc5 = 1+(rank>>1)
+  child.evtimer = 36
+  PlaySound("FILE:-CASTA1.RAW", 256, 110)
+  return 0
+
+//-----------------------------------------------------------------------
+int Event()
+  int self, target, owner
+  self = FindSelf()
+  owner = FindOwner()
+  if(self.event == EVENT_HIT_CHARACTER && owner)
+    target = FindTarget()
+    if(target)
+      if(target.hits == 0 || !IRITES.IsEnemy(self, target))
+        return FALSE
+      IRITES.Smite(target, shot_damage, shot_bonus)
+      PFLASH.Effect(target, "FILE:LITESPRK.RGB", 16768382, TRUE, 0.75)
+      PSPARK.Effect(self.x, self.y, self.z, 8, 1)
+  GoPoof(POOF_SELF)
+  return TRUE
+
+//-----------------------------------------------------------------------

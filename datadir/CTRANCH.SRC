@@ -156,6 +156,10 @@ int AIScript()
   subtype = self.eqcol01>>6
 
 
+  if(ITAME.IsPeaceful(self))
+    STANDARD.AIUseTripe()
+    STANDARD.AIScript()
+    return 0
   if(self.team == TEAM_GOOD)
     if(self.aistate == STANDARD_AISTATE_RALLY || self.aistate == STANDARD_AISTATE_DOOR || self.aistate == STANDARD_AISTATE_STAND)
       STANDARD.AIScript()

@@ -161,6 +161,8 @@ int Event()
               target.defwoun = -target.defwoun
           // Code to damage enemy...
           if(temp_damage_amount > 0 || temp_wound_amount > 0)
+            if((self.flags & PART_STUCK_ON) && target.team != self.team)
+              temp_damage_amount = temp_damage_amount + PBLESS.WeaponBonus(self.owner)
             DamageTarget(damage_type&15, temp_damage_amount, temp_wound_amount)
             PSPARK.Effect(self.x, self.y, self.z, 10, 0)
           // Undo defwoun inversion...

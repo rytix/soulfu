@@ -169,6 +169,11 @@ record! {
         shots[2]: u8 = 219, "bullets", "rockets";
         /// How long the left and right buttons are held, for weapons that can be thrown, see `ITHROW.SRC`
         throw_state[2]: u8 = 221, "lthrow", "rthrow";
+        /// What was picked from the wheel: the form of a Druid, 0 for none, or the last rite of a Priest
+        chosen: u8 = 223, "chosen";
+        /// The hits, strength, dexterity and intelligence of a tamed animal before that, see `tame.rs`.  Animals have
+        /// no hats and no shots.  The scripts don't have it.
+        stats_before[4]: u8 = 218;
         /// What it carries
         item[16]: ItemSlot = 224, "item00", "item01", "item02", "item03", "item04", "item05", "item06", "item07", "item08",
             "item09", "item10", "item11", "item12", "item13", "item14", "item15";

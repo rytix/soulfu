@@ -132,6 +132,10 @@ impl Game {
                     }
                 }
             } else {
+                let attacker = self.damage.global_attacker;
+                if damage_type != DAMAGE_WOUND && attacker < MAX_CHARACTER && attacker != character {
+                    damage_amount = self.blessing_absorb(ch, damage_amount);
+                }
                 // Apply normal damage...
                 self.mem[ch.hits()] = if self.mem[ch.hits()] as u16 > damage_amount {
                     self.mem[ch.hits()] - damage_amount as u8
@@ -182,6 +186,10 @@ impl Game {
                         self.mem[part.number_shown()] = damage_amount as u8;
                     }
                 }
+            }
+
+            if self.mem[ch.hits()] == 0 {
+                self.blessing.forget(character);
             }
 
             // Run the damage event on the target

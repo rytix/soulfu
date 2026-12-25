@@ -999,6 +999,8 @@ impl Game {
     /// Loads a room into the roombuffer, with its walls and pillars.  Without a room of the map (-1) it's
     /// a test room, and all of its doors spawn...
     pub fn map_enter_room(&mut self, srf_file: Ptr, wall_file: Ptr, room: i32) {
+        self.blessing.forget_all();
+        self.shape_land_all();
         if (0..self.map.num_map_room as i32).contains(&room) {
             // Actual room...
             let data = map_room(room as u32);

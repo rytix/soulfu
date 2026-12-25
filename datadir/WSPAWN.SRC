@@ -115,7 +115,7 @@ Spawn()
   // Check for paying customers...
   num_class = 2
   if(SystemGet(SYS_PAYINGCUSTOMER, 0, 0))
-    num_class = 8
+    num_class = 9
 
 
   if(SystemGet(SYS_DEVTOOL, 0, 0))
@@ -182,8 +182,8 @@ Spawn()
 //-----------------------------------------------------------------------
 ClassRandomName(int string_to_overwrite, int class)
   int alternate
-  if(class > 7)
-    class = 7
+  if(class > 8)
+    class = 8
   if(class < 0)
     class = 0
 
@@ -196,7 +196,7 @@ ClassRandomName(int string_to_overwrite, int class)
       StringRandomName(string_to_overwrite, "FILE:WIZARD1.TXT")
     else
       StringRandomName(string_to_overwrite, "FILE:WIZARD0.TXT")
-  if(class == CLASS_HEALER)
+  if(class == CLASS_PRIEST)
     if(alternate)
       StringRandomName(string_to_overwrite, "FILE:HEALER1.TXT")
     else
@@ -208,7 +208,7 @@ ClassRandomName(int string_to_overwrite, int class)
       StringRandomName(string_to_overwrite, "FILE:ELF1.TXT")
     else
       StringRandomName(string_to_overwrite, "FILE:ELF0.TXT")
-  if(class == CLASS_MYSTIC)
+  if(class == CLASS_MYSTIC || class == CLASS_DRUID)
     StringRandomName(string_to_overwrite, "FILE:MYSTIC0.TXT")
   if(class == CLASS_DWARF)
     StringRandomName(string_to_overwrite, "FILE:DWARF0.TXT")
@@ -458,7 +458,7 @@ Refresh()
     // Only allow normal player classes...
     num_class = 2
     if(SystemGet(SYS_PAYINGCUSTOMER, 0, 0))
-      num_class = 8
+      num_class = 9
     StringClear(class_string)
     i = 0
     while(i < num_class)

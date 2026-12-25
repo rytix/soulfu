@@ -1100,9 +1100,12 @@ impl Game {
                 if self.object.main_character_on[character as usize] != 0 {
                     let ch = Character::nth(character as u32);
                     if self.input.player_device_controls_active[i as usize] != 0 {
-                        // Somebody who points a wheel doesn't walk...
-                        let has_wheel = self.wheel_update(i as usize, ch);
-                        let direction = if has_wheel { [0.0; 2] } else { self.input.player_device_xy[i as usize] };
+                        // Somebody who points a wheel or aims doesn't walk...
+                        let is_busy = self.wheel_update(i as usize, ch)
+                            | self.aim_update(i as usize, ch)
+                            | self.tame_player(i as usize, ch)
+                            | self.shape_player(i as usize, ch);
+                        let direction = if is_busy { [0.0; 2] } else { self.input.player_device_xy[i as usize] };
 
                         // Generate gotoxy, based on camera rotation...  Map_side_xy shouldn't have gotten corrupted
                         // by window cameras...
@@ -1140,6 +1143,7 @@ impl Game {
                         // Make sure baxis is always set for players...
                     } else {
                         self.wheel_close(i as usize);
+                        self.aim_close(i as usize);
 
                         // Stop the character from moving...
                         let x = self.mem.get(ch.x());
@@ -1158,6 +1162,7 @@ impl Game {
                     }
                 } else {
                     // Character is defeated...
+                    self.aim_close(i as usize);
                     for button in 0..4u8 {
                         self.input.player_device_button_unpressed[i as usize][button as usize] = false;
                         self.input.player_device_button_pressed[i as usize][button as usize] = false;

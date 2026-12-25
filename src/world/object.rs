@@ -183,6 +183,9 @@ impl Game {
 
                     // At this point, i should be the correct index to use for this object...
                     self.character.temp_character_bone_frame[i as usize] = NULL;
+                    self.blessing.forget(i);
+                    self.tame.forget(i);
+                    self.shape.forget(i);
                     let floor_z = self.room_heightmap_height_slow(self.common.roombuffer, x, y);
                     if z < floor_z {
                         z = floor_z;

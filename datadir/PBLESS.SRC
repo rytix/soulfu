@@ -1,0 +1,75 @@
+// Shows Ward and Bless next to who has them, see IRITES...
+#define shown_kind self.misc4
+#define bob_frame  self.misc5
+
+//-----------------------------------------------------------------------
+// What a hit with the weapon of a character does more...
+int WeaponBonus(int index)
+  int bonus
+  if(index >= MAX_CHARACTER)
+    return 0
+  bonus = SystemGet(SYS_BLESSING, index, BLESSING_BONUS)
+  if(bonus)
+    SystemSet(SYS_BLESSING, index, BLESSING_BONUS, 0)
+  return bonus
+
+//-----------------------------------------------------------------------
+int Follow(int self, int owner)
+  float side, angle
+  // It's always at the same side of the screen...
+  angle = SystemGet(SYS_CAMERASPIN, 0, 0)*0.0054931640625
+  side = 1.15+(owner.boxsize*0.85)
+  if(shown_kind == BLESSING_BLESS)
+    side = 0.0-side
+  self.x = owner.x + (sin(angle+90.0)*side)
+  self.y = owner.y - (sin(angle)*side)
+  self.z = owner.z + (owner.height*0.62) + 0.28 + (sin(bob_frame*5.625)*0.10)
+  self.timer = 1
+
+//-----------------------------------------------------------------------
+int Show(int target, int kind)
+  int i, child, index
+  index = FindIndex(target)
+  i = 0
+  while(i < MAX_PARTICLE)
+    child = FindParticle(i)
+    if(child)
+      if(child.owner == index && child.misc4 == kind)
+        if(SystemGet(SYS_PARTICLESCRIPTFILE, 0, i) == "FILE:PBLESS.RUN")
+          return TRUE
+    i++
+  child = Spawn(PARTICLE, target.x, target.y, target.z, 0)
+  if(!child)
+    return FALSE
+  child.flags = PART_SPIN_ON
+  child.spin = 0
+  child.owner = index
+  child.team = target.team
+  child.misc4 = kind
+  child.misc5 = 0
+  child.width = 1.15
+  child.length = 1.15
+  child.alpha = 252
+  child.timer = 1
+  child.image = "FILE:=WARDGLOW.RGB"
+  if(kind == BLESSING_BLESS)
+    child.image = "FILE:=BLESGLOW.RGB"
+    child.misc5 = 32
+  return TRUE
+
+//-----------------------------------------------------------------------
+int Refresh()
+  int self, owner
+  self = FindSelf()
+  owner = FindOwner()
+  if(!owner)
+    GoPoof(POOF_SELF)
+    return FALSE
+  if(!SystemGet(SYS_BLESSING, self.owner, shown_kind))
+    GoPoof(POOF_SELF)
+    return FALSE
+  bob_frame = (bob_frame+1) & 63
+  Follow(self, owner)
+  return TRUE
+
+//-----------------------------------------------------------------------

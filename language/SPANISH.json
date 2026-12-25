@@ -81,12 +81,13 @@
     "classes": [
       "Soldado",
       "Mago",
-      "Sanador",
+      "Sacerdote",
       "G'nome",
       "Elfo",
       "Místico",
       "D'warf",
-      "Hubbin"
+      "Hubbin",
+      "Druida"
     ],
     "jive": "107 Reservado",
     "level": "Nivel:",
@@ -237,6 +238,66 @@
     "bazooka_ready": "El bazooka tiene cohetes nuevos.",
     "sniper_empty": "Sin cartuchos.  Hazlos con Inventos: Sniper.",
     "bazooka_empty": "Sin cohetes.  Hazlos con Inventos: Bazooka."
+  },
+  "classes": {
+    "no_skill": "Tu clase no puede usar esto.",
+    "no_orbs": "Tu clase no puede usar orbes mágicos.",
+    "no_shields": "Los druidas no usan escudos."
+  },
+  "rites": {
+    "title": "Ritos",
+    "names": [
+      "Rayo sagrado",
+      "Santuario",
+      "Protección",
+      "Purificación",
+      "Bendición",
+      "Consagración"
+    ],
+    "uses": [
+      "Golpea a un enemigo",
+      "Cura a los aliados",
+      "Suaviza tres golpes",
+      "Cura el veneno",
+      "Mejores armas",
+      "Golpea a los enemigos"
+    ],
+    "choose": "Elige un rito",
+    "aim": "Suelta para apuntar",
+    "wait": "Aún no está listo",
+    "locked": "Aún no conoces este rito.",
+    "no_mana": "No tienes suficiente maná.",
+    "resting": "La Consagración aún no está lista.",
+    "no_target": "No hay nadie a quien apuntar.",
+    "not_there": "No puedes llegar a ese lugar.",
+    "no_poison": "Nadie allí está envenenado.",
+    "no_enemies": "No hay enemigos.",
+    "sanctuary_there": "Tu Santuario sigue ahí.",
+    "stronger": "Ya hay una bendición más fuerte."
+  },
+  "tame": {
+    "title": "Domar",
+    "no_animal": "Ningún animal de ahí te seguiría.",
+    "busy": "Domando...",
+    "interrupted": "El animal se asustó.",
+    "asks_again": "Tu compañero se iría.  Doma a este otra vez para confirmar.",
+    "done": "¡Ahora te sigue!"
+  },
+  "shapes": {
+    "title": "Formas",
+    "names": [
+      "Lobo",
+      "Araña",
+      "Oso",
+      "Murciélago",
+      "Draco"
+    ],
+    "choose": "Elige una forma",
+    "change": "Suelta para cambiar",
+    "tap": "Toque: humano",
+    "needs": "necesita",
+    "locked": "Necesitas más fuerza para esta forma.",
+    "no_room": "No hay espacio para volar aquí."
   },
   "high_scores": {
     "title": "Tabla de puntuaciones",

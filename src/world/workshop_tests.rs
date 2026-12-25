@@ -98,15 +98,6 @@ impl TestRoom {
         self.let_go_of(ch, RIGHT);
         self.run(130);
     }
-
-    fn particles(&self, script: &str) -> Vec<Particle> {
-        let file = self.file(script, SDF_FILE_IS_RUN);
-        let is_it = |i: &u16| {
-            self.object.main_particle_on[*i as usize] != 0
-                && self.object.main_particle_script_start[*i as usize] == file
-        };
-        (0..MAX_PARTICLE).filter(is_it).map(|i| Particle::nth(i as u32)).collect()
-    }
 }
 
 // ---- the wheel

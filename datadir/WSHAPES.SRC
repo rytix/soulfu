@@ -1,0 +1,79 @@
+// Draws the wheel of a Druid, see ISHAPE...
+
+#define GOLD_TEXT   16768921
+#define LOCKED_GREY 11184810
+#define LIGHT_TEXT  14408614
+
+//-----------------------------------------------------------------------
+int Icon(int shape)
+  if(shape == SHAPE_WOLF)
+    return "FILE:=SHAPE1.RGB"
+  if(shape == SHAPE_SPIDER)
+    return "FILE:=SHAPE2.RGB"
+  if(shape == SHAPE_BEAR)
+    return "FILE:=SHAPE3.RGB"
+  if(shape == SHAPE_BAT)
+    return "FILE:=SHAPE4.RGB"
+  return "FILE:=SHAPE5.RGB"
+
+//-----------------------------------------------------------------------
+int Sector(int druid, int shape, int is_picked)
+  int color, is_known
+  float angle, x, y, radius
+  angle = (shape-1)*60.0
+  if(shape > SHAPE_BEAR)
+    // There is nothing at the bottom
+    angle = angle+60.0
+  x = sin(angle)*9.0
+  y = 0.0 - (sin(angle+90.0)*9.0)
+  is_known = SHAPES.IsKnown(druid, shape)
+  color = WHITE
+  radius = 2.65
+  if(is_picked)
+    WWHEEL.Picture("FILE:=RITEON.RGB", x, y, 3.35, WHITE)
+    radius = 3.0
+    color = GOLD_TEXT
+  if(!is_known)
+    color = LOCKED_GREY
+  WWHEEL.Picture(Icon(shape), x, y, radius, color)
+  if(!is_known)
+    WWHEEL.Picture("FILE:=WHLLOCK.RGB", x+1.8, y+1.8, 0.85, WHITE)
+
+//-----------------------------------------------------------------------
+int DrawShape(int druid, int shape)
+  if(SHAPES.IsKnown(druid, shape))
+    WWHEEL.Caption(GOLD_TEXT, -1.45, StringLanguage(TEXT_SHAPES_NAMES+shape-1))
+    WWHEEL.Caption(WHITE, 0.25, StringLanguage(TEXT_SHAPES_CHANGE))
+    return TRUE
+  WWHEEL.Caption(LIGHT_TEXT, -1.45, StringLanguage(TEXT_SHAPES_NAMES+shape-1))
+  StringClear(String(0))
+  StringAppend(String(0), StringLanguage(TEXT_SHAPES_NEEDS), 32)
+  StringAppend(String(0), " ", 32)
+  StringAppend(String(0), StringLanguage(TEXT_CHARACTERS_STR), 32)
+  StringAppendNumber(String(0), SHAPES.NeededStr(shape), 32)
+  WWHEEL.Caption(LIGHT_TEXT, 0.25, String(0))
+
+//-----------------------------------------------------------------------
+// Draws it for a player, from the window that shows the status...
+int Draw(int panel, int druid, int player)
+  int number, picked, scale_before, i
+  number = FindIndex(druid)
+  picked = SystemGet(SYS_WHEEL, number, WHEEL_PICKED)
+  scale_before = WWHEEL.Begin(panel, number)
+  WindowMegaImage(-13.3, -13.3, 13.3, -13.3, 13.3, 13.3, -13.3, 13.3, 0.0, 0.0, 1.0, 1.0, WHITE, ALPHA_TRANS+205, "FILE:=SHPFACE.RGB")
+  i = 1
+  while(i <= SHAPE_LAST)
+    Sector(druid, i, i == picked)
+    i++
+  if(picked)
+    DrawShape(druid, picked)
+  else
+    WWHEEL.BeginTitle(player)
+    StringAppend(String(1), StringLanguage(TEXT_SHAPES_TITLE), 32)
+    WWHEEL.Caption(GOLD_TEXT, -1.45, String(1))
+    WWHEEL.Caption(WHITE, 0.25, StringLanguage(TEXT_SHAPES_CHOOSE))
+    if(druid.chosen)
+      WWHEEL.Caption(LIGHT_TEXT, 1.95, StringLanguage(TEXT_SHAPES_TAP))
+  SystemSet(SYS_WINDOWSCALE, 0, 0, scale_before)
+
+//-----------------------------------------------------------------------

@@ -25,7 +25,6 @@
 #define MAX_MONEY    1000
 #define MAX_KEYS     25
 #define RED_HEART    0
-#define HEALER_HEART 1
 
 
 // Game areas...
@@ -87,12 +86,13 @@
 #define CLASS_NONE           255
 #define CLASS_SOLDIER        0
 #define CLASS_WIZARD         1
-#define CLASS_HEALER         2
+#define CLASS_PRIEST         2
 #define CLASS_GNOME          3
 #define CLASS_ELF            4
 #define CLASS_MYSTIC         5
 #define CLASS_DWARF          6
 #define CLASS_HUBBIN         7
+#define CLASS_DRUID          8
 
 
 
@@ -209,6 +209,25 @@
 #define INVENTION_COPTER    15
 #define INVENTION_RECON     16
 #define INVENTION_LAST      16
+
+
+// What Priests can do, see IRITES...
+#define RITE_BOLT           1
+#define RITE_SANCTUARY      2
+#define RITE_WARD           3
+#define RITE_CLEANSE        4
+#define RITE_BLESS          5
+#define RITE_CONSECRATION   6
+#define RITE_LAST           6
+
+
+// What Druids can be, see ISHAPE...  0 is for a human.
+#define SHAPE_WOLF          1
+#define SHAPE_SPIDER        2
+#define SHAPE_BEAR          3
+#define SHAPE_BAT           4
+#define SHAPE_DRACO         5
+#define SHAPE_LAST          5
 
 
 // The hats that they can wear (self.hatworn)...
@@ -522,8 +541,39 @@
 #define   WHEEL_SCALE                 4 // For SYS_WINDOWSCALE
 #define   WHEEL_KEYBOARD              5 // TRUE for players with a keyboard
 #define   WHEEL_COUNT                 6 // How many players have one
+#define   WHEEL_HIDDEN                7 // SystemSet hides it for so many frames, and the player still walks...  TRUE until then, and after a button that was let go before
 #define SYS_PULLGOODIES             237 // SystemSet(SYS_PULLGOODIES, character number, 0, 0) pulls coins, items and hearts for a frame
 #define SYS_PARTICLEMODEL           235 // SystemSet(SYS_PARTICLEMODEL, particle, 0, character+MODEL_LEFT_FILE)...  Looks like what's in that hand
+#define SYS_AIM                     238 // For aiming at a place, see AIMING.SRC and src/ui/aim.rs...  Needs the number of a character, and one of these...
+#define   AIM_STATE                   0 // 0 if the character doesn't aim, or one of the AIMs below
+#define   AIM_RANGE                   1 // SystemSet opens it for the item that is pressed now, and closes it with 0...  All numbers are in thousandths
+#define   AIM_X                       2 // Where it is in the room...  SystemSet moves it
+#define   AIM_Y                       3
+#define   AIM_MOVING                  4 // TRUE while the player moves it
+#define     AIM_STILL                   1
+#define     AIM_CONFIRMED               2
+#define     AIM_CANCELLED               3
+#define SYS_BLESSING                239 // What a Priest did for a character, see src/world/blessing.rs...  Needs its number, and one of these...
+#define   BLESSING_WARD               0 // How strong they are, 0 for none...  SystemSet gives it
+#define   BLESSING_BLESS              1
+#define   BLESSING_BONUS              2 // What a weapon does more now...  SystemSet says that it hit somebody
+#define   BLESSING_REST               3 // Frames until this Priest can use Consecration again
+#define SYS_TAME                    240 // For Elves, see ITAME.SRC and src/world/tame.rs...  Needs the number of the Elf, and one of these...
+#define   TAME_PROGRESS               0 // 0 for nothing, or one of the TAMEs below...  SystemSet forgets it
+#define   TAME_ANIMAL                 1 // Number of the animal...  SystemSet starts with it
+#define     TAME_BUSY                   1
+#define     TAME_INTERRUPTED            2
+#define     TAME_ASKS_AGAIN             3
+#define     TAME_DONE                   4
+#define SYS_CANTAME                 241 // SystemGet(SYS_CANTAME, number of the Elf, number of the animal)
+#define SYS_SHAPE                   242 // For Druids, see SHAPES.SRC and src/world/shape.rs...  Needs the number of the Druid, and one of these...
+#define   SHAPE_NEXT                  0 // SystemSet begins to change to one of the SHAPEs above...  TRUE until that's done
+#define   SHAPE_STRIKE                1 // SystemSet attacks with the left (0) or right (1) side...  1 or 2 in the frame when that hits
+#define   SHAPE_JUMP                  2 // SystemSet jumps, or begins or stops to fly...  TRUE while flying
+#define   SHAPE_CHANGED               3 // TRUE in the frame when the new shape is there
+#define   SHAPE_REST                  4 // Frames until it can change again
+#define   SHAPE_AIM                   5 // The nearest enemy ahead that a shot can reach, or nobody
+#define   SHAPE_PREY                256 // Plus the number of another character...  TRUE if the Druid can hurt it, and SystemSet does that with a damage type<<8 and an amount
 #define SYS_MODELCHECKHACK          255
 
 
@@ -1003,6 +1053,7 @@
 #proper rockets    B   220  // char (Shots for the bazooka)
 #proper lthrow     B   221  // char (For throwing what's in the left hand, see ITHROW)
 #proper rthrow     B   222  // char (For throwing what's in the right hand)
+#proper chosen     B   223  // char (What was picked from the wheel: the form of a Druid, or the last rite of a Priest)
 
 #proper lastx      F   12   // part
 #proper lasty      F   16   // part
@@ -1285,7 +1336,7 @@
 #define ITEM_JUMP             1
 #define ITEM_TALK             2
 #define ITEM_PRAY             3
-#define ITEM_KISS             4
+#define ITEM_RITES            4
 // 5 is unused
 #define ITEM_HIDE             6
 #define ITEM_TINKER           7
@@ -1358,7 +1409,7 @@
 #define ARMOR_VARIANT_ICE     3
 
 
-// Food items (124 - 135)
+// Food items (124 - 131), and more things that classes can do...
 #define ITEM_FISH           124
 #define ITEM_MEAT           125
 #define ITEM_MEAT_ROTTEN    126
@@ -1368,8 +1419,8 @@
 #define ITEM_COOKIE         130
 #define ITEM_TRIPE          131
 // 132 is Unused
-// 133 is Unused
-// 134 is Unused
+#define ITEM_TAME           133
+#define ITEM_SHAPE          134
 // 135 is Unused
 
 

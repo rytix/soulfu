@@ -75,20 +75,12 @@ int Event()
                 ExperienceFunction(self.owner, EXPERIENCE_VIRTUE_COMPASSION, 5, FALSE)
 
 
-                // Conversion only works for paying people...
-                if(SystemGet(SYS_PAYINGCUSTOMER, 0, 0))
+                // Conversion only works for paying people...  Elves tame animals in another way, see ITAME.
+                if(SystemGet(SYS_PAYINGCUSTOMER, 0, 0) && owner.class != CLASS_ELF)
                   // Tougher monsters less likely to convert...
                   chance = owner.hitsmax-target.hits-(target.hitsmax/5)
-                  // Elf is better at taming than others
-                  if (owner.class == CLASS_ELF)
-                    chance = chance + 5
-                    if (target.flags & CHAR_CAN_BE_MOUNTED)
-                      chance = chance + 10
-                    if(chance > 30)
-                      chance = 30
-                  else
-                    if(chance > 20)
-                      chance = 20
+                  if(chance > 20)
+                    chance = 20
                   if(chance < 1)
                     chance = 1
                   StringClear(String(0))

@@ -1,0 +1,265 @@
+// The animals that Druids turn into...  self.chosen has which one it is, or 0
+// for a human.  CPLAYER calls this, and src/world/shape.rs has the attacks.
+
+//-----------------------------------------------------------------------
+int NeededStr(int shape)
+  if(shape == SHAPE_WOLF)
+    return 13
+  if(shape == SHAPE_SPIDER)
+    return 20
+  if(shape == SHAPE_BEAR)
+    return 25
+  if(shape == SHAPE_BAT)
+    return 35
+  if(shape == SHAPE_DRACO)
+    return 45
+  return 0
+
+//-----------------------------------------------------------------------
+int IsKnown(int self, int shape)
+  return (self.str >= NeededStr(shape))
+
+//-----------------------------------------------------------------------
+int IsAnimal(int self)
+  if(self.class != CLASS_DRUID)
+    return FALSE
+  return (self.chosen > 0 && self.chosen <= SHAPE_LAST)
+
+//-----------------------------------------------------------------------
+// ---- what they look like...  CPLAYER has cleared the model before.
+//-----------------------------------------------------------------------
+int Jewels(int self, int file)
+  ModelAssign(self+MODEL_PADS_FILE, file)
+  ModelAssign(self+MODEL_PADS_TEX0, "FILE:DRUJEWEL.RGB")
+  ModelAssign(self+MODEL_PADS_COLOR, WHITE)
+
+//-----------------------------------------------------------------------
+int Wolf(int self)
+  CWUFF.ModelSetup()
+  ModelAssign(self+MODEL_BASE_FILE, "FILE:DRUWOLF.RDY")
+  ModelAssign(self+MODEL_CHEST_FILE, "FILE:DRUWOLFB.RDY")
+  ModelAssign(self+MODEL_CHEST_TEX0, "FILE:WOLFFUR.RGB")
+  ModelAssign(self+MODEL_CHEST_TEX1, "FILE:WOLFMANE.RGB")
+  Jewels(self, "FILE:DRUWOLFJ.RDY")
+
+//-----------------------------------------------------------------------
+int Spider(int self)
+  CTRANCH.ModelSetup()
+  ModelAssign(self+MODEL_BASE_FILE, "FILE:DRUSPID.RDY")
+  ModelAssign(self+MODEL_BASE_TEX0, "FILE:SPIDBARK.RGB")
+  ModelAssign(self+MODEL_BASE_TEX1, "FILE:SPIDGOLD.RGB")
+  Jewels(self, "FILE:DRUSPIDJ.RDY")
+
+//-----------------------------------------------------------------------
+int Bear(int self)
+  CWUFF.ModelSetup()
+  ModelAssign(self+MODEL_BASE_FILE, "FILE:DRUBEAR.RDY")
+  ModelAssign(self+MODEL_CHEST_FILE, NULL)
+  ModelAssign(self+MODEL_HEAD_FILE, NULL)
+  ModelAssign(self+MODEL_BASE_TEX0, "FILE:BEARFUR.RGB")
+  ModelAssign(self+MODEL_BASE_TEX1, "FILE:BEARFUR.RGB")
+
+//-----------------------------------------------------------------------
+int Bat(int self)
+  CBAT.ModelSetup()
+  ModelAssign(self+MODEL_BASE_FILE, "FILE:DRUBAT.RDY")
+  ModelAssign(self+MODEL_CHEST_FILE, "FILE:DRUBATB.RDY")
+  ModelAssign(self+MODEL_CHEST_TEX0, "FILE:BATSLATE.RGB")
+  ModelAssign(self+MODEL_CHEST_TEX1, "FILE:BATGOLD.RGB")
+  ModelAssign(self+MODEL_CHEST_COLOR, 6921034)
+  Jewels(self, "FILE:DRUBATJ.RDY")
+
+//-----------------------------------------------------------------------
+int Draco(int self)
+  CDRAGON.ModelSetup()
+  ModelAssign(self+MODEL_BASE_FILE, "FILE:DRUDRACO.RDY")
+  ModelAssign(self+MODEL_BASE_TEX0, "FILE:DRACJADE.RGB")
+  ModelAssign(self+MODEL_BASE_TEX1, "FILE:DRACIVRY.RGB")
+  ModelAssign(self+MODEL_BASE_COLOR, 12687708)
+  Jewels(self, "FILE:DRUDRACJ.RDY")
+
+//-----------------------------------------------------------------------
+int ModelSetup()
+  int self, colors
+  self = FindSelf()
+  // The monsters have their kind where players have their colors
+  colors = self.eqcol01
+  self.eqcol01 = 0
+  if(self.chosen == SHAPE_WOLF)
+    Wolf(self)
+  if(self.chosen == SHAPE_SPIDER)
+    Spider(self)
+  if(self.chosen == SHAPE_BEAR)
+    Bear(self)
+  if(self.chosen == SHAPE_BAT)
+    Bat(self)
+  if(self.chosen == SHAPE_DRACO)
+    Draco(self)
+  self.eqcol01 = colors
+
+//-----------------------------------------------------------------------
+int DefenseRating(int self)
+  self.defedge++
+  self.defbash++
+  if(self.chosen == SHAPE_BEAR)
+    self.defedge++
+    self.defbash++
+
+//-----------------------------------------------------------------------
+// ---- effects
+//-----------------------------------------------------------------------
+int HurtSound(int self)
+  if(self.chosen == SHAPE_WOLF || self.chosen == SHAPE_BEAR)
+    STANDARD.DamageSoundEvent("FILE:-WUFF01.RAW", "FILE:-WUFF02.RAW", "FILE:-WUFF03.RAW")
+  if(self.chosen == SHAPE_SPIDER)
+    STANDARD.DamageSoundEvent("FILE:-BUGHIT.RAW", NULL, NULL)
+  if(self.chosen == SHAPE_BAT)
+    STANDARD.DamageSoundEvent("FILE:-RAT01.RAW", NULL, NULL)
+  if(self.chosen == SHAPE_DRACO)
+    STANDARD.DamageSoundEvent("FILE:-DRAG01.RAW", "FILE:-DRAG02.RAW", "FILE:-DRAG03.RAW")
+
+//-----------------------------------------------------------------------
+int ChangeEffect(int self)
+  int child, i
+  float angle, x, y, z
+  i = 0
+  while(i < 12)
+    angle = i*30.0
+    x = self.x+(sin(angle)*1.15)
+    y = self.y+(sin(angle+90.0)*1.15)
+    z = self.z+0.65+((i&1)*0.55)
+    child = Spawn(PARTICLE, x, y, z, "FILE:PSPARK.RUN")
+    if(child)
+      child.image = "FILE:SPARK4.RGB"
+      child.red = 94+((i&1)*140)
+      child.green = 244
+      child.blue = 85
+      child.flags = PART_LIGHT_ON
+      child.vx = sin(angle+85.0)*0.12
+      child.vy = sin(angle+175.0)*0.12
+      child.vz = 0.13
+      child.alpha = 235
+      child.width = 0.55
+      child.length = 0.55
+      child.misc6 = 0
+      child.misc7 = 15
+      child.evtimer = 1
+    i++
+  PlaySound("FILE:-SPELL02.RAW", 256, 130)
+
+//-----------------------------------------------------------------------
+int Thorn(float x, float y, float z)
+  int child
+  child = PCHARGE.BallAlphaEffect(x, y, z+0.38, 1.25, "FILE:=TANGLE2.RGB", 255)
+  if(child)
+    child.flags = 0
+    child.length = 1.95
+    child.width = 1.22
+    child.vz = 0.085
+    child.timer = 13
+    child.vspin = 0
+  child = PCHARGE.BallAlphaEffect(x, y, z+0.06, 2.15, "FILE:=TANGLE4.RGB", 185)
+  if(child)
+    child.flags = PART_FLAT_ON
+    child.timer = 10
+
+//-----------------------------------------------------------------------
+// When the bear hits the floor...
+int SlamEffect(int self)
+  int child, i
+  float angle, x, y, z
+  PSPARK.Effect(self.x, self.y, self.z+0.25, 16, 3)
+  child = PCHARGE.BallAlphaEffect(self.x, self.y, self.z+0.25, 7.0, "FILE:LITERING.RGB", 215)
+  if(child)
+    child.flags = PART_FLAT_ON | PART_LIGHT_ON
+    child.red = 236
+    child.green = 194
+    child.blue = 126
+    child.timer = 9
+  i = 0
+  while(i < 8)
+    angle = i*45.0
+    x = self.x+(sin(angle)*2.35)
+    y = self.y+(sin(angle+90.0)*2.35)
+    z = RoomHeightXY(x, y)
+    if(z < self.z+1.05 && z > self.z-0.95)
+      Thorn(x, y, z)
+    i++
+  PlaySound("FILE:BAD4.RAW", 180, 170)
+
+//-----------------------------------------------------------------------
+// ---- what they do
+//-----------------------------------------------------------------------
+// Begins to change...  0 is for a human again.
+int Become(int self, int shape)
+  int index
+  index = FindIndex(self)
+  if(shape == self.chosen)
+    return FALSE
+  if(!IsKnown(self, shape))
+    return CLASSES.Refuse(self, TEXT_SHAPES_TITLE, TEXT_SHAPES_LOCKED)
+  if(shape > 0 && SystemGet(SYS_SHAPE, index, SHAPE_REST) > 0)
+    return CLASSES.Refuse(self, TEXT_SHAPES_TITLE, TEXT_RITES_WAIT)
+  SystemSet(SYS_SHAPE, index, SHAPE_NEXT, shape)
+  if(SystemGet(SYS_SHAPE, index, SHAPE_NEXT))
+    ChangeEffect(self)
+    return TRUE
+  return FALSE
+
+//-----------------------------------------------------------------------
+int Jump(int self)
+  int index, could_fly
+  index = FindIndex(self)
+  ButtonHandled()
+  could_fly = (self.chosen >= SHAPE_BAT && !SystemGet(SYS_SHAPE, index, SHAPE_JUMP) && ISHAPE.IsReady(self))
+  SystemSet(SYS_SHAPE, index, SHAPE_JUMP, 0)
+  if(could_fly && (self.flags & (CHAR_ON_GROUND | CHAR_ON_PLATFORM)))
+    return CLASSES.Refuse(self, TEXT_SHAPES_TITLE, TEXT_SHAPES_NO_ROOM)
+  if(self.action == ACTION_JUMP_BEGIN || could_fly)
+    PlaySound("FILE:JUMP.RAW", 384, 255)
+
+//-----------------------------------------------------------------------
+int IsForAnimals(int item)
+  item = SystemGet(SYS_ITEMFAMILY, item, 0)
+  if(item == ITEM_SHAPE)
+    return TRUE
+  return ((item >= ITEM_HEAL && item <= ITEM_SUPER_MANA) || (item >= ITEM_FISH && item <= ITEM_TRIPE))
+
+//-----------------------------------------------------------------------
+// Animals attack with both hands, whatever is in them...  Returns TRUE if the
+// button does the same as for humans.
+int CheckButton(int self)
+  int button, item
+  button = self.event & 3
+  item = CLASSES.HandItem(self, button)
+  if(IsForAnimals(item))
+    return TRUE
+  if(self.event & 8)
+    ButtonHandled()
+    return FALSE
+  if(item == ITEM_JUMP)
+    if(self.flags & CHAR_IN_WATER)
+      return TRUE
+    Jump(self)
+    return FALSE
+  if(button == BUTTON_LEFT)
+    SystemSet(SYS_SHAPE, FindIndex(self), SHAPE_STRIKE, 0)
+  if(button == BUTTON_RIGHT)
+    SystemSet(SYS_SHAPE, FindIndex(self), SHAPE_STRIKE, 1)
+  return FALSE
+
+//-----------------------------------------------------------------------
+// Every frame, from ISHAPE...
+int Refresh(int self)
+  int index, hit
+  index = FindIndex(self)
+  if(SystemGet(SYS_SHAPE, index, SHAPE_CHANGED))
+    ChangeEffect(self)
+  hit = SystemGet(SYS_SHAPE, index, SHAPE_STRIKE)
+  if(hit == 2)
+    if(self.chosen == SHAPE_BEAR)
+      SlamEffect(self)
+    if(self.chosen == SHAPE_SPIDER || self.chosen >= SHAPE_BAT)
+      PSHAPE.Shoot(self)
+
+//-----------------------------------------------------------------------

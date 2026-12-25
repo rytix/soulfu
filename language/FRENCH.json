@@ -81,12 +81,13 @@
     "classes": [
       "Soldat",
       "Sorcier",
-      "Guérisseuse",
+      "Prêtre",
       "G'nome",
       "Elfe",
       "Croyant",
       "D'warfe",
-      "Hubbin"
+      "Hubbin",
+      "Druide"
     ],
     "jive": "107 Reserved",
     "level": "NVO:  ",
@@ -237,6 +238,66 @@
     "bazooka_ready": "Le bazooka a de nouvelles roquettes.",
     "sniper_empty": "Plus de cartouches.  Fabriques-en avec Bricolage : Sniper.",
     "bazooka_empty": "Plus de roquettes.  Fabriques-en avec Bricolage : Bazooka."
+  },
+  "classes": {
+    "no_skill": "Ta classe ne peut pas utiliser cela.",
+    "no_orbs": "Ta classe ne peut pas utiliser les orbes magiques.",
+    "no_shields": "Les druides n'utilisent pas de bouclier."
+  },
+  "rites": {
+    "title": "Rites",
+    "names": [
+      "Trait sacré",
+      "Sanctuaire",
+      "Protection",
+      "Purification",
+      "Bénédiction",
+      "Consécration"
+    ],
+    "uses": [
+      "Frappe un ennemi",
+      "Soigne les alliés",
+      "Amortit trois coups",
+      "Guérit le poison",
+      "Armes plus fortes",
+      "Frappe les ennemis"
+    ],
+    "choose": "Choisis un rite",
+    "aim": "Relâche pour viser",
+    "wait": "Pas encore prêt",
+    "locked": "Tu ne connais pas encore ce rite.",
+    "no_mana": "Tu n'as pas assez de mana.",
+    "resting": "La Consécration n'est pas encore prête.",
+    "no_target": "Il n'y a personne à viser.",
+    "not_there": "Tu ne peux pas atteindre cet endroit.",
+    "no_poison": "Personne n'y est empoisonné.",
+    "no_enemies": "Il n'y a pas d'ennemis.",
+    "sanctuary_there": "Ton Sanctuaire est encore là.",
+    "stronger": "Une bénédiction plus forte est déjà là."
+  },
+  "tame": {
+    "title": "Dresser",
+    "no_animal": "Aucun animal ne te suivrait ici.",
+    "busy": "Dressage...",
+    "interrupted": "L'animal a pris peur.",
+    "asks_again": "Ton compagnon partirait.  Dresse celui-ci encore une fois pour confirmer.",
+    "done": "Il te suit maintenant !"
+  },
+  "shapes": {
+    "title": "Formes",
+    "names": [
+      "Loup",
+      "Araignée",
+      "Ours",
+      "Chauve-souris",
+      "Draco"
+    ],
+    "choose": "Choisis une forme",
+    "change": "Relâche pour changer",
+    "tap": "Appui : humain",
+    "needs": "demande",
+    "locked": "Il te faut plus de force pour cette forme.",
+    "no_room": "Il n'y a pas la place de voler ici."
   },
   "high_scores": {
     "title": "Tableau des meilleurs scores",

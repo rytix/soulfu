@@ -105,7 +105,7 @@ int HitTarget(int self, int target)
     pierce = defense - 4
     if(pierce > pierce_amount)
       pierce = pierce_amount
-  DamageTarget(DAMAGE_EDGE, damage_amount + pierce, 1)
+  DamageTarget(DAMAGE_EDGE, damage_amount + pierce + PBLESS.WeaponBonus(self.owner), 1)
   PSPARK.Effect(self.x, self.y, self.z, 6, 2)
   return TRUE
 

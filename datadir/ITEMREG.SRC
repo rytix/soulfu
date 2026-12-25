@@ -55,7 +55,7 @@ int Setup()
   RegisterItem(ITEM_JUMP,            "FILE:IJUMP.RUN",   "FILE:=IJUMP.RGB",    NULL,     -1, ITEM_FLAG_SPECIAL, 0, 0, 0, 0, 0)
   RegisterItem(ITEM_TALK,            "FILE:ITALK.RUN",   "FILE:=ITALK.RGB",    NULL,     -1, ITEM_FLAG_ITEM, 0, 0, 0, 0, 0)
   RegisterItem(ITEM_PRAY,            "FILE:IPRAY.RUN",   "FILE:=IPRAY.RGB",    NULL,     -1, ITEM_FLAG_ITEM, 0, 0, 0, 0, 0)
-  RegisterItem(ITEM_KISS,            "FILE:IKISS.RUN",   "FILE:=IKISS.RGB",    NULL,     -1, ITEM_FLAG_ITEM, 0, 0, 0, 0, 0)
+  RegisterItem(ITEM_RITES,           "FILE:IRITES.RUN",  "FILE:=IRITES.RGB",   NULL,     -1, ITEM_FLAG_ITEM, 0, 0, 0, 0, 0)
   // 5 is unused
   RegisterItem(ITEM_HIDE,            "FILE:IHIDE.RUN",   "FILE:=IHIDE.RGB",    NULL,     -1, ITEM_FLAG_ITEM | ITEM_FLAG_LEFT, 0, 0, 0, 0, 0)
   RegisterItem(ITEM_TINKER,          "FILE:ITINKER.RUN", "FILE:=ITINKER.RGB",  NULL,     -1, ITEM_FLAG_ITEM, 0, 0, 0, 0, 0)
@@ -115,9 +115,9 @@ int Setup()
   RegisterItem(ITEM_COOKIE,          "FILE:ICOOKIE.RUN", "FILE:=ICOOKIE.RGB",  NULL,     10, ITEM_FLAG_ITEM, 0, 0, 0, 0, 0)
   RegisterItem(ITEM_TRIPE,           "FILE:ITRIPE.RUN",  "FILE:=ITRIPE.RGB",   NULL,     20, ITEM_FLAG_ITEM, 0, 0, 0, 0, 0)
   // 132 is unused
-  // 133 is unused
-  // 134 is unused
-  // 134 is unused
+  RegisterItem(ITEM_TAME,            "FILE:ITAME.RUN",   "FILE:=ITAME.RGB",    NULL,     -1, ITEM_FLAG_ITEM, 0, 0, 0, 0, 0)
+  RegisterItem(ITEM_SHAPE,           "FILE:ISHAPE.RUN",  "FILE:=ISHAPE.RGB",   NULL,     -1, ITEM_FLAG_ITEM, 0, 0, 0, 0, 0)
+  // 135 is unused
 
 
 

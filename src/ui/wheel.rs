@@ -43,9 +43,15 @@ struct Wheel {
     /// The key that is held: -1 for left and 1 for right
     direction: i32,
     next_step: u32,
+    /// Until this frame nobody sees it, and the player still walks.  Who lets go before that only tapped the button.
+    shown_at: u32,
 }
 
 impl Wheel {
+    fn is_hidden(&self, frame: u32) -> bool {
+        self.let_go.unwrap_or(frame) < self.shown_at
+    }
+
     fn aim(&mut self, aim: Aim, frame: u32) {
         if self.is_locked || self.let_go.is_some() {
             return;
@@ -118,7 +124,8 @@ pub struct WheelState {
 }
 
 impl Game {
-    /// Points the wheel of a local player.  Returns false if there is none, and otherwise the player can't walk.
+    /// Points the wheel of a local player.  Returns false if there is none or if it's hidden, and otherwise the
+    /// player can't walk.
     pub fn wheel_update(&mut self, player: usize, ch: Character) -> bool {
         let Some(mut wheel) = self.wheel.wheels[player] else { return false };
         let frame = self.engine.main_game_frame;
@@ -137,12 +144,14 @@ impl Game {
         } else {
             Aim::Stick(input)
         };
-        wheel.aim(aim, frame);
+        if frame >= wheel.shown_at {
+            wheel.aim(aim, frame);
+        }
         if self.input.player_device_button_unpressed[player][wheel.button as usize] {
             wheel.let_go = wheel.let_go.or(Some(frame));
         }
         self.wheel.wheels[player] = Some(wheel);
-        true
+        !wheel.is_hidden(frame)
     }
 
     pub fn wheel_close(&mut self, player: usize) {
@@ -159,6 +168,7 @@ const WHEEL_Y: i32 = 3;
 const WHEEL_SCALE: i32 = 4;
 const WHEEL_KEYBOARD: i32 = 5;
 const WHEEL_COUNT: i32 = 6;
+const WHEEL_HIDDEN: i32 = 7;
 
 impl Game {
     fn wheel_player(&self, character: i32) -> Option<usize> {
@@ -168,9 +178,11 @@ impl Game {
 
     /// Opens a wheel with so many sectors, or closes it with 0.  The button is the one that the character is told
     /// about now.  `WHEEL_PICKED` picks one of them, whatever the player points to.
+    /// `WHEEL_HIDDEN` hides it for so many frames.
     pub fn wheel_set(&mut self, character: i32, what: i32, value: i32) {
         let Some(player) = self.wheel_player(character) else { return };
         let value = value.clamp(0, 64) as u8;
+        let frame = self.engine.main_game_frame;
         match what {
             WHEEL_SECTORS if value == 0 => self.wheel_close(player),
             WHEEL_SECTORS => {
@@ -183,6 +195,11 @@ impl Game {
                     (wheel.sector, wheel.is_locked) = (value.min(wheel.sectors), true);
                 }
             }
+            WHEEL_HIDDEN => {
+                if let Some(wheel) = &mut self.wheel.wheels[player] {
+                    wheel.shown_at = frame + value as u32;
+                }
+            }
             _ => log!("ERROR:  A script wanted to change {what} of a wheel"),
         }
     }
@@ -192,6 +209,7 @@ impl Game {
         let Some(player) = self.wheel_player(character) else { return 0 };
         let Some(wheel) = self.wheel.wheels[player] else { return 0 };
         let ([x, y], unit) = layout(player, self.display.virtual_x);
+        let frame = self.engine.main_game_frame;
         match what {
             WHEEL_SECTORS => wheel.sectors as i32,
             WHEEL_PICKED => wheel.sector as i32,
@@ -200,7 +218,8 @@ impl Game {
             // The same numbers as SYS_WINDOWSCALE
             WHEEL_SCALE => ((unit - 6.0) * 600.0) as i32,
             WHEEL_KEYBOARD => (self.input.player_device_type[player] == PLAYER_DEVICE_KEYBOARD) as i32,
-            WHEEL_COUNT => self.wheel.wheels.iter().flatten().count() as i32,
+            WHEEL_COUNT => self.wheel.wheels.iter().flatten().filter(|wheel| !wheel.is_hidden(frame)).count() as i32,
+            WHEEL_HIDDEN => wheel.is_hidden(frame) as i32,
             _ => 0,
         }
     }
@@ -291,6 +310,14 @@ mod tests {
             wheel.aim(Aim::Stick([0.0, 0.0]), 2);
             assert_eq!(wheel.sector, 5);
         }
+    }
+
+    #[test]
+    fn a_tap_never_shows_it() {
+        let hidden = Wheel { shown_at: 10, ..wheel(0) };
+        assert_eq!((hidden.is_hidden(9), hidden.is_hidden(10)), (true, false));
+        let tapped = Wheel { let_go: Some(9), ..hidden };
+        assert!(tapped.is_hidden(11));
     }
 
     #[test]

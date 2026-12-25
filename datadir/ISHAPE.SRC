@@ -1,0 +1,61 @@
+// The Wildshape of Druids...  Holding the button opens a wheel with the
+// animals, see WSHAPES, and a tap turns an animal back to a human.  SHAPES has
+// what the animals do.
+
+#define WHEEL_WAIT  12
+
+//-----------------------------------------------------------------------
+int GetName()
+  STANDARD.ItemName("WILDSHAPE", NULL, 255, 0, 0, 0, 0)
+
+//-----------------------------------------------------------------------
+int IsReady(int self)
+  return (self.action == ACTION_STAND || self.action == ACTION_WALK)
+
+//-----------------------------------------------------------------------
+int CloseWheel(int index)
+  if(SystemGet(SYS_WHEEL, index, WHEEL_SECTORS) == SHAPE_LAST)
+    SystemSet(SYS_WHEEL, index, WHEEL_SECTORS, 0)
+
+//-----------------------------------------------------------------------
+// Called while the button is held...
+int Event()
+  int self, index
+  self = FindSelf()
+  index = FindIndex(self)
+  if(!IndexIsLocalPlayer(index) || SystemGet(SYS_SHAPE, index, SHAPE_NEXT) || !IsReady(self))
+    return FALSE
+  if(!SystemGet(SYS_WHEEL, index, WHEEL_SECTORS))
+    SystemSet(SYS_WHEEL, index, WHEEL_SECTORS, SHAPE_LAST)
+    SystemSet(SYS_WHEEL, index, WHEEL_HIDDEN, WHEEL_WAIT)
+  return TRUE
+
+//-----------------------------------------------------------------------
+int Refresh()
+  int self
+  self = FindSelf()
+  if(!IsReady(self))
+    // Somebody interrupted us...
+    CloseWheel(FindIndex(self))
+  if(self.class == CLASS_DRUID)
+    SHAPES.Refresh(self)
+
+//-----------------------------------------------------------------------
+int Unpressed()
+  int self, index, shape
+  self = FindSelf()
+  ButtonHandled()
+  index = FindIndex(self)
+  if(SystemGet(SYS_WHEEL, index, WHEEL_SECTORS) != SHAPE_LAST)
+    return FALSE
+  shape = SystemGet(SYS_WHEEL, index, WHEEL_PICKED)
+  if(SystemGet(SYS_WHEEL, index, WHEEL_HIDDEN))
+    shape = 0
+  else
+    if(shape == 0)
+      CloseWheel(index)
+      return FALSE
+  CloseWheel(index)
+  return SHAPES.Become(self, shape)
+
+//-----------------------------------------------------------------------

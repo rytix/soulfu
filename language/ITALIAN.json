@@ -81,12 +81,13 @@
     "classes": [
       "Soldato",
       "Mago",
-      "Guaritore",
+      "Sacerdote",
       "G'nome",
       "Elfo",
       "Mistico",
       "D'warf",
-      "Hubbin"
+      "Hubbin",
+      "Druido"
     ],
     "jive": "107 Riservato",
     "level": "Livello:",
@@ -237,6 +238,66 @@
     "bazooka_ready": "Il bazooka ha nuovi razzi.",
     "sniper_empty": "Niente cartucce.  Creale con Invenzioni: Sniper.",
     "bazooka_empty": "Niente razzi.  Creali con Invenzioni: Bazooka."
+  },
+  "classes": {
+    "no_skill": "La tua classe non può usarlo.",
+    "no_orbs": "La tua classe non può usare le sfere magiche.",
+    "no_shields": "I druidi non usano scudi."
+  },
+  "rites": {
+    "title": "Riti",
+    "names": [
+      "Dardo sacro",
+      "Santuario",
+      "Protezione",
+      "Purificazione",
+      "Benedizione",
+      "Consacrazione"
+    ],
+    "uses": [
+      "Colpisce un nemico",
+      "Cura gli alleati",
+      "Attenua tre colpi",
+      "Cura il veleno",
+      "Armi migliori",
+      "Colpisce i nemici"
+    ],
+    "choose": "Scegli un rito",
+    "aim": "Rilascia per mirare",
+    "wait": "Non ancora pronto",
+    "locked": "Non conosci ancora questo rito.",
+    "no_mana": "Non hai abbastanza mana.",
+    "resting": "La Consacrazione non è ancora pronta.",
+    "no_target": "Non c'è nessuno a cui mirare.",
+    "not_there": "Non puoi raggiungere quel posto.",
+    "no_poison": "Lì nessuno è avvelenato.",
+    "no_enemies": "Non ci sono nemici.",
+    "sanctuary_there": "Il tuo Santuario è ancora lì.",
+    "stronger": "C'è già una benedizione più forte."
+  },
+  "tame": {
+    "title": "Doma",
+    "no_animal": "Nessun animale lì ti seguirebbe.",
+    "busy": "Stai domando...",
+    "interrupted": "L'animale si è spaventato.",
+    "asks_again": "Il tuo compagno se ne andrebbe.  Doma di nuovo questo per confermare.",
+    "done": "Ora ti segue!"
+  },
+  "shapes": {
+    "title": "Forme",
+    "names": [
+      "Lupo",
+      "Ragno",
+      "Orso",
+      "Pipistrello",
+      "Draco"
+    ],
+    "choose": "Scegli una forma",
+    "change": "Rilascia per cambiare",
+    "tap": "Tocco: umano",
+    "needs": "richiede",
+    "locked": "Ti serve più forza per questa forma.",
+    "no_room": "Qui non c'è spazio per volare."
   },
   "high_scores": {
     "title": "Tabella dei punteggi più alti",

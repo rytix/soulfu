@@ -4,10 +4,14 @@
 
 //! What's in the dungeon, and its rules.
 
+/// What the rites of Priests do for a while
+pub mod blessing;
 /// Characters: bumping into each other, bones, drawing and the players' buttons
 pub mod character;
 /// What happens to each character in a frame: animation, moving, water and timers
 pub mod character_update;
+#[cfg(test)]
+mod class_tests;
 #[cfg(test)]
 mod creature_tests;
 /// Attacks
@@ -40,6 +44,10 @@ pub mod room;
 pub mod room_build;
 /// Saved games
 pub mod save;
+/// Druids turn into animals
+pub mod shape;
+/// Elves tame animals
+pub mod tame;
 /// Finding somebody to attack, and aiming
 pub mod targeting;
 #[cfg(test)]

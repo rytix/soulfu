@@ -346,7 +346,7 @@ Refresh()
     // Only allow normal player classes...
     num_class = 2
     if(SystemGet(SYS_PAYINGCUSTOMER, 0, 0))
-      num_class = 8
+      num_class = 9
     StringClear(class_string)
     i = 0
     while(i < num_class)

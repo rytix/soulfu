@@ -223,6 +223,15 @@ impl TestRoom {
         self.run_function(ch, FAST_FUNCTION_MODELSETUP);
     }
 
+    pub fn particles(&self, script: &str) -> Vec<Particle> {
+        let file = self.file(script, SDF_FILE_IS_RUN);
+        let is_it = |i: &u16| {
+            self.object.main_particle_on[*i as usize] != 0
+                && self.object.main_particle_script_start[*i as usize] == file
+        };
+        (0..MAX_PARTICLE).filter(is_it).map(|i| Particle::nth(i as u32)).collect()
+    }
+
     /// The buttons that it pressed, for the next frame.
     pub fn pressed(&self, ch: Character) -> Vec<u8> {
         (0..4).filter(|button| self.mem[ch.button_flags()] & (1 << button) != 0).collect()
@@ -240,7 +249,32 @@ impl TestRoom {
         self.dismount();
     }
 
+    // ---- the player
+
+    /// The local player starts to press a button.
+    pub fn push(&mut self, button: u8) {
+        self.input.player_device_button_pressed[0][button as usize] = true;
+    }
+
+    pub fn let_go(&mut self, button: u8) {
+        self.input.player_device_button_unpressed[0][button as usize] = true;
+    }
+
+    pub fn point(&mut self, direction: [f32; 2]) {
+        self.input.player_device_xy[0] = direction;
+    }
+
     // ---- time
+
+    /// Like `run`, but the local player plays too.
+    pub fn play(&mut self, frames: u32) {
+        self.input.player_device_controls_active[0] = 1;
+        self.display.map_side_xy = [1.0, 0.0];
+        for _ in 0..frames {
+            self.character_local_player_control();
+            self.run(1);
+        }
+    }
 
     /// Lets the game go on, like the main loop does.
     pub fn run(&mut self, frames: u32) {

@@ -1,0 +1,100 @@
+// Draws the wheel of a Priest, see IRITES...
+
+#define GOLD_TEXT 16768921
+#define LOCKED_GREY   11184810
+#define LIGHT_TEXT  14408614
+#define RED_TEXT 16744576
+
+//-----------------------------------------------------------------------
+int Icon(int rite)
+  if(rite == RITE_BOLT)
+    return "FILE:=RITE1.RGB"
+  if(rite == RITE_SANCTUARY)
+    return "FILE:=RITE2.RGB"
+  if(rite == RITE_WARD)
+    return "FILE:=RITE3.RGB"
+  if(rite == RITE_CLEANSE)
+    return "FILE:=RITE4.RGB"
+  if(rite == RITE_BLESS)
+    return "FILE:=RITE5.RGB"
+  return "FILE:=RITE6.RGB"
+
+//-----------------------------------------------------------------------
+int Sector(int priest, int rite, int is_picked)
+  int color, is_known
+  float angle, x, y, radius
+  angle = (rite-1)*60.0
+  x = sin(angle)*9.0
+  y = 0.0 - (sin(angle+90.0)*9.0)
+  is_known = IRITES.IsKnown(priest, rite)
+  color = WHITE
+  radius = 2.6
+  if(is_picked)
+    WWHEEL.Picture("FILE:=RITEON.RGB", x, y, 3.35, WHITE)
+    radius = 3.0
+    color = GOLD_TEXT
+  if(!is_known)
+    color = LOCKED_GREY
+  WWHEEL.Picture(Icon(rite), x, y, radius, color)
+  if(!is_known)
+    WWHEEL.Picture("FILE:=WHLLOCK.RGB", x+1.8, y+1.8, 0.85, WHITE)
+
+//-----------------------------------------------------------------------
+int DescribeNeeds(int rite)
+  StringClear(String(0))
+  StringAppend(String(0), StringLanguage(TEXT_TINKER_LEVEL), 32)
+  StringAppendNumber(String(0), IRITES.NeededLevel(rite), 32)
+  if(IRITES.NeededInt(rite))
+    StringAppend(String(0), " INT", 32)
+    StringAppendNumber(String(0), IRITES.NeededInt(rite), 32)
+
+//-----------------------------------------------------------------------
+int DrawRite(int priest, int rite)
+  int color, problem
+  color = GOLD_TEXT
+  if(!IRITES.IsKnown(priest, rite))
+    color = LIGHT_TEXT
+  WWHEEL.Caption(color, -3.3, StringLanguage(TEXT_RITES_NAMES+rite-1))
+  WWHEEL.Caption(WHITE, -1.8, StringLanguage(TEXT_RITES_USES+rite-1))
+
+
+  StringClear(String(0))
+  StringAppend(String(0), StringLanguage(TEXT_CHARACTERS_MANA), 32)
+  StringAppendNumber(String(0), IRITES.Cost(rite), 32)
+  color = WHITE
+  if(priest.mana < IRITES.Cost(rite))
+    color = RED_TEXT
+  WWHEEL.Caption(color, -0.3, String(0))
+
+
+  problem = IRITES.ProblemWith(priest, rite)
+  if(problem == TEXT_RITES_LOCKED)
+    DescribeNeeds(rite)
+    WWHEEL.Caption(LIGHT_TEXT, 1.2, String(0))
+  if(problem == TEXT_RITES_RESTING)
+    WWHEEL.Caption(LIGHT_TEXT, 1.2, StringLanguage(TEXT_RITES_WAIT))
+  if(problem == 0)
+    WWHEEL.Caption(WHITE, 1.2, StringLanguage(TEXT_RITES_AIM))
+
+//-----------------------------------------------------------------------
+// Draws it for a player, from the window that shows the status...
+int Draw(int panel, int priest, int player)
+  int number, picked, scale_before, i
+  number = FindIndex(priest)
+  picked = SystemGet(SYS_WHEEL, number, WHEEL_PICKED)
+  scale_before = WWHEEL.Begin(panel, number)
+  WindowMegaImage(-13.3, -13.3, 13.3, -13.3, 13.3, 13.3, -13.3, 13.3, 0.0, 0.0, 1.0, 1.0, WHITE, ALPHA_TRANS+200, "FILE:=RITEFACE.RGB")
+  i = 1
+  while(i <= RITE_LAST)
+    Sector(priest, i, i == picked)
+    i++
+  if(picked)
+    DrawRite(priest, picked)
+  else
+    WWHEEL.BeginTitle(player)
+    StringAppend(String(1), StringLanguage(TEXT_RITES_TITLE), 32)
+    WWHEEL.Caption(GOLD_TEXT, -1.45, String(1))
+    WWHEEL.Caption(WHITE, 0.25, StringLanguage(TEXT_RITES_CHOOSE))
+  SystemSet(SYS_WINDOWSCALE, 0, 0, scale_before)
+
+//-----------------------------------------------------------------------

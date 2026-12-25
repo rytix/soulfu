@@ -54,7 +54,7 @@ Spawn()
 
 
   class = RollDice(1, 8)-1
-  if(class == CLASS_HEALER)
+  if(class == CLASS_PRIEST)
     self.eqhelm = ITEM_NONE
   // Make minority types occur one fourth of the time...
   if(RollDice(1, 100) < 50)

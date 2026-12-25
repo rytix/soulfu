@@ -1,0 +1,292 @@
+// The six rites of Priests...  A tap aims with the last one, and holding the
+// button opens a wheel to pick another, see WRITES.
+
+#define HOLY_COLOR  16768921
+#define WHEEL_WAIT  14
+
+//-----------------------------------------------------------------------
+int GetName()
+  STANDARD.ItemName("RITES", NULL, 255, 0, 0, 0, 0)
+
+//-----------------------------------------------------------------------
+int Cost(int rite)
+  if(rite == RITE_BOLT || rite == RITE_CLEANSE)
+    return 1
+  if(rite == RITE_CONSECRATION)
+    return 4
+  return 2
+
+//-----------------------------------------------------------------------
+int NeededLevel(int rite)
+  if(rite == RITE_WARD)
+    return 2
+  if(rite == RITE_CLEANSE)
+    return 3
+  if(rite == RITE_BLESS)
+    return 5
+  if(rite == RITE_CONSECRATION)
+    return 8
+  return 0
+
+//-----------------------------------------------------------------------
+int NeededInt(int rite)
+  if(rite == RITE_WARD)
+    return 10
+  if(rite == RITE_CONSECRATION)
+    return 35
+  return 0
+
+//-----------------------------------------------------------------------
+int IsKnown(int self, int rite)
+  return (self.level >= NeededLevel(rite) && self.int >= NeededInt(rite))
+
+//-----------------------------------------------------------------------
+// From 0 to 5...
+int RankOf(int self)
+  int rank
+  rank = self.int/10
+  if(rank > 5)
+    rank = 5
+  return rank
+
+//-----------------------------------------------------------------------
+// Why a rite doesn't work now, or 0...
+int ProblemWith(int self, int rite)
+  if(!IsKnown(self, rite))
+    return TEXT_RITES_LOCKED
+  if(self.mana < Cost(rite))
+    return TEXT_RITES_NO_MANA
+  if(rite == RITE_CONSECRATION)
+    if(SystemGet(SYS_BLESSING, FindIndex(self), BLESSING_REST) > 0)
+      return TEXT_RITES_RESTING
+  return 0
+
+//-----------------------------------------------------------------------
+// ---- aiming, see AIMING
+//-----------------------------------------------------------------------
+float Range(int rite)
+  if(rite == RITE_BOLT)
+    return 18.0
+  if(rite == RITE_BLESS)
+    return 8.0
+  if(rite == RITE_CONSECRATION)
+    return 5.5
+  return 6.0
+
+//-----------------------------------------------------------------------
+float RingSize(int rite)
+  if(rite == RITE_SANCTUARY)
+    return 8.0
+  if(rite == RITE_CONSECRATION)
+    return 11.0
+  return 4.0
+
+//-----------------------------------------------------------------------
+// Others need a character...
+int IsForPlace(int rite)
+  return (rite == RITE_SANCTUARY || rite == RITE_CONSECRATION)
+
+//-----------------------------------------------------------------------
+int CanReach(int self, float x, float y)
+  float floor
+  floor = RoomHeightXY(x, y)
+  if(floor > self.z+3.0 || floor < self.z-3.0)
+    return FALSE
+  return AIMING.IsClear(self.x, self.y, self.z, x, y, floor)
+
+//-----------------------------------------------------------------------
+int IsEnemy(int self, int target)
+  return (target.team != self.team && target.team != TEAM_NEUTRAL)
+
+//-----------------------------------------------------------------------
+int IsTarget(int self, int rite, int target)
+  float x, y, z, height
+  if(target.hits == 0 || target.alpha < 64)
+    return FALSE
+  height = 3.0
+  if(rite == RITE_BOLT)
+    height = 6.0
+    if(!IsEnemy(self, target))
+      return FALSE
+  else
+    if(target.team != self.team)
+      return FALSE
+    if(rite == RITE_CLEANSE && target.pstimer == 0)
+      return FALSE
+  x = target.x-self.x
+  y = target.y-self.y
+  z = target.z-self.z
+  if((x*x)+(y*y) > Range(rite)*Range(rite) || z > height || z < 0.0-height)
+    return FALSE
+  return AIMING.IsClear(self.x, self.y, self.z, target.x, target.y, target.z)
+
+//-----------------------------------------------------------------------
+// ---- what they do...  self can be the ring of AIMING, so everything needs
+// the Priest.  They return 0, or the text for what's wrong.
+//-----------------------------------------------------------------------
+int IsUndead(int target)
+  int script
+  script = SystemGet(SYS_CHARACTERSCRIPTFILE, 0, FindIndex(target))
+  return (script == "FILE:CZOMBI.RUN" || script == "FILE:CWRAITHE.RUN")
+
+//-----------------------------------------------------------------------
+// The current object hurts its target with holy power...
+int Smite(int target, int amount, int undead_bonus)
+  if(IsUndead(target))
+    DamageTarget(DAMAGE_FIRE, amount+undead_bonus, 0)
+  else
+    DamageTarget(DAMAGE_BASH, amount, 0)
+
+//-----------------------------------------------------------------------
+// Ward or Bless...
+int GiveBlessing(int target, int kind, int strength)
+  int index
+  index = FindIndex(target)
+  if(SystemGet(SYS_BLESSING, index, kind) > strength)
+    return TEXT_RITES_STRONGER
+  SystemSet(SYS_BLESSING, index, kind, strength)
+  PBLESS.Show(target, kind)
+  if(kind == BLESSING_WARD)
+    PCOLLECT.Effect(target.x, target.y, target.z, 0.02, target.boxsize, 20, 200)
+    PlaySound("FILE:-BELL1.RAW", 256, 92)
+  else
+    PFLASH.Effect(target, "FILE:=MPDUST.RGB", HOLY_COLOR, FALSE, 1.0)
+    PlaySound("FILE:-BELL1.RAW", 256, 110)
+  return 0
+
+//-----------------------------------------------------------------------
+int Cleanse(int target)
+  target.pstimer = 0
+  PCOLLECT.Effect(target.x, target.y, target.z, 0.025, target.boxsize, 14, 200)
+  PlaySound("FILE:-BELL1.RAW", 256, 92)
+  return 0
+
+//-----------------------------------------------------------------------
+int Consecrate(int priest, float x, float y)
+  int self, i, target, count, rank
+  float dx, dy, dz, floor
+  self = FindSelf()
+  floor = RoomHeightXY(x, y)
+  rank = RankOf(priest)
+  count = 0
+  i = 0
+  while(i < MAX_CHARACTER)
+    target = FindByIndex(i)
+    if(target)
+      if(target.hits > 0 && IsEnemy(priest, target))
+        dx = target.x-x
+        dy = target.y-y
+        dz = target.z-floor
+        if((dx*dx)+(dy*dy) < 30.25 && (dz*dz) < 9.0)
+          PEMBER.Effect(target.x, target.y, target.z+0.7, 0.0, 0.0, 0.02, 0.65, 200, 15, "FILE:SPARK4.RGB")
+          self.target = i
+          Smite(target, 2+(rank>>1), 1+(rank>>1))
+          count++
+    i++
+  if(count == 0)
+    return TEXT_RITES_NO_ENEMIES
+  SystemSet(SYS_BLESSING, FindIndex(priest), BLESSING_REST, 360)
+  PCOLLECT.Effect(x, y, floor, 0.015, 5.5, 26, 200)
+  PlaySound("FILE:-BELL1.RAW", 384, 160)
+  return 0
+
+//-----------------------------------------------------------------------
+int Cast(int priest, int rite, int target, float x, float y)
+  int strength
+  if(rite == RITE_BOLT)
+    return PHOLY.Cast(priest, target)
+  if(rite == RITE_SANCTUARY)
+    return PSANCT.Cast(priest, x, y)
+  if(rite == RITE_WARD)
+    return GiveBlessing(target, BLESSING_WARD, RankOf(priest))
+  if(rite == RITE_CLEANSE)
+    return Cleanse(target)
+  if(rite == RITE_BLESS)
+    strength = 1
+    if(priest.int >= 35)
+      strength = 2
+    return GiveBlessing(target, BLESSING_BLESS, strength)
+  return Consecrate(priest, x, y)
+
+//-----------------------------------------------------------------------
+// The player let go of the button, see AIMING...
+int Finish(int priest, int rite, int target, float x, float y, int is_good)
+  int problem
+  problem = ProblemWith(priest, rite)
+  if(problem == 0 && !is_good)
+    problem = TEXT_RITES_NO_TARGET
+    if(IsForPlace(rite))
+      problem = TEXT_RITES_NOT_THERE
+    if(rite == RITE_CLEANSE)
+      problem = TEXT_RITES_NO_POISON
+  if(problem == 0)
+    problem = Cast(priest, rite, target, x, y)
+  if(problem)
+    return CLASSES.Refuse(priest, TEXT_RITES_TITLE, problem)
+  priest.mana = priest.mana - Cost(rite)
+  priest.action = ACTION_MAGIC
+  priest.daction = ACTION_STAND
+  return TRUE
+
+//-----------------------------------------------------------------------
+// ---- the button
+//-----------------------------------------------------------------------
+int IsReady(int self)
+  return (self.action == ACTION_STAND || self.action == ACTION_WALK || self.action == ACTION_SPECIAL_1)
+
+//-----------------------------------------------------------------------
+// Called while the button is held...
+int Event()
+  int self, index
+  self = FindSelf()
+  index = FindIndex(self)
+  if(!IndexIsLocalPlayer(index) || SystemGet(SYS_AIM, index, AIM_STATE) || !IsReady(self))
+    return FALSE
+  if(!SystemGet(SYS_WHEEL, index, WHEEL_SECTORS))
+    if(self.action == ACTION_SPECIAL_1)
+      // That's a real prayer...
+      return FALSE
+    SystemSet(SYS_WHEEL, index, WHEEL_SECTORS, RITE_LAST)
+    SystemSet(SYS_WHEEL, index, WHEEL_HIDDEN, WHEEL_WAIT)
+    return TRUE
+  if(!SystemGet(SYS_WHEEL, index, WHEEL_HIDDEN))
+    if(self.action != ACTION_SPECIAL_1)
+      self.action = ACTION_SPECIAL_1
+    self.daction = ACTION_SPECIAL_1
+  return TRUE
+
+//-----------------------------------------------------------------------
+int Refresh()
+  int self, index
+  self = FindSelf()
+  index = FindIndex(self)
+  if(SystemGet(SYS_WHEEL, index, WHEEL_SECTORS) == RITE_LAST && !IsReady(self))
+    // Somebody interrupted us...
+    SystemSet(SYS_WHEEL, index, WHEEL_SECTORS, 0)
+
+//-----------------------------------------------------------------------
+int Unpressed()
+  int self, index, rite, problem
+  self = FindSelf()
+  ButtonHandled()
+  index = FindIndex(self)
+  if(SystemGet(SYS_AIM, index, AIM_STATE) || !SystemGet(SYS_WHEEL, index, WHEEL_SECTORS))
+    return FALSE
+  rite = SystemGet(SYS_WHEEL, index, WHEEL_PICKED)
+  if(SystemGet(SYS_WHEEL, index, WHEEL_HIDDEN))
+    rite = self.chosen
+    if(rite == 0)
+      rite = RITE_BOLT
+  SystemSet(SYS_WHEEL, index, WHEEL_SECTORS, 0)
+  if(self.action == ACTION_SPECIAL_1)
+    self.action = ACTION_STAND
+    self.daction = ACTION_STAND
+  if(rite == 0)
+    return FALSE
+  problem = ProblemWith(self, rite)
+  if(problem)
+    return CLASSES.Refuse(self, TEXT_RITES_TITLE, problem)
+  self.chosen = rite
+  return AIMING.Start(self, rite, Range(rite), RingSize(rite))
+
+//-----------------------------------------------------------------------

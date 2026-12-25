@@ -22,6 +22,9 @@ int ModelSetup()
   subtype = (self.eqcol01 >> 4)
   openfile = "FILE:PLAYER.DAT"
   offset = (self.class & 7) * 80
+  if(self.class == CLASS_DRUID)
+    // The file only has eight classes...  They look like Elves.
+    offset = CLASS_ELF * 80
 
 
   // Use the class subtype to find the appearance data in PLAYER.DAT...
@@ -125,6 +128,10 @@ int ModelSetup()
 
   // Clear the model...
   ModelClear()
+
+
+  if(SHAPES.IsAnimal(self))
+    return SHAPES.ModelSetup()
 
 
   // Animations (bones)
@@ -445,7 +452,7 @@ int ModelSetup()
       ModelAssign(self+MODEL_ARMS_COLOR, WHITE)
 
 
-      if(self.class == CLASS_HEALER)
+      if(self.class == CLASS_PRIEST)
         // Healer platemail...
         ModelAssign(self+MODEL_CHEST_FILE, "FILE:PLRTUNI3.RDY")
         ModelAssign(self+MODEL_CHEST_TEX0, body_color_dull)
@@ -576,7 +583,7 @@ int ModelSetup()
       ModelAssign(self+MODEL_ARMS_COLOR, WHITE)
 
 
-  if(self.class == CLASS_HEALER)
+  if(self.class == CLASS_PRIEST)
     // Force healer arms...
     if(armor_type != ITEM_BODY_2)
       ModelAssign(self+MODEL_ARMS_FILE, "FILE:PLRARMS7.RDY")
@@ -632,7 +639,7 @@ int ModelSetup()
       ModelAssign(self+MODEL_FEET_COLOR, body_color_rgb)
 
 
-      if(self.class == CLASS_HEALER)
+      if(self.class == CLASS_PRIEST)
         // Healer platemail...
         ModelAssign(self+MODEL_LEGS_FILE, "FILE:PLRPANT3.RDY")
         ModelAssign(self+MODEL_LEGS_TEX0, body_color_dull)
@@ -865,10 +872,18 @@ int DefenseRating()
     self.defedge = self.defedge + 4
     self.defbash = self.defbash + 4
     self.deffire = self.deffire + 2
+  if(SHAPES.IsAnimal(self))
+    SHAPES.DefenseRating(self)
 
 //-----------------------------------------------------------------------
 int ButtonEvent()
-  STANDARD.ButtonEvent()
+  int self
+  self = FindSelf()
+  if(SHAPES.IsAnimal(self))
+    if(!SHAPES.CheckButton(self))
+      return FALSE
+  if(CLASSES.CheckButton(self))
+    STANDARD.ButtonEvent()
 
 //-----------------------------------------------------------------------
 int Event()
@@ -897,7 +912,7 @@ int Event()
           PlaySound("FILE:-WIZAR03.RAW", pitch, 255)
       else
         PlaySound("FILE:-WIZAR04.RAW", pitch, 255)
-    if(self.class == CLASS_HEALER)
+    if(self.class == CLASS_PRIEST)
       if(self.hits > 0)
         if(RollDice(1, 2) == 1)
           PlaySound("FILE:-HEAL01.RAW", pitch, 255)
@@ -915,7 +930,7 @@ int Event()
           PlaySound("FILE:-GNOME03.RAW", pitch, 255)
       else
         PlaySound("FILE:-GNOME04.RAW", pitch, 255)
-    if(self.class == CLASS_ELF)
+    if(self.class == CLASS_ELF || (self.class == CLASS_DRUID && self.chosen == 0))
       if(self.hits > 0)
         if(temp == 1)
           PlaySound("FILE:-ELF01.RAW", pitch, 255)
@@ -955,17 +970,20 @@ int Event()
           PlaySound("FILE:-HUBBI03.RAW", pitch, 255)
       else
         PlaySound("FILE:-HUBBI04.RAW", pitch, 255)
+  if(SHAPES.IsAnimal(self))
+    SHAPES.HurtSound(self)
   if(self.event == EVENT_THIRDIARY_TIMER)
     MREGEN.Event()
   STANDARD.Event()
   STANDARD.JumpOutOfWaterEvent()
   STANDARD.LevelUpEvent(5, 0, 0, 0, 0)
-  if(self.class == CLASS_HEALER)
+  if(self.class == CLASS_PRIEST)
     self.hitstap = 0
 
 //-----------------------------------------------------------------------
 int FrameEvent()
-  STANDARD.FrameEvent()
+  if(!SHAPES.IsAnimal(FindSelf()))
+    STANDARD.FrameEvent()
 
 //-----------------------------------------------------------------------
 int GetName()
@@ -981,6 +999,12 @@ int AIScript()
 int Refresh()
   int self, wait
   self = FindSelf()
+  CLASSES.GiveSkill(self)
+  if(self.class == CLASS_DRUID)
+    // They never have any...
+    self.manamax = 0
+    self.manatap = 0
+    self.mana = 0
   wait = INVENT.HatWork(self)
   if(wait)
     self.timer = wait
@@ -999,7 +1023,7 @@ int Spawn()
   self.height = 5
   self.flags = CHAR_GRAVITY_ON | CHAR_CAN_RIDE_MOUNT | CHAR_FULL_NETWORK
   self.sflags = SCRIPT_ALLOW_BODY
-  if(self.class != CLASS_WIZARD && self.class != CLASS_MYSTIC && self.class != CLASS_GNOME && self.class != CLASS_HEALER)
+  if(self.class != CLASS_WIZARD && self.class != CLASS_MYSTIC && self.class != CLASS_GNOME && self.class != CLASS_PRIEST)
     self.sflags = self.sflags | SCRIPT_ALLOW_HELM
   if(self.class != CLASS_WIZARD)
     self.sflags = self.sflags | SCRIPT_ALLOW_LEGS
@@ -1028,13 +1052,13 @@ int Spawn()
     self.dex = self.dex + 3
     self.int = self.int + 15
     self.manamax = self.manamax + 7
-  if(self.class == CLASS_HEALER)
-    // Bonus of 30
-    self.hitsmax = self.hitsmax + self.manamax + 8
+  if(self.class == CLASS_PRIEST)
+    // Bonus of 41, because the rites need mana...
+    self.hitsmax = self.hitsmax + self.manamax + 7
     self.str = self.str + 10
-    self.dex = self.dex + 6
-    self.int = self.int + 6
-    self.manamax = 0
+    self.dex = self.dex + 4
+    self.int = self.int + 12
+    self.manamax = 8
   if(self.class == CLASS_GNOME)
     // Bonus of 30
     self.hitsmax = self.hitsmax + 7
@@ -1075,6 +1099,16 @@ int Spawn()
     self.int = self.int + self.manamax + 6
     self.manamax = 0
     self.height = 4
+  if(self.class == CLASS_DRUID)
+    // Bonus of 30
+    self.hitsmax = self.hitsmax + self.manamax + 13
+    self.str = self.str + 13
+    self.dex = self.dex + 2
+    self.int = self.int + 2
+    self.manamax = 0
+  if(self.hitsmax < 5)
+    // Bad luck shouldn't be the end of it
+    self.hitsmax = 5
   self.hits = self.hitsmax
   self.mana = self.manamax
 
@@ -1106,10 +1140,10 @@ int Spawn()
     self.item05 = ITEM_MANA
     self.item06 = ITEM_BOOK_4
     self.item07 = ITEM_FOOD
-  if(self.class == CLASS_HEALER)
+  if(self.class == CLASS_PRIEST)
     self.eqright = ITEM_HAMMER
     self.eqleft = ITEM_SHIELD
-    self.item01 = ITEM_KISS
+    self.item01 = ITEM_TALK
     self.item02 = ITEM_HEAL
     self.item03 = ITEM_HEAL
     self.item04 = ITEM_HEAL
@@ -1128,8 +1162,7 @@ int Spawn()
     self.item01 = ITEM_QUIVER_10
     self.item02 = ITEM_QUIVER_10
     self.item03 = ITEM_FOOD
-    self.item04 = ITEM_TRIPE
-    self.item05 = ITEM_TRIPE
+    self.item04 = ITEM_TALK
   if(self.class == CLASS_MYSTIC)
     self.eqright = ITEM_SHORT_SWORD
     if(RollDice(1, 100) < 50)
@@ -1148,8 +1181,16 @@ int Spawn()
     self.item01 = ITEM_FISH
     self.item02 = ITEM_FISH
     self.item03 = ITEM_RING // ITEM_FISHING_POLE
+  if(self.class == CLASS_DRUID)
+    self.eqright = ITEM_DAGGER
+    self.eqbody = ITEM_BODY_1
+    self.item01 = ITEM_HEAL
+    self.item02 = ITEM_FOOD
+    self.item03 = ITEM_TALK
   self.eqspec1 = ITEM_JUMP
-  self.eqspec2 = ITEM_TALK
+  self.eqspec2 = CLASSES.SkillOf(self.class)
+  if(self.eqspec2 == ITEM_NONE)
+    self.eqspec2 = ITEM_TALK
   self.item00 = ITEM_PRAY
   self.food = MAX_FOOD - (RollDice(1, 30)*30)  // Ten minutes before hunger...
 

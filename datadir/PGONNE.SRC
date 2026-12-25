@@ -115,6 +115,7 @@ int AmmoEffect(int do_damage_to_target)
     if(shot_kind == SHOT_CARTRIDGE)
       damage = damage + CartridgeBonus(FindTarget(), mastery)
       wound = 1
+    damage = damage + PBLESS.WeaponBonus(self.owner)
     DamageTarget(DAMAGE_EDGE, damage, wound)
 
 

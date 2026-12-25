@@ -1,0 +1,110 @@
+// The Sanctuary of a Priest, see IRITES...  It heals whoever needs it most,
+// until it has no hits left to give.
+#define hits_left   self.misc4
+#define pulses_left self.misc5
+#define glow_frame  self.misc6
+
+//-----------------------------------------------------------------------
+int IsThere(int index)
+  int i, other
+  i = 0
+  while(i < MAX_PARTICLE)
+    other = FindParticle(i)
+    if(other)
+      if(other.owner == index)
+        if(SystemGet(SYS_PARTICLESCRIPTFILE, 0, i) == "FILE:PSANCT.RUN")
+          return TRUE
+    i++
+  return FALSE
+
+//-----------------------------------------------------------------------
+int Cast(int priest, float x, float y)
+  int child
+  if(IsThere(FindIndex(priest)))
+    return TEXT_RITES_SANCTUARY_THERE
+  child = Spawn(PARTICLE, x, y, RoomHeightXY(x, y)+0.15, 0)
+  if(!child)
+    return TEXT_RITES_NOT_THERE
+  child.flags = PART_SPIN_ON | PART_FLAT_ON | PART_LIGHT_ON
+  child.image = "FILE:=SANCTUM.RGB"
+  child.width = 9.4
+  child.length = 9.4
+  child.alpha = 220
+  child.vspin = 58
+  child.timer = 1
+  child.owner = FindIndex(priest)
+  child.team = priest.team
+  child.misc4 = 3+IRITES.RankOf(priest)
+  child.misc5 = 6
+  child.misc6 = 0
+  child.evtimer = 1
+  PlaySound("FILE:-BELL1.RAW", 256, 92)
+  return 0
+
+//-----------------------------------------------------------------------
+int Refresh()
+  int self, glow
+  self = FindSelf()
+  glow_frame = (glow_frame+1) & 31
+  glow = glow_frame
+  if(glow > 15)
+    glow = 31-glow
+  self.alpha = 182+(glow<<2)
+  self.timer = 1
+
+//-----------------------------------------------------------------------
+int MissingHits(int target)
+  return (target.hitsmax-target.hitstap-target.hits)
+
+//-----------------------------------------------------------------------
+int MostHurt(int self)
+  int i, target, best, missing
+  float x, y, z
+  best = NULL
+  missing = 0
+  i = 0
+  while(i < MAX_CHARACTER)
+    target = FindByIndex(i)
+    if(target)
+      if(target.team == self.team && target.hits > 0 && MissingHits(target) > missing)
+        x = target.x-self.x
+        y = target.y-self.y
+        z = target.z-self.z
+        if((x*x)+(y*y) <= 16.0 && (z*z) < 9.0)
+          best = target
+          missing = MissingHits(target)
+    i++
+  return best
+
+//-----------------------------------------------------------------------
+int Event()
+  int self, owner, target, amount
+  self = FindSelf()
+  if(self.event != EVENT_TIMER)
+    return FALSE
+  owner = FindOwner()
+  if(!owner)
+    GoPoof(POOF_SELF)
+    return FALSE
+  if(owner.class != CLASS_PRIEST || owner.hits == 0 || owner.team != self.team || pulses_left == 0 || hits_left == 0)
+    GoPoof(POOF_SELF)
+    return FALSE
+
+
+  pulses_left = pulses_left-1
+  self.evtimer = 45
+  PEMBER.Effect(self.x, self.y, self.z+0.75, 0.0, 0.0, 0.028, 1.1, 200, 9, "FILE:LITESPRK.RGB")
+  target = MostHurt(self)
+  if(target)
+    amount = MissingHits(target)
+    if(amount > 2)
+      amount = 2
+    if(amount > hits_left)
+      amount = hits_left
+    hits_left = hits_left-amount
+    RestoreCharacterHits(target, amount, 0)
+    PFLASH.Effect(target, "FILE:=MPDUST.RGB", 16768382, TRUE, 0.88)
+    PEMBER.Effect(target.x, target.y, target.z+target.height, 0.0, 0.0, 0.03, 1.0, 255, 10, "FILE:LITESPRK.RGB")
+  return TRUE
+
+//-----------------------------------------------------------------------

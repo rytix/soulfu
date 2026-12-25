@@ -1,0 +1,244 @@
+// What the animals of a Druid shoot...  A web, a scream, or a ball of fire.
+// See SHAPES, and SYS_SHAPE for who is hurt by them.
+#define shot_damage self.misc4
+#define shot_shape  self.misc5
+#define frames_left self.misc7
+
+//-----------------------------------------------------------------------
+// How fast it goes up or down to reach an enemy ahead...
+float ClimbSpeed(int druid, int target, float above, float speed, float limit)
+  float x, y, z, distance
+  x = target.x-druid.x
+  y = target.y-druid.y
+  distance = sqrt((x*x)+(y*y))+0.000001
+  z = (target.z-druid.z)-above
+  z = z*speed
+  z = z/distance
+  if(z > limit)
+    z = limit
+  if(z < 0.0-limit)
+    z = 0.0-limit
+  return z
+
+//-----------------------------------------------------------------------
+int Web(int child)
+  child.image = "FILE:SPARK4.RGB"
+  child.alpha = 245
+  child.red = 212
+  child.green = 239
+  child.blue = 255
+  child.width = 0.82
+  child.length = 1.08
+  child.colsize = 0.36
+  child.trail = 222
+  child.evtimer = 12
+  PlaySound("FILE:-BOW00.RAW", 300, 130)
+
+//-----------------------------------------------------------------------
+int Scream(int child)
+  child.image = "FILE:LITERING.RGB"
+  child.alpha = 230
+  child.red = 168
+  child.green = 142
+  child.blue = 255
+  child.width = 1.2
+  child.length = 1.2
+  child.colsize = 0.5
+  child.trail = 0
+  child.misc7 = 20
+  child.evtimer = 2
+  PlaySound("FILE:-SHOCK.RAW", 265, 165)
+
+//-----------------------------------------------------------------------
+int Fire(int child)
+  child.image = "FILE:FIRE0.RGB"
+  child.flags = child.flags | PART_SPIN_ON
+  child.alpha = 230
+  child.red = 255
+  child.green = 169
+  child.blue = 40
+  child.width = 1.45
+  child.length = 1.75
+  child.colsize = 0.7
+  child.vspin = 6100
+  child.spin = RollDice(1, 256)<<8
+  child.trail = 0
+  child.misc7 = 36
+  child.evtimer = 2
+  PlaySound("FILE:-SPELL03.RAW", 255, 200)
+
+//-----------------------------------------------------------------------
+int Shoot(int druid)
+  int child, target, power
+  float speed, above, climb, lift
+  speed = 0.94
+  above = 1.05
+  if(druid.chosen == SHAPE_SPIDER)
+    speed = 0.62
+    above = 1.25
+  if(druid.chosen == SHAPE_DRACO)
+    speed = 0.86
+    above = 1.8
+  climb = 0.0
+  target = FindByIndex(SystemGet(SYS_SHAPE, FindIndex(druid), SHAPE_AIM))
+  if(target)
+    if(druid.chosen == SHAPE_SPIDER)
+      // It reaches all heights below that anyway
+      climb = ClimbSpeed(druid, target, 1.2, speed, 0.58)
+      if(climb < 0.0)
+        climb = 0.0
+    else
+      lift = target.height*0.2
+      if(lift > 1.5)
+        lift = 1.5
+      climb = ClimbSpeed(druid, target, above-lift, speed, 0.95)
+  child = Spawn(PARTICLE, druid.x+(druid.frontx*0.75), druid.y+(druid.fronty*0.75), druid.z+above, 0)
+  if(!child)
+    return FALSE
+  power = druid.str
+  if(power > 50)
+    power = 50
+  child.owner = FindIndex(druid)
+  child.team = druid.team
+  child.flags = PART_LIGHT_ON | PART_CHAR_COLLISION_ON | PART_WALL_COLLISION_ON
+  child.misc4 = (power/10)+1
+  child.misc5 = druid.chosen
+  if(druid.chosen == SHAPE_SPIDER)
+    Web(child)
+  if(druid.chosen == SHAPE_BAT)
+    Scream(child)
+    child.misc4 = child.misc4+1
+  if(druid.chosen == SHAPE_DRACO)
+    Fire(child)
+    child.misc4 = child.misc4+2
+  child.vx = druid.frontx*speed
+  child.vy = druid.fronty*speed
+  child.vz = climb
+  return TRUE
+
+//-----------------------------------------------------------------------
+int IsPrey(int target)
+  int self
+  self = FindSelf()
+  return SystemGet(SYS_SHAPE, self.owner, SHAPE_PREY+FindIndex(target))
+
+//-----------------------------------------------------------------------
+int Hurt(int target, int kind, int amount)
+  int self
+  self = FindSelf()
+  SystemSet(SYS_SHAPE, self.owner, SHAPE_PREY+FindIndex(target), (kind<<8)|amount)
+
+//-----------------------------------------------------------------------
+// Hurts everybody around a place, except for one...
+int Splash(float x, float y, float z, float radius, float height, int kind, int amount, int except)
+  int i, target
+  float dx, dy, dz, flat
+  i = 0
+  while(i < MAX_CHARACTER)
+    target = FindByIndex(i)
+    if(target && target != except)
+      if(IsPrey(target))
+        dx = target.x-x
+        dy = target.y-y
+        dz = target.z-z
+        flat = sqrt((dx*dx)+(dy*dy))
+        if(flat <= radius && (dz*dz) < (height*height))
+          if(AIMING.IsClear(x, y, z, target.x, target.y, target.z))
+            Hurt(target, kind, amount)
+    i++
+
+//-----------------------------------------------------------------------
+int BurstWeb()
+  int self
+  self = FindSelf()
+  Splash(self.x, self.y, self.z, 1.75, 3.3, DAMAGE_BASH, shot_damage, NULL)
+  PSPARK.Effect(self.x, self.y, self.z, 9, 2)
+  GoPoof(POOF_SELF)
+  return TRUE
+
+//-----------------------------------------------------------------------
+int BurstFire(int target)
+  int self, child
+  float x, y, z
+  self = FindSelf()
+  x = self.x
+  y = self.y
+  z = self.z
+  if(target)
+    x = target.x
+    y = target.y
+    z = target.z
+    Hurt(target, DAMAGE_FIRE, shot_damage)
+  Splash(x, y, z, 2.0, 2.5, DAMAGE_FIRE, shot_damage-2, target)
+  // This one doesn't hurt anybody, it only looks like the one of the spell
+  child = PEXPLODE.Effect(self.x, self.y, self.z, 0.0, 0.0, 0.12, DAMAGE_FIRE, 0, 0, self.owner, self.team, "FILE:FIRE1.RGB", 128, 56)
+  if(child)
+    child.alpha = 245
+  PSPARK.Effect(self.x, self.y, self.z, 8, 7)
+  PlaySound("FILE:BAD4.RAW", 245, 200)
+  GoPoof(POOF_SELF)
+  return TRUE
+
+//-----------------------------------------------------------------------
+int Fly()
+  int self, child
+  self = FindSelf()
+  if(shot_shape == SHAPE_SPIDER)
+    return BurstWeb()
+  if(frames_left < 3)
+    GoPoof(POOF_SELF)
+    return TRUE
+  frames_left = frames_left-2
+  self.evtimer = 2
+  if(shot_shape == SHAPE_DRACO)
+    PFIRBALL.TrailEffect(self.x, self.y, self.z, 76)
+    return TRUE
+  child = PCHARGE.BallAlphaEffect(self.x, self.y, self.z, 1.45, "FILE:LITERING.RGB", 168)
+  if(child)
+    child.red = 159
+    child.green = 125
+    child.blue = 255
+    child.timer = 4
+  return TRUE
+
+//-----------------------------------------------------------------------
+int HitCharacter()
+  int self, target
+  self = FindSelf()
+  target = FindTarget()
+  if(!target)
+    return FALSE
+  if(!IsPrey(target))
+    return FALSE
+  if(shot_shape == SHAPE_SPIDER)
+    return BurstWeb()
+  if(shot_shape == SHAPE_DRACO)
+    return BurstFire(target)
+  Hurt(target, DAMAGE_BASH, shot_damage)
+  PSPARK.Effect(self.x, self.y, self.z, 8, 2)
+  GoPoof(POOF_SELF)
+  return TRUE
+
+//-----------------------------------------------------------------------
+int Event()
+  int self
+  self = FindSelf()
+  if(!FindOwner())
+    GoPoof(POOF_SELF)
+    return FALSE
+  if(self.event == EVENT_TIMER)
+    return Fly()
+  if(self.event == EVENT_HIT_CHARACTER)
+    return HitCharacter()
+  if(self.event == EVENT_HIT_WATER && shot_shape != SHAPE_DRACO)
+    return FALSE
+  if(self.event == EVENT_HIT_WALL || self.event == EVENT_HIT_FLOOR || self.event == EVENT_BLOCKED || self.event == EVENT_HIT_WATER)
+    if(shot_shape == SHAPE_DRACO)
+      return BurstFire(NULL)
+    // The web doesn't get around walls
+    PSPARK.Effect(self.x, self.y, self.z, 5, 2)
+    GoPoof(POOF_SELF)
+    return TRUE
+  return FALSE
+
+//-----------------------------------------------------------------------

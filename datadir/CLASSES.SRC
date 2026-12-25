@@ -1,0 +1,99 @@
+// What the classes can do that others can't...  CPLAYER has the rest.
+
+
+//-----------------------------------------------------------------------
+int IsShield(int item)
+  item = SystemGet(SYS_ITEMFAMILY, item, 0) & 252
+  return (item == ITEM_SHIELD || item == ITEM_MIRROR_SHIELD)
+
+//-----------------------------------------------------------------------
+int IsOrb(int item)
+  item = SystemGet(SYS_ITEMFAMILY, item, 0)
+  return (item >= ITEM_SPELL_MISSILE && item <= ITEM_SPELL_ICE_BRAND)
+
+//-----------------------------------------------------------------------
+// The item that only this class has, or ITEM_NONE...
+int SkillOf(int class)
+  if(class == CLASS_PRIEST)
+    return ITEM_RITES
+  if(class == CLASS_ELF)
+    return ITEM_TAME
+  if(class == CLASS_DRUID)
+    return ITEM_SHAPE
+  return ITEM_NONE
+
+//-----------------------------------------------------------------------
+// Whether the class of a character allows an item...
+int IsAllowed(int self, int item)
+  if(item == ITEM_RITES || item == ITEM_TAME || item == ITEM_SHAPE)
+    return (item == SkillOf(self.class))
+  if(self.class == CLASS_PRIEST)
+    return (!IsOrb(item))
+  if(self.class == CLASS_DRUID)
+    if(IsOrb(item) || IsShield(item))
+      return FALSE
+  return TRUE
+
+//-----------------------------------------------------------------------
+int CanUse(int self, int item)
+  if(!IsAllowed(self, item))
+    return FALSE
+  return INVENT.CanUse(self, item)
+
+//-----------------------------------------------------------------------
+// Tells a player something, and returns FALSE...
+int Tell(int self, int title, int text)
+  if(IndexIsLocalPlayer(FindIndex(self)))
+    LocalMessage(StringLanguage(title), StringLanguage(text))
+  return FALSE
+
+//-----------------------------------------------------------------------
+// The same, for something that didn't work...
+int Refuse(int self, int title, int text)
+  BuzzerSound()
+  return Tell(self, title, text)
+
+//-----------------------------------------------------------------------
+int HandItem(int self, int button)
+  if(button == BUTTON_LEFT)
+    return self.eqleft
+  if(button == BUTTON_RIGHT)
+    return self.eqright
+  if(button == BUTTON_SPECIAL1)
+    return self.eqspec1
+  return self.eqspec2
+
+//-----------------------------------------------------------------------
+// For the item of a button that was pressed...  Returns FALSE if the class
+// doesn't allow it.  Games from before the classes had rules can have some.
+int CheckButton(int self)
+  int item, text
+  if(self.event & 8)
+    return TRUE
+  item = HandItem(self, self.event & 3)
+  if(IsAllowed(self, item))
+    return TRUE
+  ButtonHandled()
+  text = TEXT_CLASSES_NO_SKILL
+  if(IsOrb(item))
+    text = TEXT_CLASSES_NO_ORBS
+  if(IsShield(item))
+    text = TEXT_CLASSES_NO_SHIELDS
+  return Refuse(self, TEXT_CHARACTERS_CLASSES+self.class, text)
+
+//-----------------------------------------------------------------------
+// Characters from before their class had an own item get it later...
+int GiveSkill(int self)
+  int item
+  item = SkillOf(self.class)
+  if(item == ITEM_NONE || self.hits == 0)
+    return FALSE
+  if(self.class == CLASS_PRIEST && self.manamax < 8)
+    self.manamax = 8
+    self.mana = 8
+    self.manatap = 0
+  if(CharacterHasItem(self, item, FALSE))
+    return FALSE
+  return GiveItemToCharacter(self, item)
+
+//-----------------------------------------------------------------------

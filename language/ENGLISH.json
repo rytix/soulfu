@@ -81,12 +81,13 @@
     "classes": [
       "Soldier",
       "Wizard",
-      "Healer",
+      "Priest",
       "G'nome",
       "Elf",
       "Mystic",
       "D'warf",
-      "Hubbin"
+      "Hubbin",
+      "Druid"
     ],
     "jive": "Jive ",
     "level": "Level:",
@@ -237,6 +238,66 @@
     "bazooka_ready": "The bazooka has new rockets.",
     "sniper_empty": "No cartridges.  Make some with Tinker: Sniper.",
     "bazooka_empty": "No rockets.  Make some with Tinker: Bazooka."
+  },
+  "classes": {
+    "no_skill": "Your class can't use this.",
+    "no_orbs": "Your class can't use magic orbs.",
+    "no_shields": "Druids don't use shields."
+  },
+  "rites": {
+    "title": "Rites",
+    "names": [
+      "Holy Bolt",
+      "Sanctuary",
+      "Ward",
+      "Cleanse",
+      "Bless",
+      "Consecration"
+    ],
+    "uses": [
+      "Hits one enemy",
+      "Heals allies in it",
+      "Softens three hits",
+      "Cures poison",
+      "Better weapons",
+      "Hits all enemies in it"
+    ],
+    "choose": "Choose a rite",
+    "aim": "Release to aim",
+    "wait": "Not ready yet",
+    "locked": "You don't know this rite yet.",
+    "no_mana": "You don't have enough mana.",
+    "resting": "Consecration isn't ready yet.",
+    "no_target": "There's nobody to aim at.",
+    "not_there": "You can't reach that place.",
+    "no_poison": "Nobody there is poisoned.",
+    "no_enemies": "There are no enemies.",
+    "sanctuary_there": "Your Sanctuary is still there.",
+    "stronger": "A stronger blessing is already there."
+  },
+  "tame": {
+    "title": "Tame",
+    "no_animal": "No animal there would follow you.",
+    "busy": "Taming...",
+    "interrupted": "The animal got scared.",
+    "asks_again": "Your companion would leave.  Tame this one again to be sure.",
+    "done": "It follows you now!"
+  },
+  "shapes": {
+    "title": "Shapes",
+    "names": [
+      "Wolf",
+      "Spider",
+      "Bear",
+      "Bat",
+      "Draco"
+    ],
+    "choose": "Choose a shape",
+    "change": "Release to change",
+    "tap": "Tap: human again",
+    "needs": "needs",
+    "locked": "You need more strength for this shape.",
+    "no_room": "There's no room to fly here."
   },
   "high_scores": {
     "title": "High Score Table",

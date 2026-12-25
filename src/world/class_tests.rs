@@ -1,0 +1,651 @@
+// SoulFu - 3D Rogue-like dungeon crawler
+// Copyright (C) 2007 Aaron Bishop
+// Free software under the GNU General Public License, version 3 or later.  See main.rs.
+
+//! What only Priests, Elves and Druids can do, with the scripts of `datadir`.
+
+use super::test_room::TestRoom;
+use crate::prelude::*;
+
+const SOLDIER: u8 = 0;
+const PRIEST: u8 = 2;
+const ELF: u8 = 4;
+const DRUID: u8 = 8;
+
+const LEFT: u8 = 0;
+const RIGHT: u8 = 1;
+const SPECIAL_1: u8 = 2;
+const SPECIAL_2: u8 = 3;
+
+// Items
+const TALK: u16 = 2;
+const RITES: u16 = 4;
+const TAME: u16 = 133;
+const SHAPE: u16 = 134;
+const HAMMER: u16 = 184;
+const MISSILE_ORB: u16 = 232;
+
+// Rites
+const BOLT: i32 = 1;
+const SANCTUARY: i32 = 2;
+const WARD: i32 = 3;
+const CLEANSE: i32 = 4;
+const BLESS: i32 = 5;
+const CONSECRATION: i32 = 6;
+
+const WHEEL_SECTORS: i32 = 0;
+const WHEEL_PICKED: i32 = 1;
+const WHEEL_HIDDEN: i32 = 7;
+const AIM_STATE: i32 = 0;
+const BLESSING_WARD: i32 = 0;
+const BLESSING_BLESS: i32 = 1;
+const BLESSING_REST: i32 = 3;
+
+impl TestRoom {
+    fn stats(&mut self, ch: Character, level: u8, stat: u8) {
+        self.mem[ch.level()] = level;
+        for field in [ch.strength(), ch.dexterity(), ch.intelligence()] {
+            self.mem[field] = stat;
+        }
+    }
+
+    fn foe(&mut self, script: &str, place: [f32; 2]) -> Character {
+        let enemy = self.spawn(script, place, TEAM_MONSTER, 0);
+        self.mem.set(enemy.ai_timer(), 0);
+        self.mem[enemy.hits_max()] = 100;
+        self.mem[enemy.hits()] = 100;
+        (0..7).for_each(|kind| self.mem[enemy.defense(kind)] = 0);
+        enemy
+    }
+
+    fn lost(&self, ch: Character) -> u8 {
+        self.mem[ch.hits_max()] - self.mem[ch.hits()]
+    }
+
+    fn wheel_is(&self, ch: Character, what: i32) -> i32 {
+        self.wheel_get(ch.number() as i32, what)
+    }
+
+    fn is_aiming(&self, ch: Character) -> bool {
+        self.aim_get(ch.number() as i32, AIM_STATE) == 1
+    }
+
+    /// Everything that a player does for a rite, except for aiming.
+    fn pick_rite(&mut self, priest: Character, rite: i32) {
+        self.push(SPECIAL_2);
+        self.play(20);
+        assert_eq!(self.wheel_is(priest, WHEEL_SECTORS), 6);
+        self.wheel_set(priest.number() as i32, WHEEL_PICKED, rite);
+        self.let_go(SPECIAL_2);
+        self.play(2);
+        assert_eq!(self.wheel_is(priest, WHEEL_SECTORS), 0);
+    }
+
+    /// Returns the mana that it took.
+    fn pray(&mut self, priest: Character, rite: i32) -> u8 {
+        let mana = self.mem[priest.mana()];
+        self.pick_rite(priest, rite);
+        assert!(self.is_aiming(priest));
+        self.push(SPECIAL_2);
+        self.play(3);
+        self.let_go(SPECIAL_2);
+        self.play(1);
+        let used = mana - self.mem[priest.mana()];
+        self.play(1);
+        assert!(!self.is_aiming(priest));
+        used
+    }
+
+    fn blessing(&self, ch: Character, what: i32) -> i32 {
+        self.blessing_get(ch.number() as i32, what)
+    }
+}
+
+// ---- Priests
+
+fn new_priest(level: u8, stat: u8) -> (TestRoom, Character) {
+    let mut room = TestRoom::new();
+    let priest = room.spawn_player([0.0, 0.0], PRIEST);
+    room.stats(priest, level, stat);
+    room.mem[priest.mana_max()] = 20;
+    room.mem[priest.mana()] = 20;
+    room.play(3);
+    (room, priest)
+}
+
+#[test]
+fn priests_begin_with_their_rites() {
+    let mut room = TestRoom::new();
+    let priest = room.spawn_player([0.0, 0.0], PRIEST);
+    assert_eq!(room.mem.item(priest.weapon(SPECIAL_2 as u32)), RITES);
+    assert_eq!((room.mem.item(priest.weapon(RIGHT as u32)), room.mem.item(priest.item(1))), (HAMMER, TALK));
+    assert_eq!((room.mem[priest.mana()], room.mem[priest.mana_max()]), (8, 8));
+}
+
+#[test]
+fn healers_of_old_games_become_priests() {
+    let mut room = TestRoom::new();
+    let priest = room.spawn_player([0.0, 0.0], PRIEST);
+    room.mem.set_item(priest.weapon(SPECIAL_2 as u32), TALK);
+    room.mem[priest.mana_max()] = 0;
+    room.mem[priest.mana()] = 0;
+    room.mem.set_item(priest.weapon(RIGHT as u32), MISSILE_ORB);
+    room.play(5);
+    assert_eq!((0..16).filter(|i| room.mem.item(priest.item(*i)) == RITES).count(), 1);
+    assert_eq!(room.mem[priest.mana_max()], 8);
+
+    let enemy = room.foe("CSQUIRE", [0.0, 8.0]);
+    room.push(RIGHT);
+    room.play(40);
+    assert_eq!((room.lost(enemy), room.mem[priest.mana()]), (0, 8), "they can't use orbs");
+}
+
+#[test]
+fn a_tap_aims_and_the_next_one_shoots() {
+    let (mut room, priest) = new_priest(1, 20);
+    let enemy = room.foe("CSQUIRE", [0.0, 12.0]);
+    room.push(SPECIAL_2);
+    room.play(6);
+    assert_eq!(room.wheel_is(priest, WHEEL_HIDDEN), 1);
+    room.let_go(SPECIAL_2);
+    room.play(2);
+    assert!(room.is_aiming(priest));
+    room.play(30);
+    assert!(room.is_aiming(priest), "it waits for the player");
+    room.push(SPECIAL_2);
+    room.play(2);
+    room.let_go(SPECIAL_2);
+    room.play(40);
+    assert_eq!((room.lost(enemy), room.mem[priest.mana()]), (4, 19));
+}
+
+#[test]
+fn walking_and_other_buttons() {
+    let (mut room, priest) = new_priest(1, 20);
+    room.point([1.0, 0.0]);
+    room.push(SPECIAL_2);
+    room.play(10);
+    let before = room.place(priest);
+    assert!(before[X].abs() + before[Y].abs() > 0.2, "nobody stops for a wheel that isn't there: {before:?}");
+    room.point([0.0, 0.0]);
+    room.let_go(SPECIAL_2);
+    room.play(2);
+    assert!(room.is_aiming(priest));
+    room.push(RIGHT);
+    room.play(4);
+    assert!(!room.is_aiming(priest));
+    assert_eq!(room.mem[priest.mana()], 20);
+    assert_eq!(room.mem[priest.action()], ACTION_STAND, "that button only cancels");
+}
+
+#[test]
+fn rites_need_a_target() {
+    let (mut room, priest) = new_priest(1, 20);
+    assert_eq!(room.pray(priest, BOLT), 0);
+}
+
+#[test]
+fn unknown_rites_dont_even_aim() {
+    let (mut room, priest) = new_priest(1, 50);
+    room.pick_rite(priest, WARD);
+    assert!(!room.is_aiming(priest));
+    room.mem[priest.level()] = 2;
+    room.pick_rite(priest, WARD);
+    assert!(room.is_aiming(priest));
+}
+
+#[test]
+fn the_bolt_burns_the_undead() {
+    let (mut room, priest) = new_priest(1, 50);
+    let zombi = room.foe("CZOMBI", [0.0, 10.0]);
+    // It comes out of the ground
+    room.mem[zombi.alpha()] = 255;
+    room.mem.set(zombi.flags(), CHAR_GRAVITY_ON);
+    room.mem[zombi.action()] = ACTION_STAND;
+    room.mem[zombi.default_action()] = ACTION_STAND;
+    assert_eq!(room.pray(priest, BOLT), 1);
+    room.play(30);
+    assert_eq!(room.lost(zombi), 10);
+}
+
+#[test]
+fn a_wall_is_in_the_way() {
+    let (mut room, priest) = new_priest(1, 50);
+    room.foe("CSQUIRE", [0.0, 10.0]);
+    room.set_floor(6.0, |_, y| (4.0..7.0).contains(&y));
+    assert_eq!(room.pray(priest, BOLT), 0);
+}
+
+#[test]
+fn sanctuary_heals_who_needs_it_most() {
+    let (mut room, priest) = new_priest(1, 30);
+    let friend = room.spawn("CPLAYER", [2.0, 0.0], TEAM_GOOD, SOLDIER);
+    for (ch, hits) in [(priest, 29), (friend, 10)] {
+        room.mem[ch.hits_max()] = 30;
+        room.mem[ch.hits()] = hits;
+    }
+    assert_eq!(room.pray(priest, SANCTUARY), 2);
+    assert_eq!(room.particles("PSANCT").len(), 1);
+    room.play(60);
+    assert_eq!(room.pray(priest, SANCTUARY), 0, "one is enough");
+    room.play(300);
+    assert_eq!(room.mem[friend.hits()], 16, "it had 3 hits, and 3 more for intelligence");
+    assert!(room.particles("PSANCT").is_empty());
+}
+
+#[test]
+fn ward_softens_hits() {
+    let (mut room, priest) = new_priest(2, 30);
+    let enemy = room.foe("CSQUIRE", [0.0, 12.0]);
+    assert_eq!(room.pray(priest, WARD), 2);
+    assert_eq!(room.blessing(priest, BLESSING_WARD), 3);
+    room.play(2);
+    assert_eq!(room.particles("PBLESS").len(), 1);
+
+    room.mem[priest.hits_max()] = 50;
+    room.mem[priest.hits()] = 50;
+    (0..7).for_each(|kind| room.mem[priest.defense(kind)] = 0);
+    for left in [48, 46, 44, 39] {
+        room.damage_character_by(enemy.number() as i32, priest.number() as i32, 1 << 16 | 5 << 8);
+        assert_eq!(room.mem[priest.hits()], left);
+        room.mem.set(priest.invincible_timer(), 0);
+    }
+    room.play(2);
+    assert!(room.particles("PBLESS").is_empty());
+}
+
+#[test]
+fn cleanse_needs_poison() {
+    let (mut room, priest) = new_priest(3, 30);
+    assert_eq!(room.pray(priest, CLEANSE), 0);
+    room.mem.set(priest.poison_timer(), 300);
+    assert_eq!(room.pray(priest, CLEANSE), 1);
+    assert_eq!(room.mem.get(priest.poison_timer()), 0);
+}
+
+#[test]
+fn blessed_weapons_hit_harder() {
+    let (mut room, priest) = new_priest(5, 35);
+    assert_eq!(room.pray(priest, BLESS), 2);
+    assert_eq!(room.blessing(priest, BLESSING_BLESS), 2);
+    let number = priest.number() as i32;
+    assert_eq!(room.call("PBLESS.WEAPONBONUS", &[number]), 2);
+    assert_eq!(room.call("PBLESS.WEAPONBONUS", &[number]), 0, "that was the same hit");
+    room.play(490);
+    assert_eq!(room.blessing(priest, BLESSING_BLESS), 0);
+    assert!(room.particles("PBLESS").is_empty());
+}
+
+#[test]
+fn consecration_hurts_everybody_near() {
+    let (mut room, priest) = new_priest(8, 40);
+    let squires = [[3.0, 0.0], [-3.0, 0.0], [12.0, 0.0]].map(|place| room.foe("CSQUIRE", place));
+    assert_eq!(room.pray(priest, CONSECRATION), 4);
+    assert_eq!(squires.map(|squire| room.lost(squire)), [4, 4, 0]);
+    assert!(room.blessing(priest, BLESSING_REST) > 300);
+    room.play(60);
+    room.pick_rite(priest, CONSECRATION);
+    assert!(!room.is_aiming(priest), "it has to rest");
+}
+
+#[test]
+fn being_hurt_ends_it() {
+    let (mut room, priest) = new_priest(1, 20);
+    let enemy = room.foe("CSQUIRE", [0.0, 12.0]);
+    room.pick_rite(priest, BOLT);
+    assert!(room.is_aiming(priest));
+    room.damage_character_by(enemy.number() as i32, priest.number() as i32, 1 << 16 | 5 << 8);
+    room.play(2);
+    assert!(!room.is_aiming(priest));
+}
+
+// ---- Elves
+
+/// An Elf and an animal of this kind.  The variant is a part of the colors.
+fn new_elf(script: &str, variant: u8, level: u8, stat: u8) -> (TestRoom, Character, Character) {
+    let mut room = TestRoom::new();
+    let elf = room.spawn_player([0.0, 0.0], ELF);
+    room.stats(elf, level, stat);
+    room.mem[elf.hits_max()] = 20;
+    room.mem[elf.hits()] = 20;
+    let animal = room.animal(script, variant, [0.0, 4.0]);
+    (room, elf, animal)
+}
+
+impl TestRoom {
+    fn animal(&mut self, script: &str, variant: u8, place: [f32; 2]) -> Character {
+        let animal = self.spawn(script, place, TEAM_MONSTER, variant << 6);
+        self.mem[animal.hits_max()] = 8;
+        self.mem[animal.hits()] = 8;
+        self.mem[animal.strength()] = 5;
+        self.mem.set(animal.ai_timer(), 30000);
+        animal
+    }
+
+    /// The nearest animal, which a tap is enough for.
+    fn tame(&mut self, elf: Character, frames: u32) {
+        self.push(SPECIAL_2);
+        self.play(30);
+        assert!(self.is_aiming(elf));
+        self.let_go(SPECIAL_2);
+        self.play(2 + frames);
+        assert!(!self.is_aiming(elf));
+    }
+
+    fn is_friend_of(&self, animal: Character, elf: Character) -> bool {
+        self.mem[animal.team()] == TEAM_GOOD && self.mem.get(animal.owner()) == elf.number()
+    }
+}
+
+#[test]
+fn elves_tame_animals() {
+    let (mut room, elf, rat) = new_elf("CRAT", 0, 1, 20);
+    assert_eq!(room.mem.item(elf.weapon(SPECIAL_2 as u32)), TAME);
+    room.tame(elf, 20);
+    assert!(!room.is_friend_of(rat, elf), "it takes a moment");
+    room.play(20);
+    assert!(room.is_friend_of(rat, elf));
+    assert_eq!((room.mem[rat.hits_max()], room.mem[rat.hits()], room.mem[rat.strength()]), (11, 8, 10));
+
+    room.mem[elf.level()] = 5;
+    room.mem[elf.strength()] = 40;
+    room.play(2);
+    assert_eq!((room.mem[rat.hits_max()], room.mem[rat.strength()]), (15, 15), "it grows with the Elf");
+}
+
+#[test]
+fn some_need_a_better_elf() {
+    for (script, variant, level, stat, listens) in [
+        ("CWUFF", 1, 4, 50, false),
+        ("CWUFF", 1, 5, 20, true),
+        ("CTRANCH", 2, 7, 50, false),
+        ("CTRANCH", 2, 8, 35, true),
+        ("CTRANCH", 3, 10, 50, false),
+        ("CSQUIRE", 0, 10, 50, false),
+    ] {
+        let (mut room, elf, animal) = new_elf(script, variant, level, stat);
+        room.tame(elf, 40);
+        assert_eq!(room.is_friend_of(animal, elf), listens, "{script} {variant}");
+    }
+}
+
+#[test]
+fn nobody_may_disturb_them() {
+    for is_elf in [true, false] {
+        let (mut room, elf, rat) = new_elf("CRAT", 0, 1, 20);
+        let enemy = room.foe("CSQUIRE", [30.0, 0.0]);
+        room.tame(elf, 10);
+        let (hurt, attacker) = if is_elf { (elf, enemy) } else { (rat, elf) };
+        room.damage_character_by(attacker.number() as i32, hurt.number() as i32, 1 << 16 | 3 << 8);
+        room.play(60);
+        assert!(!room.is_friend_of(rat, elf));
+    }
+    let (mut room, elf, rat) = new_elf("CRAT", 0, 1, 20);
+    room.tame(elf, 10);
+    room.push(RIGHT);
+    room.play(60);
+    assert!(!room.is_friend_of(rat, elf), "the player changed their mind");
+}
+
+#[test]
+fn another_companion_needs_a_second_time() {
+    let (mut room, elf, rat) = new_elf("CRAT", 0, 1, 20);
+    room.tame(elf, 40);
+    assert!(room.is_friend_of(rat, elf));
+    let wuff = room.animal("CWUFF", 0, [3.0, 0.0]);
+    room.tame(elf, 36);
+    assert!(room.is_friend_of(rat, elf) && !room.is_friend_of(wuff, elf));
+    room.tame(elf, 36);
+    assert!(!room.is_friend_of(rat, elf) && room.is_friend_of(wuff, elf));
+    assert_eq!((room.mem[rat.team()], room.mem[rat.hits_max()], room.mem[rat.strength()]), (TEAM_NEUTRAL, 8, 5));
+}
+
+#[test]
+fn a_tamed_tranch_follows() {
+    let (mut room, elf, tranch) = new_elf("CTRANCH", 0, 5, 20);
+    room.tame(elf, 40);
+    assert!(room.is_friend_of(tranch, elf));
+    room.mem.set(elf.x(), 40.0);
+    room.mem.set(tranch.ai_timer(), 1);
+    room.play(120);
+    assert!(room.place(tranch)[X] > 5.0, "{:?}", room.place(tranch));
+}
+
+// ---- Druids
+
+const WOLF: u8 = 1;
+const SPIDER: u8 = 2;
+const BEAR: u8 = 3;
+const BAT: u8 = 4;
+const DRACO: u8 = 5;
+
+const SHAPE_JUMP: i32 = 2;
+const SHAPE_REST: i32 = 4;
+
+fn new_druid(strength: u8) -> (TestRoom, Character) {
+    let mut room = TestRoom::new();
+    let druid = room.spawn_player([0.0, 0.0], DRUID);
+    room.stats(druid, 1, strength);
+    room.mem[druid.hits_max()] = 50;
+    room.mem[druid.hits()] = 50;
+    room.play(5);
+    (room, druid)
+}
+
+/// It looks to the enemies at `[0.0, y]`.
+fn new_animal(shape: u8) -> (TestRoom, Character) {
+    let (mut room, druid) = new_druid(50);
+    room.pick_shape(druid, shape);
+    room.play(12);
+    assert_eq!(room.mem[druid.chosen()], shape);
+    room.mem.set(druid.spin(), 16384);
+    room.play(1);
+    (room, druid)
+}
+
+impl TestRoom {
+    fn pick_shape(&mut self, druid: Character, shape: u8) {
+        self.push(SPECIAL_2);
+        self.play(16);
+        assert_eq!(self.wheel_is(druid, WHEEL_SECTORS), 5);
+        self.wheel_set(druid.number() as i32, WHEEL_PICKED, shape as i32);
+        self.let_go(SPECIAL_2);
+        self.play(2);
+        assert_eq!(self.wheel_is(druid, WHEEL_SECTORS), 0);
+    }
+
+    fn click(&mut self, button: u8) {
+        self.push(button);
+        self.play(2);
+        self.let_go(button);
+        self.play(1);
+    }
+
+    fn is_flying(&self, druid: Character) -> bool {
+        self.shape_get(druid.number() as i32, SHAPE_JUMP) == 1
+    }
+
+    fn height_of(&self, ch: Character) -> f32 {
+        self.mem.get(ch.z())
+    }
+}
+
+#[test]
+fn druids_begin_without_mana() {
+    let mut room = TestRoom::new();
+    let druid = room.spawn_player([0.0, 0.0], DRUID);
+    assert_eq!(room.mem.item(druid.weapon(SPECIAL_2 as u32)), SHAPE);
+    assert_eq!(room.mem[druid.mana_max()], 0);
+    assert!(room.mem[druid.strength()] >= 13, "enough for the wolf");
+    room.mem[druid.mana_max()] = 5;
+    room.play(2);
+    assert_eq!(room.mem[druid.mana_max()], 0);
+}
+
+#[test]
+fn a_tap_makes_a_human_again() {
+    let (mut room, druid) = new_druid(50);
+    let model = room.mem.u32(druid.base_model().ptr());
+    room.pick_shape(druid, WOLF);
+    assert_eq!(room.mem[druid.chosen()], 0, "it takes a moment");
+    room.play(12);
+    assert_eq!(room.mem[druid.chosen()], WOLF);
+    assert_ne!(room.mem.u32(druid.base_model().ptr()), model);
+
+    room.click(SPECIAL_2);
+    room.play(12);
+    assert_eq!(room.mem[druid.chosen()], 0);
+    assert_eq!(room.mem.u32(druid.base_model().ptr()), model);
+    assert!(room.shape_get(druid.number() as i32, SHAPE_REST) > 150);
+    room.pick_shape(druid, WOLF);
+    room.play(12);
+    assert_eq!(room.mem[druid.chosen()], 0, "too early");
+}
+
+#[test]
+fn shapes_need_strength() {
+    let (mut room, druid) = new_druid(24);
+    for (shape, result) in [(BEAR, 0), (SPIDER, SPIDER), (DRACO, SPIDER)] {
+        room.pick_shape(druid, shape);
+        room.play(50);
+        assert_eq!(room.mem[druid.chosen()], result);
+    }
+}
+
+#[test]
+fn being_hurt_stops_the_change() {
+    let (mut room, druid) = new_druid(50);
+    room.pick_shape(druid, BEAR);
+    room.mem[druid.hits()] -= 1;
+    room.play(20);
+    assert_eq!(room.mem[druid.chosen()], 0);
+}
+
+#[test]
+fn shapes_change_armor_and_end_with_the_life() {
+    let (mut room, druid) = new_druid(50);
+    let armor = room.mem[druid.defense(0)];
+    room.pick_shape(druid, BEAR);
+    room.play(12);
+    assert_eq!(room.mem[druid.defense(0)], armor + 2);
+    room.mem[druid.hits()] = 0;
+    room.play(3);
+    assert_eq!(room.mem[druid.chosen()], BEAR);
+    room.mem[druid.hits()] = 20;
+    room.play(2);
+    assert_eq!((room.mem[druid.chosen()], room.mem[druid.defense(0)]), (0, armor));
+}
+
+/// How much the enemy, a friend and another enemy lose, after some frames.
+fn strike(shape: u8, button: u8, foe: [f32; 2], other: [f32; 2]) -> [u8; 3] {
+    let (mut room, _) = new_animal(shape);
+    let [enemy, second] = [foe, other].map(|place| room.foe("CSQUIRE", place));
+    let friend = room.spawn("CSQUIRE", [0.5, 1.5], TEAM_GOOD, 0);
+    room.mem.set(friend.ai_timer(), 0);
+    room.click(button);
+    room.play(45);
+    [enemy, friend, second].map(|ch| room.lost(ch))
+}
+
+#[test]
+fn animals_bite() {
+    let behind = [0.0, -3.0];
+    assert_eq!(strike(WOLF, LEFT, [0.0, 4.0], behind), [2 + 5 + 2, 0, 0]);
+    assert_eq!(strike(WOLF, RIGHT, [0.0, 3.0], behind), [2 + 5, 0, 0]);
+    assert_eq!(strike(SPIDER, LEFT, [0.0, 4.0], behind), [1 + 5 + 1, 0, 0]);
+    assert_eq!(strike(BAT, LEFT, [0.0, 3.0], behind), [1 + 5 + 2, 0, 0]);
+    assert_eq!(strike(DRACO, LEFT, [0.0, 4.0], behind), [3 + 5 + 2, 0, 0]);
+}
+
+#[test]
+fn bears_hit_several() {
+    assert_eq!(strike(BEAR, LEFT, [1.5, 3.5], [-1.5, 3.5]), [10, 0, 10]);
+    assert_eq!(strike(BEAR, LEFT, [0.0, 4.0], [0.0, -3.0]), [10, 0, 0]);
+    assert_eq!(strike(BEAR, RIGHT, [0.0, 3.5], [0.0, -3.5]), [8, 0, 8], "that's all around");
+    assert_eq!(strike(BEAR, RIGHT, [0.0, 3.5], [0.0, -6.5]), [8, 0, 0]);
+}
+
+#[test]
+fn animals_shoot() {
+    assert_eq!(strike(SPIDER, RIGHT, [0.0, 5.0], [0.0, 12.0]), [6, 0, 0]);
+    assert_eq!(strike(BAT, RIGHT, [0.0, 8.0], [0.0, -4.0]), [7, 0, 0]);
+    assert_eq!(strike(DRACO, RIGHT, [0.0, 10.0], [1.6, 10.0]), [8, 0, 6]);
+}
+
+#[test]
+fn strong_animals_get_through_armor() {
+    let (mut room, _) = new_animal(WOLF);
+    let enemy = room.foe("CSQUIRE", [0.0, 3.0]);
+    room.mem[enemy.defense(0)] = 6;
+    room.click(RIGHT);
+    room.play(20);
+    assert_eq!(room.lost(enemy), 7 + 2 - 6);
+}
+
+#[test]
+fn bats_and_dracos_fly() {
+    for (shape, height) in [(BAT, 5.0), (DRACO, 7.0)] {
+        let (mut room, druid) = new_animal(shape);
+        room.click(SPECIAL_1);
+        room.play(120);
+        assert!(room.is_flying(druid));
+        assert!((room.height_of(druid) - height).abs() < 1.0, "{}", room.height_of(druid));
+
+        let before = room.place(druid);
+        room.point([0.0, 1.0]);
+        room.play(30);
+        room.point([0.0, 0.0]);
+        let after = room.place(druid);
+        assert!((after[X] - before[X]).hypot(after[Y] - before[Y]) > 3.0, "{before:?} {after:?}");
+
+        room.click(SPECIAL_1);
+        room.play(60);
+        assert!(!room.is_flying(druid) && room.height_of(druid) < 0.5);
+    }
+}
+
+#[test]
+fn flying_stops_with_the_shape() {
+    let (mut room, druid) = new_animal(BAT);
+    room.play(40);
+    room.click(SPECIAL_1);
+    room.play(60);
+    room.click(SPECIAL_2);
+    room.play(60);
+    assert_eq!(room.mem[druid.chosen()], 0);
+    assert!(!room.is_flying(druid) && room.height_of(druid) < 0.5);
+}
+
+#[test]
+fn nobody_flies_over_a_pit() {
+    let (mut room, druid) = new_animal(DRACO);
+    room.set_floor(-34.0, |x, y| x.hypot(y) > 9.0);
+    room.click(SPECIAL_1);
+    room.play(60);
+    assert!(room.is_flying(druid));
+    room.point([0.0, 1.0]);
+    room.play(150);
+    let [x, y] = room.place(druid);
+    assert!(room.is_flying(druid) && x.hypot(y) < 10.5, "{x} {y}");
+}
+
+#[test]
+fn wolves_jump_far() {
+    let (mut room, druid) = new_animal(WOLF);
+    room.click(SPECIAL_1);
+    room.play(4);
+    assert!(room.height_of(druid) > 0.5);
+    room.play(60);
+    assert!(room.height_of(druid) < 0.2);
+    assert_eq!(room.mem[druid.default_action()], ACTION_STAND);
+}
+
+#[test]
+fn others_never_get_shapes() {
+    let mut room = TestRoom::new();
+    let soldier = room.spawn_player([0.0, 0.0], SOLDIER);
+    room.equip(soldier, SPECIAL_2, SHAPE);
+    room.push(SPECIAL_2);
+    room.play(20);
+    assert_eq!(room.wheel_is(soldier, WHEEL_SECTORS), 0);
+}

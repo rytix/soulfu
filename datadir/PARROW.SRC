@@ -76,6 +76,11 @@ int Event()
 
 
 
+      if(target.team != self.team)
+        damage = damage + PBLESS.WeaponBonus(self.owner)
+
+
+
       // Do critical hits...
       critical = FALSE
       owner = FindOwner()

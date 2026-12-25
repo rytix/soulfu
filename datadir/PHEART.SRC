@@ -2,23 +2,10 @@
 int Effect(int type, float x, float y, float z, float vx, float vy, float vz)
   int child
 
-  if(type == HEALER_HEART)
-    child = Spawn(PARTICLE, x, y, z, "FILE:PHEART.RUN")
-    if(child)
-      child.number = type
-      child.vx = vx
-      child.vy = vy
-      child.vz = vz
-      child.length = 0.0
-      child.width = 0.0
-      child.flags = child.flags
-      child.evtimer = 10
-      child.timer = 10
-  else
-    child = Spawn(PARTICLE, x, y, z, "FILE:PHEART.RUN")
-    if(child)
-      child.number = type
-      child.owner = MAX_CHARACTER
+  child = Spawn(PARTICLE, x, y, z, "FILE:PHEART.RUN")
+  if(child)
+    child.number = type
+    child.owner = MAX_CHARACTER
 
 
 //-----------------------------------------------------------------------
@@ -33,11 +20,6 @@ int Refresh()
 
     if(self.misc7 == 40)
       self.flags = self.flags | PART_SLOW_ON | PART_CHAR_COLLISION_ON | PART_HIT_OWNER_ON
-    if(self.number == HEALER_HEART)
-      self.length = 0.3333*((self.length*2.0)+1.0)
-      self.width = self.length
-      self.vx = self.vx*0.95
-      self.vy = self.vy*0.95
     self.timer = 4
   else
     self.timer = 1

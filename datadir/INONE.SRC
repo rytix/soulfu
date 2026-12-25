@@ -49,7 +49,7 @@ int AutoEquipItem(int self, int grip, int search_low, int search_high, int keep_
         min_dex = SystemGet(SYS_ITEMREGISTRYDEX, item_type, 0)
         min_int = SystemGet(SYS_ITEMREGISTRYINT, item_type, 0)
         min_mana = SystemGet(SYS_ITEMREGISTRYMANA, item_type, 0)
-        if(self.str >= min_str && self.dex >= min_dex && self.int >= min_int && self.manamax >= min_mana)
+        if(self.str >= min_str && self.dex >= min_dex && self.int >= min_int && self.manamax >= min_mana && CLASSES.CanUse(self, item_type))
           // Safe to use this item...
           SystemSet(SYS_ITEMSLOT, self, offset, item_type)
           SystemSet(SYS_ITEMSLOT, self, i+224, old_item_type)

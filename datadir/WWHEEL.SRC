@@ -1,0 +1,39 @@
+// What all wheels have in common, see SYS_WHEEL...  WTINKER, WRITES and
+// WSHAPES draw the rest.
+
+//-----------------------------------------------------------------------
+int Caption(int color, float y, int text)
+  float x
+  x = 0.0 - (0.5*StringLength(text))
+  WindowString(1, x+0.08, y+0.12, text)
+  WindowString(color, x, y, text)
+
+//-----------------------------------------------------------------------
+int Picture(int image, float x, float y, float radius, int color)
+  WindowMegaImage(x-radius, y-radius, x+radius, y-radius, x+radius, y+radius, x-radius, y+radius, 0.0, 0.0, 1.0, 1.0, color, ALPHA_NONE, image)
+
+//-----------------------------------------------------------------------
+// Puts the middle of the wheel of a character at 0, 0...  Returns the scale
+// that SYS_WINDOWSCALE has to get back at the end.
+int Begin(int panel, int number)
+  int scale_before, scale
+  float x, y, unit
+  scale_before = SystemGet(SYS_WINDOWSCALE, 0, 0)
+  scale = SystemGet(SYS_WHEEL, number, WHEEL_SCALE)
+  unit = 6.0 + (scale/600.0)
+  x = SystemGet(SYS_WHEEL, number, WHEEL_X)*0.001
+  y = SystemGet(SYS_WHEEL, number, WHEEL_Y)*0.001
+  SystemSet(SYS_WINDOWSCALE, 0, 0, scale)
+  WindowBorder(FALSE, (x-panel.x)/unit, (y-panel.y)/unit, -3, -3, BORDER_NONE)
+  return scale_before
+
+//-----------------------------------------------------------------------
+// Whose is it?  Starts String(1) with that, if there's more than one...
+int BeginTitle(int player)
+  StringClear(String(1))
+  if(SystemGet(SYS_WHEEL, 0, WHEEL_COUNT) > 1)
+    StringAppend(String(1), "P", 32)
+    StringAppendNumber(String(1), player+1, 32)
+    StringAppend(String(1), "  ", 32)
+
+//-----------------------------------------------------------------------
