@@ -1,16 +1,31 @@
 //-----------------------------------------------------------------------
 int GetName()
+  int gun
+  gun = SystemGet(SYS_ITEMINDEX, 0, 0)
+  if(gun == ITEM_SNIPER)
+    STANDARD.ItemName(StringLanguage(TEXT_ITEMS_SNIPER), NULL, DAMAGE_EDGE, 7, 9, 1, 1)
+    return TRUE
+  if(gun == ITEM_BAZOOKA)
+    STANDARD.ItemName(StringLanguage(TEXT_ITEMS_BAZOOKA), NULL, DAMAGE_FIRE, 6, 6, 1, 1)
+    return TRUE
   STANDARD.ItemName("GONNE", NULL, DAMAGE_EDGE, 2, 4, 1, 3)
 
 
 //-----------------------------------------------------------------------
 // Called to put item in character's hand
 int ModelSetup()
-  int self, grip
+  int self, grip, gun
 
   grip = SystemGet(SYS_WEAPONGRIP, 0, 0)
   if(grip == MODEL_RIGHT_FILE)
     self = FindSelf()
+    gun = SystemGet(SYS_ITEMINDEX, 0, 0)
+    if(gun == ITEM_SNIPER)
+      INVENT.GearModel(self+grip, "FILE:SNIPER.RDY", "FILE:NCYAN.RGB")
+      return TRUE
+    if(gun == ITEM_BAZOOKA)
+      INVENT.GearModel(self+grip, "FILE:BAZOOKA.RDY", "FILE:NCYAN.RGB")
+      return TRUE
 
     ModelAssign(self+grip, "FILE:GONNE.RDY")
     ModelAssign(self+grip+4, "FILE:DULL.RGB")
@@ -23,36 +38,52 @@ int ModelSetup()
 //-----------------------------------------------------------------------
 // Called when attack particle is supposed to be spawned
 int FrameEvent()
-  int self, dex
+  int self, dex, gun, steady
   float vx, vy, vz
 
 
   self = FindSelf()
-  dex = self.dex
-  if(dex > 50)
-    dex = 50
+  gun = SystemGet(SYS_ITEMINDEX, 0, 0)
+  if(!INVENT.CanUse(self, gun))
+    return FALSE
+  dex = INVENT.Handling(self)
 
 
   // Aim at the best enemy target...
-  AutoAim(1.5, 0.0, self.spin, self.team, dex, 8192 + (164*dex), AUTOAIM_CRUNCH)
+  if(gun == ITEM_SNIPER)
+    // Even clumsy ones can use this...
+    steady = 42 + (2*INVENT.Mastery(self, gun))
+    if(dex < steady)
+      dex = steady
+    AutoAim(2.1, 1.8, self.spin, self.team, dex, 8192, AUTOAIM_CRUNCH)
+  else
+    if(gun == ITEM_BAZOOKA)
+      AutoAim(0.85, 0.15, self.spin, self.team, dex, 8192, AUTOAIM_CRUNCH)
+    else
+      AutoAim(1.5, 0.15, self.spin, self.team, dex, 8192 + (164*dex), AUTOAIM_CRUNCH)
   vx = AutoAim(0.0, 0.0, 0, 0, 0, 0, AUTOAIM_X)
   vy = AutoAim(0.0, 0.0, 0, 0, 0, 0, AUTOAIM_Y)
   vz = AutoAim(0.0, 0.0, 0, 0, 0, 0, AUTOAIM_Z)
-  PGONNE.FrameEvent(vx, vy, vz)
+  PGONNE.FrameEvent(vx, vy, vz, gun)
 
 //-----------------------------------------------------------------------
 // Called when item is first used, to start proper animation
 int Event()
-  int self, grip, reload_time, dex, i, found, item_type, index
+  int self, grip, reload_time, i, found, item_type, gun
 
   // Modify reload time by dexterity...
   self = FindSelf()
   grip = SystemGet(SYS_WEAPONGRIP, 0, 0)
+  gun = SystemGet(SYS_ITEMINDEX, 0, 0)
+  if(ITINKER.PickShots(self, gun))
+    ButtonHandled()
+    return TRUE
+  if(!INVENT.CanUse(self, gun))
+    BuzzerSound()
+    ButtonHandled()
+    return FALSE
   reload_time = WEAPON_RELOAD_LONG
-  dex = self.dex
-  if(dex > 50)
-    dex = 50
-  reload_time = reload_time - ((dex*reload_time)/50)
+  reload_time = reload_time - ((INVENT.Handling(self)*reload_time)/50)
 
 
   if(self.action == ACTION_WALK || self.action == ACTION_STAND || self.action == ACTION_JUMP || self.action == ACTION_DOUBLE)
@@ -73,6 +104,12 @@ int Event()
                 self.rrtimer = reload_time
               i = 255
           i++
+
+
+        if(gun == ITEM_SNIPER)
+          self.rrtimer = 32 + reload_time - (6*INVENT.Mastery(self, gun))
+        if(gun == ITEM_BAZOOKA)
+          self.rrtimer = 60 + reload_time
 
 
         // Fire off a shot...

@@ -61,6 +61,8 @@ int Refresh()
   self = FindSelf()
   if(self.misc4 == TRUE)
     GoPoof(POOF_SELF)
+  if(self.misc4 == FALSE && self.misc5 == FALSE && (SystemGet(SYS_MAINGAMEFRAME, 0, 0) % 24) == 0)
+    INVENT.MarkTrap(self)
   if(self.misc6 == FALSE)
     // Trap is not yet set...
     // Do all initial spawn stuff...

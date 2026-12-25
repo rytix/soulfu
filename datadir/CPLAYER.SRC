@@ -837,6 +837,10 @@ int ModelSetup()
 
 
 
+  if(self.class == CLASS_GNOME)
+    INVENT.HatModel(self)
+
+
   // Give the character some eyes...
   ModelAssign(self+MODEL_EYES_FILE, "FILE:PLREYES0.RDY")
   ModelAssign(self+MODEL_EYES_TEX0, "FILE:WHITE.RGB")
@@ -854,7 +858,13 @@ int ModelSetup()
 
 //-----------------------------------------------------------------------
 int DefenseRating()
+  int self
   STANDARD.DefenseRating()
+  self = FindSelf()
+  if(INVENT.HatWorn(self) == HAT_GUARDIAN)
+    self.defedge = self.defedge + 4
+    self.defbash = self.defbash + 4
+    self.deffire = self.deffire + 2
 
 //-----------------------------------------------------------------------
 int ButtonEvent()
@@ -969,7 +979,15 @@ int AIScript()
 
 //-----------------------------------------------------------------------
 int Refresh()
-  STANDARD.Refresh()
+  int self, wait
+  self = FindSelf()
+  wait = INVENT.HatWork(self)
+  if(wait)
+    self.timer = wait
+    if(RollDice(1, 260) <= wait)
+      self.eaction = 1 // Blinks, like the others do
+  else
+    STANDARD.Refresh()
 
 //-----------------------------------------------------------------------
 int Spawn()

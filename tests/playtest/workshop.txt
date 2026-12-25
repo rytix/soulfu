@@ -1,0 +1,194 @@
+# title: Partida com armas e invenções
+seed 52
+610 move 521 423
+615 button 0 1
+619 button 0 0
+640 move 344 104
+645 button 0 1
+649 button 0 0
+670 move 344 154
+675 button 0 1
+679 button 0 0
+710 move 513 726
+715 button 0 1
+719 button 0 0
+770 move 511 265
+775 button 0 1
+779 button 0 0
+830 move 690 716
+835 button 0 1
+839 button 0 0
+855 key 59 1 0
+858 key 59 0 0
+885 key 76 1 0
+888 key 76 0 0
+# A G'nome with an axe in each hand
+900 key 92 1 0
+903 key 92 0 0
+910 key 93 1 0
+913 key 93 0 0
+945 key 76 1 0
+948 key 76 0 0
+950 key 97 1 0
+953 key 97 0 0
+970 key 12 1 105
+974 key 12 0 0
+1010 key 24 1 117
+1014 key 24 0 0
+# A spear, close and then thrown
+1080 key 94 1 0
+1083 key 94 0 0
+1100 key 12 1 105
+1103 key 12 0 0
+1160 key 12 1 105
+1220 key 12 0 0
+# The wheel: nothing, the sniper and some shots
+1300 key 14 1 107
+1330 key 14 0 0
+1360 key 14 1 107
+1430 key 14 0 0
+1370 key 7 1 100
+1374 key 7 0 0
+1378 key 7 1 100
+1382 key 7 0 0
+1386 key 7 1 100
+1390 key 7 0 0
+1394 key 7 1 100
+1398 key 7 0 0
+1402 key 7 1 100
+1406 key 7 0 0
+1480 key 95 1 0
+1483 key 95 0 0
+1500 key 12 1 105
+1505 key 12 0 0
+1600 key 14 1 107
+1640 key 14 0 0
+1620 key 12 1 105
+1624 key 12 0 0
+# The bazooka
+1720 key 14 1 107
+1800 key 14 0 0
+1730 key 7 1 100
+1734 key 7 0 0
+1738 key 7 1 100
+1742 key 7 0 0
+1746 key 7 1 100
+1750 key 7 0 0
+1754 key 7 1 100
+1758 key 7 0 0
+1762 key 7 1 100
+1766 key 7 0 0
+1770 key 7 1 100
+1774 key 7 0 0
+1850 key 96 1 0
+1853 key 96 0 0
+1860 key 76 1 0
+1863 key 76 0 0
+1870 key 97 1 0
+1873 key 97 0 0
+1890 key 12 1 105
+1895 key 12 0 0
+# Hats, until one works
+2050 key 14 1 107
+2140 key 14 0 0
+2060 key 7 1 100
+2064 key 7 0 0
+2068 key 7 1 100
+2072 key 7 0 0
+2076 key 7 1 100
+2080 key 7 0 0
+2084 key 7 1 100
+2088 key 7 0 0
+2092 key 7 1 100
+2096 key 7 0 0
+2100 key 7 1 100
+2104 key 7 0 0
+2108 key 7 1 100
+2112 key 7 0 0
+2210 key 14 1 107
+2310 key 14 0 0
+2220 key 4 1 97
+2224 key 4 0 0
+2228 key 4 1 97
+2232 key 4 0 0
+2236 key 4 1 97
+2240 key 4 0 0
+2244 key 4 1 97
+2248 key 4 0 0
+2252 key 4 1 97
+2256 key 4 0 0
+2260 key 4 1 97
+2264 key 4 0 0
+2268 key 4 1 97
+2272 key 4 0 0
+2276 key 4 1 97
+2280 key 4 0 0
+2390 key 14 1 107
+2490 key 14 0 0
+2400 key 4 1 97
+2404 key 4 0 0
+2408 key 4 1 97
+2412 key 4 0 0
+2416 key 4 1 97
+2420 key 4 0 0
+2424 key 4 1 97
+2428 key 4 0 0
+2432 key 4 1 97
+2436 key 4 0 0
+2440 key 4 1 97
+2444 key 4 0 0
+2560 key 14 1 107
+2660 key 14 0 0
+2570 key 4 1 97
+2574 key 4 0 0
+2578 key 4 1 97
+2582 key 4 0 0
+2586 key 4 1 97
+2590 key 4 0 0
+2594 key 4 1 97
+2598 key 4 0 0
+2602 key 4 1 97
+2606 key 4 0 0
+# A vehicle
+2730 key 14 1 107
+2830 key 14 0 0
+2740 key 4 1 97
+2744 key 4 0 0
+2748 key 4 1 97
+2752 key 4 0 0
+2756 key 4 1 97
+2760 key 4 0 0
+2764 key 4 1 97
+2768 key 4 0 0
+# The hat in the window with the armor
+2920 key 18 1 111
+2990 key 18 0 0
+2925 key 13 1 106
+2985 key 13 0 0
+# Some of what can be seen
+978 picture
+984 picture
+990 picture
+1018 picture
+1026 picture
+1108 picture
+1190 picture
+1325 picture
+1420 picture
+1506 picture
+1509 picture
+1630 picture
+1790 picture
+1898 picture
+1902 picture
+2130 picture
+2200 picture
+2300 picture
+2380 picture
+2550 picture
+2650 picture
+2720 picture
+2820 picture
+2900 picture
+2980 picture
+3000 end

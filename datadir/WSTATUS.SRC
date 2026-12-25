@@ -382,7 +382,7 @@ int IconSwap(int icon1, int icon2)
     min_dex = SystemGet(SYS_ITEMREGISTRYDEX, value1, 0)
     min_int = SystemGet(SYS_ITEMREGISTRYINT, value1, 0)
     min_mana = SystemGet(SYS_ITEMREGISTRYMANA, value1, 0)
-    if(binding.str < min_str || binding.dex < min_dex || binding.int < min_int || binding.manamax < min_mana)
+    if(binding.str < min_str || binding.dex < min_dex || binding.int < min_int || binding.manamax < min_mana || !INVENT.CanUse(binding, value1))
       // Minimum stat requirement not met...
       BuzzerSound()
       return FALSE
@@ -394,7 +394,7 @@ int IconSwap(int icon1, int icon2)
     min_dex = SystemGet(SYS_ITEMREGISTRYDEX, value2, 0)
     min_int = SystemGet(SYS_ITEMREGISTRYINT, value2, 0)
     min_mana = SystemGet(SYS_ITEMREGISTRYMANA, value2, 0)
-    if(from_binding.str < min_str || from_binding.dex < min_dex || from_binding.int < min_int || from_binding.manamax < min_mana)
+    if(from_binding.str < min_str || from_binding.dex < min_dex || from_binding.int < min_int || from_binding.manamax < min_mana || !INVENT.CanUse(from_binding, value2))
       // Minimum stat requirement not met...  But don't bother if we're selling...
       if(icon2 < 140 || icon2 > 155)
         BuzzerSound()
@@ -566,7 +566,7 @@ int RowIcon(int icon_index, float x, float y)
   item_flags = SystemGet(SYS_ITEMREGISTRYFLAGS, item_type, 0)
   color = WHITE
   if(item_flags != 65535)
-    if(binding.str < min_str || binding.dex < min_dex || binding.int < min_int || binding.manamax < min_mana)
+    if(binding.str < min_str || binding.dex < min_dex || binding.int < min_int || binding.manamax < min_mana || !INVENT.CanUse(binding, item_type))
       color = DARK_RED
     if(item_flags & ITEM_FLAG_HELM)
       if(!(binding.sflags & SCRIPT_ALLOW_HELM))
@@ -685,6 +685,8 @@ int RowIcon(int icon_index, float x, float y)
 
   // Draw the ammo amount for certain item types...
   item_ammo = SystemGet(SYS_ITEMREGISTRYAMMO, item_type, 0)
+  if(item_type == ITEM_SNIPER || item_type == ITEM_BAZOOKA)
+    item_ammo = INVENT.Shots(binding, item_type)
   if(item_ammo > 0)
     StringClear(String(0))
     StringAppendNumber(String(0), item_ammo, 3)
@@ -1691,6 +1693,8 @@ Refresh()
       if(binding.sflags & SCRIPT_ALLOW_LEGS)
         CenterString(WHITE, 2.5, 7.0, StringLanguage(TEXT_STATUS_LEGS))
         RowIcon(248, 5.0, 6.0)  // Leggings
+      if(INVENT.HatWorn(binding))
+        CenterString(WHITE, 4.0, 0.0, StringLanguage(TEXT_TINKER_NAMES+INVENTION_HAT+INVENT.HatWorn(binding)-1))
 
 
       DefenseString(0.00, 9.0, binding.defedge, DAMAGE_EDGE, StringLanguage(TEXT_STATUS_EDGE_DEFENSE))
@@ -2020,6 +2024,12 @@ Refresh()
 
       DrawOverlay(6.5 - (0.5 * StringLength(name)), -2.5, timer<<1, "FILE:=OHUNGER.RGB", alpha, blue_green, 1.5)
       DrawOverlay(8.5 + (0.5 * StringLength(name)), -2.5, timer<<1, "FILE:=OHUNGER.RGB", alpha, blue_green, 1.5)
+
+
+    // What to tinker...
+    if(SystemGet(SYS_WHEEL, self.binding, WHEEL_SECTORS))
+      WTINKER.Draw(self, binding, player)
+
 
     timer = timer + SystemGet(SYS_MAINFRAMESKIP, 0, 0)*900
 

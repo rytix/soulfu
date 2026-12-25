@@ -243,6 +243,9 @@ pub const SYS_PAUSE: i32 = 230;
 pub const SYS_ITEMSLOT: i32 = 232;
 pub const SYS_ITEMFAMILY: i32 = 233;
 pub const SYS_ITEMVARIANT: i32 = 234;
+pub const SYS_PARTICLEMODEL: i32 = 235;
+pub const SYS_WHEEL: i32 = 236;
+pub const SYS_PULLGOODIES: i32 = 237;
 pub const SYS_MODELCHECKHACK: i32 = 255;
 // What to do with SYS_MODELSELECT and SYS_ROOMSELECT...
 pub const SELECT_ALL: i32 = 0;
@@ -410,6 +413,9 @@ impl Game {
             SYS_ITEMREGISTRYCLEAR => self.item.types.clear(),
             SYS_ITEMREGISTRYSCRIPT..=SYS_ITEMREGISTRYAMMO => self.item_registry_set(kind, number, value),
             SYS_ITEMINDEX => self.set_item_index(value),
+            SYS_PARTICLEMODEL => self.particle_set_model(number as u32, value as u32),
+            SYS_WHEEL => self.wheel_set(number, sub_number, value),
+            SYS_PULLGOODIES => self.pull_goodies(number),
             SYS_KEEPITEM => self.script.global_keep_item = value,
             SYS_ITEMDEFENSERATING => self.item_run_function(value as u16, FAST_FUNCTION_DEFENSERATING),
             SYS_WEAPONGRIP => {
@@ -666,6 +672,7 @@ impl Game {
             SYS_ITEMSLOT => self.item_at(number.wrapping_add(sub_number) as u32) as i32,
             SYS_ITEMFAMILY => self.item.types.family(number) as i32,
             SYS_ITEMVARIANT => self.item.types.variant(number, sub_number) as i32,
+            SYS_WHEEL => self.wheel_get(number, sub_number),
             SYS_ITEMREGISTRYNAME => {
                 // Runs the GetName() function for the given item type...
                 self.item.global_item_index = number as u16;

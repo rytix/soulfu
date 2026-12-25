@@ -12,6 +12,8 @@ pub mod page;
 mod score_tests;
 /// Letters, kanji and lines of text
 pub mod text;
+/// Wheels, to pick one of many things
+pub mod wheel;
 /// The pieces that windows are made of
 pub mod widgets;
 /// What the scripts put in their windows

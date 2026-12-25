@@ -151,6 +151,18 @@ int ChestHint(int self, int target, int text)
     self.rrtimer = 240
 
 //-----------------------------------------------------------------------
+// Bows of wildwood are only in the woods...  The metal boxes of the upper
+// one have them in place of long bows, and chests of the lower one
+// sometimes have one of them...
+int WildwoodTreasure(int area, int subtype, int item)
+  if(area == AREA_UPPER && subtype == 3 && item >= ITEM_LONG_BOW && item <= (ITEM_LONG_BOW+3))
+    return ITEM_WILDWOOD_BOW
+  if(area == AREA_LOWER && (subtype == 0 || subtype == 2))
+    if(RollDice(1, 16) == 1)
+      return ITEM_WILDWOOD_BOW
+  return item
+
+//-----------------------------------------------------------------------
 int UnlockEffect(int self, int target, int cost_key)
   int item, level, metal_box_item
   int subtype
@@ -177,6 +189,7 @@ int UnlockEffect(int self, int target, int cost_key)
       metal_box_item = SystemGet(SYS_ROOMMETALBOXITEM, 0, 0)
       if(metal_box_item != ITEM_NONE)
         item = metal_box_item
+    item = WildwoodTreasure(MAPGEN.GetCurrentArea(), subtype, item)
 
 
     if(GiveItemToCharacter(target, item))

@@ -24,6 +24,8 @@ int Effect(int target, int item, float x, float y, float z)
         can_use = FALSE
     if(target.str < min_str || target.dex < min_dex || target.int < min_int || target.manamax < min_mana)
       can_use = FALSE
+    if(!INVENT.CanUse(target, item))
+      can_use = FALSE
 
 
 

@@ -263,3 +263,13 @@ fn texts_and_functions_are_linked() {
     assert_eq!(two[start + 1..][..4], [0; 4]);
     assert_eq!(two[start + 13..][..4], [0, 0, 255, 255]);
 }
+
+#[test]
+fn too_many_properties_are_an_error() {
+    let properties = |count: u32| (0..count).map(|i| format!("#proper p{i} B {i}\n")).collect::<String>();
+    for (count, has_errors) in [(256, false), (257, true)] {
+        let mut report = Report::new(b"DEFINE.TXT");
+        Definitions::new(&lines(&properties(count)), &mut report);
+        assert_eq!(report.has_errors, has_errors, "{count}");
+    }
+}

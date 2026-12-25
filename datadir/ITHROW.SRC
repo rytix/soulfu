@@ -1,0 +1,262 @@
+// Axes and spears for strong characters, that come back to the hand
+// after they were thrown...  Axes always fly.  Spears thrust, and only fly
+// when their button is held for a while...
+
+
+// What self.lthrow and self.rthrow have for each hand...  0 is for nothing
+// special, and up to THROW_HOLD it's how long the button is held...
+#define THROW_HOLD   30
+#define THROW_READY  254  // It flies when the arm comes down
+#define THROW_AWAY   255  // The hand is empty
+
+//-----------------------------------------------------------------------
+int IsAxe(int item)
+  return (item == ITEM_THROWING_AXE || item == ITEM_GREAT_THROWING_AXE)
+
+//-----------------------------------------------------------------------
+int IsGreat(int item)
+  return (item == ITEM_GREAT_THROWING_AXE || item == ITEM_WAR_SPEAR)
+
+//-----------------------------------------------------------------------
+int IsThrown(int item)
+  return (item >= ITEM_THROWING_AXE && item <= ITEM_WAR_SPEAR)
+
+//-----------------------------------------------------------------------
+// Damage of a throw, for somebody with this much strength...
+int ThrowDamage(int item, int strength)
+  int damage
+  if(strength > 50)
+    strength = 50
+  damage = 2 + (strength/10)
+  if(IsGreat(item))
+    damage = damage + 2
+  return damage
+
+//-----------------------------------------------------------------------
+int GetName()
+  int item, binding, damage, name
+  item = SystemGet(SYS_ITEMINDEX, 0, 0)
+  damage = ThrowDamage(item, 0)
+  binding = FindBinding()
+  if(binding)
+    damage = ThrowDamage(item, binding.str)
+  name = TEXT_ITEMS_THROWING_AXE
+  if(item == ITEM_GREAT_THROWING_AXE)
+    name = TEXT_ITEMS_GREAT_THROWING_AXE
+  if(item == ITEM_SPEAR)
+    name = TEXT_ITEMS_SPEAR
+  if(item == ITEM_WAR_SPEAR)
+    name = TEXT_ITEMS_WAR_SPEAR
+  STANDARD.ItemName(StringLanguage(name), NULL, DAMAGE_EDGE, damage, damage, 1, 1)
+
+//-----------------------------------------------------------------------
+int GetState(int self, int grip)
+  if(grip == MODEL_LEFT_FILE)
+    return self.lthrow
+  return self.rthrow
+
+//-----------------------------------------------------------------------
+int SetState(int self, int grip, int state)
+  if(grip == MODEL_LEFT_FILE)
+    self.lthrow = state
+  else
+    self.rthrow = state
+
+//-----------------------------------------------------------------------
+int GetReload(int self, int grip)
+  if(grip == MODEL_LEFT_FILE)
+    return self.rltimer
+  return self.rrtimer
+
+//-----------------------------------------------------------------------
+int CanAttack(int self, int grip)
+  if(self.action != ACTION_WALK && self.action != ACTION_STAND && self.action != ACTION_JUMP && self.action != ACTION_DOUBLE)
+    return FALSE
+  return (GetReload(self, grip) == 0)
+
+//-----------------------------------------------------------------------
+// Two of them aren't faster than one...
+int OtherHandThrows(int self, int grip)
+  if(grip == MODEL_LEFT_FILE)
+    return (IsThrown(self.eqright) && self.rthrow >= THROW_READY)
+  return (IsThrown(self.eqleft) && self.lthrow >= THROW_READY)
+
+//-----------------------------------------------------------------------
+// Returns FALSE if it isn't possible now...
+int StartThrow(int self, int grip, int item)
+  int reload
+  if(!CanAttack(self, grip) || OtherHandThrows(self, grip))
+    return FALSE
+  SetState(self, grip, THROW_READY)
+  if(IsAxe(item))
+    STANDARD.WeaponAttackStart(WEAPON_RELOAD_LONG, WEAPON_ATTACK_BASH)
+    reload = 68
+  else
+    STANDARD.WeaponAttackStart(WEAPON_RELOAD_LONG, WEAPON_ATTACK_THRUST)
+    reload = 78
+  if(IsGreat(item))
+    reload = reload - 10
+
+
+  // It has to come back first, even for the fastest...
+  if(GetReload(self, grip) < reload)
+    if(grip == MODEL_LEFT_FILE)
+      self.rltimer = reload
+    else
+      self.rrtimer = reload
+  return TRUE
+
+//-----------------------------------------------------------------------
+// Called when item is first used, to start proper animation
+int Event()
+  int self, grip, item
+  self = FindSelf()
+  grip = SystemGet(SYS_WEAPONGRIP, 0, 0)
+  item = SystemGet(SYS_ITEMINDEX, 0, 0)
+  if(IsAxe(item))
+    StartThrow(self, grip, item)
+  else
+    if(CanAttack(self, grip))
+      SetState(self, grip, 1)
+      ButtonHandled()
+
+//-----------------------------------------------------------------------
+int Unpressed()
+  int self, grip, state
+  self = FindSelf()
+  ButtonHandled()
+  grip = SystemGet(SYS_WEAPONGRIP, 0, 0)
+  state = GetState(self, grip)
+  if(state > 0 && state < THROW_HOLD)
+    SetState(self, grip, 0)
+    STANDARD.WeaponAttackStart(WEAPON_RELOAD_MEDIUM, WEAPON_ATTACK_THRUST)
+
+//-----------------------------------------------------------------------
+// Called in every frame...
+int Refresh()
+  int self, grip, state
+  self = FindSelf()
+  grip = MODEL_LEFT_FILE
+  if(SystemGet(SYS_WEAPONREFRESHBONENAME, 0, 0) == 2)
+    grip = MODEL_RIGHT_FILE
+  state = GetState(self, grip)
+  if(state >= THROW_READY)
+    if(GetReload(self, grip) == 0)
+      // Here it is again...
+      SetState(self, grip, 0)
+      SystemSet(SYS_CHARFASTFUNCTION, FindIndex(self), 0, FAST_FUNCTION_MODELSETUP)
+    return TRUE
+  if(state > 0)
+    state++
+    SetState(self, grip, state)
+    if(state >= THROW_HOLD)
+      SetState(self, grip, 0)
+      SystemSet(SYS_WEAPONGRIP, 0, 0, grip)
+      StartThrow(self, grip, SystemGet(SYS_ITEMINDEX, 0, 0))
+
+//-----------------------------------------------------------------------
+int Thrust(int grip, int item)
+  int damage, range
+  damage = RollDice(1, 3) + 1
+  if(IsGreat(item))
+    damage = damage + 2
+  PATTACK.FrameEvent(DAMAGE_EDGE, damage, 1, grip, WEAPON_RANGE_SPEAR, WEAPON_RADIUS_MEDIUM, 0, 0)
+  PlaySound("FILE:SWIPE.RAW", 240 + RollDice(1, 30), 255)
+
+//-----------------------------------------------------------------------
+int Throw(int self, int grip, int item)
+  int child, str, pierce
+  float vx, vy, vz, z
+  str = self.str
+  if(str > 50)
+    str = 50
+
+
+  // Aim at the best enemy target...  Strength helps, but archers are better at it
+  if(IsAxe(item))
+    z = self.z + self.height
+    pierce = 2
+    AutoAim(0.98, 0.65, self.spin, self.team, 24 + (str/5), 9500, AUTOAIM_CRUNCH)
+  else
+    // From the shoulder, so that it flies straight...
+    z = self.z + (self.height*0.5)
+    pierce = 3
+    AutoAim(1.15, 1.12, self.spin, self.team, 30 + (str/5), 8192, AUTOAIM_CRUNCH)
+  vx = AutoAim(0.0, 0.0, 0, 0, 0, 0, AUTOAIM_X)
+  vy = AutoAim(0.0, 0.0, 0, 0, 0, 0, AUTOAIM_Y)
+  vz = AutoAim(0.0, 0.0, 0, 0, 0, 0, AUTOAIM_Z)
+  if(IsGreat(item))
+    pierce = pierce + 2
+  if(pierce > (str/10))
+    pierce = str/10
+
+
+  SetSpawnOwner(FindIndex(self))
+  SetSpawnTeam(self.team)
+  child = Spawn(PARTICLE, self.x, self.y, z, "FILE:PTHROWN.RUN")
+  if(child)
+    PTHROWN.Setup(child, IsAxe(item), ThrowDamage(item, str), pierce)
+    child.vx = vx
+    child.vy = vy
+    child.vz = vz
+    child.lastx = child.x - vx
+    child.lasty = child.y - vy
+    child.lastz = child.z - vz
+    SystemSet(SYS_PARTICLEMODEL, child, 0, self+grip)
+    SetState(self, grip, THROW_AWAY)
+    ModelAssign(self+grip, NULL)
+    PlaySound("FILE:SWIPE.RAW", 245, 255)
+
+//-----------------------------------------------------------------------
+// Called when attack particle is supposed to be spawned
+int FrameEvent()
+  int self, grip, item
+  self = FindSelf()
+  grip = SystemGet(SYS_WEAPONGRIP, 0, 0)
+  item = SystemGet(SYS_ITEMINDEX, 0, 0)
+  if(GetState(self, grip) == THROW_READY)
+    Throw(self, grip, item)
+  else
+    if(!IsAxe(item) && GetState(self, grip) != THROW_AWAY)
+      Thrust(grip, item)
+
+//-----------------------------------------------------------------------
+// Called to put item in character's hand
+int ModelSetup()
+  int self, grip, item, file, texture
+  grip = SystemGet(SYS_WEAPONGRIP, 0, 0)
+  if(grip != MODEL_LEFT_FILE && grip != MODEL_RIGHT_FILE)
+    return FALSE
+  self = FindSelf()
+  item = SystemGet(SYS_ITEMINDEX, 0, 0)
+  if(FindIndex(self) < MAX_CHARACTER && GetState(self, grip) == THROW_AWAY)
+    ModelAssign(self+grip, NULL)
+    return TRUE
+
+
+  if(IsAxe(item))
+    file = "FILE:HATCHET.RDY"
+    texture = "FILE:ORANGE.RGB"
+    if(IsGreat(item))
+      file = "FILE:BAXE.RDY"
+      texture = "FILE:RED.RGB"
+    ModelAssign(self+grip+4, "FILE:STEEL.RGB")
+    ModelAssign(self+grip+8, "FILE:=PICK.RGB")
+    ModelAssign(self+grip+12, "FILE:LITESWIP.RGB")
+    ModelAssign(self+grip+16, texture)
+  else
+    file = "FILE:SPEAR.RDY"
+    texture = "FILE:SPEAR.RGB"
+    if(IsGreat(item))
+      file = "FILE:LANCE.RDY"
+      texture = "FILE:LANCE.RGB"
+    ModelAssign(self+grip+4, texture)
+    ModelAssign(self+grip+8, "FILE:WHITE.RGB")
+    ModelAssign(self+grip+12, "FILE:WHITE.RGB")
+    ModelAssign(self+grip+16, "FILE:WHITE.RGB")
+  ModelAssign(self+grip, file)
+  ModelAssign(self+grip+20, WHITE)
+  return TRUE
+
+//-----------------------------------------------------------------------
+

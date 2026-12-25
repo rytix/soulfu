@@ -594,7 +594,7 @@ impl Game {
 // ---- events
 
 /// How far a stick must move before it does something...
-const JOY_STICK_TOLERANCE: f32 = JOY_TOLERANCE as f32 / 32768.0;
+pub const JOY_STICK_TOLERANCE: f32 = JOY_TOLERANCE as f32 / 32768.0;
 
 impl Game {
     /// Looks for gamepads...

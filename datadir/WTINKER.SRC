@@ -1,0 +1,244 @@
+// Draws the wheel that shows what G'nomes can make, see INVENT for the
+// rules and SYS_WHEEL for how something is picked...
+
+#define GOLD_TEXT  16768128
+#define GREEN_TEXT 7471091
+#define RED_TEXT   16747126
+#define GREY       10000554
+
+//-----------------------------------------------------------------------
+int Icon(int invention)
+  if(invention == INVENTION_AMMO)
+    return "FILE:=INV1.RGB"
+  if(invention == INVENTION_GONNE)
+    return "FILE:=INV2.RGB"
+  if(invention == INVENTION_GRONNADE)
+    return "FILE:=INV3.RGB"
+  if(invention == INVENTION_FLAMER)
+    return "FILE:=INV4.RGB"
+  if(invention == INVENTION_SNIPER)
+    return "FILE:=INV5.RGB"
+  if(invention == INVENTION_BAZOOKA)
+    return "FILE:=INV6.RGB"
+  if(invention == INVENTION_HAT+HAT_COLLECTOR)
+    return "FILE:=INV7.RGB"
+  if(invention == INVENTION_HAT+HAT_SCANNER)
+    return "FILE:=INV8.RGB"
+  if(invention == INVENTION_HAT+HAT_SIGHTS)
+    return "FILE:=INV9.RGB"
+  if(invention == INVENTION_HAT+HAT_ENGINEER)
+    return "FILE:=INV10.RGB"
+  if(invention == INVENTION_HAT+HAT_GUARDIAN)
+    return "FILE:=INV11.RGB"
+  if(invention == INVENTION_HAT+HAT_CROWN)
+    return "FILE:=INV12.RGB"
+  if(invention == INVENTION_TANKE)
+    return "FILE:=INV13.RGB"
+  if(invention == INVENTION_HEDGEHOG)
+    return "FILE:=INV14.RGB"
+  if(invention == INVENTION_COPTER)
+    return "FILE:=INV15.RGB"
+  if(invention == INVENTION_RECON)
+    return "FILE:=INV16.RGB"
+  return "FILE:=INV0.RGB"
+
+//-----------------------------------------------------------------------
+int Caption(int color, float y, int text)
+  float x
+  x = 0.0 - (0.5*StringLength(text))
+  WindowString(1, x+0.08, y+0.12, text)
+  WindowString(color, x, y, text)
+
+//-----------------------------------------------------------------------
+int Picture(int image, float x, float y, float radius, int color)
+  WindowMegaImage(x-radius, y-radius, x+radius, y-radius, x+radius, y+radius, x-radius, y+radius, 0.0, 0.0, 1.0, 1.0, color, ALPHA_NONE, image)
+
+//-----------------------------------------------------------------------
+// The small mark next to an invention, or NULL...
+int Stamp(int self, int invention)
+  int hat
+  if(!INVENT.CanMake(self, invention))
+    return "FILE:=WHLLOCK.RGB"
+  hat = INVENT.HatOf(invention)
+  if(hat)
+    if(INVENT.HatWorn(self) == hat)
+      return "FILE:=WHLWORN.RGB"
+    if(INVENT.IsHatKnown(self, hat))
+      return "FILE:=WHLDONE.RGB"
+  if(invention == INVENTION_SNIPER)
+    if(INVENT.HasGun(self, ITEM_SNIPER))
+      return "FILE:=WHLDONE.RGB"
+  if(invention == INVENTION_BAZOOKA)
+    if(INVENT.HasGun(self, ITEM_BAZOOKA))
+      return "FILE:=WHLDONE.RGB"
+  return NULL
+
+//-----------------------------------------------------------------------
+int Sector(int self, int invention, int picked)
+  int color, mark, pointer
+  float angle, dx, dy, radius, sx, sy, farx, fary, nearx, neary
+  angle = (invention-1)*22.5
+  dx = sin(angle)
+  dy = 0.0 - sin(angle+90.0)
+  color = WHITE
+  if(!INVENT.CanMake(self, invention))
+    color = GREY
+  radius = 2.02
+  if(invention == picked)
+    radius = 2.42
+    pointer = "FILE:=WHLON.RGB"
+    if(color == GREY)
+      pointer = "FILE:=WHLNO.RGB"
+    color = WHITE
+    sx = (0.0-dy)*6.7
+    sy = dx*6.7
+    farx = dx*16.122
+    fary = dy*16.122
+    nearx = dx*2.722
+    neary = dy*2.722
+    WindowMegaImage(farx-sx, fary-sy, farx+sx, fary+sy, nearx+sx, neary+sy, nearx-sx, neary-sy, 0.0, 0.0, 1.0, 1.0, WHITE, ALPHA_NONE, pointer)
+  Picture(Icon(invention), dx*9.63, dy*9.63, radius, color)
+  mark = Stamp(self, invention)
+  if(mark)
+    Picture(mark, dx*11.94, dy*11.94, 0.82, WHITE)
+
+//-----------------------------------------------------------------------
+// Nothing is picked...  Returns the text for the bottom.
+int DrawCenter(int self, int has_keyboard)
+  Picture(Icon(0), 0.0, -1.7, 2.8, WHITE)
+  if(has_keyboard)
+    Caption(GOLD_TEXT, 0.85, StringLanguage(TEXT_TINKER_CENTER_MOUSE))
+    Caption(WHITE, 2.27, StringLanguage(TEXT_TINKER_CENTER_KEYS))
+  else
+    Caption(GOLD_TEXT, 0.85, StringLanguage(TEXT_TINKER_CENTER_STICK))
+    Caption(WHITE, 2.27, StringLanguage(TEXT_TINKER_CENTER_AIM))
+  if(self.eqright == ITEM_GONNE || self.eqright == ITEM_SNIPER || self.eqright == ITEM_BAZOOKA)
+    return TEXT_TINKER_PICK_AMMO
+  return TEXT_TINKER_CANCEL
+
+//-----------------------------------------------------------------------
+// Writes what it needs into String(0)...
+int DescribeNeeds(int invention)
+  if(INVENT.NeededLevel(invention))
+    StringAppend(String(0), StringLanguage(TEXT_TINKER_LEVEL), 32)
+    StringAppendNumber(String(0), INVENT.NeededLevel(invention), 32)
+    StringAppend(String(0), " ", 32)
+  StringAppend(String(0), "INT", 32)
+  StringAppendNumber(String(0), INVENT.NeededInt(invention), 32)
+  return TEXT_TINKER_LOCKED
+
+//-----------------------------------------------------------------------
+int DescribeGun(int self, int gun)
+  StringAppendNumber(String(0), INVENT.Shots(self, gun), 32)
+  StringAppend(String(0), "/", 32)
+  StringAppendNumber(String(0), INVENT.MaxShots(gun), 32)
+  if(!INVENT.HasGun(self, gun))
+    if(!GiveItemToCharacter(self, ITEM_NONE))
+      return TEXT_TINKER_NO_ROOM
+    return TEXT_TINKER_BUILD
+  if(INVENT.Shots(self, gun) >= INVENT.MaxShots(gun))
+    return TEXT_TINKER_FULL
+  return TEXT_TINKER_REFILL
+
+//-----------------------------------------------------------------------
+int AppendChance(int self, int invention, int text)
+  StringAppendNumber(String(0), (INVENT.ChanceOfWorking(self, invention)/5)*5, 32)
+  StringAppend(String(0), text, 32)
+
+//-----------------------------------------------------------------------
+int DescribeHat(int self, int hat)
+  StringAppend(String(0), StringLanguage(TEXT_TINKER_FREE), 32)
+  if(INVENT.HatWorn(self) == hat)
+    return TEXT_TINKER_REMOVE
+  if(INVENT.IsHatKnown(self, hat))
+    return TEXT_TINKER_EQUIP
+  StringAppend(String(0), " ", 32)
+  AppendChance(self, INVENTION_HAT+hat, "%")
+  return TEXT_TINKER_BUILD
+
+//-----------------------------------------------------------------------
+int DescribeOther(int self, int invention)
+  AppendChance(self, invention, StringLanguage(TEXT_TINKER_CHANCE))
+  if(INVENT.ChanceOfWorking(self, invention) < 100)
+    return TEXT_TINKER_RISK
+  return TEXT_TINKER_BUILD
+
+//-----------------------------------------------------------------------
+// Returns the text for the bottom...
+int DrawInvention(int self, int invention)
+  int hint, color
+  Picture(Icon(invention), 0.0, -3.10, 2.15, WHITE)
+  Caption(GOLD_TEXT, -1.12, StringLanguage(TEXT_TINKER_NAMES+invention-1))
+  Caption(WHITE, 0.2, StringLanguage(TEXT_TINKER_USES+invention-1))
+  StringClear(String(0))
+  if(!INVENT.CanMake(self, invention))
+    hint = DescribeNeeds(invention)
+  else
+    if(INVENT.HatOf(invention))
+      hint = DescribeHat(self, INVENT.HatOf(invention))
+    else
+      if(invention == INVENTION_SNIPER)
+        hint = DescribeGun(self, ITEM_SNIPER)
+      else
+        if(invention == INVENTION_BAZOOKA)
+          hint = DescribeGun(self, ITEM_BAZOOKA)
+        else
+          hint = DescribeOther(self, invention)
+  color = GREEN_TEXT
+  if(hint == TEXT_TINKER_LOCKED || hint == TEXT_TINKER_NO_ROOM)
+    color = RED_TEXT
+  Caption(color, 1.75, String(0))
+  return hint
+
+//-----------------------------------------------------------------------
+int Title(int invention)
+  if(invention == 0)
+    return TEXT_TINKER_TINKER
+  if(invention >= INVENTION_TANKE)
+    return TEXT_TINKER_VEHICLES
+  if(INVENT.HatOf(invention))
+    return TEXT_TINKER_HEADGEAR
+  return TEXT_TINKER_ARSENAL
+
+//-----------------------------------------------------------------------
+// Draws it for a player, from the window that shows the status...
+int Draw(int panel, int gnome, int player)
+  int number, picked, scale_before, scale, hint, i
+  float x, y, unit
+  number = FindIndex(gnome)
+  picked = SystemGet(SYS_WHEEL, number, WHEEL_PICKED)
+  scale_before = SystemGet(SYS_WINDOWSCALE, 0, 0)
+  scale = SystemGet(SYS_WHEEL, number, WHEEL_SCALE)
+  unit = 6.0 + (scale/600.0)
+  x = SystemGet(SYS_WHEEL, number, WHEEL_X)*0.001
+  y = SystemGet(SYS_WHEEL, number, WHEEL_Y)*0.001
+  SystemSet(SYS_WINDOWSCALE, 0, 0, scale)
+  WindowBorder(FALSE, (x-panel.x)/unit, (y-panel.y)/unit, -3, -3, BORDER_NONE)
+
+
+  WindowMegaImage(-13.4, -13.4, 13.4, -13.4, 13.4, 13.4, -13.4, 13.4, 0.0, 0.0, 1.0, 1.0, WHITE, ALPHA_TRANS+237, "FILE:=WHLFACE.RGB")
+  i = 1
+  while(i <= INVENTION_LAST)
+    Sector(gnome, i, picked)
+    i++
+  WindowMegaImage(-10.0, -16.2, 10.0, -16.2, 10.0, -13.7, -10.0, -13.7, 0.0, 0.0, 1.0, 1.0, WHITE, ALPHA_NONE, "FILE:=WHLBAND.RGB")
+  WindowMegaImage(-12.2, 13.35, 12.2, 13.35, 12.2, 16.4, -12.2, 16.4, 0.0, 0.0, 1.0, 1.0, WHITE, ALPHA_NONE, "FILE:=WHLBAND.RGB")
+
+
+  StringClear(String(1))
+  if(SystemGet(SYS_WHEEL, number, WHEEL_COUNT) > 1)
+    // Whose is it?
+    StringAppend(String(1), "P", 32)
+    StringAppendNumber(String(1), player+1, 32)
+    StringAppend(String(1), "  ", 32)
+  StringAppend(String(1), StringLanguage(Title(picked)), 32)
+  Caption(GOLD_TEXT, -15.46, String(1))
+  if(picked)
+    hint = DrawInvention(gnome, picked)
+  else
+    hint = DrawCenter(gnome, SystemGet(SYS_WHEEL, number, WHEEL_KEYBOARD))
+  Caption(WHITE, 14.33, StringLanguage(hint))
+  SystemSet(SYS_WINDOWSCALE, 0, 0, scale_before)
+
+//-----------------------------------------------------------------------
+

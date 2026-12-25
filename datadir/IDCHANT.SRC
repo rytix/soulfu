@@ -187,6 +187,10 @@ int EnchantUsage()
           child.virfait = target.virfait
           child.vircour = target.vircour
           child.favors = target.favors
+          child.hatknow = target.hatknow
+          child.hatworn = target.hatworn
+          child.bullets = target.bullets
+          child.rockets = target.rockets
           child.pstimer = target.pstimer
           child.pttimer = target.pttimer
           child.class = target.class

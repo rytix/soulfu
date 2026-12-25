@@ -84,6 +84,8 @@ record! {
         intelligence: u8 = 88, "int";
         /// Compassion, diligence, honor, faith and courage
         virtue[5]: u8 = 89, "vircomp", "virdill", "virhono", "virfait", "vircour";
+        /// The hats that a G'nome learned to make, a bit for each, see `INVENT.SRC`
+        hats_known: u8 = 94, "hatknow";
         /// What it did for the merchants, `FAVOR_FISH_ASKED` and the others in `DEFINE.TXT`
         favors: u8 = 95, "favors";
         other_flags: u8 = 96, "oflags";
@@ -161,6 +163,12 @@ record! {
         enchant_flags: u8 = 216, "eflags";
         /// Stat points that a point of mana costs
         mana_cost: u8 = 217, "manacst";
+        /// The hat of those that it's wearing, 0 for none
+        hat_worn: u8 = 218, "hatworn";
+        /// Shots that a G'nome has for the sniper and the bazooka
+        shots[2]: u8 = 219, "bullets", "rockets";
+        /// How long the left and right buttons are held, for weapons that can be thrown, see `ITHROW.SRC`
+        throw_state[2]: u8 = 221, "lthrow", "rthrow";
         /// What it carries
         item[16]: ItemSlot = 224, "item00", "item01", "item02", "item03", "item04", "item05", "item06", "item07", "item08",
             "item09", "item10", "item11", "item12", "item13", "item14", "item15";

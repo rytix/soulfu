@@ -49,6 +49,7 @@ This is an independent fork. It won't be merged into the repository that it came
 
 ## Scripts and texts
 + `datadir/*.SRC` files aren't UTF-8, and their lines end with LF. Some editors break them: change only the bytes that you need, and look at the diff. `*.DAT` files are binary, even if they look like texts.
++ Names in scripts don't care about upper and lower case, and share one space with the `#define`s and the functions. A variable called `window` or `character` is really the number of `WINDOW` or `CHARACTER`, without any error. There can be 256 `#proper` names, and almost all are taken.
 + Texts that the player sees go in `language/*.json`, and scripts use their names. Don't write them in scripts or in Rust, even if a few old ones are still there.
 + After changing `datadir` or `language`, run `cargo run --release -- --pack`. It compiles all scripts and stops at errors, which are in `LOGFILE.TXT`.
 

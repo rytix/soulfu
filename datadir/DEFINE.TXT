@@ -114,12 +114,18 @@
 #define WEAPON_RANGE_MEDIUM       95
 #define WEAPON_RANGE_LONG         102
 #define WEAPON_RANGE_EXTRA_LONG   115
+#define WEAPON_RANGE_SPEAR        148
 
 
 // Standard weapon radii
 #define WEAPON_RADIUS_SMALL       1.5
 #define WEAPON_RADIUS_MEDIUM      2.25
 #define WEAPON_RADIUS_LARGE       2.75
+
+
+// Arrows know what kind of bow they're from...  The low 2 bits are the enchantment
+#define ARROW_LONG_BOW            4
+#define ARROW_WILDWOOD            8
 
 
 // Control input stuff...
@@ -188,6 +194,30 @@
 #define EXPERIENCE_GET_LEVEL_BASE      7  // Experience that the character's level starts with
 #define EXPERIENCE_RESET_PROGRESS      8  // Back to the start of its level
 #define EXPERIENCE_GET_SCORE_XP        9  // All that it has earned, for scores
+
+
+// What a G'nome can make, see INVENT...  In the order of the wheel
+#define INVENTION_AMMO       1
+#define INVENTION_GONNE      2
+#define INVENTION_GRONNADE   3
+#define INVENTION_FLAMER     4
+#define INVENTION_SNIPER     5
+#define INVENTION_BAZOOKA    6
+#define INVENTION_HAT        6  // Hats are after this one, in the order below
+#define INVENTION_TANKE     13
+#define INVENTION_HEDGEHOG  14
+#define INVENTION_COPTER    15
+#define INVENTION_RECON     16
+#define INVENTION_LAST      16
+
+
+// The hats that they can wear (self.hatworn)...
+#define HAT_COLLECTOR        1
+#define HAT_SCANNER          2
+#define HAT_SIGHTS           3
+#define HAT_ENGINEER         4
+#define HAT_GUARDIAN         5
+#define HAT_CROWN            6
 
 
 // What a character did for the merchants (self.favors)...
@@ -484,6 +514,16 @@
 #define SYS_ITEMSLOT                232
 #define SYS_ITEMFAMILY              233
 #define SYS_ITEMVARIANT             234
+#define SYS_WHEEL                   236 // For picking something while a button is held, see src/ui/wheel.rs...  Needs the number of a character, and one of these...
+#define   WHEEL_SECTORS               0 // SystemSet opens it with so many, and closes it with 0...  All of these are 0 if it's closed
+#define   WHEEL_PICKED                1 // From 1 on, and 0 for the center
+#define   WHEEL_X                     2 // For drawing it...  In thousandths
+#define   WHEEL_Y                     3
+#define   WHEEL_SCALE                 4 // For SYS_WINDOWSCALE
+#define   WHEEL_KEYBOARD              5 // TRUE for players with a keyboard
+#define   WHEEL_COUNT                 6 // How many players have one
+#define SYS_PULLGOODIES             237 // SystemSet(SYS_PULLGOODIES, character number, 0, 0) pulls coins, items and hearts for a frame
+#define SYS_PARTICLEMODEL           235 // SystemSet(SYS_PARTICLEMODEL, particle, 0, character+MODEL_LEFT_FILE)...  Looks like what's in that hand
 #define SYS_MODELCHECKHACK          255
 
 
@@ -900,6 +940,7 @@
 #proper virfait    B   92   // char
 #proper vircour    B   93   // char
 // Byte at 94 is unused
+#proper hatknow    B   94   // char (The hats that a G'nome learned to make, 1<<HAT_COLLECTOR and so on)
 #proper favors     B   95   // char (What it did for the merchants, FAVOR_ASKED and the others...  Kept in saved games)
 #proper oflags     B   96   // char (Other flags)
 #proper defedge    B   97   // char (The character's defense ratings)
@@ -957,6 +998,11 @@
 #proper flyfric    F   212  // char (Flying friction...  Defaults to 0.95 on spawn)
 #proper eflags     B   216  // char (Enchantment flags...)
 #proper manacst    B   217  // char (Number of stat points required for mana - usually 5)
+#proper hatworn    B   218  // char (The hat that a G'nome wears, HAT_COLLECTOR and the others, or 0)
+#proper bullets    B   219  // char (Shots for the sniper)
+#proper rockets    B   220  // char (Shots for the bazooka)
+#proper lthrow     B   221  // char (For throwing what's in the left hand, see ITHROW)
+#proper rthrow     B   222  // char (For throwing what's in the right hand)
 
 #proper lastx      F   12   // part
 #proper lasty      F   16   // part
@@ -1026,49 +1072,42 @@
 #proper stat07w    W   26   // win
 #proper stat07h    B   26   // win
 #proper stat07l    B   27   // win
-#proper int0809    I   28   // win
 #proper stat08w    W   28   // win
 #proper stat08h    B   28   // win
 #proper stat08l    B   29   // win
 #proper stat09w    W   30   // win
 #proper stat09h    B   30   // win
 #proper stat09l    B   31   // win
-#proper int1011    I   32   // win
 #proper stat10w    W   32   // win
 #proper stat10h    B   32   // win
 #proper stat10l    B   33   // win
 #proper stat11w    W   34   // win
 #proper stat11h    B   34   // win
 #proper stat11l    B   35   // win
-#proper int1213    I   36   // win
 #proper stat12w    W   36   // win
 #proper stat12h    B   36   // win
 #proper stat12l    B   37   // win
 #proper stat13w    W   38   // win
 #proper stat13h    B   38   // win
 #proper stat13l    B   39   // win
-#proper int1415    I   40   // win
 #proper stat14w    W   40   // win
 #proper stat14h    B   40   // win
 #proper stat14l    B   41   // win
 #proper stat15w    W   42   // win
 #proper stat15h    B   42   // win
 #proper stat15l    B   43   // win
-#proper int1617    I   44   // win
 #proper stat16w    W   44   // win
 #proper stat16h    B   44   // win
 #proper stat16l    B   45   // win
 #proper stat17w    W   46   // win
 #proper stat17h    B   46   // win
 #proper stat17l    B   47   // win
-#proper int1819    I   48   // win
 #proper stat18w    W   48   // win
 #proper stat18h    B   48   // win
 #proper stat18l    B   49   // win
 #proper stat19w    W   50   // win
 #proper stat19h    B   50   // win
 #proper stat19l    B   51   // win
-#proper int2021    I   52   // win
 #proper stat20w    W   52   // win
 #proper stat20h    B   52   // win
 #proper stat20l    B   53   // win
@@ -1391,6 +1430,15 @@
 #define ITEM_SPELL_MORPH            253
 #define ITEM_SPELL_FLAME_BRAND      254
 #define ITEM_SPELL_ICE_BRAND        255
+
+// Weapons that come back after they were thrown...  From here on, the low 3 bits of a new item are 0
+#define ITEM_THROWING_AXE           256
+#define ITEM_GREAT_THROWING_AXE     264
+#define ITEM_SPEAR                  272
+#define ITEM_WAR_SPEAR              280
+#define ITEM_WILDWOOD_BOW           288
+#define ITEM_SNIPER                 296
+#define ITEM_BAZOOKA                304
 #define ITEM_LAST                   4095
 
 

@@ -22,6 +22,8 @@ pub mod item;
 pub mod item_slot;
 /// What the game knows about each type of item
 pub mod item_types;
+/// Pulls coins and other things to a player
+pub mod magnet;
 /// Which rooms there are, and how they're connected
 pub mod map;
 /// Creates and removes characters, particles and windows
@@ -42,3 +44,9 @@ pub mod save;
 pub mod targeting;
 #[cfg(test)]
 pub mod test_room;
+/// Weapons that fly, and look like what they are
+pub mod thrown;
+#[cfg(test)]
+mod weapon_tests;
+#[cfg(test)]
+mod workshop_tests;

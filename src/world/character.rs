@@ -1100,15 +1100,17 @@ impl Game {
                 if self.object.main_character_on[character as usize] != 0 {
                     let ch = Character::nth(character as u32);
                     if self.input.player_device_controls_active[i as usize] != 0 {
+                        // Somebody who points a wheel doesn't walk...
+                        let has_wheel = self.wheel_update(i as usize, ch);
+                        let direction = if has_wheel { [0.0; 2] } else { self.input.player_device_xy[i as usize] };
+
                         // Generate gotoxy, based on camera rotation...  Map_side_xy shouldn't have gotten corrupted
                         // by window cameras...
                         let mut x = self.mem.get(ch.x());
                         let mut y = self.mem.get(ch.y());
-                        x += (self.input.player_device_xy[i as usize][X] * self.display.map_side_xy[X]
-                            - self.input.player_device_xy[i as usize][Y] * self.display.map_side_xy[Y])
+                        x += (direction[X] * self.display.map_side_xy[X] - direction[Y] * self.display.map_side_xy[Y])
                             * 10.0;
-                        y += (self.input.player_device_xy[i as usize][X] * self.display.map_side_xy[Y]
-                            + self.input.player_device_xy[i as usize][Y] * self.display.map_side_xy[X])
+                        y += (direction[X] * self.display.map_side_xy[Y] + direction[Y] * self.display.map_side_xy[X])
                             * 10.0;
                         self.mem.set(ch.goto_x(), x);
                         self.mem.set(ch.goto_y(), y);
@@ -1117,10 +1119,10 @@ impl Game {
                         self.mem.set(ch.ai_timer(), 0);
 
                         // Transfer player button presses into character data...
-                        let mut axis = ((self.input.player_device_xy[i as usize][Y] < -0.10) as u8) << 3; // 8 = Up
-                        axis |= ((self.input.player_device_xy[i as usize][Y] > 0.10) as u8) << 2; // 4 = Down
-                        axis |= ((self.input.player_device_xy[i as usize][X] < -0.10) as u8) << 1; // 2 = Left
-                        axis |= (self.input.player_device_xy[i as usize][X] > 0.10) as u8; // 1 = Right
+                        let mut axis = ((direction[Y] < -0.10) as u8) << 3; // 8 = Up
+                        axis |= ((direction[Y] > 0.10) as u8) << 2; // 4 = Down
+                        axis |= ((direction[X] < -0.10) as u8) << 1; // 2 = Left
+                        axis |= (direction[X] > 0.10) as u8; // 1 = Right
                         for button in 0..4u8 {
                             if self.input.player_device_button_pressed[i as usize][button as usize] {
                                 self.character_button_function(character, BUTTON_PRESS, button, axis);
@@ -1137,6 +1139,8 @@ impl Game {
                         self.mem[ch.button_axis()] = self.mem[ch.button_axis()] & 240 | axis & 15;
                         // Make sure baxis is always set for players...
                     } else {
+                        self.wheel_close(i as usize);
+
                         // Stop the character from moving...
                         let x = self.mem.get(ch.x());
                         let y = self.mem.get(ch.y());

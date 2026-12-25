@@ -267,6 +267,7 @@ impl Game {
 
                     // At this point, i should be the correct index to use for this object...
                     self.object.main_particle_on[i as usize] = 1;
+                    self.thrown.forget(i);
                     let part = Particle::nth(i as u32);
                     self.mem.fill(part.ptr(), 0, PARTICLE_SIZE as u32);
                     self.mem.set(part.x(), x);

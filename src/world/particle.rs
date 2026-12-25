@@ -388,6 +388,9 @@ impl Game {
     /// This function draws a particle.  Culling should be off.  Blend mode should be
     /// set prior to call.
     pub fn particle_draw(&mut self, part: Particle) {
+        if self.thrown_draw(part) {
+            return;
+        }
         let stack = self.mem.enter();
         let last_xyz = self.mem.alloca(12); // [f32; 3]
         let line_xyz = self.mem.alloca(12); // [f32; 3]
@@ -949,6 +952,7 @@ impl Game {
     /// This function moves the particles in the room, calls their refreshes, updates
     /// timers, etc.
     pub fn particle_update_all(&mut self) {
+        self.thrown_update();
         // Update all of the particles...
         let mut fast_count: u16 = 0;
         let mut joint: [u16; 2] = [0; 2];

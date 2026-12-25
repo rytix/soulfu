@@ -6,6 +6,8 @@
   //   End hurt the companions, and leave a heart             Insert  make two Porcs that attack
   //   Delete  take all monsters out of the room
   //   Keypad 1 and 2  go to a merchant with what they ask for           Keypad 3  starve
+  //   Keypad 4 become a G'nome with Tinker    Keypad 5, 6, 7 and 8  hold axes, a spear, a sniper or a bazooka
+  //   Keypad 9 make two enemies that stand still
   player = FindByIndex(SystemGet(SYS_LOCALPLAYER, 0, 0))
   if(player)
     if(SystemGet(SYS_KEYPRESSED, 58, 0))
@@ -175,3 +177,33 @@
     if(SystemGet(SYS_KEYPRESSED, 91, 0))
       player.hits = 1
       player.food = 1
+    if(SystemGet(SYS_KEYPRESSED, 92, 0))
+      player.class = CLASS_GNOME
+      player.level = 10
+      player.int = 50
+      player.eqspec2 = ITEM_TINKER
+      i = 0
+      while(i < 16)
+        SystemSet(SYS_ITEMSLOT, player, 224+i, ITEM_NONE)
+        i++
+    if(SystemGet(SYS_KEYPRESSED, 93, 0))
+      player.eqleft = ITEM_THROWING_AXE
+      player.eqright = ITEM_GREAT_THROWING_AXE
+    if(SystemGet(SYS_KEYPRESSED, 94, 0))
+      player.eqleft = ITEM_NONE
+      player.eqright = ITEM_WAR_SPEAR
+    if(SystemGet(SYS_KEYPRESSED, 95, 0))
+      player.eqright = ITEM_SNIPER
+    if(SystemGet(SYS_KEYPRESSED, 96, 0))
+      player.eqright = ITEM_BAZOOKA
+    if(SystemGet(SYS_KEYPRESSED, 97, 0))
+      i = 0
+      while(i < 2)
+        SystemSet(SYS_GLOBALSPAWN, 0, GLOBAL_SPAWN_TEAM, TEAM_MONSTER)
+        child = Spawn(CHARACTER, player.x+player.frontx*12.0+player.fronty*4.0*i, player.y+player.fronty*12.0-player.frontx*4.0*i, player.z, "FILE:CSQUIRE.RUN")
+        child.aitimer = 0
+        child.hitsmax = 60
+        child.hits = 60
+        i++
+    if(SystemGet(SYS_KEYPRESSED, 92, 0) || SystemGet(SYS_KEYPRESSED, 93, 0) || SystemGet(SYS_KEYPRESSED, 94, 0) || SystemGet(SYS_KEYPRESSED, 95, 0) || SystemGet(SYS_KEYPRESSED, 96, 0))
+      SystemSet(SYS_CHARFASTFUNCTION, FindIndex(player), 0, FAST_FUNCTION_MODELSETUP)

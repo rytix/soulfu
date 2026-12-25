@@ -1,0 +1,150 @@
+// An axe or a spear in the air, see ITHROW...  Axes come back.  Spears fall,
+// and lie on the floor for a moment.
+
+#define is_axe         self.misc4
+#define phase          self.misc5
+#define damage_amount  self.misc6
+#define pierce_amount  self.misc7
+
+#define PHASE_FLY      0
+#define PHASE_RETURN   1
+#define PHASE_FALL     2
+#define PHASE_LIE      3
+
+//-----------------------------------------------------------------------
+int Setup(int self, int axe, int damage, int pierce)
+  is_axe = axe
+  damage_amount = damage
+  pierce_amount = pierce
+  phase = PHASE_FLY
+  self.flags = PART_CHAR_COLLISION_ON | PART_WALL_COLLISION_ON
+  if(axe)
+    self.flags = self.flags | PART_SPIN_ON
+    self.vspin = 4096
+    self.width = 1.4
+    self.length = 1.4
+    self.colsize = 0.36
+    self.evtimer = 23
+  else
+    self.width = 0.4
+    self.length = 3.0
+    self.colsize = 0.48
+    self.evtimer = 18
+  return TRUE
+
+//-----------------------------------------------------------------------
+int Lie(int self)
+  phase = PHASE_LIE
+  self.flags = 0
+  self.vx = 0.0
+  self.vy = 0.0
+  self.vz = 0.0
+  self.evtimer = 18
+  return TRUE
+
+//-----------------------------------------------------------------------
+int Fall(int self)
+  phase = PHASE_FALL
+  self.flags = PART_GRAVITY_ON | PART_WALL_COLLISION_ON
+  self.vx = self.vx*0.55
+  self.vy = self.vy*0.55
+  if(self.vz > 0.0)
+    self.vz = 0.0
+  self.evtimer = 28
+  return TRUE
+
+//-----------------------------------------------------------------------
+// Flies to its owner, through everything...
+int FlyBack(int self)
+  int owner
+  float x, y, z
+  owner = FindOwner()
+  if(!owner)
+    GoPoof(POOF_SELF)
+    return FALSE
+  x = owner.x - self.x
+  y = owner.y - self.y
+  z = owner.z + (owner.height*0.65) - self.z
+  if(((x*x) + (y*y) + (z*z)) < 0.49)
+    GoPoof(POOF_SELF)
+    return TRUE
+  self.vx = x*0.24
+  self.vy = y*0.24
+  self.vz = z*0.24
+  self.timer = 1
+  return TRUE
+
+//-----------------------------------------------------------------------
+int EndFlight(int self)
+  if(is_axe)
+    phase = PHASE_RETURN
+    self.flags = PART_SPIN_ON
+    self.evtimer = 22
+    return FlyBack(self)
+  return Fall(self)
+
+//-----------------------------------------------------------------------
+int Refresh()
+  int self
+  self = FindSelf()
+  if(phase == PHASE_RETURN)
+    FlyBack(self)
+
+//-----------------------------------------------------------------------
+// The weight of these goes through a part of a thick armor, but it doesn't
+// help against anything else...
+int HitTarget(int self, int target)
+  int defense, pierce
+  if(target.team != TEAM_MONSTER && target.team != TEAM_EVIL)
+    return FALSE
+  if(target.team == self.team || target.hits == 0)
+    return FALSE
+  pierce = 0
+  defense = target.defedge
+  if(defense > 4 && defense < 128)
+    pierce = defense - 4
+    if(pierce > pierce_amount)
+      pierce = pierce_amount
+  DamageTarget(DAMAGE_EDGE, damage_amount + pierce, 1)
+  PSPARK.Effect(self.x, self.y, self.z, 6, 2)
+  return TRUE
+
+//-----------------------------------------------------------------------
+int StopAtWall(int self)
+  self.x = self.lastx
+  self.y = self.lasty
+  self.vx = 0.0
+  self.vy = 0.0
+
+//-----------------------------------------------------------------------
+int Event()
+  int self, target
+  self = FindSelf()
+  if(phase == PHASE_RETURN || phase == PHASE_LIE)
+    if(self.event == EVENT_TIMER)
+      GoPoof(POOF_SELF)
+    return TRUE
+  if(phase == PHASE_FALL)
+    if(self.event == EVENT_HIT_WALL)
+      StopAtWall(self)
+    if(self.event == EVENT_TIMER || self.event == EVENT_HIT_FLOOR || self.event == EVENT_HIT_WATER)
+      Lie(self)
+    return TRUE
+
+
+  // Still flying...
+  if(self.event == EVENT_HIT_CHARACTER)
+    target = FindTarget()
+    if(target)
+      HitTarget(self, target)
+    return EndFlight(self)
+  if(self.event == EVENT_HIT_FLOOR && !is_axe)
+    return Lie(self)
+  if(self.event == EVENT_HIT_WALL || self.event == EVENT_BLOCKED || self.event == EVENT_DEFLECTED)
+    StopAtWall(self)
+    return EndFlight(self)
+  if(self.event == EVENT_TIMER || self.event == EVENT_HIT_FLOOR || self.event == EVENT_HIT_WATER)
+    return EndFlight(self)
+
+//-----------------------------------------------------------------------
+

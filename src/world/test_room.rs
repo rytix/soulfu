@@ -4,6 +4,7 @@
 
 //! A room where tests can put characters, with the real scripts of `datadir` and without a window.
 
+use super::character::{BUTTON_PRESS_AND_HOLD, BUTTON_UNPRESS};
 use crate::prelude::*;
 use crate::script::compiler::function_place;
 use std::ops::{Deref, DerefMut};
@@ -177,7 +178,7 @@ impl TestRoom {
         [self.mem.get(ch.goto_x()) - x, self.mem.get(ch.goto_y()) - y]
     }
 
-    fn run_function(&mut self, ch: Character, function: u32) {
+    pub fn run_function(&mut self, ch: Character, function: u32) {
         let script = self.object.main_character_script_start[ch.number() as usize];
         self.fast_run_script(script, function, ch.ptr());
     }
@@ -205,6 +206,21 @@ impl TestRoom {
 
     pub fn release(&mut self, ch: Character, button: u8) {
         self.press(ch, button | 8);
+    }
+
+    /// Presses a button for `run`, until it's let go.
+    pub fn hold_button(&mut self, ch: Character, button: u8) {
+        self.character_button_function(ch.number(), BUTTON_PRESS_AND_HOLD, button, 0);
+    }
+
+    pub fn let_go_of(&mut self, ch: Character, button: u8) {
+        self.character_button_function(ch.number(), BUTTON_UNPRESS, button, 0);
+    }
+
+    /// Puts something in the left (0) or right (1) hand.
+    pub fn equip(&mut self, ch: Character, hand: u8, item: u16) {
+        self.mem.set_item(ch.weapon(hand as u32), item);
+        self.run_function(ch, FAST_FUNCTION_MODELSETUP);
     }
 
     /// The buttons that it pressed, for the next frame.

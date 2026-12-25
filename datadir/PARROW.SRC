@@ -48,12 +48,13 @@ int Event()
       damage = RollDice(1, 3)
       owner = FindOwner()
       if(owner)
-        damage = damage + (owner.str/10)
+        damage = damage + (owner.dex/10)
       wound = 1
       defwoun = target.defwoun
-      if((arrow_type & 4))
-        // Long Bow bonus...
+      if((arrow_type & ARROW_LONG_BOW))
         damage++
+      if((arrow_type & ARROW_WILDWOOD))
+        damage = damage + 2
       if((arrow_type & 3) == WEAPON_VARIANT_MAGIC)
         if(target.defwoun < 128)
           // Do funny damage inversion thing when hitting undead...
@@ -358,7 +359,7 @@ int Effect(int type, float vx, float vy, float vz, int cost_arrow)
     child.lastx = self.x-self.vx
     child.lasty = self.y-self.vy
     child.lastz = self.z-self.vz
-    child.misc7 = type & 7
+    child.misc7 = type & (7 | ARROW_WILDWOOD)
   return child
 
 //-----------------------------------------------------------------------

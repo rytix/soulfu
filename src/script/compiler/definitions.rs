@@ -57,10 +57,11 @@ impl Definitions {
         definitions.read(text, Scope::Everywhere, report);
         let mut source = Source::new(text);
         while source.next_line().is_some() {
+            report.line = source.line;
             if source.skip(b"#proper") {
                 let [name, kind, offset] = [(); 3].map(|_| source.next_word());
                 if let (Some(name), Some(kind), Some(offset)) = (name, kind, offset) {
-                    definitions.add_property(name, kind[0], &offset);
+                    definitions.add_property(name, kind[0], &offset, report);
                 }
             }
         }
@@ -148,7 +149,7 @@ impl Definitions {
         value
     }
 
-    fn add_property(&mut self, mut name: Word, mut kind: u8, offset: &[u8]) {
+    fn add_property(&mut self, mut name: Word, mut kind: u8, offset: &[u8], report: &mut Report) {
         if self.properties.len() < MAX_PROPERTIES {
             name.truncate(7);
             if kind == VAR_INT && (name == b"IMAGE" || name == b"IMAGE2") {
@@ -156,6 +157,8 @@ impl Definitions {
             }
             let offset = scan_int(offset).unwrap_or(8) as u16;
             self.properties.push(Property { name, kind, offset });
+        } else {
+            report.error("There are too many properties");
         }
     }
 }

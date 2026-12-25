@@ -5,72 +5,14 @@ int GetName()
   STANDARD.ItemName("TINKER", NULL, 255, 0, 0, 0, 0)
 
 //-----------------------------------------------------------------------
-int DamageIfFailed(int expression)
-  if(expression > 0)
-    return (expression<<1)
-  return 0
-
-//-----------------------------------------------------------------------
-// Little helper...  Returns the percent chance to not
-// explode, given a tinker-type and the character's intelligence...
-// Chance increases by 2.5% with each point of intelligence...
-int ChanceOfWorking(int expression, int intelligence)
-  int chance
-  chance = 200
-  if(expression == 0)
-    // Center (no tinker)
-    return 100
-  if(expression == 1 && intelligence >= 15)
-    // Ammo
-    chance = 25
-  if(expression == 2 && intelligence >= 20)
-    // Gonne
-    chance = 30
-  if(expression == 3 && intelligence >= 20)
-    // Gronnade
-    chance = 35
-  if(expression == 4 && intelligence >= 25)
-    // Flamer
-    chance = 40
-  if(expression == 5 && intelligence >= 25)
-    // Tanke 1
-    chance = 45
-  if(expression == 6 && intelligence >= 25)
-    // Hedgehog
-    chance = 50
-  if(expression == 7 && intelligence >= 25)
-    // Tanke 2
-    chance = 55
-// !!!BAD!!!
-// !!!BAD!!! Copter needs some polishing...
-// !!!BAD!!!
-  if(expression == 8 && intelligence >= 30)
-    // Copter
-    chance = 60
-
-
-
-  chance = 200 - ((chance - intelligence)*5)
-  chance = chance>>1
-  if(chance > 95 && expression > 3)
-    chance = 95
-  if(chance > 90 && expression > 4)
-    chance = 90
-  if(chance > 100)
-    chance = 100
-  if(chance < 0)
-    chance = 0
-  return chance
-
-//-----------------------------------------------------------------------
 // Called when item is first used...
 int Event()
-  int self, child, expression, chance
-  float z
+  int self, index
   self = FindSelf()
+  index = FindIndex(self)
 
 
-  if(CharacterScriptFile(FindIndex(self)) != "FILE:CPLAYER.RUN")
+  if(CharacterScriptFile(index) != "FILE:CPLAYER.RUN")
     return FALSE
 
 
@@ -78,69 +20,47 @@ int Event()
     if(self.daction != ACTION_SPECIAL_11)
       PlaySound("FILE:-GNOME05.RAW", 256, 255)
     self.daction = ACTION_SPECIAL_11
+    if(!SystemGet(SYS_WHEEL, index, WHEEL_SECTORS))
+      SystemSet(SYS_WHEEL, index, WHEEL_SECTORS, INVENTION_LAST)
     if(self.action != ACTION_SPECIAL_11)
       self.action = ACTION_SPECIAL_10
     else
       PDUST.Effect(1)
 
 
-      z = self.z-0.5+self.height
-      child = PEXCLAIM.Effect(self.x, self.y, z, 2.0, TRUE)
-      if(child)
-        expression = ITALK.ExpressionFromAxis(self.baxis)
-        if(expression == 0)
-          child.image = "FILE:=TINKASK.RGB" // Center - Question Mark
-        if(expression == 1)
-          child.image = "FILE:=TINKAMM.RGB" // Up - Ammo
-        if(expression == 2)
-          child.image = "FILE:=TINKGON.RGB" // Up Right - Gonne
-        if(expression == 3)
-          child.image = "FILE:=TINKGRO.RGB" // Right - Gronnade
-        if(expression == 4)
-          child.image = "FILE:=TINKFLA.RGB" // Down Right - Flamer
-        if(expression == 5)
-          child.image = "FILE:=TINKTAN.RGB" // Down - Tanke 1 (Tanke)
-        if(expression == 6)
-          child.image = "FILE:=TINKHOG.RGB" // Down Left - HedgeHog
-        if(expression == 7)
-          child.image = "FILE:=TINKREC.RGB" // Left - Tanke 2 (Recon)
-        if(expression == 8)
-          child.image = "FILE:=TINKCOP.RGB" // Up Left - Copter
+//-----------------------------------------------------------------------
+int IsTinkering(int self)
+  return (self.action == ACTION_SPECIAL_10 || self.action == ACTION_SPECIAL_11)
 
 
-        // Draw the chance to succeed bulbs...
-        if(expression != 0)
-          chance = ChanceOfWorking(expression, self.int)
+//-----------------------------------------------------------------------
+int Refresh()
+  int self
+  self = FindSelf()
+  if(SystemGet(SYS_WHEEL, FindIndex(self), WHEEL_SECTORS) && !IsTinkering(self))
+    // Somebody interrupted us...
+    SystemSet(SYS_WHEEL, FindIndex(self), WHEEL_SECTORS, 0)
 
 
-//          StringClear(DEBUG_STRING)
-//          StringAppend(DEBUG_STRING, "Chance of Working == ", 256)
-//          StringAppendNumber(DEBUG_STRING, chance, 256)
-//          StringAppend(DEBUG_STRING, "%, Damage == ", 256)
-//          StringAppendNumber(DEBUG_STRING, DamageIfFailed(expression), 256)
-
-
-          child = PEXCLAIM.Effect(self.x, self.y, z, 3.5, TRUE)
-          if(child)
-            child.width = 1.0
-            child.length = 1.0
-            child.image = "FILE:=DIMBULB.RGB"
-          child = PEXCLAIM.Effect(self.x, self.y, z+0.15, 3.5, TRUE)
-          if(child)
-            child.width = 0.5 + (chance*0.01)
-            child.length = child.width
-            child.image = "FILE:LITESPRK.RGB"
-            child.flags = child.flags | PART_LIGHT_ON
-            child.alpha = (chance * 5) >> 1
-            if(chance >= 100)
-              child.alpha = 255
-              child.blue = 128
+//-----------------------------------------------------------------------
+// Somebody who presses the button of a gun while the wheel is open wants
+// shots for it...  Returns FALSE if that isn't what happens.
+int PickShots(int self, int gun)
+  int index, invention
+  index = FindIndex(self)
+  if(!SystemGet(SYS_WHEEL, index, WHEEL_SECTORS) || SystemGet(SYS_WHEEL, index, WHEEL_PICKED))
+    return FALSE
+  invention = INVENT.InventionOfGun(gun)
+  if(invention == 0)
+    invention = INVENTION_AMMO
+  SystemSet(SYS_WHEEL, index, WHEEL_PICKED, invention)
+  return TRUE
 
 
 //-----------------------------------------------------------------------
 // Called when item is unpressed, to start proper animation
 int Unpressed()
-  int self, expression, file, subtype, worked, child, index
+  int self, invention, file, subtype, worked, child, index
   int attached, chance, damage, oldtarget
   int items_to_destroy, i, item, price
 
@@ -153,31 +73,34 @@ int Unpressed()
     return FALSE
 
 
-  if(self.action == ACTION_SPECIAL_10)
-    // Too little time...
+  index = FindIndex(self)
+  invention = SystemGet(SYS_WHEEL, index, WHEEL_PICKED)
+  SystemSet(SYS_WHEEL, index, WHEEL_SECTORS, 0)
+  if(IsTinkering(self))
     self.action = ACTION_SPECIAL_12
     self.daction = ACTION_STAND
-    return FALSE
-
-
-  if(self.action == ACTION_SPECIAL_11)
-    self.action = ACTION_SPECIAL_12
-    self.daction = ACTION_STAND
-
-
-    expression = ITALK.ExpressionFromAxis(self.baxis)
-    if(expression == 0)
-      // !!!BAD!!!
-      // !!!BAD!!! Do voice here...
-      // !!!BAD!!!
+    if(invention == 0)
       return FALSE
 
 
-    chance = ChanceOfWorking(expression, self.int)
+    // These say what's wrong with them...
+    if(INVENT.HatOf(invention) || invention == INVENTION_SNIPER || invention == INVENTION_BAZOOKA)
+      worked = FALSE
+      if(invention == INVENTION_SNIPER)
+        worked = INVENT.MakeGun(self, ITEM_SNIPER)
+      if(invention == INVENTION_BAZOOKA)
+        worked = INVENT.MakeGun(self, ITEM_BAZOOKA)
+      if(INVENT.HatOf(invention))
+        worked = INVENT.UseHat(self, INVENT.HatOf(invention))
+      if(worked)
+        ButtonSound()
+      else
+        BuzzerSound()
+      return worked
+
+
+    chance = INVENT.ChanceOfWorking(self, invention)
     if(chance <= 0)
-      // !!!BAD!!!
-      // !!!BAD!!! Do voice here...
-      // !!!BAD!!!
       BuzzerSound()
       return FALSE
 
@@ -186,7 +109,7 @@ int Unpressed()
     // If we're doing an item, make sure we have a free slot before
     // we haul off and explode ourself...
     worked = TRUE
-    if(expression == 1 || expression == 2 || expression == 3 || expression == 4)
+    if(invention < INVENTION_TANKE)
       worked = GiveItemToCharacter(self, ITEM_NONE)
     else
       worked = (ChildCount(self) < MaxHelpers(self, 0))
@@ -195,7 +118,7 @@ int Unpressed()
       // Use 20 sided die becaue 100 sided gets skew'd results...
       if((RollDice(1, 20)*5) > chance)
         // We blew ourself up...
-        damage = DamageIfFailed(expression)
+        damage = INVENT.DamageIfFailed(invention)
         PEXPLODE.Effect(self.x, self.y, self.z, 0.0, 0.0, 3.34, DAMAGE_FIRE, 0, 0, FindIndex(self), self.team, "FILE:FIRE1.RGB", SMOKE_COLOR, 255)
         if(damage >= self.hits)
           // Randomly discard inventory items...
@@ -218,24 +141,24 @@ int Unpressed()
         worked = FALSE
 
 
-        if(expression == 1)
+        if(invention == INVENTION_AMMO)
           worked = GiveItemToCharacter(self, ITEM_AMMO_10)
-        if(expression == 2)
+        if(invention == INVENTION_GONNE)
           worked = GiveItemToCharacter(self, ITEM_GONNE)
-        if(expression == 3)
+        if(invention == INVENTION_GRONNADE)
           worked = GiveItemToCharacter(self, ITEM_GRONNADE)
-        if(expression == 4)
+        if(invention == INVENTION_FLAMER)
           worked = GiveItemToCharacter(self, ITEM_FLAMER)
-        if(expression == 5)
+        if(invention == INVENTION_TANKE)
           file = "FILE:CTANKE.RUN"
           subtype = 0
-        if(expression == 6)
+        if(invention == INVENTION_HEDGEHOG)
           file = "FILE:CKART.RUN"
           subtype = 128
-        if(expression == 7)
+        if(invention == INVENTION_RECON)
           file = "FILE:CTANKE.RUN"
           subtype = 128
-        if(expression == 8)
+        if(invention == INVENTION_COPTER)
           file = "FILE:CCOPTER.RUN"
 
 
@@ -251,8 +174,16 @@ int Unpressed()
             child.spin = self.spin
 
 
+            // Smarter G'nomes make stronger copters...
+            if(invention == INVENTION_COPTER && self.class == CLASS_GNOME)
+              child.hitsmax = 12 + ((self.int-30)/5)
+              if(child.hitsmax > 16)
+                child.hitsmax = 16
+              child.hits = child.hitsmax
+
+
             // Funky thing for HedgeHog turret...
-            if(expression == 5)
+            if(invention == INVENTION_TANKE)
               index = AcquireTarget(ACQUIRE_SEE_FRIENDLY | ACQUIRE_SEE_NEUTRAL | ACQUIRE_SEE_BEHIND, "FILE:CMINIGON.RUN", 5.0)
               attached = FindByIndex(index)
               if(attached)

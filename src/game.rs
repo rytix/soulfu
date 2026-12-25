@@ -32,9 +32,11 @@ pub struct Game {
     pub room: crate::world::room::RoomState,
     pub script: crate::script::interpreter::ScriptState,
     pub sound: crate::sound::SoundState,
+    pub thrown: crate::world::thrown::ThrownState,
     pub tool: crate::editor::tool::ToolState,
     pub water: crate::graphics::water::WaterState,
     pub skybox: crate::graphics::skybox::SkyboxState,
+    pub wheel: crate::ui::wheel::WheelState,
     pub files: Files,
     pub platform: Platform,
     /// State of the C library style random number generator.

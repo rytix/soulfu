@@ -1,23 +1,31 @@
 //-----------------------------------------------------------------------
+int IsWildwood()
+  return (SystemGet(SYS_ITEMINDEX, 0, 0) == ITEM_WILDWOOD_BOW)
+
+//-----------------------------------------------------------------------
 int GetName()
   int type, damage_type, damage_low, damage_high
-  int name, enchantment, binding, strength
+  int name, enchantment, binding, dexterity
 
   type = SystemGet(SYS_ITEMFAMILY, SystemGet(SYS_ITEMINDEX, 0, 0), 0) & 252
-  enchantment = SystemGet(SYS_ITEMINDEX, 0, 0) & 3
+  enchantment = SystemGet(SYS_ITEMINDEX, 0, 0) & 3 // 0 for the wildwood bow
   damage_type = DAMAGE_EDGE
   damage_low = 1
   damage_high = 3
-  strength = 0
+  dexterity = 0
   binding = FindBinding()
   if(binding)
-    strength = binding.str
+    dexterity = binding.dex
   if(type == ITEM_BOW)
     name = "BOW"
   else
     name = "LONG BOW"
     damage_low++
     damage_high++
+    if(IsWildwood())
+      name = StringLanguage(TEXT_ITEMS_WILDWOOD_BOW)
+      damage_low = damage_low+2
+      damage_high = damage_high+2
   if(enchantment == WEAPON_VARIANT_MAGIC)
     damage_low++
     damage_high++
@@ -29,8 +37,8 @@ int GetName()
     damage_type = DAMAGE_ICE
     damage_low = damage_low+2
     damage_high = damage_high+2
-  damage_low = damage_low + (strength/10)
-  damage_high = damage_high + (strength/10)
+  damage_low = damage_low + (dexterity/10)
+  damage_high = damage_high + (dexterity/10)
   STANDARD.ItemName(name, NULL, damage_type, damage_low, damage_high, 1, 1)
 
 //-----------------------------------------------------------------------
@@ -59,6 +67,9 @@ int ModelSetup()
       ModelAssign(self+grip+12, "FILE:=HAMMER.RGB")
       ModelAssign(self+grip+16, "FILE:=ARROW.RGB")
       ModelAssign(self+grip+20, WHITE)
+      if(IsWildwood())
+        ModelAssign(self+grip, "FILE:WILDBOW.RDY")
+        ModelAssign(self+grip+4, "FILE:WILDWOOD.RGB")
 
 
     // See if we've got a quiver somewhere...
@@ -92,6 +103,8 @@ int FrameEvent()
   vy = AutoAim(0.0, 0.0, 0, 0, 0, 0, AUTOAIM_Y)
   vz = AutoAim(0.0, 0.0, 0, 0, 0, 0, AUTOAIM_Z)
   type = SystemGet(SYS_ITEMINDEX, 0, 0) & 7
+  if(IsWildwood())
+    type = ARROW_LONG_BOW | ARROW_WILDWOOD
   PARROW.Effect(type, vx, vy, vz, TRUE)
 
 //-----------------------------------------------------------------------

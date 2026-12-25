@@ -68,6 +68,10 @@ int LevelUpChange(int script)
     child.virfait = self.virfait
     child.vircour = self.vircour
     child.favors = self.favors
+    child.hatknow = self.hatknow
+    child.hatworn = self.hatworn
+    child.bullets = self.bullets
+    child.rockets = self.rockets
     child.money = self.money
     child.eqleft = self.eqleft
     child.eqright = self.eqright

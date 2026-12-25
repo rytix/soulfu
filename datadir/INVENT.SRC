@@ -1,0 +1,425 @@
+// What G'nomes can make with their Tinker item, INVENTION_AMMO and the
+// others...  This has the rules.  ITINKER uses them, and WTINKER shows them.
+
+
+//-----------------------------------------------------------------------
+// The hat of an invention, or 0...
+int HatOf(int invention)
+  if(invention > INVENTION_HAT && invention < INVENTION_TANKE)
+    return (invention-INVENTION_HAT)
+  return 0
+
+//-----------------------------------------------------------------------
+int NeededInt(int invention)
+  if(invention == INVENTION_AMMO)
+    return 15
+  if(invention == INVENTION_GONNE || invention == INVENTION_GRONNADE)
+    return 20
+  if(invention == INVENTION_SNIPER || invention == INVENTION_COPTER)
+    return 30
+  if(invention == INVENTION_BAZOOKA)
+    return 35
+  if(invention == INVENTION_HAT+HAT_CROWN)
+    return 50
+  if(HatOf(invention))
+    return (15 + (HatOf(invention)*5))
+  return 25
+
+//-----------------------------------------------------------------------
+int NeededLevel(int invention)
+  if(invention == INVENTION_SNIPER)
+    return 6
+  if(invention == INVENTION_BAZOOKA)
+    return 8
+  return 0
+
+//-----------------------------------------------------------------------
+int CanMake(int self, int invention)
+  if(self.int < NeededInt(invention) || self.level < NeededLevel(invention))
+    return FALSE
+  if(HatOf(invention) || invention == INVENTION_SNIPER || invention == INVENTION_BAZOOKA)
+    return (self.class == CLASS_GNOME)
+  return TRUE
+
+//-----------------------------------------------------------------------
+int IsHatKnown(int self, int hat)
+  return ((self.hatknow & (1<<hat)) != 0)
+
+//-----------------------------------------------------------------------
+// The hat that a character wears, or 0 if it's not smart enough now...
+int HatWorn(int self)
+  int hat
+  // Windows that show a character don't have hats...
+  if(FindIndex(self) >= MAX_CHARACTER)
+    return 0
+  hat = self.hatworn
+  if(hat == 0 || self.class != CLASS_GNOME)
+    return 0
+  if(!IsHatKnown(self, hat) || !CanMake(self, INVENTION_HAT+hat))
+    return 0
+  return hat
+
+//-----------------------------------------------------------------------
+// The intelligence that would be needed to never fail with old recipes...
+int Difficulty(int invention)
+  if(invention == INVENTION_AMMO)
+    return 25
+  if(invention == INVENTION_GONNE)
+    return 30
+  if(invention == INVENTION_GRONNADE)
+    return 35
+  if(invention == INVENTION_FLAMER)
+    return 40
+  if(invention == INVENTION_TANKE)
+    return 45
+  if(invention == INVENTION_HEDGEHOG)
+    return 50
+  if(invention == INVENTION_RECON)
+    return 55
+  return 60
+
+//-----------------------------------------------------------------------
+// Returns the percent chance that it works...  Increases by 2.5% with each
+// point of intelligence...  The dice only know steps of 5%.
+int ChanceOfWorking(int self, int invention)
+  int chance
+  if(!CanMake(self, invention))
+    return 0
+  if(invention == INVENTION_SNIPER || invention == INVENTION_BAZOOKA)
+    return 100
+  if(HatOf(invention))
+    if(IsHatKnown(self, HatOf(invention)))
+      return 100
+    chance = 70 + ((self.int - NeededInt(invention))*5)
+    if(chance > 95)
+      chance = 95
+    return chance
+
+
+  chance = 200 - ((Difficulty(invention) - self.int)*5)
+  chance = chance>>1
+  if(invention >= INVENTION_TANKE)
+    // G'nomes get better with vehicles...
+    if(self.class == CLASS_GNOME)
+      chance = chance + 10
+      if(self.level >= 5)
+        chance = chance + 5
+      if(self.level >= 8)
+        chance = chance + 5
+    if(HatWorn(self) == HAT_ENGINEER)
+      chance = chance + 10
+    if(chance > 90)
+      chance = 90
+  if(chance > 95 && invention == INVENTION_FLAMER)
+    chance = 95
+  if(chance > 100)
+    chance = 100
+  if(chance < 0)
+    chance = 0
+  return chance
+
+//-----------------------------------------------------------------------
+int DamageIfFailed(int invention)
+  if(invention == INVENTION_TANKE)
+    return 5
+  if(invention == INVENTION_HEDGEHOG)
+    return 6
+  if(invention == INVENTION_RECON)
+    return 7
+  if(invention == INVENTION_COPTER)
+    return 8
+  return (invention<<1)
+
+//-----------------------------------------------------------------------
+// Tells a player something, and returns FALSE...
+int Tell(int self, int text)
+  if(IndexIsLocalPlayer(FindIndex(self)))
+    LocalMessage(StringLanguage(TEXT_TINKER_TINKER), StringLanguage(text))
+  return FALSE
+
+//-----------------------------------------------------------------------
+// ---- hats
+//-----------------------------------------------------------------------
+int ShowHat(int self)
+  int index
+  index = FindIndex(self)
+  self.timer = 1
+  SystemSet(SYS_CHARFASTFUNCTION, index, 0, FAST_FUNCTION_MODELSETUP)
+  SystemSet(SYS_CHARFASTFUNCTION, index, 0, FAST_FUNCTION_DEFENSERATING)
+
+//-----------------------------------------------------------------------
+// Puts on a hat, or takes it off.  The first time it can go wrong, but
+// that costs nothing...  Returns FALSE if it didn't work.
+int UseHat(int self, int hat)
+  if(!CanMake(self, INVENTION_HAT+hat))
+    return Tell(self, TEXT_TINKER_HAT_NEEDS)
+  if(!IsHatKnown(self, hat))
+    if((RollDice(1, 20)*5) > ChanceOfWorking(self, INVENTION_HAT+hat))
+      return Tell(self, TEXT_TINKER_MISFIRE)
+    self.hatknow = self.hatknow | (1<<hat)
+  if(self.hatworn == hat)
+    self.hatworn = 0
+    Tell(self, TEXT_TINKER_HAT_OFF)
+  else
+    self.hatworn = hat
+    if(IndexIsLocalPlayer(FindIndex(self)))
+      StringClear(String(0))
+      StringAppend(String(0), StringLanguage(TEXT_TINKER_HAT_ON), 200)
+      StringAppend(String(0), StringLanguage(TEXT_TINKER_NAMES+INVENTION_HAT+hat-1), 200)
+      LocalMessage(StringLanguage(TEXT_TINKER_TINKER), String(0))
+  ShowHat(self)
+  return TRUE
+
+//-----------------------------------------------------------------------
+int HatModel(int self)
+  int hat, file, light
+  hat = HatWorn(self)
+  if(hat == 0)
+    return FALSE
+  light = "FILE:NCYAN.RGB"
+  file = "FILE:MAGNET.RDY"
+  if(hat == HAT_SCANNER)
+    file = "FILE:DOWSER.RDY"
+  if(hat == HAT_SIGHTS)
+    file = "FILE:MONOCLE.RDY"
+  if(hat == HAT_ENGINEER)
+    file = "FILE:SMITH.RDY"
+    light = "FILE:NYELLOW.RGB"
+  if(hat == HAT_GUARDIAN)
+    file = "FILE:GUARD.RDY"
+    light = "FILE:NBLUE.RGB"
+  if(hat == HAT_CROWN)
+    file = "FILE:CROWN.RDY"
+    light = "FILE:NGREEN.RGB"
+  GearModel(self+MODEL_HAIR_FILE, file, light)
+  return TRUE
+
+//-----------------------------------------------------------------------
+// Everything that they make is of the same metals...
+int GearModel(int model, int file, int light)
+  ModelAssign(model, file)
+  ModelAssign(model+4, "FILE:DSTEEL.RGB")
+  ModelAssign(model+8, "FILE:GOLD.RGB")
+  ModelAssign(model+12, "FILE:DBRONZE.RGB")
+  ModelAssign(model+16, light)
+  ModelAssign(model+20, WHITE)
+
+//-----------------------------------------------------------------------
+int IsNear(int a, int b, float radius)
+  float x, y, z
+  x = a.x-b.x
+  y = a.y-b.y
+  z = a.z-b.z
+  return (((x*x)+(y*y)+(z*z)) <= (radius*radius))
+
+//-----------------------------------------------------------------------
+int Mark(int target, int image, float height)
+  int child
+  child = PEXCLAIM.Effect(target.x, target.y, target.z+height, 1.0, FALSE)
+  if(child)
+    child.image = image
+    child.width = 2.25
+    child.length = 2.25
+    child.vz = 0.025
+    child.evtimer = 24
+
+//-----------------------------------------------------------------------
+// The trap shows itself if somebody with the right hat is near...
+int MarkTrap(int trap)
+  int i, player
+  i = 0
+  while(i < 4)
+    player = FindByIndex(SystemGet(SYS_LOCALPLAYER, i, 0))
+    if(player)
+      if(player.hits > 0 && HatWorn(player) == HAT_SCANNER)
+        if(IsNear(player, trap, 24.0))
+          Mark(trap, "FILE:=TRAP.RGB", 2.5)
+          return TRUE
+    i++
+  return FALSE
+
+//-----------------------------------------------------------------------
+// Marks a chest that wasn't opened...  Returns FALSE for anything else.
+int MarkChest(int target, int file)
+  int kind, image
+  if(file != "FILE:CCHEST.RUN" && file != "FILE:CCHESTA.RUN")
+    return FALSE
+  if((target.eqcol01 & 48) || target.action != ACTION_STAND)
+    return FALSE
+  image = "FILE:=IGOLD.RGB"
+  kind = target.eqcol01>>6
+  if(kind == 1)
+    // A mimic...
+    image = "FILE:=EXCLAIM.RGB"
+  if(kind == 2)
+    image = "FILE:=TRAP.RGB"
+  Mark(target, image, 4.5)
+  return TRUE
+
+//-----------------------------------------------------------------------
+int MarkHidden(int target)
+  if(target.team != TEAM_MONSTER && target.team != TEAM_EVIL)
+    return FALSE
+  if(!(target.eflags & ENCHANT_FLAG_INVISIBLE) && target.alpha > 64)
+    return FALSE
+  Mark(target, "FILE:=EXCLAIM.RGB", target.height+1.0)
+  return TRUE
+
+//-----------------------------------------------------------------------
+int Scan(int self)
+  int i, target, count
+  count = 0
+  i = 0
+  while(i < MAX_CHARACTER && count < 12)
+    target = FindByIndex(i)
+    if(target)
+      if(target != self && target.hits > 0)
+        if(IsNear(self, target, 24.0))
+          if(MarkChest(target, SystemGet(SYS_CHARACTERSCRIPTFILE, 0, i)))
+            count++
+          else
+            count = count + MarkHidden(target)
+    i++
+
+//-----------------------------------------------------------------------
+// Gives a hit back to one of the own vehicles...
+int Repair(int self)
+  int i, target, file
+  i = 0
+  while(i < MAX_CHARACTER)
+    target = FindByIndex(i)
+    if(target)
+      if(target.owner == FindIndex(self) && target.hits > 0 && target.hits < target.hitsmax)
+        file = SystemGet(SYS_CHARACTERSCRIPTFILE, 0, i)
+        if(file == "FILE:CCOPTER.RUN" || file == "FILE:CTANKE.RUN" || file == "FILE:CKART.RUN")
+          if(IsNear(self, target, 10.0) && (target.rider >= MAX_CHARACTER || target.rider == FindIndex(self)))
+            target.hits++
+            Mark(target, "FILE:=IHEAL.RGB", 4.0)
+            return TRUE
+    i++
+  return FALSE
+
+//-----------------------------------------------------------------------
+// What the hat does by itself...  Returns the number of frames until it
+// does it again, or 0 for never.
+int HatWork(int self)
+  int hat
+  if(self.hits == 0)
+    return 0
+  hat = HatWorn(self)
+  if(hat == HAT_COLLECTOR)
+    SystemSet(SYS_PULLGOODIES, FindIndex(self), 0, 0)
+    return 1
+  if(hat == HAT_SCANNER)
+    Scan(self)
+    return 24
+  if(hat == HAT_CROWN)
+    if((SystemGet(SYS_MAINGAMEFRAME, 0, 0) % 312) < 24)
+      Repair(self)
+    return 24
+  return 0
+
+//-----------------------------------------------------------------------
+// ---- guns
+//-----------------------------------------------------------------------
+int InventionOfGun(int gun)
+  if(gun == ITEM_SNIPER)
+    return INVENTION_SNIPER
+  if(gun == ITEM_BAZOOKA)
+    return INVENTION_BAZOOKA
+  return 0
+
+//-----------------------------------------------------------------------
+// Only G'nomes who could make them know how to use them...
+int CanUse(int self, int item)
+  if(InventionOfGun(item) == 0)
+    return TRUE
+  if(SystemGet(SYS_CHARACTERSCRIPTFILE, 0, FindIndex(self)) != "FILE:CPLAYER.RUN")
+    return FALSE
+  return CanMake(self, InventionOfGun(item))
+
+//-----------------------------------------------------------------------
+int Shots(int self, int gun)
+  if(gun == ITEM_SNIPER)
+    return self.bullets
+  if(gun == ITEM_BAZOOKA)
+    return self.rockets
+  return 0
+
+//-----------------------------------------------------------------------
+int SetShots(int self, int gun, int amount)
+  if(gun == ITEM_SNIPER)
+    self.bullets = amount
+  else
+    self.rockets = amount
+
+//-----------------------------------------------------------------------
+int MaxShots(int gun)
+  if(gun == ITEM_SNIPER)
+    return 12
+  return 6
+
+//-----------------------------------------------------------------------
+int UseShot(int self, int gun)
+  if(Shots(self, gun) == 0)
+    return FALSE
+  SetShots(self, gun, Shots(self, gun)-1)
+  return TRUE
+
+//-----------------------------------------------------------------------
+int HasGun(int self, int gun)
+  if(self.eqright == gun)
+    return TRUE
+  return CharacterHasItem(self, gun, FALSE)
+
+//-----------------------------------------------------------------------
+// Makes one, or only shots for it if there's one already...  Returns FALSE
+// if it didn't work.
+int MakeGun(int self, int gun)
+  int amount
+  if(!CanUse(self, gun))
+    return Tell(self, TEXT_TINKER_GUN_NEEDS)
+  if(!HasGun(self, gun))
+    if(!GiveItemToCharacter(self, gun))
+      return Tell(self, TEXT_TINKER_NO_SLOT)
+  amount = Shots(self, gun) + (MaxShots(gun)>>1)
+  if(amount > MaxShots(gun))
+    amount = MaxShots(gun)
+  SetShots(self, gun, amount)
+  if(gun == ITEM_SNIPER)
+    Tell(self, TEXT_TINKER_SNIPER_READY)
+  else
+    Tell(self, TEXT_TINKER_BAZOOKA_READY)
+  return TRUE
+
+//-----------------------------------------------------------------------
+// Better than it had to be for this gun...  From 0 to 4.
+int Mastery(int self, int gun)
+  int steps
+  if(!self)
+    return 0
+  if(self.class != CLASS_GNOME || self.int < NeededInt(InventionOfGun(gun)))
+    return 0
+  steps = (self.int - NeededInt(InventionOfGun(gun)))/5
+  if(steps > 4)
+    steps = 4
+  return steps
+
+//-----------------------------------------------------------------------
+// Dexterity for shooting...
+int Handling(int self)
+  int bonus
+  bonus = 0
+  if(self.class == CLASS_GNOME && self.int > 15)
+    bonus = (self.int-15)/2
+    if(bonus > 10)
+      bonus = 10
+  if(HatWorn(self) == HAT_SIGHTS)
+    bonus = bonus + 5
+  bonus = bonus + self.dex
+  if(bonus > 50)
+    bonus = 50
+  return bonus
+
+//-----------------------------------------------------------------------
+
