@@ -24,6 +24,7 @@ Spawn()
   StringClear(oath_to_match)
   StringAppend(oath_to_match, "I SWEAR I DID SOMETHING NICE", 256)
   SystemSet(SYS_LASTINPUTCURSORPOS, 0, 0, 0)
+  SystemGet(SYS_LASTKEYPRESSED, 0, 0)  // Clear out lastkey...
 
 //-----------------------------------------------------------------------
 Refresh()             
@@ -35,7 +36,8 @@ Refresh()
 
 
   // Button actions
-  if(button1 == 250)
+  // The text gets all keys here, so escape has to be asked for...
+  if(button1 == 250 || SystemGet(SYS_MENU, MENU_TAKE, ACT_BACK) || SystemGet(SYS_LASTKEYPRESSED, 1, 0) == 41)
     // Abort changes...
     ButtonSound()
     Spawn(WINDOW, screenx / 2, 150.0, 1.0, "FILE:WMAIN.RUN")

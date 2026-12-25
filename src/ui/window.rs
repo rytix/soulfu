@@ -8,6 +8,8 @@
 //! which the script draws them.  The places and sizes are in letters, and
 //! `script_window_x`, `script_window_y` and `script_window_scale` turn them into places on the screen.
 
+use super::focus::Kind;
+use super::menu::ListTouch;
 use crate::prelude::*;
 
 /// For the alpha of `window_mega_image`: adds the image to what's behind it.
@@ -145,8 +147,19 @@ impl Game {
             expansion = state as u8;
 
             // Input handling...
-            let was_over = self.mouse_was_on_item();
-            if !was_over {
+            let touch = self.menu_widget(Kind::List, [x, y], [right, y + scale]);
+            let picked = self.menu_list(touch, selected, h);
+            let was_over = self.mouse_was_on_item() && !touch.is_covered;
+            if let ListTouch::Open(option) = picked {
+                expansion = expansion.max(HIGHLIGHTED + 1).saturating_add(16);
+                if expansion == OPEN {
+                    let top = y + (1.5 + option as f32) * scale;
+                    self.display_highlight(x, top, right, top + scale);
+                }
+            } else if let ListTouch::Closed(option) = picked {
+                selected = option.unwrap_or(selected);
+                expansion = HIGHLIGHTED;
+            } else if !was_over {
                 // Mouse isn't over button, so make it shrink...  That's done below
             } else if self.input.mouse_pressed[BUTTON0] && expansion <= HIGHLIGHTED {
                 expansion = HIGHLIGHTED + 1;
@@ -199,7 +212,7 @@ impl Game {
             }
 
             // Make the button shrink
-            if !was_over {
+            if !was_over && !matches!(picked, ListTouch::Open(_)) {
                 expansion = expansion.min(HIGHLIGHTED).saturating_sub(4);
             }
         }
@@ -211,6 +224,7 @@ impl Game {
     pub fn window_slider(&mut self, x: f32, y: f32, w: i32, h: i32, mut position: i32) -> i32 {
         let scale = self.script.script_window_scale;
         let (mut x, mut y) = self.window_place(x, y);
+        let area = [x, y, x + w as f32 * scale, y + h as f32 * scale];
         self.display_slider(x, y, w as u8, h as u8, scale, position as f32 / 255.0);
 
         // Input handling...  The dinglethorpe moves inside of this
@@ -225,7 +239,10 @@ impl Game {
             bottom = y + length;
         }
 
-        if self.mouse_was_on_item() {
+        let kind = if horizontal { Kind::Slider } else { Kind::Scroll };
+        let touch = self.menu_widget(kind, [area[0], area[1]], [area[2], area[3]]);
+        position = self.menu_slide(touch, horizontal, position);
+        if self.mouse_was_on_item() && !touch.is_covered {
             if self.input.mouse_down[BUTTON0] != 0 {
                 self.mouse_on_item();
                 let distance = if horizontal { self.input.mouse_x - x } else { self.input.mouse_y - y };
@@ -233,7 +250,7 @@ impl Game {
             } else {
                 self.input.mouse_last_item = NO_ITEM;
             }
-        } else if self.mouse_is_inside(x, y, right, bottom) && self.input.mouse_pressed[BUTTON0] {
+        } else if self.mouse_is_inside(x, y, right, bottom) && self.input.mouse_pressed[BUTTON0] && !touch.is_covered {
             self.mouse_on_item();
             // Delay window ordering effect until after all windows have been drawn...
             self.promote_current_window();
@@ -276,10 +293,15 @@ impl Game {
         }
 
         // Check mouse over...
-        let mut was_over = false;
-        if self.mouse_is_inside(x, y, right, bottom) {
+        let touch = self.menu_widget(Kind::Button, [x, y], [right, bottom]);
+        let mut is_pressed = self.menu_confirm(touch);
+        let mut was_over = touch.is_focused;
+        if self.mouse_is_inside(x, y, right, bottom) && !touch.is_covered {
             self.mouse_on_item();
-            was_over = self.mouse_was_on_item();
+            if self.mouse_was_on_item() {
+                was_over = true;
+                is_pressed |= self.input.mouse_pressed[BUTTON0];
+            }
         }
         if was_over {
             // Cap the alt text timer at 50...
@@ -294,7 +316,7 @@ impl Game {
             }
 
             // Handle clicks...
-            if self.input.mouse_pressed[BUTTON0] {
+            if is_pressed {
                 state = 255;
                 // Delay window ordering effect until after all windows have been drawn...
                 self.promote_current_window();
@@ -379,10 +401,20 @@ impl Game {
         }
 
         // Check input handling...
-        if self.mouse_is_inside(x, y, x + w as f32 * scale, y + scale) {
+        let (right, bottom) = (x + w as f32 * scale, y + scale);
+        let touch = self.menu_widget(Kind::Text, [x, y], [right, bottom]);
+        let is_confirmed = self.menu_confirm(touch);
+        if is_confirmed {
+            self.menu_write();
+        }
+        let is_over = self.mouse_is_inside(x, y, right, bottom) && !touch.is_covered;
+        if is_over {
             self.mouse_on_item();
-            let pressed = self.input.mouse_pressed[BUTTON0];
-            if (pressed || self.input.mouse_pressed[1]) && self.mouse_was_on_item() {
+        }
+        if is_over || is_confirmed {
+            let is_clicked = is_over && self.mouse_was_on_item();
+            let pressed = is_confirmed || is_clicked && self.input.mouse_pressed[BUTTON0];
+            if pressed || is_clicked && self.input.mouse_pressed[1] {
                 // Only allow one input box to take from the keyboard...
                 self.input.last_input_object = self.script.current_object_data;
                 self.input.last_input_item = self.script.current_object_item;

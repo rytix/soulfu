@@ -30,6 +30,9 @@ pub mod item_types;
 pub mod magnet;
 /// Which rooms there are, and how they're connected
 pub mod map;
+
+/// The small map that is always there while playing
+pub mod minimap;
 /// Creates and removes characters, particles and windows
 pub mod object;
 /// Particles: moving, hitting and drawing
@@ -42,6 +45,8 @@ pub mod records;
 pub mod room;
 /// Builds a room from its file, with its walls, light and heightmap
 pub mod room_build;
+/// The color of the light in a room
+pub mod room_light;
 /// Saved games
 pub mod save;
 /// Druids turn into animals

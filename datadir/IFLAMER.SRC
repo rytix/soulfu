@@ -15,6 +15,13 @@ int GetName()
 
 
 //-----------------------------------------------------------------------
+// What G'nomes have, with steam and brass
+int Burner(int model, int file)
+  INVENT.GearModel(model, file, "FILE:NYELLOW.RGB")
+  ModelAssign(model+8, "FILE:BRONZE.RGB")
+  ModelAssign(model+12, "FILE:DGOLD.RGB")
+
+//-----------------------------------------------------------------------
 // Called to put item in character's hand
 int ModelSetup()
   int self, grip
@@ -22,6 +29,11 @@ int ModelSetup()
   grip = SystemGet(SYS_WEAPONGRIP, 0, 0)
   if(grip == MODEL_RIGHT_FILE)
     self = FindSelf()
+
+    if(self.class == CLASS_GNOME)
+      Burner(self+grip, "FILE:BURNER.RDY")
+      Burner(self+MODEL_LEFT2_FILE, "FILE:BURNERB.RDY")
+      return TRUE
 
     ModelAssign(self+grip, "FILE:FLAMER.RDY")
     ModelAssign(self+grip+4, "FILE:WHITE.RGB")

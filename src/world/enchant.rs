@@ -34,6 +34,8 @@ impl Game {
     /// but if they are set, the spell is cast right away (used that way in WSTATUS.SRC)...
     pub fn enchant_start(&mut self, caster: Ptr, target: i32, target_item: i32) {
         if caster == NULL {
+            // Somebody changed their mind
+            self.script.enchant_cursor_active = false;
             return;
         }
         if target != 0 || target_item != 0 {

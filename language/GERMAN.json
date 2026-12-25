@@ -18,7 +18,8 @@
   "buttons": {
     "go_back": "Zurück",
     "close": "Schliessen",
-    "save_changes": "Speichern"
+    "save_changes": "Speichern",
+    "cancel": "Abbrechen"
   },
   "game": {
     "save_game": "Speichern",
@@ -26,9 +27,21 @@
     "continue": "Fortfahren",
     "exit_game": "Spiel beenden",
     "start_game": "Spiel starten",
-    "really_quit": "Wirklich aufgeben?",
     "cant_save": "N.V.",
+    "slot_in_use": "Slot belegt",
+    "overwrite": "Ersetzen",
+    "saved": "Gespeichert!",
     "hope_was_lost": "Und die Hoffnung war fast verloren...  Beinahe..."
+  },
+  "pause": {
+    "title": "Pause",
+    "resume": "Weiter",
+    "minimap_on": "Minikarte: an",
+    "minimap_off": "Minikarte: aus",
+    "messages": "Nachrichten",
+    "really_exit": "Spiel verlassen?",
+    "not_saved": "Nicht Gespeichertes geht verloren",
+    "stay": "Bleiben"
   },
   "windows": {
     "message": "Nachricht",
@@ -145,6 +158,43 @@
     "bag_full": "Deine Tasche ist voll.  Mach erst etwas Platz.",
     "too_expensive": "Du hast nicht genug Münzen.",
     "wallet_full": "So viele Münzen kannst du nicht tragen.  Behalte den Gegenstand."
+  },
+  "bag": {
+    "actions": [
+      "Kaufen",
+      "Verkaufen",
+      "Benutzen",
+      "Anlegen",
+      "Rechts",
+      "Links",
+      "Spezial 1",
+      "Spezial 2",
+      "Ablegen",
+      "Bewegen",
+      "Geben",
+      "Wegwerfen"
+    ],
+    "really_sell": "Verkaufen?",
+    "really_discard": "Wegwerfen?",
+    "helpers": "Helfer",
+    "help_pick": "Wählen",
+    "help_put": "Hier ablegen",
+    "help_cast": "Hier zaubern",
+    "help_back": "Zurück",
+    "help_page": "Seite",
+    "damage": "Schaden",
+    "in_right": "Rechts",
+    "in_left": "Links",
+    "same_defense": "Gleicher Schutz",
+    "cant_sell": "Unverkäuflich",
+    "not_for_class": "Nicht deine Klasse",
+    "hint_axe": "Kommt zurück",
+    "hint_spear": "Halten zum Werfen",
+    "hint_sniper": "Gegen Rüstungen",
+    "hint_bazooka": "Trifft alle nahe",
+    "theirs_is_full": "Die Tasche ist voll.  Du behältst es.",
+    "item_changed": "Der Gegenstand ist nicht mehr da.",
+    "rogue_buttons": "A:Start  X:Graben  Y:Nutzen"
   },
   "favors": {
     "mira": "Mira",

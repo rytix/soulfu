@@ -45,8 +45,6 @@
 #define shop_y    self.stat07w
 #define shop_kind self.stat08l
 #define button8   self.stat08h
-// stat09w unused
-// stat10w unused
 #define icon_from self.stat11w
 #define button2   self.stat12l
 #define button3   self.stat12h
@@ -54,14 +52,13 @@
 #define button5   self.stat13h
 #define button6   self.stat14l
 #define button7   self.stat14h
-#define joy_mode  self.stat15l // !!! DO NOT MOVE!!!  Special joystick/keyboard inventory mode...  Used for joystick targeting of enchants...
-#define joy_hit   self.stat15h // !!! DO NOT MOVE!!!  Joystick buttons pressed...  Used for joystick targeting of enchants...
-#define joy_x     self.stat16l
-#define joy_y     self.stat16h
-#define joy_timer self.stat17l
-//self.stat17h is unused
-#define garbage_mode self.stat18l
-#define garbage_timer self.stat18h
+#define is_open   self.stat15l  // A player without a mouse uses the panels...  This and the next ones must match WBAG.SRC
+#define bag_step  self.stat15h
+#define bag_slot  self.stat16l
+#define look_slot self.stat16h
+#define look_item self.stat09w
+#define bag_item  self.stat10w
+#define gem4      self.stat18l  // The list of helpers
 #define spawn_delay self.stat19l
 #define start_spawn self.stat19h
 #define shop_pet  self.stat20l
@@ -76,6 +73,24 @@
 // txt4567 is used for the shop inventory...  Starts in
 // window data at 140...
 
+
+
+// Steps of WBAG.SRC...
+#define STEP_BROWSE  0
+#define STEP_MOVE    2
+
+// How many letters the panels need, with the space between them...
+#define SHOP_HEIGHT    7.75
+#define ITEMS_HEIGHT   11.75  // The bag and the equipment
+#define DETAILS_HEIGHT 5.75
+#define VIRTUE_HEIGHT  7.75
+#define HELPERS_HEIGHT 8.75
+
+// The order for those who don't have a mouse...
+#define PAGE_ITEMS   0
+#define PAGE_STATS   1
+#define PAGE_VIRTUE  2
+#define PAGE_HELPERS 3
 
 
 #define HITS_RED    (224<<16)
@@ -514,10 +529,10 @@ int MockText(float x, float y, int text)
 //-----------------------------------------------------------------------
 int RowIcon(int icon_index, float x, float y)
   int self, click, image_file, name_valid, item_type, binding, price
-  int mouseover
-  int last_object, last_item, last_script, target, worked
-  int item_ammo, overlay_file, item_flags, min_str, min_dex, min_int, min_mana
-  int item_script, index, joy_index, draw_trash, i, draw_coins, color
+  int mouseover, focused, pickable
+  int last_object, last_item, target, worked
+  int item_ammo, overlay_file, item_flags
+  int color
   float msx, msy, offx, offy, scale
 
 
@@ -526,57 +541,19 @@ int RowIcon(int icon_index, float x, float y)
   price = -1
 
 
-  // Figure funky stuff for joystick/keyboard access mode...
-  joy_index = 0
-  if(joy_mode)
-    if(joy_x >= 0 && joy_x <= 5)
-      if(joy_y >= 5 && joy_y <= 8)
-        joy_index = 224 + joy_x + ((joy_y-5)*6)
-        if(joy_y == 7)
-          joy_index--
-          if(joy_x == 0)
-            joy_index = 254
-          if(joy_x == 5)
-            joy_index = 255
-        if(joy_y == 8)
-          // Shop access...
-          joy_index = 140 + joy_x
-
-    
   // Figure out which item we're drawing...
-  if(icon_index > 253)
-    // Special quick equip slot...  Or trash...
-    item_type = ITEM_NONE
-  else
-    // Other slots...
-    if(icon_index < 224)
-      // Shop's inventory...
-      item_type = SystemGet(SYS_ITEMSLOT, self, icon_index)
-    else
-      // Character's inventory or equipment...
-      item_type = SystemGet(SYS_ITEMSLOT, binding, icon_index)
+  item_type = WBAG.ItemIn(icon_index)
 
 
   // Get the image...  Some slots have special images...
   image_file = SystemGet(SYS_ITEMREGISTRYICON, item_type, 0)
-  min_str = SystemGet(SYS_ITEMREGISTRYSTR, item_type, 0)
-  min_dex = SystemGet(SYS_ITEMREGISTRYDEX, item_type, 0)
-  min_int = SystemGet(SYS_ITEMREGISTRYINT, item_type, 0)
-  min_mana = SystemGet(SYS_ITEMREGISTRYMANA, item_type, 0)
   item_flags = SystemGet(SYS_ITEMREGISTRYFLAGS, item_type, 0)
   color = WHITE
   if(item_flags != 65535)
-    if(binding.str < min_str || binding.dex < min_dex || binding.int < min_int || binding.manamax < min_mana || !CLASSES.CanUse(binding, item_type))
+    if(!WBAG.IsStrongEnough(binding, item_type) || !CLASSES.CanUse(binding, item_type))
       color = DARK_RED
-    if(item_flags & ITEM_FLAG_HELM)
-      if(!(binding.sflags & SCRIPT_ALLOW_HELM))
-        color = DARK_RED
-    if(item_flags & ITEM_FLAG_BODY)
-      if(!(binding.sflags & SCRIPT_ALLOW_BODY))
-        color = DARK_RED
-    if(item_flags & ITEM_FLAG_LEGS)
-      if(!(binding.sflags & SCRIPT_ALLOW_LEGS))
-        color = DARK_RED
+    if(!WBAG.HasSlot(binding, WBAG.ArmorSlot(item_type)))
+      color = DARK_RED
   overlay_file=SystemGet(SYS_ITEMREGISTRYOVERLAY, item_type, 0)
   if(item_type == ITEM_NONE && icon_index > 245)
     image_file = "FILE:=IGNONE.RGB"
@@ -594,19 +571,22 @@ int RowIcon(int icon_index, float x, float y)
   if(msx > x && msy > y)
     if(msx < (x+3.0) && msy < (y+3.0))
       mouseover = TRUE
+  if(is_open)
+    if(SystemGet(SYS_MENU, MENU_DEVICE, 0))
+      // It just lies there...
+      mouseover = FALSE
 
 
 
   // Draw the icon image...  
   scale = 1.5
   click = 0
-  draw_trash = FALSE
-  draw_coins = FALSE
+  focused = FALSE
   name_valid = FALSE
 
 
 
-  if(icon_drag == icon_index || icon_index == joy_index)
+  if(icon_drag == icon_index)
     if(SystemGet(SYS_ITEMREGISTRYNAME, item_type, 0))
       if(shop_on && gem3)
         price = SystemGet(SYS_ITEMREGISTRYPRICE, item_type, 0)
@@ -614,18 +594,14 @@ int RowIcon(int icon_index, float x, float y)
           StringAppend(NAME_STRING, " (CANNOT SELL)", 256)
         else
           if(icon_index >= 224)
-            if(item_type != ITEM_GOLD_BAR)
-              // Selling price of items is usually half of buying price...
-              price = price>>1
+            // Selling price of items is usually half of buying price...
+            price = WBAG.SellPrice(item_type)
           StringAppend(NAME_STRING, " ($", 256)
           StringAppendNumber(NAME_STRING, price, 256)
           StringAppend(NAME_STRING, ")", 256)
       name_valid = TRUE
 
 
-
-
-  if(icon_drag == icon_index)
     // Write the item name into the mouse text, but not if
     // we're pointin' at a character...
     worked = TRUE
@@ -642,20 +618,18 @@ int RowIcon(int icon_index, float x, float y)
     offx = 0.5
     offy = 2.5
   else
-    if(mouseover || (icon_index == joy_index))
+    // The trash and so on are only for the mouse...
+    pickable = (icon_index < 254)
+    if(icon_index < 224 && bag_step == STEP_MOVE)
+      pickable = FALSE
+    if(pickable)
+      click = WindowImage(x, y, 3.0, 3.0, NULL, NULL, 0)
+      focused = SystemGet(SYS_MENU, MENU_FOCUSED, 0)
+    if(mouseover || focused)
       WindowMegaImage(x-0.5,y-0.5,  x+3.5,y-0.5,  x+3.5,y+3.5,  x-0.5,y+3.5,  0.0,0.0,  1.0,1.0,  color, ALPHA_NONE, image_file)
-      click = WindowImage(x-0.5, y-0.5, 4.0, 4.0, NULL, NULL, 0)
-      if(icon_index == joy_index)
-        if(name_valid)
-          // Draw a Mouse Text looking thing under the icon...
-          MockText(x+1.5, y+4.0, NAME_STRING)
-        DrawHighlight(x-0.5, y-0.5, timer, color)
-        if(garbage_mode)
-          // Draw a little garbage can over icon...
-          draw_trash = TRUE
-        if(shop_on && gem3)
-          // Draw a little buy/sell thing over icon...
-          draw_coins = TRUE
+      if(item_type != ITEM_NONE)
+        look_item = item_type
+        look_slot = icon_index
       offx = 0.5
       offy = 2.5
     else
@@ -672,13 +646,12 @@ int RowIcon(int icon_index, float x, float y)
       DrawOverlay(x+0.5, y+0.5, timer<<1, overlay_file, 255, color+WHITE>>1, scale)
     else
       DrawOverlay(x+offx*2.0, y+offy*0.33, timer<<1, overlay_file, 255, color+WHITE>>1, scale)
-  if(draw_trash)
-    DrawOverlay(x+0.5, y+0.5, timer<<1, "FILE:=ITRASH.RGB", 255, WHITE, scale)
-  if(draw_coins && price >= 0)
-    if(joy_y == 8)
-      DrawBuySell(x, y, TRUE)
-    else
-      DrawBuySell(x, y, FALSE)
+  if(bag_step != STEP_BROWSE && icon_index == bag_slot)
+    DrawHighlight(x-0.5, y-0.5, timer, WHITE)
+  if(focused && bag_step == STEP_MOVE)
+    // It's carried to here...
+    image_file = SystemGet(SYS_ITEMREGISTRYICON, bag_item, 0)
+    WindowMegaImage(x+1.0,y-1.0,  x+4.0,y-1.0,  x+4.0,y+2.0,  x+1.0,y+2.0,  0.0,0.0,  1.0,1.0,  WHITE, ALPHA_TRANS | 200, image_file)
 
 
 
@@ -707,6 +680,9 @@ int RowIcon(int icon_index, float x, float y)
 
   // Handle clicking on items...
   if(click == 255)
+    if(focused)
+      WBAG.Pick(icon_index)
+      return item_type
     // Try to pick up the item with our cursor...
     if(item_type != ITEM_NONE)
       if(SystemGet(SYS_ENCHANTCURSOR, 0, ENCHANT_CURSOR_ACTIVE))
@@ -721,85 +697,17 @@ int RowIcon(int icon_index, float x, float y)
         icon_from = 65535
         ButtonSound()
   else
-    if(joy_hit < 4 && joy_index == icon_index && icon_drag != icon_index)
-      // Item is selected with joystick funky thing and one of the 4 buttons was hit...
-      if(item_type != ITEM_NONE)
-        if(garbage_mode)
-          // Try to discard this item...
-          if(joy_hit == 3)
-            price = SystemGet(SYS_ITEMREGISTRYPRICE, item_type, 0)
-            if(price >= 0 && icon_index >= 224 && icon_index < 240)
-              // Discard the item...
-              SystemSet(SYS_ITEMSLOT, binding, icon_index, ITEM_NONE)
-              ButtonSound()
-            else
-              // Cannot sell/discard
-              BuzzerSound()
+    if(mouseover && bag_step == STEP_BROWSE)
+      // Cursor is over, but not left clicking...  Check for right clicks...
+      if(item_type != ITEM_NONE && (SystemGet(SYS_CURSORBUTTONPRESSED, 0, 1) || SystemGet(SYS_CURSORBUTTONPRESSED, 0, 2)))
+        if(icon_index < 224)
+          // Don't allow direct usage of shop items...
+          BuzzerSound()
         else
-          if(!SystemGet(SYS_LOCALPLAYERINPUT, player, PLAYER_DEVICE_BUTTON_ITEMS_DOWN))
-            if(shop_on && gem3)
-              // We're either buying or selling the desired item...
-              if(joy_y == 8)
-                // We're trying to buy the item...  Look
-                // through inventory for an open slot...
-                i = 224
-                while(i < 240)
-                  if(SystemGet(SYS_ITEMSLOT, binding, i) == ITEM_NONE)
-                    // We found an empty slot...
-                    icon_from = 65535 // Just in case
-                    IconSwap(icon_index, i)
-                    i = 250
-                  i++
-                if(i == 240)
-                  // No room left in inventory...
-                  BuzzerSound()
-              else
-                // We're trying to sell the item...
-                icon_from = 65535 // Just in case
-                IconSwap(icon_index, 140)
-            else
-              // Try to do the direct usage for this item...
-              SystemSet(SYS_ITEMINDEX, 0, 0, item_type)
-              item_script = SystemGet(SYS_ITEMREGISTRYSCRIPT, item_type, 0)
-              SystemSet(SYS_KEEPITEM, 0, 0, TRUE)
-              SystemSet(SYS_FASTFUNCTION, self, item_script, FAST_FUNCTION_DIRECTUSAGE)
-              if(SystemGet(SYS_FASTFUNCTIONFOUND, 0, 0))
-                // Use up the item if DirectUsage said it's a one use type of thing...
-                if(SystemGet(SYS_KEEPITEM, 0, 0) == FALSE)
-                  SystemSet(SYS_ITEMSLOT, binding, icon_index, ITEM_NONE)
-              else
-                // This item didn't have a DirectUsage script, so we'll auto-equip it instead...
-                if(item_flags & (ITEM_FLAG_HELM | ITEM_FLAG_BODY | ITEM_FLAG_LEGS))
-                  // Auto Equip armor...
-                  icon_from = 65535 // Just in case
-                  IconSwap(icon_index, 255)
-                else
-                  // Otherwise swap it to desired slot...
-                  icon_from = 65535 // Just in case
-                  IconSwap(icon_index, 242+joy_hit)
-    else
-      if(mouseover)
-        // Cursor is over, but not left clicking...  Check for right clicks...
-        if(item_type != ITEM_NONE && (SystemGet(SYS_CURSORBUTTONPRESSED, 0, 1) || SystemGet(SYS_CURSORBUTTONPRESSED, 0, 2)))
-          if(icon_index < 224)
-            // Don't allow direct usage of shop items...
-            BuzzerSound()
-          else
-            // Don't allow direct usage while we're dragging an item either...
-            if(icon_drag != icon_index)
-              // Try to do the direct usage for this item...
-              SystemSet(SYS_ITEMINDEX, 0, 0, item_type)
-              item_script = SystemGet(SYS_ITEMREGISTRYSCRIPT, item_type, 0)
-              SystemSet(SYS_KEEPITEM, 0, 0, TRUE)
-              SystemSet(SYS_FASTFUNCTION, self, item_script, FAST_FUNCTION_DIRECTUSAGE)
-              if(SystemGet(SYS_FASTFUNCTIONFOUND, 0, 0))
-                // Use up the item if DirectUsage said it's a one use type of thing...
-                if(SystemGet(SYS_KEEPITEM, 0, 0) == FALSE)
-                  SystemSet(SYS_ITEMSLOT, binding, icon_index, ITEM_NONE)
-              else
-                // This item didn't have a DirectUsage script, so we'll auto-equip it instead...
-                icon_from = 65535 // Just in case
-                IconSwap(icon_index, 255)
+          // Items that can't be used are equipped instead...
+          if(!WBAG.UseItem(icon_index))
+            icon_from = 65535 // Just in case
+            IconSwap(icon_index, 255)
   return item_type
 
 
@@ -864,31 +772,6 @@ DrawOverlay(float x, float y, int cycle, int overlay_file, int alpha, int color,
 
 
 //-----------------------------------------------------------------------
-DrawBuySell(float x, float y, int buy)
-  int image_file
-  float lx, rx
-  float ty, by
-  float sizex, sizey
-  float y
-
-  x = x+1.5
-  y = y+2.0
-  if(buy)
-    sizex = 1.5
-    sizey = 0.75
-    image_file = "FILE:=BUY.RGB"
-  else
-    sizex = 1.3
-    sizey = 0.65
-    image_file = "FILE:=SELL.RGB"
-  lx = x - sizex
-  rx = x + sizex
-  ty = y - sizey
-  by = y + sizey
-  WindowMegaImage(lx,ty,  rx,ty,  rx,by,  lx,by,  0.0,0.0,  1.0,1.0, WHITE, ALPHA_TRANS | 255, image_file)
-
-
-//-----------------------------------------------------------------------
 Spawn()
   int    self
   self = FindSelf()
@@ -918,13 +801,10 @@ Spawn()
   button8 = 0
 
   SystemSet(SYS_LOCALPLAYERINPUT, player, 0, TRUE)
-  joy_mode = FALSE
-  joy_hit = 255
-  joy_x = 0
-  joy_y = 5
-  joy_timer = 0
-  garbage_mode = FALSE
-  garbage_timer = 0
+  gem4 = FALSE
+  is_open = FALSE
+  bag_step = STEP_BROWSE
+  look_item = ITEM_NONE
   self.binding = SystemGet(SYS_LOCALPLAYER, player, 0)
   JustifyVertical(self, TRUE)
 
@@ -956,78 +836,226 @@ Badge(int virtue, int type, float x, float y)
   NumberString(virtue, -1, TEXT_VIRTUES_NAMES+type, 18, x, y)
 
 //-----------------------------------------------------------------------
-CenterVertical(int self)
-  float size, statsize, remain, scale
-  int binding
+float WindowUnit()
+  // How big a letter is...
+  return ((SystemGet(SYS_WINDOWSCALE, 0, 0) * 0.00166666666) + 6.0)
 
-  size = 2.0
-  binding = FindByIndex(self.binding)
+//-----------------------------------------------------------------------
+float Height(int self)
+  // How many letters all panels that are shown need...
+  float size
+  size = 2.75
+  if(gem0)
+    // Text stats window has fixed size...
+    size = 8.75
+  if(gem1)
+    size = size+VIRTUE_HEIGHT
+  if(gem4)
+    size = size+HELPERS_HEIGHT
+  if(gem2)
+    size = size+ITEMS_HEIGHT
+  if(gem3)
+    size = size+ITEMS_HEIGHT+DETAILS_HEIGHT
+  if(shop_on && gem3)
+    size = size+SHOP_HEIGHT
+  return size
+
+//-----------------------------------------------------------------------
+int HasRoom(int self)
+  // Whether the equipment still fits above the items...
+  float size
+  gem2 = TRUE
+  size = Height(self)+2.0
+  gem2 = FALSE
+  return (size*WindowUnit() < 300.0)
+
+//-----------------------------------------------------------------------
+CenterVertical(int self)
+  float scale
   gem0 = FALSE
   gem1 = FALSE
-  gem2 = FALSE
+  gem4 = FALSE
   gem3 = TRUE
-  scale = ((SystemGet(SYS_WINDOWSCALE, 0, 0) * 0.00166666666) + 6.0)
-  statsize = size*scale
-  size = size + 1.75 + 11.75
-  if(shop_on && gem3)
-    size = size + 7.75
-  size = size * scale
-
-
-  remain = 300.0 - size
-  if(gem2 == FALSE)
-    remain = remain-11.75*scale
-    if(remain > 0.0)
-      gem2 = TRUE
-    else
-      remain = remain+11.75*scale
-  self.y = (remain * 0.5) + scale
+  gem2 = HasRoom(self)
+  scale = WindowUnit()
+  self.y = ((300.0-(Height(self)*scale))*0.5) + scale
 
 //-----------------------------------------------------------------------
 JustifyVertical(int self, int force)
-  float scale, size
-  int binding
-
-  binding = FindByIndex(self.binding)
-  size = 2.0
-  if(gem0)
-    // Text stats window has fixed size...
-    size = 8.0
-  size = size + 0.75
-  if(gem1)
-    size = size+7.75
-  if(gem2)
-    size = size+11.75
-  if(gem3)
-    size = size+11.75
-  if(shop_on && gem3)
-    size = size+7.75
-  scale = ((SystemGet(SYS_WINDOWSCALE, 0, 0) * 0.00166666666) + 6.0)
-  size = size*scale
+  float size
+  size = Height(self)*WindowUnit()
   if(self.y + size > 300.0 || force)
     self.y = 300.0 - size
 
 //-----------------------------------------------------------------------
-int TargetUnpressAll(int target)
-  int index
+int ShowPage(int self, int page)
+  // For players who can't click on the gems...
+  gem0 = (page == PAGE_STATS)
+  gem1 = (page == PAGE_VIRTUE)
+  gem4 = (page == PAGE_HELPERS)
+  gem3 = (page == PAGE_ITEMS)
+  gem2 = FALSE
+  if(gem3)
+    gem2 = HasRoom(self)
+  JustifyVertical(self, TRUE)
+  return TRUE
 
+//-----------------------------------------------------------------------
+int TurnPage(int self, int binding, int way)
+  int page
+  page = PAGE_ITEMS
+  if(gem0)
+    page = PAGE_STATS
+  if(gem1)
+    page = PAGE_VIRTUE
+  if(gem4)
+    page = PAGE_HELPERS
+  page = (page+way)&3
+  if(page == PAGE_HELPERS)
+    if(!WBAG.Helper(binding, 0))
+      page = (page+way)&3
+  ButtonSound()
+  return ShowPage(self, page)
 
-  if(target)
-    index = FindIndex(target)
-    if(target.baxis & 16)
-      target.event = 8 | BUTTON_LEFT
-      SystemSet(SYS_CHARFASTFUNCTION, index, 0, FAST_FUNCTION_BUTTONEVENT)
-    if(target.baxis & 32)
-      target.event = 8 | BUTTON_RIGHT
-      SystemSet(SYS_CHARFASTFUNCTION, index, 0, FAST_FUNCTION_BUTTONEVENT)
-    if(target.baxis & 64)
-      target.event = 8 | BUTTON_SPECIAL1
-      SystemSet(SYS_CHARFASTFUNCTION, index, 0, FAST_FUNCTION_BUTTONEVENT)
-    if(target.baxis & 128)
-      target.event = 8 | BUTTON_SPECIAL2
-      SystemSet(SYS_CHARFASTFUNCTION, index, 0, FAST_FUNCTION_BUTTONEVENT)
-    target.bflags = 0
-    target.baxis = 0
+//-----------------------------------------------------------------------
+int OpenPanels(int self, int binding)
+  // The player stops and looks into the bag...
+  is_open = TRUE
+  bag_step = STEP_BROWSE
+  SystemSet(SYS_LOCALPLAYERINPUT, player, 0, FALSE)
+  ButtonSound()
+  if(binding.statpts > 0 && !shop_on)
+    return ShowPage(self, PAGE_STATS)
+  return ShowPage(self, PAGE_ITEMS)
+
+//-----------------------------------------------------------------------
+int ClosePanels(int self)
+  is_open = FALSE
+  bag_step = STEP_BROWSE
+  SystemSet(SYS_LOCALPLAYERINPUT, player, 0, TRUE)
+  ButtonSound()
+  if(shop_on && mouse_shop)
+    // The mouse opened these...
+    return TRUE
+  gem0 = FALSE
+  gem1 = FALSE
+  gem2 = FALSE
+  gem3 = FALSE
+  gem4 = FALSE
+  JustifyVertical(self, TRUE)
+  return TRUE
+
+//-----------------------------------------------------------------------
+int UsePanels(int self, int binding)
+  // For players without a mouse...
+  if(SystemGet(SYS_LOCALPLAYERINPUT, player, PLAYER_DEVICE_BUTTON_ITEMS) && spawn_delay == 0)
+    if(is_open)
+      return ClosePanels(self)
+    return OpenPanels(self, binding)
+  if(!is_open)
+    return FALSE
+  SystemSet(SYS_MENU, MENU_USER, 0, player)
+  if(!SystemGet(SYS_MENU, MENU_HERE, 0))
+    // The window of a helper has the focus...
+    return FALSE
+  if(SystemGet(SYS_MENU, MENU_TAKE, ACT_BACK))
+    if(!WBAG.GoBack())
+      return ClosePanels(self)
+  if(bag_step == STEP_BROWSE)
+    if(SystemGet(SYS_MENU, MENU_TAKE, ACT_NEXT))
+      TurnPage(self, binding, 1)
+    if(SystemGet(SYS_MENU, MENU_TAKE, ACT_PREVIOUS))
+      TurnPage(self, binding, 3)
+  return TRUE
+
+//-----------------------------------------------------------------------
+int DrawHelpers(int self, int binding)
+  // The list of helpers...  Their windows open next to this one...
+  int i, target, child
+  float x
+  i = 0
+  while(i < 5)
+    target = WBAG.Helper(binding, i)
+    if(target)
+      SystemSet(SYS_MENU, MENU_FIRST, 0, TRUE)
+      if(ButtonImage(0, 1.0, 2.0+(i*1.3), 15.0, 1.3, WBAG.CharacterName(target)) == 255)
+        ButtonSound()
+        child = FindWindow(FindIndex(target), "FILE:WHELPER.RUN")
+        if(child)
+          child.stat00l = 250
+        else
+          x = self.x + (20.0*WindowUnit())
+          if(x + (9.0*WindowUnit()) > 400.0)
+            x = 10.5*WindowUnit()
+          child = Spawn(WINDOW, x, 300.0-(24.0*WindowUnit()), 0.0, "FILE:WHELPER.RUN")
+          if(child)
+            SystemSet(SYS_MENU, MENU_HERE, 0, child)
+            child.binding = FindIndex(target)
+            child.stat00h = TRUE  // Shows everything
+            StringClear(child.string0)
+            StringAppend(child.string0, WBAG.CharacterName(target), 16)
+    i++
+
+//-----------------------------------------------------------------------
+KeyLabel(float x, float y, int button)
+  // Tells which button uses an item...
+  int self, text
+  self = FindSelf()
+  text = String(1)
+  StringClear(text)
+  KEYNAMES.Button(text, player, button)
+  StringSetValue(text, 3, 0)
+  CenterString(YELLOW, x+1.5, y, text)
+
+//-----------------------------------------------------------------------
+DrawHelp(int self)
+  // What the buttons do in the panels, or how to get there...
+  int text, device, is_casting
+  if(NumLocalPlayer() > 2)
+    // There isn't enough room...
+    return 0
+  text = String(1)
+  StringClear(text)
+  if(!is_open)
+    if(!shop_on || gem3)
+      return 0
+    KEYNAMES.Button(text, player, PLAYER_DEVICE_BUTTON_ITEMS)
+    StringAppend(text, ":", 40)
+    StringAppend(text, StringLanguage(TEXT_STATUS_SHOP), 40)
+  else
+    device = SystemGet(SYS_MENU, MENU_DEVICE, 0)
+    if(!device)
+      return 0
+    if(device == 1)
+      KEYNAMES.Button(text, player, PLAYER_DEVICE_BUTTON_LEFT)
+    else
+      StringAppend(text, "A", 40)
+    StringAppend(text, ":", 40)
+    is_casting = FALSE
+    if(bag_step == STEP_BROWSE)
+      is_casting = SystemGet(SYS_ENCHANTCURSOR, 0, ENCHANT_CURSOR_ACTIVE)
+    if(bag_step == STEP_MOVE)
+      StringAppend(text, StringLanguage(TEXT_BAG_HELP_PUT), 40)
+    else
+      if(is_casting)
+        // An orb waits for an item...
+        StringAppend(text, StringLanguage(TEXT_BAG_HELP_CAST), 40)
+      else
+        StringAppend(text, StringLanguage(TEXT_BAG_HELP_PICK), 40)
+    StringAppend(text, "  ", 40)
+    if(device == 1)
+      KEYNAMES.Button(text, player, PLAYER_DEVICE_BUTTON_RIGHT)
+    else
+      StringAppend(text, "B", 40)
+    StringAppend(text, ":", 40)
+    StringAppend(text, StringLanguage(TEXT_BAG_HELP_BACK), 40)
+    if(bag_step == STEP_BROWSE && !is_casting)
+      if(device == 1)
+        StringAppend(text, "  Tab:", 40)
+      else
+        StringAppend(text, "  RB:", 40)
+      StringAppend(text, StringLanguage(TEXT_BAG_HELP_PAGE), 40)
+  MockText(8.5, -3.1, text)
 
 //-----------------------------------------------------------------------
 int SpecialDragDropStuff()
@@ -1110,7 +1138,7 @@ Refresh()
   int    lowy, highy, mode, curroom, script_file, temp, sectors
   int    statmax, level_start
   float  disx, disy
-  float  x, y, ypos, size
+  float  x, y, items_top, shop_top
 
 
   // Make sure our binding is valid
@@ -1118,6 +1146,8 @@ Refresh()
   self.binding = SystemGet(SYS_LOCALPLAYER, player, 0)
   binding = FindBinding()
   if(!binding)
+    if(is_open)
+      ClosePanels(self)
     // Player is no longer active...  That means the character
     // either left the room or was poof'd...  Try to figger out
     // if we should let 'em respawn...
@@ -1254,200 +1284,26 @@ Refresh()
 
 
 
-    // Inventory access with keyboard/joystick...  Can you say funky?
-    if(SystemGet(SYS_LOCALPLAYERINPUT, player, PLAYER_DEVICE_BUTTON_ITEMS) && spawn_delay == 0)
-      if(shop_on && gem3)
-        garbage_timer = 0
-        if(joy_mode)
-          // Done accessing shop
-          ButtonSound()
-          joy_mode = FALSE
-          SystemSet(SYS_LOCALPLAYERINPUT, player, 0, TRUE)
-          if(!mouse_shop)
-            gem0 = FALSE
-            gem1 = FALSE
-            gem2 = FALSE
-            gem3 = FALSE
-            JustifyVertical(self, TRUE)
-        else
-          // Shop/Inventory Access
-          ButtonSound()
-          joy_mode = TRUE
-          SystemSet(SYS_LOCALPLAYERINPUT, player, 0, FALSE)
-          TargetUnpressAll(binding)
-          joy_x = 0
-          joy_y = 8
-      else
-        garbage_timer = 0
-        if(joy_mode)
-          ButtonSound()
-          gem0 = FALSE
-          gem1 = FALSE
-          gem2 = FALSE
-          if(!gem3 && shop_on)
-            gem3 = TRUE
-            joy_y = 5
-          else
-            gem3 = FALSE
-          JustifyVertical(self, TRUE)
-        else
-          ButtonSound()
-          joy_mode = TRUE
-          joy_timer = 0
-          SystemSet(SYS_LOCALPLAYERINPUT, player, 0, FALSE)
-          TargetUnpressAll(binding)
-          if(binding.statpts > 0 && !shop_on)
-            // Level up access
-            joy_y = 0
-            joy_x = 0
-            gem0 = TRUE
-            gem1 = FALSE
-            gem2 = FALSE
-            gem3 = FALSE
-          else
-            // Inventory Access
-            if(joy_x > 5)
-              joy_x = 5
-            if(joy_y < 5)
-              joy_y = 5
-            if(joy_y > 7)
-              joy_y = 7
-            gem0 = FALSE
-            gem1 = FALSE
-            gem2 = FALSE
-            gem3 = TRUE
-          JustifyVertical(self, TRUE)
-
-
-
-
-    // Stuff for joy-access of non-inventory menu things...
-    if(SystemGet(SYS_LOCALPLAYERINPUT, player, PLAYER_DEVICE_BUTTON_ITEMS_DOWN))
-      if(!shop_on)
-        if(binding.statpts == 0)
-          if(SystemGet(SYS_LOCALPLAYERINPUT, player, PLAYER_DEVICE_BUTTON_LEFT))
-            gem0 = TRUE
-            gem1 = FALSE
-            gem2 = FALSE
-            gem3 = FALSE
-            garbage_timer = 255
-            JustifyVertical(self, TRUE)
-          if(SystemGet(SYS_LOCALPLAYERINPUT, player, PLAYER_DEVICE_BUTTON_RIGHT))
-            gem0 = FALSE
-            gem1 = TRUE
-            gem2 = FALSE
-            gem3 = FALSE
-            garbage_timer = 255
-            JustifyVertical(self, TRUE)
-          if(SystemGet(SYS_LOCALPLAYERINPUT, player, PLAYER_DEVICE_BUTTON_SPECIAL1))
-            gem0 = FALSE
-            gem1 = FALSE
-            gem2 = TRUE
-            gem3 = FALSE
-            garbage_timer = 255
-            JustifyVertical(self, TRUE)
-    else
-      if(joy_mode && !gem3 && !shop_on && (binding.statpts == 0 || !gem0))
-        gem0 = FALSE
-        gem1 = FALSE
-        gem2 = FALSE
-        joy_mode = FALSE
-        JustifyVertical(self, TRUE)
-        SystemSet(SYS_LOCALPLAYERINPUT, player, 0, TRUE)
-
-
-
-
-    // Inventory controls with joystick...
-    joy_hit = 255
-    garbage_mode = FALSE
-    if(joy_mode)
-      if(garbage_timer < 255)
-        if(garbage_timer > 30)
-          if(shop_on == FALSE)
-            garbage_mode = SystemGet(SYS_LOCALPLAYERINPUT, player, PLAYER_DEVICE_BUTTON_ITEMS_DOWN)
-        else
-          garbage_timer = garbage_timer + SystemGet(SYS_MAINFRAMESKIP, 0, 0)
-      if(SystemGet(SYS_LOCALPLAYERINPUT, player, PLAYER_DEVICE_BUTTON_LEFT))
-        joy_hit = PLAYER_DEVICE_BUTTON_LEFT
-      if(SystemGet(SYS_LOCALPLAYERINPUT, player, PLAYER_DEVICE_BUTTON_RIGHT))
-        joy_hit = PLAYER_DEVICE_BUTTON_RIGHT
-      if(SystemGet(SYS_LOCALPLAYERINPUT, player, PLAYER_DEVICE_BUTTON_SPECIAL1))
-        joy_hit = PLAYER_DEVICE_BUTTON_SPECIAL1
-      if(SystemGet(SYS_LOCALPLAYERINPUT, player, PLAYER_DEVICE_BUTTON_SPECIAL2))
-        joy_hit = PLAYER_DEVICE_BUTTON_SPECIAL2
-      x = SystemGet(SYS_LOCALPLAYERINPUT, player, PLAYER_DEVICE_BUTTON_MOVE_LEFT)
-      y = SystemGet(SYS_LOCALPLAYERINPUT, player, PLAYER_DEVICE_BUTTON_MOVE_UP)
-      if(joy_timer > 20)
-        lowy = 5
-        highy = 4
-        if(gem0 && binding.statpts > 0)
-          lowy = 0
-        if(gem3)
-          highy = 7
-        if(shop_on && gem3)
-          highy = 9
-          if(!shop_pet && PSHOP.FavorName(shop_kind))
-            highy = 10
-        if(joy_y >= 5)
-          if(x < -50.0)
-            joy_timer = 1
-            joy_x--
-            if(joy_x > 128)
-              joy_x = 5
-          if(x > 50.0)
-            joy_timer = 1
-            joy_x++
-            if(joy_x > 5)
-              joy_x = 0
-        if(y < -50.0)
-          joy_timer = 1
-          if(joy_y-1 < lowy)
-            joy_y = highy
-          else
-            joy_y--
-        if(y > 50.0)
-          joy_timer = 1
-          if(joy_y+1 > highy)
-            joy_y = lowy
-          else
-            joy_y++
-      else
-        if(x > -50.0 && x < 50.0 && y > -50.0 && y < 50.0)
-          // Joystick is center'd...
-          joy_timer = 50
-        else
-          if(joy_timer > 0)
-            joy_timer = joy_timer + SystemGet(SYS_MAINFRAMESKIP, 0, 0)
+    // Inventory access with keyboard/joystick...
+    UsePanels(self, binding)
 
 
     // Title bar
     TitleBar(TRUE, 0.0, 0.0, name)
 
 
-    // Size of main window...
-//    size = ((hits_max + 9) / 10) + ((mana_max + 9) / 10)
-//    if(size < 2)
-    size = 2
-    if(gem0)
-      // Text stats window has fixed size...
-      size = 8
-    y = 0.75+size
-    if(gem1)
-      y = y+7.75
-    if(gem2)
-      y = y+11.75
+    y = Height(self)
     if(gem3)
-      y = y+11.75
-    if(shop_on && gem3)
-      y = y+7.75
-      
+      y = y-DETAILS_HEIGHT
+    if(is_open)
+      SystemSet(SYS_MENU, MENU_USER, 0, player)
 
 
     // Draw conditional windows...
     // Shop window
     if(shop_on && gem3)
-      y = y-7.75
+      y = y-SHOP_HEIGHT
+      shop_top = y
       WindowBorder(FALSE, -8.5, y, 17, 7, BORDER_LOW_TITLE)
 
 
@@ -1458,14 +1314,6 @@ Refresh()
 
 
 
-        if(joy_mode && joy_y == 9)
-          DrawStatHighlight(8.5, 5.8, 10.0, 0.8, 1.0, timer, WHITE)
-          if(joy_hit < 4)
-            button1 = 255
-        if(joy_mode && joy_y == 8)
-          DrawStatHighlight(8.5, 3.8, 10.0, 0.8, 1.0, timer, WHITE)
-          if(joy_hit < 4)
-            button7 = 255
         if(button1 == 255)
           // Trying to buy pet type two...
           if(ChildCount(binding) < MaxHelpers(binding, 0))
@@ -1529,10 +1377,6 @@ Refresh()
 
 
         // Finish up the key stuff...
-        if(joy_mode && joy_y == 9)
-          DrawStatHighlight(8.5, 6.2, 10.0, 0.8, 1.0, timer, WHITE)
-          if(joy_hit < 4)
-            button1 = 255
         if(button1 == 255)
           if(binding.money >= 10 && binding.keys < MAX_KEYS)
             ButtonSound()
@@ -1546,10 +1390,6 @@ Refresh()
         if(PSHOP.FavorName(shop_kind))
           x = StringLength(StringLanguage(TEXT_STATUS_SHOP))+0.5
           button8 = ButtonImage(button8, x, 0.8, 17.0-x, 1.3, PSHOP.FavorName(shop_kind))
-          if(joy_mode && joy_y == 10)
-            DrawStatHighlight((x+17.0)*0.5, 1.45, (17.0-x)*0.5, 0.65, 1.0, timer, WHITE)
-            if(joy_hit < 4)
-              button8 = 255
           if(button8 == 255)
             ButtonSound()
             PSHOP.AskForFavor(binding, shop_kind)
@@ -1570,10 +1410,13 @@ Refresh()
         gem1 = FALSE
         gem2 = FALSE
         gem3 = FALSE
+        gem4 = FALSE
         icon_pick = 224
         icon_drag = 0
         icon_drop = FALSE
         ButtonSound()
+        if(is_open)
+          ClosePanels(self)
         JustifyVertical(self, TRUE)
     SystemSet(SYS_CURRENTITEM, 0, 0, 100)
 
@@ -1582,7 +1425,8 @@ Refresh()
 
     // Items
     if(gem3)
-      y = y-11.75
+      y = y-ITEMS_HEIGHT
+      items_top = y
       WindowBorder(FALSE, -8.5, y, 17, 11, BORDER_LOW_TITLE)
 
 
@@ -1606,6 +1450,7 @@ Refresh()
         icon_index++
       x = -0.5
       icon_index = 224
+      SystemSet(SYS_MENU, MENU_FIRST, 0, TRUE)
       while(icon_index < 230)
         RowIcon(icon_index, x, 2.2)
         x = x+3.000
@@ -1667,18 +1512,22 @@ Refresh()
 
     // Equipment
     if(gem2)
-      y = y-11.75
+      y = y-ITEMS_HEIGHT
       WindowBorder(FALSE, -8.5, y, 17, 11, BORDER_LOW_TITLE)
 
       WindowBorder(FALSE, -8.0, y+2.2, 7, 8, BORDER_BOX)
       CenterString(WHITE, 3.5, 0.0, StringLanguage(TEXT_STATUS_WEAPONS))
       RowIcon(242, 0.5, 1.0)
       RowIcon(243, 3.5, 1.0)
+      KeyLabel(0.5, 1.1, PLAYER_DEVICE_BUTTON_LEFT)
+      KeyLabel(3.5, 1.1, PLAYER_DEVICE_BUTTON_RIGHT)
 
 
       CenterString(WHITE, 3.5, 4.0, StringLanguage(TEXT_STATUS_SPECIAL))
       RowIcon(244, 0.5, 5.0)
       RowIcon(245, 3.5, 5.0)
+      KeyLabel(0.5, 5.1, PLAYER_DEVICE_BUTTON_SPECIAL1)
+      KeyLabel(3.5, 5.1, PLAYER_DEVICE_BUTTON_SPECIAL2)
 
 
 
@@ -1697,12 +1546,17 @@ Refresh()
         CenterString(WHITE, 4.0, 0.0, StringLanguage(TEXT_TINKER_NAMES+INVENTION_HAT+INVENT.HatWorn(binding)-1))
 
 
+      if(is_open)
+        // There's nothing to pick...
+        SystemSet(SYS_MENU, MENU_USER, 0, MENU_NOBODY)
       DefenseString(0.00, 9.0, binding.defedge, DAMAGE_EDGE, StringLanguage(TEXT_STATUS_EDGE_DEFENSE))
       DefenseString(1.40, 9.0, binding.defbash, DAMAGE_BASH, StringLanguage(TEXT_STATUS_BASH_DEFENSE))
       DefenseString(2.80, 9.0, binding.deffire, DAMAGE_FIRE, StringLanguage(TEXT_STATUS_FIRE_DEFENSE))
       DefenseString(4.20, 9.0, binding.defice,  DAMAGE_ICE,  StringLanguage(TEXT_STATUS_ICE_DEFENSE))
       DefenseString(5.60, 9.0, binding.defacid, DAMAGE_ACID, StringLanguage(TEXT_STATUS_ACID_DEFENSE))
       DefenseString(7.00, 9.0, binding.defvolt, DAMAGE_VOLT, StringLanguage(TEXT_STATUS_ELECTRIC_DEFENSE))
+      if(is_open)
+        SystemSet(SYS_MENU, MENU_USER, 0, player)
 
 
 
@@ -1714,9 +1568,19 @@ Refresh()
     SystemSet(SYS_CURRENTITEM, 0, 0, 300)
 
 
+    // Helpers
+    if(gem4)
+      y = y-HELPERS_HEIGHT
+      WindowBorder(FALSE, -8.5, y, 17, 8, BORDER_LOW_TITLE)
+      DrawHelpers(self, binding)
+      WindowBorder(FALSE, -9.5, y+0.5, StringLength(StringLanguage(TEXT_BAG_HELPERS)), 1, BORDER_FULL)
+      WindowString(WHITE, 0.0, 0.0, StringLanguage(TEXT_BAG_HELPERS))
+    SystemSet(SYS_CURRENTITEM, 0, 0, 350)
+
+
     // Virtue
     if(gem1)
-      y = y-7.75
+      y = y-VIRTUE_HEIGHT
       WindowBorder(FALSE, -8.5, y, 17, 7, BORDER_LOW_TITLE)
       Badge(binding.vircomp, 0, 0.0, 2.2)
       Badge(binding.virdill, 1, 0.0, 3.2)
@@ -1802,6 +1666,7 @@ Refresh()
             ButtonSound()
           else
             BuzzerSound()
+        SystemSet(SYS_MENU, MENU_FIRST, 0, TRUE)
         button2 = ButtonImage(button2, 15.5, 3.0, 2.0, 1.0, "+")
         if(binding.manamax == 0 && binding.manacst > 1)
           StringClear(String(0))
@@ -1814,24 +1679,6 @@ Refresh()
         button4 = ButtonImage(button4, 15.5, 5.0, 2.0, 1.0, "+")
         button5 = ButtonImage(button5, 15.5, 6.0, 2.0, 1.0, "+")
         button6 = ButtonImage(button6, 15.5, 7.0, 2.0, 1.0, "+")
-        if(joy_mode && joy_y < 5)
-          DrawStatHighlight(16.5, 3.5 + joy_y, 0.7, 0.4, 0.7, timer, WHITE)
-          if(!SystemGet(SYS_LOCALPLAYERINPUT, player, PLAYER_DEVICE_BUTTON_ITEMS_DOWN))
-            if(joy_hit < 4)
-              if(joy_y == 0)
-                button2 = 255
-              if(joy_y == 1)
-                button3 = 255
-              if(joy_y == 2)
-                button4 = 255
-              if(joy_y == 3)
-                button5 = 255
-              if(joy_y == 4)
-                button6 = 255
-      else
-        // Joy mode stuff...
-        if(joy_mode && joy_y < 5)
-          joy_y = 5
       if(binding.statpts == 0)
         // Clear out buttons...
         button2 = 0
@@ -1841,7 +1688,7 @@ Refresh()
         button6 = 0
     else
       // Normal bubble stats window...
-      WindowBorder(FALSE, -8.5, 0.0, 17, size, BORDER_BOX)  // 65534)
+      WindowBorder(FALSE, -8.5, 0.0, 17, 2, BORDER_BOX)
 
 
       // Hits
@@ -1951,8 +1798,17 @@ Refresh()
 
 
 
-    // Gemstones...  In corner of either stats window...
+    DrawHelp(self)
+    if(is_open && !gem3)
+      // The name stands for the page, even if there's nothing to pick...
+      x = StringLength(name)+1.0
+      if(WindowImage(8.5-(x*0.5), -1.9, x, 1.4, NULL, NULL, 0) == 255)
+        TurnPage(self, binding, 1)
+
+
+    // Gemstones...  In corner of either stats window...  Only for the mouse, because others turn pages
     SystemSet(SYS_CURRENTITEM, 0, 0, 500)
+    SystemSet(SYS_MENU, MENU_USER, 0, MENU_NOBODY)
 
 
     // Stats Switch Image
@@ -1964,9 +1820,6 @@ Refresh()
     if(c == 255) 
       gem0 = (gem0+1)&1
       ButtonSound()
-      if(gem0 == FALSE)
-        joy_mode = FALSE
-        SystemSet(SYS_LOCALPLAYERINPUT, player, 0, TRUE)
 
  
     // Virtue Switch Image
@@ -2000,15 +1853,30 @@ Refresh()
     if(c == 255) 
       gem3 = (gem3+1)&1
       ButtonSound()
-      if(gem3 == FALSE)
-        joy_mode = FALSE
-        SystemSet(SYS_LOCALPLAYERINPUT, player, 0, TRUE)
 
 
 
 
     // Do the special drag/drop stuff...
     SpecialDragDropStuff()
+
+
+    // What is known about an item, and what can be done with it...
+    if(is_open)
+      SystemSet(SYS_MENU, MENU_USER, 0, player)
+    if(gem3)
+      WBAG.DrawDetails(Height(self)-DETAILS_HEIGHT)
+    if(bag_step != STEP_BROWSE)
+      if(bag_slot < 224)
+        WBAG.Draw(shop_top, TRUE)
+      else
+        if(bag_slot > 239)
+          WBAG.Draw(items_top, FALSE)
+        else
+          if(shop_on && !gem2)
+            WBAG.Draw(shop_top, FALSE)
+          else
+            WBAG.Draw(items_top, TRUE)
 
 
 

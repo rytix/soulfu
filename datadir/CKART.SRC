@@ -318,24 +318,12 @@ int ModelSetup()
     ModelAssign(self+MODEL_PADS_TEX3, "FILE:SHADNGIN.RGB")
     ModelAssign(self+MODEL_PADS_COLOR, DIM_TAIL_LIGHT)
   else
-    // G'nomish Hedgehog
-    body_color = "FILE:HEDGEHOG.RGB"
-    seat_color = "FILE:HEDGETIR.RGB"
-    tire_color = seat_color
-    hubcap_color = "FILE:HEDGEHOG.RGB"
-    ModelAssign(self+MODEL_CHEST_FILE, "FILE:HHOGBODY.RDY")
-    ModelAssign(self+MODEL_CHEST_TEX0, body_color)
-    ModelAssign(self+MODEL_CHEST_TEX1, "FILE:BRONZE.RGB")
-    ModelAssign(self+MODEL_CHEST_TEX2, seat_color)
-    ModelAssign(self+MODEL_CHEST_TEX3, "FILE:SHADKART.RGB")
-    ModelAssign(self+MODEL_CHEST_COLOR, WHITE)
-
-    ModelAssign(self+MODEL_PADS_FILE, "FILE:HHOGNGIN.RDY")
-    ModelAssign(self+MODEL_PADS_TEX0, body_color)
-    ModelAssign(self+MODEL_PADS_TEX1, "FILE:STEEL.RGB")
-    ModelAssign(self+MODEL_PADS_TEX2, "FILE:=KART.RGB")
-    ModelAssign(self+MODEL_PADS_TEX3, "FILE:=KART.RGB")
-    ModelAssign(self+MODEL_PADS_COLOR, DIM_TAIL_LIGHT)
+    // G'nomish Hedgehog, with steam and brass
+    tire_color = "FILE:DSTEEL.RGB"
+    hubcap_color = "FILE:GOLD.RGB"
+    INVENT.GearModel(self+MODEL_CHEST_FILE, "FILE:BOARBODY.RDY", "FILE:NCYAN.RGB")
+    ModelAssign(self+MODEL_CHEST_TEX2, "FILE:WOODSHIN.RGB")
+    INVENT.GearModel(self+MODEL_PADS_FILE, "FILE:BOARNGIN.RDY", "FILE:NCYAN.RGB")
 
 
   ModelAssign(self+MODEL_MOUTH_FILE, "FILE:KARTTIRE.RDY")

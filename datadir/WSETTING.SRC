@@ -6,6 +6,7 @@
 #define sound_volume      self.stat05l
 #define music_volume      self.stat05h
 #define button_one        self.stat06l
+#define button_two        self.stat06h
 #define pretty_water_on   self.stat07l
 #define pretty_shadows_on self.stat07h
 #define cartoon_mode      self.stat08l
@@ -15,7 +16,7 @@
 #define skip_intro_on     self.stat10l
 
 //-----------------------------------------------------------------------
-Spawn()
+LoadSettings()
   int self, file, offset
   self = FindSelf()
   file = "FILE:CONFIG.DAT"
@@ -34,6 +35,30 @@ Spawn()
   fastandugly_on    = FileReadByte(file, 101)
   flip_pan_on       = FileReadByte(file, 102)
   button_one = 0
+  button_two = 0
+
+//-----------------------------------------------------------------------
+Spawn()
+  LoadSettings()
+
+//-----------------------------------------------------------------------
+Cancel()
+  // Most settings change right away, so they have to change back...
+  int self, had_mip, was_fast
+  self = FindSelf()
+  had_mip = mip_on
+  was_fast = fastandugly_on
+  LoadSettings()
+  SystemSet(SYS_WINDOWSCALE, 0, 0, (scaling&768)<<2)
+  SystemSet(SYS_MUSICVOLUME, 0, 0, music_volume)
+  SystemSet(SYS_SFXVOLUME, 0, 0, sound_volume)
+  SystemSet(SYS_CARTOONMODE, 0, 0, cartoon_mode)
+  SystemSet(SYS_WATERLAYERSACTIVE, 0, 0, pretty_water_on)
+  SystemSet(SYS_FLIPPAN, 0, 0, flip_pan_on)
+  if(had_mip != mip_on || was_fast != fastandugly_on)
+    SystemSet(SYS_MIPMAPACTIVE, 0, 0, mip_on)
+    SystemSet(SYS_FASTANDUGLY, 0, 0, fastandugly_on)
+    UpdateFiles(UPDATE_RELOADALLTEXTURES)
 
 //-----------------------------------------------------------------------
 Refresh()
@@ -57,7 +82,8 @@ Refresh()
     FileWriteByte(file, 66, music_volume)
     FileWriteByte(file, 98, mip_on)
     FileWriteByte(file, 99, pretty_water_on)
-    FileWriteByte(file, 71, (pretty_shadows_on&1) | ((skip_intro_on&1)<<1))
+    i = FileReadByte(file, 71)&4  // The minimap is in the pause menu
+    FileWriteByte(file, 71, i | (pretty_shadows_on&1) | ((skip_intro_on&1)<<1))
     FileWriteByte(file, 100, cartoon_mode)
     FileWriteByte(file, 101, fastandugly_on)
     FileWriteByte(file, 102, flip_pan_on)
@@ -83,6 +109,12 @@ Refresh()
     ButtonSound()
     Spawn(WINDOW, screenx / 2, 150.0, 1.0, "FILE:WMAIN.RUN")
     GoPoof(POOF_SELF)
+  if(button_two == 250 || SystemGet(SYS_MENU, MENU_TAKE, ACT_BACK))
+    ButtonSound()
+    Cancel()
+    Spawn(WINDOW, screenx / 2, 150.0, 1.0, "FILE:WMAIN.RUN")
+    GoPoof(POOF_SELF)
+    return 0
 
 
 
@@ -95,17 +127,18 @@ Refresh()
 
   // Note window
   i = StringLength(StringLanguage(TEXT_SETTINGS_RESTART_NOTE_1))
-  WindowBorder(FALSE, -0.5*i, 10.85, i, 2, BORDER_FULL)
+  WindowBorder(FALSE, -0.5*i, 12.85, i, 2, BORDER_FULL)
   WindowString(WHITE, 0.0, 0.0, StringLanguage(TEXT_SETTINGS_RESTART_NOTE_1))
   WindowString(WHITE, 0.0, 1.0, StringLanguage(TEXT_SETTINGS_RESTART_NOTE_2))
 
 
   // Main window
-  WindowBorder(FALSE, -10.0, -8.5, 20, 17, BORDER_FULL)
+  WindowBorder(FALSE, -10.0, -8.5, 20, 19, BORDER_FULL)
 
 
   // Button images
   button_one = ButtonImage(button_one, 0.0, 15.0, 20.0, 2.0, StringLanguage(TEXT_BUTTONS_SAVE_CHANGES))
+  button_two = ButtonImage(button_two, 0.0, 17.0, 20.0, 2.0, StringLanguage(TEXT_BUTTONS_CANCEL))
 
 
   // Skip intro on/off

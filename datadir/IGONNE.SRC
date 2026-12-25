@@ -26,6 +26,9 @@ int ModelSetup()
     if(gun == ITEM_BAZOOKA)
       INVENT.GearModel(self+grip, "FILE:BAZOOKA.RDY", "FILE:NCYAN.RGB")
       return TRUE
+    if(self.class == CLASS_GNOME)
+      INVENT.GearModel(self+grip, "FILE:PISTOL.RDY", "FILE:NCYAN.RGB")
+      return TRUE
 
     ModelAssign(self+grip, "FILE:GONNE.RDY")
     ModelAssign(self+grip+4, "FILE:DULL.RGB")

@@ -1,0 +1,108 @@
+# title: Partida só com o controle
+# config: gamepad
+# The menus, the inventory, the pause menu and the map, all without a mouse
+seed 25
+620 pad 0 20 1
+624 pad 0 20 0
+632 pad 0 0 1
+636 pad 0 0 0
+704 pad 0 5 1
+708 pad 0 5 0
+716 pad 0 22 1
+720 pad 0 22 0
+728 pad 0 0 1
+732 pad 0 0 0
+1140 pad 0 4 1
+1144 pad 0 4 0
+1192 pad 0 22 1
+1196 pad 0 22 0
+1214 pad 0 0 1
+1218 pad 0 0 0
+1256 picture
+1258 pad 0 0 1
+1262 pad 0 0 0
+1320 pad 0 19 1
+1324 pad 0 19 0
+1342 pad 0 19 1
+1346 pad 0 19 0
+1364 pad 0 0 1
+1368 pad 0 0 0
+1406 pad 0 0 1
+1410 pad 0 0 0
+1468 picture
+1470 pad 0 22 1
+1474 pad 0 22 0
+1492 pad 0 0 1
+1496 pad 0 0 0
+1524 pad 0 0 1
+1528 pad 0 0 0
+1566 pad 0 20 1
+1570 pad 0 20 0
+1588 pad 0 22 1
+1592 pad 0 22 0
+1610 pad 0 0 1
+1614 pad 0 0 0
+1642 pad 0 0 1
+1646 pad 0 0 0
+1714 pad 0 5 1
+1718 pad 0 5 0
+1746 pad 0 0 1
+1750 pad 0 0 0
+1778 pad 0 1 1
+1782 pad 0 1 0
+1820 pad 0 1 1
+1824 pad 0 1 0
+1862 axis 0 0 20000
+1862 axis 0 1 0
+1932 axis 0 0 0
+1932 axis 0 1 0
+1936 pad 0 0 1
+1940 pad 0 0 0
+1978 axis 0 0 0
+1978 axis 0 1 -32000
+2038 axis 0 0 0
+2038 axis 0 1 0
+2042 pad 0 1 1
+2046 pad 0 1 0
+2084 pad 0 7 1
+2088 pad 0 7 0
+2136 pad 0 20 1
+2140 pad 0 20 0
+2148 pad 0 20 1
+2152 pad 0 20 0
+2160 pad 0 0 1
+2164 pad 0 0 0
+2202 picture
+2204 pad 0 19 1
+2208 pad 0 19 0
+2216 pad 0 0 1
+2220 pad 0 0 0
+2268 picture
+2270 pad 0 1 1
+2274 pad 0 1 0
+2302 pad 0 1 1
+2306 pad 0 1 0
+2344 pad 0 4 1
+2348 pad 0 4 0
+2386 pad 0 5 1
+2390 pad 0 5 0
+2418 picture
+2420 pad 0 5 1
+2424 pad 0 5 0
+2452 pad 0 1 1
+2456 pad 0 1 0
+2484 pad 0 7 1
+2488 pad 0 7 0
+2536 pad 0 19 1
+2540 pad 0 19 0
+2548 pad 0 19 1
+2552 pad 0 19 0
+2560 pad 0 0 1
+2564 pad 0 0 0
+2612 picture
+2614 pad 0 22 1
+2618 pad 0 22 0
+2626 pad 0 0 1
+2630 pad 0 0 0
+2738 picture
+2740 end

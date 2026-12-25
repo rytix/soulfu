@@ -50,7 +50,7 @@ Refresh()
       
             
   // Button actions
-  if(button_one == 250)
+  if(button_one == 250 || SystemGet(SYS_MENU, MENU_TAKE, ACT_BACK))
     ButtonSound()
     GoPoof(POOF_ALL_OTHER_WINDOWS)
     Spawn(WINDOW, screenx / 2, 150.0, 1.0, "FILE:WMAIN.RUN")

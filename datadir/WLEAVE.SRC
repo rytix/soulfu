@@ -1,5 +1,6 @@
 #define button_one    self.stat02l
 #define button_two    self.stat02h
+#define asking        self.stat03w  // For so long, going back again really leaves
 
 //-----------------------------------------------------------------------
 Spawn()
@@ -7,6 +8,7 @@ Spawn()
   self = FindSelf()
   button_one = 0
   button_two = 0
+  asking = 0
 
 
 //-----------------------------------------------------------------------
@@ -24,6 +26,14 @@ Refresh()
 
 
   // Button actions
+  if(asking > 0)
+    asking--
+  if(SystemGet(SYS_MENU, MENU_TAKE, ACT_BACK))
+    if(asking)
+      button_one = 250
+    else
+      ButtonSound()
+      asking = 240
   if(button_one == 250)
     ButtonSound()
     GoPoof(POOF_ALL_OTHER_WINDOWS)
@@ -116,7 +126,10 @@ Refresh()
 
 
   // Button images
-  button_one = ButtonImage(button_one, 0.0, 0.0, 18.0, 2.0, StringLanguage(TEXT_GAME_EXIT_GAME))  // Exit Game
+  i = StringLanguage(TEXT_GAME_EXIT_GAME)
+  if(asking)
+    i = StringLanguage(TEXT_PAUSE_REALLY_EXIT)
+  button_one = ButtonImage(button_one, 0.0, 0.0, 18.0, 2.0, i)  // Exit Game
   button_two = ButtonImage(button_two, 18.0, 0.0, 18.0, 2.0, StringLanguage(TEXT_GAME_START_GAME))  // Start Game
 
 

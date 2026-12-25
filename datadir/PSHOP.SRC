@@ -25,6 +25,7 @@
 #define gem1      wstatus_data.stat00h
 #define gem2      wstatus_data.stat01l
 #define gem3      wstatus_data.stat01h
+#define bag_step  wstatus_data.stat15h
 #define shop_pet   wstatus_data.stat20l
 #define mouse_shop wstatus_data.stat20h
 #define shop_pet_one_price wstatus_data.stat21l
@@ -297,6 +298,7 @@ SetupShopInventory(int wstatus_data, int shop_type)
 
       // Open the window...
       shop_on = TRUE
+      bag_step = 0  // Nothing was picked yet
       if(mouse_shop)
         gem0 = FALSE
         gem1 = FALSE

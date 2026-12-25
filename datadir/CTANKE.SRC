@@ -10,10 +10,23 @@ int ModelSetup()
   impish = (self.team == TEAM_EVIL || self.team == TEAM_MONSTER)
 
 
+  if(!impish)
+    // G'nomes build theirs with steam and brass...  Imps have the old ones.
+    INVENT.GearModel(self+MODEL_BASE_FILE, "FILE:BOILER.RDY", "FILE:NCYAN.RGB")
+    ModelAssign(self+MODEL_BASE_TEX1, "FILE:BRONZE.RGB")
+    ModelAssign(self+MODEL_BASE_TEX2, "FILE:TANKE.RGB")
+    if(subtype == 0)
+      INVENT.GearModel(self+MODEL_MOUTH_FILE, "FILE:SIEGETOP.RDY", "FILE:NCYAN.RGB")
+    else
+      INVENT.GearModel(self+MODEL_MOUTH_FILE, "FILE:RECONTOP.RDY", "FILE:NCYAN.RGB")
+      ModelAssign(self+MODEL_MOUTH_TEX2, "FILE:DGOLD.RGB")
+    return TRUE
+
+
   if(subtype == 0)
-    // G'nomish Tanke
+    // Impish Tanke
     ModelAssign(self+MODEL_BASE_FILE, "FILE:TANKE.RDY")
-    ModelAssign(self+MODEL_BASE_TEX0, "FILE:NGREEN.RGB")
+    ModelAssign(self+MODEL_BASE_TEX0, "FILE:NRED.RGB")
     ModelAssign(self+MODEL_BASE_TEX1, "FILE:TANKE.RGB")
     ModelAssign(self+MODEL_BASE_TEX2, "FILE:=TANKE.RGB")
     ModelAssign(self+MODEL_BASE_TEX3, "FILE:=GEARS.RGB")
@@ -21,15 +34,15 @@ int ModelSetup()
 
     // Mouth is used for turret so it can be animated for shooting...
     ModelAssign(self+MODEL_MOUTH_FILE, "FILE:TANKETOP.RDY")
-    ModelAssign(self+MODEL_MOUTH_TEX0, "FILE:NGREEN.RGB")
+    ModelAssign(self+MODEL_MOUTH_TEX0, "FILE:NRED.RGB")
     ModelAssign(self+MODEL_MOUTH_TEX1, "FILE:TANKE.RGB")
     ModelAssign(self+MODEL_MOUTH_TEX2, "FILE:=TANKE.RGB")
     ModelAssign(self+MODEL_MOUTH_TEX3, "FILE:=GEARS.RGB")
     ModelAssign(self+MODEL_MOUTH_COLOR, YELLOW)
   else
-    // G'nomish Recon
+    // Impish Recon
     ModelAssign(self+MODEL_BASE_FILE, "FILE:TANKE.RDY")
-    ModelAssign(self+MODEL_BASE_TEX0, "FILE:NBLUE.RGB")
+    ModelAssign(self+MODEL_BASE_TEX0, "FILE:NRED.RGB")
     ModelAssign(self+MODEL_BASE_TEX1, "FILE:TANKE.RGB")
     ModelAssign(self+MODEL_BASE_TEX2, "FILE:=TANKE.RGB")
     ModelAssign(self+MODEL_BASE_TEX3, "FILE:=GEARS.RGB")
@@ -37,17 +50,11 @@ int ModelSetup()
 
     // Mouth is used for turret so it can be animated for shooting...
     ModelAssign(self+MODEL_MOUTH_FILE, "FILE:TANKEGON.RDY")
-    ModelAssign(self+MODEL_MOUTH_TEX0, "FILE:NBLUE.RGB")
+    ModelAssign(self+MODEL_MOUTH_TEX0, "FILE:NRED.RGB")
     ModelAssign(self+MODEL_MOUTH_TEX1, "FILE:DULL.RGB")
     ModelAssign(self+MODEL_MOUTH_TEX2, "FILE:=TANKE.RGB")
     ModelAssign(self+MODEL_MOUTH_TEX3, "FILE:=GONNE.RGB")
     ModelAssign(self+MODEL_MOUTH_COLOR, WHITE)
-
-
-  // Impish Tanke
-  if(impish)
-    ModelAssign(self+MODEL_BASE_TEX0, "FILE:NRED.RGB")
-    ModelAssign(self+MODEL_MOUTH_TEX0, "FILE:NRED.RGB")
 
 
 

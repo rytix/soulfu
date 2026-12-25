@@ -653,8 +653,9 @@ impl Game {
         }
     }
 
-    /// This function draws all of the map rooms that were found by the prime function...
-    pub fn map_automap_draw(&mut self) {
+    /// This function draws all of the map rooms that were found by the prime function...  `side` is where the right
+    /// side of the screen is, and one of the rooms can be without its icon.
+    pub fn map_automap_draw(&mut self, side: [f32; 2], room_without_icon: Option<u16>) {
         let stack = self.mem.enter();
         let room_a_xyz = self.mem.alloca(12); // [f32; 3]
         let room_b_xyz = self.mem.alloca(12); // [f32; 3]
@@ -812,9 +813,10 @@ impl Game {
         self.display_color(WHITE);
         for i in 0..self.map.num_automap_room {
             let room_a = self.map.automap_room_list[i as usize];
-            if self.mem[MAP_ROOM_DATA + room_a as u32 * 40 + 13]
-                & (MAP_ROOM_FLAG_DUAL_LEVEL | MAP_ROOM_FLAG_TOWN | MAP_ROOM_FLAG_BOSS | MAP_ROOM_FLAG_VIRTUE)
-                != 0
+            if room_without_icon != Some(room_a)
+                && self.mem[MAP_ROOM_DATA + room_a as u32 * 40 + 13]
+                    & (MAP_ROOM_FLAG_DUAL_LEVEL | MAP_ROOM_FLAG_TOWN | MAP_ROOM_FLAG_BOSS | MAP_ROOM_FLAG_VIRTUE)
+                    != 0
             {
                 self.mem.set_f32(
                     room_a_xyz,
@@ -824,8 +826,8 @@ impl Game {
                     room_a_xyz + 4,
                     (self.mem.u16(MAP_ROOM_DATA + room_a as u32 * 40 + 6) as f32 - 32768.0) * 10.0,
                 );
-                side_xy[X] = -self.display.map_side_xy[Y] * 50.0;
-                side_xy[Y] = self.display.map_side_xy[X] * 50.0;
+                side_xy[X] = -side[Y] * 50.0;
+                side_xy[Y] = side[X] * 50.0;
 
                 self.mem.set_f32(vertex_xy, self.mem.f32(room_a_xyz) - side_xy[X] - side_xy[Y]);
                 self.mem.set_f32(vertex_xy + 4, self.mem.f32(room_a_xyz + 4) - side_xy[Y] + side_xy[X]);

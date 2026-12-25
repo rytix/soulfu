@@ -185,35 +185,10 @@ impl Game {
             display_blend_trans();
             display_cull_on();
 
-            self.object.promotion_count = 0;
-            let mut i: i32 = 0;
-            while i < self.object.main_used_window_count as i32 {
-                if DEVTOOL && i < 0 {
-                    log!("ERROR:  ");
-                    log!("ERROR:  ");
-                    log!("ERROR:  Window Poof Count, i == {}", i);
-                    log!("ERROR:  ");
-                    log!("ERROR:  ");
-                    std::process::exit(0);
-                }
-                let j = self.object.main_window_order[i as usize] as i32;
-                self.object.main_window_poof_count = 0;
-                self.script.window3d_order = MAX_WINDOW as u8 - i as u8;
-                self.fast_run_script(
-                    self.object.main_window_script_start[j as usize],
-                    FAST_FUNCTION_REFRESH,
-                    Window::nth(j as u32).ptr(),
-                );
-                if DEVTOOL && self.script.current_object_data != Window::nth(j as u32).ptr() {
-                    self.mem.set_str(DEBUG_STRING, "Window current object corrupted...");
-                    log!("ERROR:  Window current object corrupted...");
-                }
-                i -= self.object.main_window_poof_count as i32;
-                i += 1;
+            if self.menu.has_backdrop && !self.engine.play_game_active {
+                self.backdrop_draw();
             }
-            for i in 0..self.object.promotion_count as i32 {
-                self.promote_window(self.object.promotion_buffer[i as usize] as i32);
-            }
+            self.windows_update();
 
             // Handle funky enchantment targeting clicks...
             if self.script.enchant_cursor_active {
@@ -310,8 +285,7 @@ impl Game {
 
                 // Draw the alternate text...
                 if self.mem[MOUSE_TEXT] != 0 {
-                    x += 12.0;
-                    y += 12.0;
+                    [x, y] = self.menu_text_place().unwrap_or([x + 12.0, y + 12.0]);
                     let alt_text = MOUSE_TEXT;
                     let mut brx = x + self.script.script_window_scale * (self.mem.strlen(alt_text) + 1) as f32;
                     let bry = y + self.script.script_window_scale * 1.2;

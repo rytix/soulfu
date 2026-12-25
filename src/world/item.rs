@@ -17,13 +17,23 @@ pub struct ItemState {
     pub global_item_index: u16,
     pub global_item_bone_name: u8,
     pub weapon_refresh_xyz: [f32; 3],
+    /// What the last GetName() told about the damage: its type, and how low and high it and the wounds can be
+    pub damage: [i32; 5],
 }
+
+/// For items that don't do any damage.
+const NO_DAMAGE: [i32; 5] = [255, 0, 0, 0, 0];
+/// Comes after the numbers of the damage.
+const ITEM_INFO_USABLE: i32 = 5;
+/// `FAST_FUNCTION_DIRECTUSAGE` of the scripts, which only they run.
+const DIRECT_USAGE: u32 = 22;
 
 impl Game {
     /// This function calls the GetName() script for a given item type...
     /// Should fill in NAME_STRING for later use...  Returns TRUE if it worked...
     pub fn item_get_type_name(&mut self, item_type: u16) -> bool {
         self.mem[NAME_STRING] = 0;
+        self.item.damage = NO_DAMAGE;
         let script = self.item.types.script(item_type);
         if script != NULL {
             let backup_address = self.script.current_object_data;
@@ -131,6 +141,23 @@ impl Game {
 // ---- what the scripts ask for
 
 impl Game {
+    /// What an item script tells about its damage, while it's asked for the name.
+    pub fn item_info_set(&mut self, what: i32, value: i32) {
+        match usize::try_from(what).ok().and_then(|what| self.item.damage.get_mut(what)) {
+            Some(place) => *place = value,
+            None => log!("ERROR:  Items don't have an information number {what}"),
+        }
+    }
+
+    /// The damage of the item that was asked for its name, or whether some item can be used in the inventory.
+    pub fn item_info_get(&self, what: i32, item_type: i32) -> i32 {
+        if what == ITEM_INFO_USABLE {
+            let script = self.item.types.script(item_type as u16);
+            return (script != NULL && self.sdf_read_unsigned_short(script + DIRECT_USAGE) != 0) as i32;
+        }
+        usize::try_from(what).ok().and_then(|what| self.item.damage.get(what)).copied().unwrap_or(0)
+    }
+
     /// Registers something about an item type.
     pub fn item_registry_set(&mut self, kind: i32, item_type: i32, value: i32) {
         let Some(item) = self.item.types.get_mut(item_type) else {

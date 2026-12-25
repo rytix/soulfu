@@ -198,12 +198,8 @@ int ModelSetup()
   int self
   self = FindSelf()
 
-  ModelAssign(self+MODEL_BASE_FILE, "FILE:COPTER.RDY")
-  ModelAssign(self+MODEL_BASE_TEX0, "FILE:HEDGEHOG.RGB")
-  ModelAssign(self+MODEL_BASE_TEX1, "FILE:DUCTFAN.RGB")
-  ModelAssign(self+MODEL_BASE_TEX2, "FILE:NBLUE.RGB")
-  ModelAssign(self+MODEL_BASE_TEX3, "FILE:HEDGETIR.RGB")
-  ModelAssign(self+MODEL_BASE_COLOR, WHITE)
+  INVENT.GearModel(self+MODEL_BASE_FILE, "FILE:SKIFF.RDY", "FILE:NCYAN.RGB")
+  ModelAssign(self+MODEL_BASE_TEX2, "FILE:DUCTFAN.RGB")
 
 //-----------------------------------------------------------------------
 int GetName()

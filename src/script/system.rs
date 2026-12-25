@@ -251,6 +251,9 @@ pub const SYS_BLESSING: i32 = 239;
 pub const SYS_TAME: i32 = 240;
 pub const SYS_CANTAME: i32 = 241;
 pub const SYS_SHAPE: i32 = 242;
+pub const SYS_MENU: i32 = 243;
+pub const SYS_ITEMINFO: i32 = 244;
+pub const SYS_BACKDROP: i32 = 245;
 pub const SYS_MODELCHECKHACK: i32 = 255;
 // What to do with SYS_MODELSELECT and SYS_ROOMSELECT...
 pub const SELECT_ALL: i32 = 0;
@@ -330,7 +333,11 @@ impl Game {
             SYS_WINDOWSCALE => self.script.script_window_scale = value as f32 / 600.0 + 6.0,
             SYS_TOPWINDOW => {
                 // Delay window ordering effect until after all windows have been drawn...
-                self.promote_current_window();
+                if number == 0 {
+                    self.promote_current_window();
+                } else {
+                    self.object.demoted_window = Some(self.current_window().number());
+                }
             }
             SYS_CURRENTITEM => {
                 // Used to prevent conditional item problem in windows (click items get renumbered if
@@ -424,6 +431,9 @@ impl Game {
             SYS_BLESSING => self.blessing_set(number, sub_number, value),
             SYS_TAME => self.tame_set(number, sub_number, value),
             SYS_SHAPE => self.shape_set(number, sub_number, value),
+            SYS_MENU => self.menu_set(number, value),
+            SYS_ITEMINFO => self.item_info_set(number, value),
+            SYS_BACKDROP => self.menu.has_backdrop = value != 0,
             SYS_PULLGOODIES => self.pull_goodies(number),
             SYS_KEEPITEM => self.script.global_keep_item = value,
             SYS_ITEMDEFENSERATING => self.item_run_function(value as u16, FAST_FUNCTION_DEFENSERATING),
@@ -471,7 +481,12 @@ impl Game {
             SYS_MAPAUTOMAPDRAW => {
                 // Draws all of the rooms for the automap...  Equivalent to calling Window3DRoom() many
                 // times, so make sure camera location & everything are specified first...
-                self.map_automap_draw();
+                // The small one is without a turn, and has more marks
+                if number == 0 {
+                    self.map_automap_draw(self.display.map_side_xy, None);
+                } else {
+                    self.minimap_draw();
+                }
             }
             SYS_MAPOBJECTRECORD => self.map_record_objects(),
             SYS_MAPOBJECTDEFEATED => {
@@ -687,6 +702,8 @@ impl Game {
             SYS_TAME => self.tame_get(number, sub_number),
             SYS_CANTAME => self.can_tame(number, sub_number) as i32,
             SYS_SHAPE => self.shape_get(number, sub_number),
+            SYS_MENU => self.menu_get(number, sub_number),
+            SYS_ITEMINFO => self.item_info_get(number, sub_number),
             SYS_ITEMREGISTRYNAME => {
                 // Runs the GetName() function for the given item type...
                 self.item.global_item_index = number as u16;

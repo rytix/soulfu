@@ -28,6 +28,8 @@ pub struct InputState {
     /// One if button was just let up, zero if not...
     pub player_device_button_unpressed: [[bool; 4]; 4],
     pub player_device_button_pressed_copy: [[bool; 4]; 4],
+    /// Which buttons the character of the player was told about, and not yet that they were let go
+    pub player_character_holds: [[bool; 4]; 4],
     /// TRUE if player pressed the inventory button (and script should toggle the gem)...
     pub player_device_inventory_toggle: [bool; 4],
     /// TRUE if player is holding the inventory button...
@@ -114,6 +116,7 @@ impl Default for InputState {
             player_device_button_pressed: [[false; 4]; 4],
             player_device_button_unpressed: [[false; 4]; 4],
             player_device_button_pressed_copy: [[false; 4]; 4],
+            player_character_holds: [[false; 4]; 4],
             player_device_inventory_toggle: [false; 4],
             player_device_inventory_down: [false; 4],
             player_device_controls_active: [0; 4],
@@ -778,6 +781,9 @@ impl Game {
     /// Used by WSTATUS window to read player inputs for inventory control via joystick/keyboard...
     pub fn player_input(&self, player: i32, button: i32) -> i32 {
         let player = (player & (MAX_LOCAL_PLAYER - 1)) as usize;
+        if self.menu.is_open() {
+            return 0;
+        }
         match button as usize {
             button @ 0..=3 => self.input.player_device_button_pressed_copy[player][button] as i32,
             PLAYER_DEVICE_BUTTON_ITEMS => self.input.player_device_inventory_toggle[player] as i32,

@@ -18,7 +18,8 @@
   "buttons": {
     "go_back": "Go Back",
     "close": "Close",
-    "save_changes": "Save Changes"
+    "save_changes": "Save Changes",
+    "cancel": "Cancel"
   },
   "game": {
     "save_game": "Save Game",
@@ -26,9 +27,21 @@
     "continue": "Continue",
     "exit_game": "Exit Game",
     "start_game": "Start Game",
-    "really_quit": "Really quit?",
-    "cant_save": "Cant Save",
+    "cant_save": "Can't Save",
+    "slot_in_use": "Slot in use",
+    "overwrite": "Overwrite",
+    "saved": "Saved!",
     "hope_was_lost": "And hope was nearly lost...  Nearly..."
+  },
+  "pause": {
+    "title": "Pause",
+    "resume": "Resume",
+    "minimap_on": "Minimap: On",
+    "minimap_off": "Minimap: Off",
+    "messages": "Messages",
+    "really_exit": "Leave this game?",
+    "not_saved": "What you didn't save will be lost",
+    "stay": "Stay"
   },
   "windows": {
     "message": "Message",
@@ -145,6 +158,43 @@
     "bag_full": "Your bag is full.  Make some room first.",
     "too_expensive": "You don't have enough coins.",
     "wallet_full": "You can't carry that many coins.  Keep the item."
+  },
+  "bag": {
+    "actions": [
+      "Buy",
+      "Sell",
+      "Use",
+      "Equip",
+      "Right",
+      "Left",
+      "Special 1",
+      "Special 2",
+      "Take off",
+      "Move",
+      "Give",
+      "Discard"
+    ],
+    "really_sell": "Really sell?",
+    "really_discard": "Throw away?",
+    "helpers": "Helpers",
+    "help_pick": "Pick",
+    "help_put": "Put here",
+    "help_cast": "Cast here",
+    "help_back": "Back",
+    "help_page": "Page",
+    "damage": "Damage",
+    "in_right": "Right",
+    "in_left": "Left",
+    "same_defense": "Same defense",
+    "cant_sell": "Not for sale",
+    "not_for_class": "Not for your class",
+    "hint_axe": "Comes back",
+    "hint_spear": "Hold to throw",
+    "hint_sniper": "Good against armor",
+    "hint_bazooka": "Hits all nearby",
+    "theirs_is_full": "Their bag is full.  You keep the item.",
+    "item_changed": "That item isn't there anymore.",
+    "rogue_buttons": "A:Start  X:Dig  Y:Use"
   },
   "favors": {
     "mira": "Mira",

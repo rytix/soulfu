@@ -51,6 +51,8 @@ pub struct ObjectState {
     pub main_window_poof_count: u16,
     pub promotion_buffer: [u16; 16],
     pub promotion_count: u16,
+    /// Goes behind all others, after all of them were drawn
+    pub demoted_window: Option<u16>,
 }
 
 impl Default for ObjectState {
@@ -78,6 +80,7 @@ impl Default for ObjectState {
             main_window_poof_count: 0,
             promotion_buffer: [0; 16],
             promotion_count: 0,
+            demoted_window: None,
         }
     }
 }
@@ -442,6 +445,14 @@ impl Game {
             }
             self.object.main_window_order[self.object.main_used_window_count as usize] = window as u16;
             self.object.main_used_window_count += 1;
+        }
+    }
+
+    /// Puts a window behind all others.
+    pub fn demote_window(&mut self, window: u16) {
+        let used = &mut self.object.main_window_order[..self.object.main_used_window_count as usize];
+        if let Some(place) = used.iter().position(|number| *number == window) {
+            used[..=place].rotate_right(1);
         }
     }
 

@@ -18,7 +18,8 @@
   "buttons": {
     "go_back": "Torna indietro",
     "close": "Chiudere",
-    "save_changes": "Salva le modifiche"
+    "save_changes": "Salva le modifiche",
+    "cancel": "Annulla"
   },
   "game": {
     "save_game": "Salva il gioco",
@@ -26,9 +27,21 @@
     "continue": "Continua",
     "exit_game": "Esci dal gioco",
     "start_game": "Iniziare il gioco",
-    "really_quit": "Davvero hai smesso?",
     "cant_save": "Non posso salvare",
+    "slot_in_use": "Slot occupato",
+    "overwrite": "Sovrascrivi",
+    "saved": "Salvato!",
     "hope_was_lost": "E la speranza era quasi persa...  Quasi..."
+  },
+  "pause": {
+    "title": "Pausa",
+    "resume": "Riprendi",
+    "minimap_on": "Minimappa: sì",
+    "minimap_off": "Minimappa: no",
+    "messages": "Messaggi",
+    "really_exit": "Lasciare la partita?",
+    "not_saved": "Ciò che non è salvato andrà perso",
+    "stay": "Resta"
   },
   "windows": {
     "message": "Messaggio",
@@ -145,6 +158,43 @@
     "bag_full": "La tua borsa è piena.  Prima fai un po' di spazio.",
     "too_expensive": "Non hai abbastanza monete.",
     "wallet_full": "Non puoi portare così tante monete.  Tieni l'oggetto."
+  },
+  "bag": {
+    "actions": [
+      "Compra",
+      "Vendi",
+      "Usa",
+      "Indossa",
+      "Destra",
+      "Sinistra",
+      "Spec. 1",
+      "Spec. 2",
+      "Togli",
+      "Sposta",
+      "Dai",
+      "Butta"
+    ],
+    "really_sell": "Vendere?",
+    "really_discard": "Buttare?",
+    "helpers": "Aiutanti",
+    "help_pick": "Scegli",
+    "help_put": "Metti qui",
+    "help_cast": "Lancia qui",
+    "help_back": "Indietro",
+    "help_page": "Pagina",
+    "damage": "Danno",
+    "in_right": "Destra",
+    "in_left": "Sinistra",
+    "same_defense": "Stessa difesa",
+    "cant_sell": "Non si vende",
+    "not_for_class": "Non per la tua classe",
+    "hint_axe": "Torna indietro",
+    "hint_spear": "Tieni per lanciare",
+    "hint_sniper": "Contro le armature",
+    "hint_bazooka": "Colpisce attorno",
+    "theirs_is_full": "La sua borsa è piena.  Tieni l'oggetto.",
+    "item_changed": "Quell'oggetto non c'è più.",
+    "rogue_buttons": "A:Inizia  X:Scava  Y:Usa"
   },
   "favors": {
     "mira": "Mira",

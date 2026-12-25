@@ -390,6 +390,44 @@ ItemName(int base_text, int paren_text, int damage_type, int damage_low, int dam
       reqmana = 0
 
 
+  if(damage_type <= DAMAGE_WOUND)
+    // Show weapon's modified damage ratings...
+    item_index = SystemGet(SYS_ITEMFAMILY, item_index, 0)
+    if(item_index > 135 && item_index < 232)
+      // Item is an enchantable weapon...
+      enchantment = item_index&7
+      if(enchantment == WEAPON_VARIANT_MAGIC)
+        damage_low++
+        damage_high++
+      if(enchantment == WEAPON_VARIANT_FIRE)
+        damage_low = damage_low + 2
+        damage_high = damage_high + 2
+        damage_type = DAMAGE_FIRE
+      if(enchantment == WEAPON_VARIANT_ICE)
+        damage_low = damage_low + 2
+        damage_high = damage_high + 2
+        damage_type = DAMAGE_ICE
+      if(enchantment == WEAPON_VARIANT_VOLT)
+        damage_low = damage_low + 2
+        damage_high = damage_high + 2
+        damage_type = DAMAGE_VOLT
+      if(enchantment == WEAPON_VARIANT_HOLY)
+        wound_low++
+        wound_high++
+      if(enchantment == WEAPON_VARIANT_UNHOLY)
+        damage_low = damage_low + 3
+        damage_high = damage_high + 3
+      damage_low = damage_low + (strength/10)
+      damage_high = damage_high + (strength/10)
+
+    // The inventory compares them...
+    SystemSet(SYS_ITEMINFO, ITEM_INFO_TYPE, 0, damage_type)
+    SystemSet(SYS_ITEMINFO, ITEM_INFO_LOW, 0, damage_low)
+    SystemSet(SYS_ITEMINFO, ITEM_INFO_HIGH, 0, damage_high)
+    SystemSet(SYS_ITEMINFO, ITEM_INFO_WOUND_LOW, 0, wound_low)
+    SystemSet(SYS_ITEMINFO, ITEM_INFO_WOUND_HIGH, 0, wound_high)
+
+
   StringClear(NAME_STRING)
   StringAppend(NAME_STRING, base_text, 256)
   if(reqstr > 0 || reqint > 0 || reqdex > 0 || reqmana > 0)
@@ -424,34 +462,6 @@ ItemName(int base_text, int paren_text, int damage_type, int damage_low, int dam
         StringAppend(NAME_STRING, paren_text, 256)
         StringAppend(NAME_STRING, ")", 256)
     else
-      // Show weapon's modified damage ratings...
-      item_index = SystemGet(SYS_ITEMFAMILY, item_index, 0)
-      if(item_index > 135 && item_index < 232)
-        // Item is an enchantable weapon...
-        enchantment = item_index&7
-        if(enchantment == WEAPON_VARIANT_MAGIC)
-          damage_low++
-          damage_high++
-        if(enchantment == WEAPON_VARIANT_FIRE)
-          damage_low = damage_low + 2
-          damage_high = damage_high + 2
-          damage_type = DAMAGE_FIRE
-        if(enchantment == WEAPON_VARIANT_ICE)
-          damage_low = damage_low + 2
-          damage_high = damage_high + 2
-          damage_type = DAMAGE_ICE
-        if(enchantment == WEAPON_VARIANT_VOLT)
-          damage_low = damage_low + 2
-          damage_high = damage_high + 2
-          damage_type = DAMAGE_VOLT
-        if(enchantment == WEAPON_VARIANT_HOLY)
-          wound_low++
-          wound_high++
-        if(enchantment == WEAPON_VARIANT_UNHOLY)
-          damage_low = damage_low + 3
-          damage_high = damage_high + 3
-        damage_low = damage_low + (strength/10)
-        damage_high = damage_high + (strength/10)
       ItemNameDamage(damage_type, damage_low, damage_high, wound_low, wound_high)
 
 

@@ -1,0 +1,63 @@
+// The small map at the top of the screen...  It follows the current room, and nothing of it can be clicked
+
+//-----------------------------------------------------------------------
+int IsOn()
+  // The pause menu changes it...
+  return (!(FileReadByte("FILE:CONFIG.DAT", 71)&4))
+
+//-----------------------------------------------------------------------
+Toggle()
+  int flags
+  flags = FileReadByte("FILE:CONFIG.DAT", 71)
+  if(IsOn())
+    flags = flags | 4
+  else
+    flags = flags & 251
+  FileWriteByte("FILE:CONFIG.DAT", 71, flags)
+
+//-----------------------------------------------------------------------
+Open()
+  // The window of the messages does this all the time...
+  if(IsOn())
+    if(!FindWindow(65535, "FILE:WMINIMAP.RUN"))
+      Spawn(WINDOW, SystemGet(SYS_SCREENPARAMS, 0, 2)*0.5, 0.0, 1.0, "FILE:WMINIMAP.RUN")
+
+//-----------------------------------------------------------------------
+Spawn()
+  // Behind all other windows...
+  SystemSet(SYS_TOPWINDOW, 1, 0, 0)
+
+//-----------------------------------------------------------------------
+Refresh()
+  int room, level
+  float x, y
+  if(!IsOn())
+    GoPoof(POOF_SELF)
+    return 0
+  if(FindWindow(65535, "FILE:WAUTOMAP.RUN"))
+    // The big one shows it all...
+    return 0
+
+  room = MAPGEN.GetCurrentRoom()
+  level = MAPGEN.GetRoomLevel(room)
+  if(MAPGEN.GetRoomFlags(room) & MAP_ROOM_FLAG_DUAL_LEVEL)
+    // Players are low enough to see what's below the stairs...
+    if(SystemGet(SYS_LOCALPLAYERZ, 0, 0) < -1.0)
+      level++
+  x = MAPGEN.GetRoomX(room)
+  y = MAPGEN.GetRoomY(room)
+  SystemSet(SYS_MAPAUTOMAPPRIME, x, y, level)
+
+  // The border is above the screen, because the mouse can't click through it...
+  WindowBorder(FALSE, -4.5, -3.0, 0, 0, BORDER_NONE)
+  Window3DStart(0.0, 3.0, 9, 9, FALSE)
+  Window3DPosition(0.23, 0.23, 3000.0, WIN_FRUSTUM)
+  Window3DPosition(x, y, 0.0, WIN_TARGET)
+  Window3DPosition(x, y-0.35, 800.0, WIN_CAMERA)
+  SystemSet(SYS_MAPAUTOMAPDRAW, 1, 0, 0)
+  x = SystemGet(SYS_SCREENPARAMS, 0, 2) / 1000.0
+  y = SystemGet(SYS_SCREENPARAMS, 0, 3) / 1000.0
+  Window3DPosition(x, y, 500.0, WIN_FRUSTUM)
+  Window3DEnd()
+
+//-----------------------------------------------------------------------

@@ -257,7 +257,7 @@ fn favors_stay_with_a_player_who_changes_shape() {
 
 impl TestRoom {
     /// Opens the status window of a player, who enters the game with it, in a town.
-    fn open_status(&mut self, player: Character) -> Window {
+    pub fn open_status(&mut self, player: Character) -> Window {
         let script = self.file("WSTATUS", SDF_FILE_IS_RUN);
         let window = Window::from_ptr(self.obj_spawn(WINDOW, 0.0, 0.0, 0.0, script, 65535)).unwrap();
         add_room(self, 0);

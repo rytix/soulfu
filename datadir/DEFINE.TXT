@@ -305,7 +305,7 @@
 #define SYS_WINDOWSCALE             3
 #define SYS_KEYPRESSED              4
 #define SYS_KEYDOWN                 5
-#define SYS_TOPWINDOW               6
+#define SYS_TOPWINDOW               6 // SystemSet(SYS_TOPWINDOW, 0, 0, 0) puts the window in front of the others, and SystemSet(SYS_TOPWINDOW, 1, 0, 0) behind them
 #define SYS_SFXVOLUME               7
 #define SYS_MUSICVOLUME             8
 #define SYS_MESSAGE                 9
@@ -509,7 +509,7 @@
 #define SYS_MAPCLEAR                207
 #define SYS_MAPROOM                 208
 #define SYS_MAPAUTOMAPPRIME         209
-#define SYS_MAPAUTOMAPDRAW          210
+#define SYS_MAPAUTOMAPDRAW          210 // SystemSet(SYS_MAPAUTOMAPDRAW, 1, 0, 0) is for the minimap, with north up and arrows for the players
 #define SYS_MAPOBJECTRECORD         211
 #define SYS_MAPOBJECTDEFEATED       212
 #define SYS_MAPDOOROPEN             213
@@ -574,6 +574,39 @@
 #define   SHAPE_REST                  4 // Frames until it can change again
 #define   SHAPE_AIM                   5 // The nearest enemy ahead that a shot can reach, or nobody
 #define   SHAPE_PREY                256 // Plus the number of another character...  TRUE if the Druid can hurt it, and SystemSet does that with a damage type<<8 and an amount
+#define SYS_MENU                    243 // For keyboards and gamepads in menus, see src/ui/menu.rs...  Needs one of these...
+#define   MENU_USER                   0 // SystemSet tells who can pick what the window draws from now on: a local player, or one of the next two...
+#define     MENU_EVERYBODY              4 // The default, unless a game is played
+#define     MENU_NOBODY               255 // Only the mouse...  The default in a game
+#define   MENU_LAYER                  1 // SystemSet puts what the window draws from now on in front of what has a lower number, which can't be picked anymore
+#define   MENU_FIRST                  2 // SystemSet lets the focus begin with the next thing that's drawn, if nothing in the window had it before...  Or always, with the next one
+#define     MENU_ALWAYS                 2
+#define   MENU_TAKE                   3 // SystemGet(SYS_MENU, MENU_TAKE, one of the next ones) is TRUE if the user did that now, and only once
+#define     ACT_UP                      0
+#define     ACT_DOWN                    1
+#define     ACT_LEFT                    2
+#define     ACT_RIGHT                   3
+#define     ACT_CONFIRM                 4
+#define     ACT_BACK                    5 // Also with escape and Start
+#define     ACT_MENU                    6
+#define     ACT_PREVIOUS                7
+#define     ACT_NEXT                    8
+#define     ACT_X                       9 // Only with a gamepad
+#define     ACT_Y                      10
+#define   MENU_DEVICE                 4 // What the user has: 0 for the mouse, 1 for the keyboard and 2 for a gamepad
+#define   MENU_HELD                   5 // SystemGet(SYS_MENU, MENU_HELD, one of the ones above) is TRUE while it's held
+#define   MENU_IGNORE                 6 // SystemSet lets nobody do anything in the next frame, to wait for any button
+#define   MENU_FOCUSED                7 // SystemGet(SYS_MENU, MENU_FOCUSED, 0) is TRUE if the focus is on what was drawn last
+#define   MENU_HERE                   8 // SystemGet(SYS_MENU, MENU_HERE, 0) is TRUE if the focus is in this window...  SystemSet gives it to a new window
+#define   MENU_STAY                   9 // SystemSet keeps the focus where it is in the next frame, for a window that takes the directions itself
+#define SYS_ITEMINFO                244 // What item scripts tell in GetName(), see STANDARD.SRC...  Ask for SYS_ITEMREGISTRYNAME first...  Needs one of these...
+#define   ITEM_INFO_TYPE              0 // DAMAGE_EDGE and so on, or 255 if it doesn't do any damage
+#define   ITEM_INFO_LOW               1 // The least and the most damage
+#define   ITEM_INFO_HIGH              2
+#define   ITEM_INFO_WOUND_LOW         3
+#define   ITEM_INFO_WOUND_HIGH        4
+#define   ITEM_INFO_USABLE            5 // SystemGet(SYS_ITEMINFO, ITEM_INFO_USABLE, item) is TRUE if it does something when it's used in the inventory...  Works for any item
+#define SYS_BACKDROP                245 // SystemSet(SYS_BACKDROP, 0, 0, TRUE) draws the picture behind the menus while there's no game
 #define SYS_MODELCHECKHACK          255
 
 

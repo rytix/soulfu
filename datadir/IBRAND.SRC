@@ -9,8 +9,6 @@
 #define FLAME_COLOR 128
 #define ICE_COLOR   4239600
 
-#define joy_mode  self.stat15l  // Must match WSTATUS.SRC
-#define joy_hit   self.stat15h  // Must match WSTATUS.SRC
 #define targetx   self.lastway  // Offset of targeting circle...
 #define targety   self.nextway  // Offset of targeting circle...
 

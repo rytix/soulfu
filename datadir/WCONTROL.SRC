@@ -1,6 +1,7 @@
 #define device   self.stat01w
 #define player   self.stat11l
 #define mouse_shop self.stat11h
+#define listening self.stat12l  // The button that waits for a new key, plus one...  Or 0
 
 //-----------------------------------------------------------------------
 LoadBindings()
@@ -80,13 +81,95 @@ Spawn()
   player = self.z
   device = SystemGet(SYS_PLAYERDEVICE, player, PLAYER_DEVICE_TYPE)
   device = device << 8
+  listening = 0
   LoadBindings()
+
+
+//-----------------------------------------------------------------------
+UseDefaults()
+  // For gamepads that never had any buttons...  The same as in CONFIG.DAT for the first player
+  int self, i
+  self = FindSelf()
+  i = 0
+  while(i < 5)
+    SystemSet(SYS_PLAYERDEVICE, player, i, i+1)
+    i++
+  SystemSet(SYS_PLAYERDEVICE, player, PLAYER_DEVICE_BUTTON_MOVE_UP, 26)
+  SystemSet(SYS_PLAYERDEVICE, player, PLAYER_DEVICE_BUTTON_MOVE_DOWN, 29)
+  SystemSet(SYS_PLAYERDEVICE, player, PLAYER_DEVICE_BUTTON_MOVE_LEFT, 24)
+  SystemSet(SYS_PLAYERDEVICE, player, PLAYER_DEVICE_BUTTON_MOVE_RIGHT, 27)
+
+
+//-----------------------------------------------------------------------
+SwapWith(int button, int key)
+  // The button that had the new key gets the old one, so that nothing is left without any
+  int self, i, before
+  self = FindSelf()
+  before = SystemGet(SYS_PLAYERDEVICE, player, button)
+  i = 0
+  while(i < 9)
+    if(i != button && SystemGet(SYS_PLAYERDEVICE, player, i) == key)
+      SystemSet(SYS_PLAYERDEVICE, player, i, before)
+    i++
+
+
+//-----------------------------------------------------------------------
+Listen()
+  // Waits for the new key or button...
+  int self, key
+  self = FindSelf()
+  SystemSet(SYS_MENU, MENU_IGNORE, 0, TRUE)
+  key = SystemGet(SYS_LASTKEYPRESSED, (device>>8), 0)
+  if(key)
+    SwapWith(listening-1, key)
+    if(SystemSet(SYS_PLAYERDEVICE, player, listening-1, key))
+      ButtonSound()
+    else
+      BuzzerSound()
+    listening = 0
+
+
+//-----------------------------------------------------------------------
+DrawBindings()
+  // Two columns...  What each button is for, and its name.  Clicking on it changes it
+  int self, i, moves
+  self = FindSelf()
+  WindowString(WHITE, 0.0, 5.0, StringLanguage(TEXT_CONTROLS_ITEMS))
+  WindowString(WHITE, 0.0, 4.0, StringLanguage(TEXT_CONTROLS_ACTION_RIGHT))
+  WindowString(WHITE, 0.0, 3.0, StringLanguage(TEXT_CONTROLS_ACTION_LEFT))
+  WindowString(WHITE, 0.0, 2.0, StringLanguage(TEXT_CONTROLS_RIGHT))
+  WindowString(WHITE, 0.0, 1.0, StringLanguage(TEXT_CONTROLS_LEFT))
+  moves = TEXT_CONTROLS_CAMERA
+  if((device>>8) == PLAYER_DEVICE_KEYBOARD)
+    moves = TEXT_CONTROLS_MOVE
+  i = 0
+  while(i < 4)
+    StringClear(String(0))
+    StringAppend(String(0), StringLanguage(moves), 256)
+    KEYNAMES.Letter(String(0), 220+i)
+    WindowString(WHITE, 0.0, i+6, String(0))
+    WindowString(WHITE, 7.0, i+6, ":")
+    i++
+
+  i = 0
+  while(i < 9)
+    if(WindowImage(9.0, i+1, 9.0, 1.0, NULL, NULL, 0) == 255 && !listening)
+      ButtonSound()
+      SystemGet(SYS_LASTKEYPRESSED, 0, 0)  // Clear out lastkey...
+      SystemSet(SYS_MENU, MENU_IGNORE, 0, TRUE)
+      listening = i+1
+    StringClear(String(0))
+    if(listening == i+1)
+      StringAppend(String(0), "???", 16)
+    else
+      KEYNAMES.Button(String(0), player, i)
+    WindowString(WHITE, 9.0, i+1, String(0))
+    i++
 
 
 //-----------------------------------------------------------------------
 Refresh()
   int    i, self, joystick_count, old_device
-  int    lastkey, current, mouse_shop
 
 
   // Allow us to save data in the window's properties...
@@ -105,154 +188,13 @@ Refresh()
 
 
   // Pick mode by device number...
-  if((device>>8)!=0)
+  if((device>>8) != PLAYER_DEVICE_NONE)
     // Mouse-Shop option...
     WindowString(WHITE, 0.0, 10.0, StringLanguage(TEXT_CONTROLS_MOUSE_SHOP))
     mouse_shop = WindowYesBox(mouse_shop, 17.0, 10.0)
-
-    // Joystick or Keyboard...  Write binding names...
-    WindowString(WHITE, 0.0, 5.0, StringLanguage(TEXT_CONTROLS_ITEMS))
-    WindowString(WHITE, 0.0, 4.0, StringLanguage(TEXT_CONTROLS_ACTION_RIGHT))
-    WindowString(WHITE, 0.0, 3.0, StringLanguage(TEXT_CONTROLS_ACTION_LEFT))
-    WindowString(WHITE, 0.0, 2.0, StringLanguage(TEXT_CONTROLS_RIGHT))
-    WindowString(WHITE, 0.0, 1.0, StringLanguage(TEXT_CONTROLS_LEFT))
-
-  if((device>>8) > 1)
-    // Joystick device...
-    i = 0
-    while(i < 4)
-      StringClear(String(0))
-      StringAppend(String(0), StringLanguage(TEXT_CONTROLS_CAMERA), 256)
-      StringSetValue(String(1), 0, 220+i)
-      StringSetValue(String(1), 1, 0)
-      StringAppend(String(0), String(1), 256)
-      WindowString(WHITE, 0.0, i+6, String(0))
-      WindowString(WHITE, 7.0, i+6, ":")
-      i++
-
-
-    i = 0
-    while(i < 9)
-      if(WindowImage(9.0, i+1, 9.0, 1.0, NULL, NULL, 0) == 255)
-        SystemGet(SYS_LASTKEYPRESSED, 0, 0)  // Clear out lastkey...
-        SystemSet(SYS_PLAYERDEVICE, player, i, 0)
-      i++
-    // Show current buttons
-    i = 0
-    while(i < 9)
-      current = SystemGet(SYS_PLAYERDEVICE, player, i)
-      StringClear(String(0))
-      if(current == 0)
-        lastkey = SystemGet(SYS_LASTKEYPRESSED, (device>>8), 0)
-        if(lastkey != 0)
-          current = lastkey
-          SystemSet(SYS_PLAYERDEVICE, player, i, lastkey)
-      if(current)
-        if(current < 20)
-          StringAppend(String(0), "Btn", 16)
-          StringAppendNumber(String(0), current, 16)
-        if(current == 20)
-          StringAppend(String(0), "DPadU", 16)
-        if(current == 21)
-          StringAppend(String(0), "DPadD", 16)
-        if(current == 22)
-          StringAppend(String(0), "DPadL", 16)
-        if(current == 23)
-          StringAppend(String(0), "DPadR", 16)
-        if(current == 26)
-          StringAppend(String(0), "LTrigg", 16)
-        if(current == 29)
-          StringAppend(String(0), "RTrigg", 16)
-        if(current == 24)
-          StringAppend(String(0), "RJoyL", 16)
-        if(current == 25)
-          StringAppend(String(0), "RJoyU", 16)
-        if(current == 27)
-          StringAppend(String(0), "RJoyR", 16)
-        if(current == 28)
-          StringAppend(String(0), "RJoyD", 16)
-        if(current < 0 || current > 29)
-          StringAppend(String(0), "<", 16)
-          StringAppend(String(0), StringLanguage(TEXT_CONTROLS_EMPTY), 16)
-          StringAppend(String(0), ">", 16)
-      if(current == 0)
-        StringAppend(String(0), "???", 16)
-      WindowString(White, 9.0, i+1, String(0))
-      i++
-  else
-    // Make sure we don't screw up the item number...
-    i = 0
-    while(i < 9)
-      WindowImage(9.0, i+1, 0.0, 0.0, NULL, NULL, 0)
-      i++
-
-
-
-  if((device>>8)==1)
-    // Keyboard device...
-    i = 0
-    while(i < 4)
-      StringClear(String(0))
-      StringAppend(String(0), StringLanguage(TEXT_CONTROLS_MOVE), 256)
-      StringSetValue(String(1), 0, 220+i)
-      StringSetValue(String(1), 1, 0)
-      StringAppend(String(0), String(1), 256)
-      WindowString(WHITE, 0.0, i+6, String(0))
-      WindowString(WHITE, 7.0, i+6, ":")
-      i++
-
-
-    // Show keys and allow choosing...
-    i = 0
-    while(i < 9)
-      if(WindowImage(9.0, i+1, 9.0, 1.0, NULL, NULL, 0) == 255)
-        SystemGet(SYS_LASTKEYPRESSED, 0, 0)  // Clear out lastkey...
-        SystemSet(SYS_PLAYERDEVICE, player, i, 0)
-      i++
-    // Show current buttons
-    i = 0
-    while(i < 9)
-      current = SystemGet(SYS_PLAYERDEVICE, player, i)
-      StringClear(String(0))
-      if(current == 0)
-        lastkey = SystemGet(SYS_LASTKEYPRESSED, (device>>8), 0)
-        if(lastkey != 0)
-          current = lastkey
-          SystemSet(SYS_PLAYERDEVICE, player, i, lastkey)
-      if(current)
-        if(current < 10)
-          StringAppend(String(0), " ", 16)
-        if(current < 100)
-          StringAppend(String(0), " ", 16)
-        StringAppendNumber(String(0), current, 4)
-        if(current >= 4 && current < 30)
-          StringAppend(String(0), "(", 16)
-          StringSetValue(String(1), 0, current - 4 + 65)
-          StringSetValue(String(1), 1, 0)
-          StringAppend(String(0), String(1), 16)
-          StringAppend(String(0), ")", 16)
-        if(current >= 30 && current < 39)
-          StringAppend(String(0), "(", 16)
-          StringAppendNumber(String(0), current - 30 + 1, 16)
-          StringAppend(String(0), ")", 16)
-        if(current == 39)
-          StringAppend(String(0), "(0)", 16)
-        if(current >= 89 && current < 98)
-          StringAppend(String(0), "(Pad", 16)
-          StringAppendNumber(String(0), current - 89 + 1, 16)
-          StringAppend(String(0), ")", 16)
-        if(current == 98)
-          StringAppend(String(0), "(Pad0)", 16)
-      else
-        StringAppend(String(0), "???", 16)
-      WindowString(White, 9.0, i+1, String(0))
-      i++
-  else
-    // Make sure we don't screw up the item number...
-    i = 0
-    while(i < 9)
-      WindowImage(9.0, i+1, 0.0, 0.0, NULL, NULL, 0)
-      i++
+    if(listening)
+      Listen()
+    DrawBindings()
 
 
   // Input selection
@@ -264,9 +206,12 @@ Refresh()
     SystemSet(SYS_PLAYERDEVICE, player, PLAYER_DEVICE_TYPE, 0)
   WindowString(WHITE, 0.0, 0.0, StringLanguage(TEXT_CONTROLS_DEVICE))
   old_device = device
+  if(player == 0)
+    SystemSet(SYS_MENU, MENU_FIRST, 0, TRUE)
   device = WindowMiniList(9.0, 0.0, 9, joystick_count+2, device, StringLanguage(TEXT_CONTROLS_DEVICES))
   i = device>>8  // The actual selection...
   if(i != (old_device >> 8))
+    listening = 0
     if(SystemSet(SYS_PLAYERDEVICE, player, PLAYER_DEVICE_TYPE, i)==FALSE)
       // Device switch failed (tried to use joystick twice...)
       device = (old_device>>8)<<8
@@ -274,13 +219,14 @@ Refresh()
     else
       // Load settings from the config file...
       LoadBindings()
+      if(i > PLAYER_DEVICE_KEYBOARD && SystemGet(SYS_PLAYERDEVICE, player, PLAYER_DEVICE_BUTTON_LEFT) == 0)
+        UseDefaults()
     if(i == 1)
       // Just selected keyboard...
       mouse_shop = TRUE
     else
       // Just selected joystick...
       mouse_shop = FALSE
-
 
 
   // Save the settings...

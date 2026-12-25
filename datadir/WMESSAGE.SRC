@@ -280,6 +280,9 @@ Refresh()
 
 
 
+  WMINIMAP.Open()
+
+
   // Map tool...
   if(icon1)
     icon1 = WindowImage(sizex-2.0, 5.75, 3.0, 3.0, "FILE:=IMAP.RGB", StringLanguage(TEXT_WINDOWS_MAP), icon1)

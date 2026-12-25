@@ -1,0 +1,784 @@
+// What a player can do with an item in the windows of WSTATUS and WHELPER,
+// and what the panel below the items says about it...
+#define is_open   self.stat15l  // All of these must match WSTATUS.SRC and WHELPER.SRC
+#define bag_step  self.stat15h
+#define bag_slot  self.stat16l
+#define bag_item  self.stat10w
+#define look_item self.stat09w
+#define look_slot self.stat16h
+#define shop_on   self.stat05l
+#define gem3      self.stat01h
+#define shop_pet  self.stat20l
+#define icon_from self.stat11w
+
+// What bag_step can be...
+#define STEP_BROWSE  0
+#define STEP_ACTIONS 1  // The list of what can be done with the item in bag_slot
+#define STEP_MOVE    2  // Looking for a new place for it
+#define STEP_GIVE    3  // The list of who can get it
+#define STEP_DISCARD 4  // "Really?"
+#define STEP_SELL    5
+
+// In the order of the list, which is the same as in the texts...
+#define DO_BUY      0
+#define DO_SELL     1
+#define DO_USE      2
+#define DO_WEAR     3
+#define DO_RIGHT    4
+#define DO_LEFT     5
+#define DO_SPECIAL1 6
+#define DO_SPECIAL2 7
+#define DO_TAKE_OFF 8
+#define DO_MOVE     9
+#define DO_GIVE     10
+#define DO_DISCARD  11
+#define DO_COUNT    12
+
+// Selling something for this much needs a question
+#define MUCH_MONEY 50
+
+#define ROW 1.5
+
+
+//-----------------------------------------------------------------------
+int ItemIn(int slot)
+  // What is in a slot of the current window...
+  int self
+  self = FindSelf()
+  if(slot > 253)
+    return ITEM_NONE
+  if(slot < 224)
+    return SystemGet(SYS_ITEMSLOT, self, slot)
+  return SystemGet(SYS_ITEMSLOT, FindBinding(), slot)
+
+
+//-----------------------------------------------------------------------
+int FreeSlot(int binding)
+  // Returns 0 if the bag is full...  Helpers have a small one...
+  int slot, last
+  last = 230
+  if(IndexIsLocalPlayer(FindIndex(binding)))
+    last = 240
+  slot = 224
+  while(slot < last)
+    if(SystemGet(SYS_ITEMSLOT, binding, slot) == ITEM_NONE)
+      return slot
+    slot++
+  return 0
+
+
+//-----------------------------------------------------------------------
+int SellPrice(int item)
+  // Others are sold at half price...
+  int price
+  price = SystemGet(SYS_ITEMREGISTRYPRICE, item, 0)
+  if(item == ITEM_GOLD_BAR || price < 0)
+    return price
+  return (price>>1)
+
+
+//-----------------------------------------------------------------------
+int ArmorSlot(int item)
+  // Where an armor goes, or 0 if it's something else...
+  int flags
+  flags = SystemGet(SYS_ITEMREGISTRYFLAGS, item, 0)
+  if(item == ITEM_NONE)
+    return 0
+  if(flags & ITEM_FLAG_HELM)
+    return 246
+  if(flags & ITEM_FLAG_BODY)
+    return 247
+  if(flags & ITEM_FLAG_LEGS)
+    return 248
+  return 0
+
+
+//-----------------------------------------------------------------------
+int HasSlot(int binding, int slot)
+  // Not everybody can wear all kinds of armor...
+  if(slot == 246)
+    return (binding.sflags & SCRIPT_ALLOW_HELM)
+  if(slot == 247)
+    return (binding.sflags & SCRIPT_ALLOW_BODY)
+  if(slot == 248)
+    return (binding.sflags & SCRIPT_ALLOW_LEGS)
+  return TRUE
+
+
+//-----------------------------------------------------------------------
+int IsStrongEnough(int binding, int item)
+  if(binding.str < SystemGet(SYS_ITEMREGISTRYSTR, item, 0))
+    return FALSE
+  if(binding.dex < SystemGet(SYS_ITEMREGISTRYDEX, item, 0))
+    return FALSE
+  if(binding.int < SystemGet(SYS_ITEMREGISTRYINT, item, 0))
+    return FALSE
+  return (binding.manamax >= SystemGet(SYS_ITEMREGISTRYMANA, item, 0))
+
+
+//-----------------------------------------------------------------------
+int Fits(int binding, int item, int slot)
+  // Whether an item can be equipped there...  IconSwap() has the same rules...
+  if(item == ITEM_NONE)
+    return FALSE
+  if(!(SystemGet(SYS_ITEMREGISTRYFLAGS, item, 0) & WSTATUS.GetSlotFlags(slot)))
+    return FALSE
+  if(!HasSlot(binding, slot))
+    return FALSE
+  if(!IsStrongEnough(binding, item))
+    return FALSE
+  return CLASSES.CanUse(binding, item)
+
+
+//-----------------------------------------------------------------------
+int ActionSlot(int action, int item)
+  // Where an item goes with one of the actions for equipping it...
+  if(action == DO_WEAR)
+    return ArmorSlot(item)
+  if(action == DO_RIGHT)
+    return 243
+  if(action == DO_LEFT)
+    return 242
+  if(action == DO_SPECIAL1)
+    return 244
+  if(action == DO_SPECIAL2)
+    return 245
+  return 0
+
+
+//-----------------------------------------------------------------------
+int Taker(int binding, int n)
+  // Who can get items from somebody: the other players, and then all helpers
+  // of the same owner...  Returns 0 if there aren't so many...
+  int i, index, owner, target
+  index = FindIndex(binding)
+  owner = index
+  if(!IndexIsLocalPlayer(index))
+    owner = binding.owner
+  i = 0
+  while(i < 4)
+    target = FindByIndex(SystemGet(SYS_LOCALPLAYER, i, 0))
+    if(target && target != binding)
+      if(target.hits > 0)
+        if(n == 0)
+          return target
+        n--
+    i++
+  i = 0
+  while(i < MAX_CHARACTER)
+    target = FindByIndex(i)
+    if(target && target != binding)
+      if(target.owner == owner && target.hits > 0 && !IndexIsLocalPlayer(i))
+        if(n == 0)
+          return target
+        n--
+    i++
+  return 0
+
+
+//-----------------------------------------------------------------------
+int Helper(int binding, int n)
+  // One of the helpers of a player, or 0...
+  int i, index, target
+  index = FindIndex(binding)
+  i = 0
+  while(i < MAX_CHARACTER)
+    target = FindByIndex(i)
+    if(target)
+      if(target.owner == index && target.hits > 0 && !IndexIsLocalPlayer(i))
+        if(n == 0)
+          return target
+        n--
+    i++
+  return 0
+
+
+//-----------------------------------------------------------------------
+int CharacterName(int target)
+  // The name that somebody got, or what the character is...
+  int text, i
+  text = String(3)
+  StringClear(text)
+  if(StringGetValue(target.name, 0))
+    StringAppend(text, target.name, 14)
+    return text
+  if(!SystemGet(SYS_CURSORBUTTONPRESSED, 0, 0))
+    // Clicking would open the window of the helper...
+    SystemSet(SYS_CHARFASTFUNCTION, FindIndex(target), 0, FAST_FUNCTION_GETNAME)
+    i = 0
+    while(i < 14 && StringGetValue(NAME_STRING, i) != '(')
+      StringSetValue(text, i, StringGetValue(NAME_STRING, i))
+      i++
+    StringSetValue(text, i, 0)
+  return text
+
+
+//-----------------------------------------------------------------------
+int IsAllowed(int binding, int action)
+  // Whether the list has this for the item in bag_slot...
+  int self, to
+  self = FindSelf()
+  if(bag_slot < 224)
+    return (action == DO_BUY)
+  if(action == DO_BUY)
+    return FALSE
+  if(action == DO_SELL)
+    return (shop_on && gem3 && !shop_pet && SellPrice(bag_item) >= 0)
+  if(action == DO_USE)
+    return SystemGet(SYS_ITEMINFO, ITEM_INFO_USABLE, bag_item)
+  if(action == DO_TAKE_OFF)
+    return (bag_slot > 239)
+  if(action == DO_MOVE)
+    return TRUE
+  if(action == DO_GIVE)
+    if(SellPrice(bag_item) < 0)
+      return FALSE
+    return (Taker(binding, 0) != 0)
+  if(action == DO_DISCARD)
+    return (SellPrice(bag_item) >= 0)
+
+  // It has to be equipped somewhere...
+  to = ActionSlot(action, bag_item)
+  if(to == 0 || to == bag_slot)
+    return FALSE
+  if(action != DO_WEAR && ArmorSlot(bag_item))
+    return FALSE
+  return Fits(binding, bag_item, to)
+
+
+//-----------------------------------------------------------------------
+int Label(int action)
+  int self, text, button
+  self = FindSelf()
+  text = String(2)
+  StringClear(text)
+  StringAppend(text, StringLanguage(TEXT_BAG_ACTIONS+action), 24)
+  if(action == DO_BUY)
+    StringAppend(text, " $", 24)
+    StringAppendNumber(text, SystemGet(SYS_ITEMREGISTRYPRICE, bag_item, 0), 24)
+  if(action == DO_SELL)
+    StringAppend(text, " $", 24)
+    StringAppendNumber(text, SellPrice(bag_item), 24)
+  if(action >= DO_RIGHT && action <= DO_SPECIAL2)
+    // The button that will use it...
+    button = PLAYER_DEVICE_BUTTON_RIGHT
+    if(action == DO_LEFT)
+      button = PLAYER_DEVICE_BUTTON_LEFT
+    if(action == DO_SPECIAL1)
+      button = PLAYER_DEVICE_BUTTON_SPECIAL1
+    if(action == DO_SPECIAL2)
+      button = PLAYER_DEVICE_BUTTON_SPECIAL2
+    if(IndexIsLocalPlayer(self.binding))
+      StringAppend(text, " (", 24)
+      KEYNAMES.Button(text, self.stat02h, button)
+      StringAppend(text, ")", 24)
+  return text
+
+
+//-----------------------------------------------------------------------
+int UseItem(int slot)
+  // Drinks a potion and so on...  Returns FALSE if the item isn't for that...
+  int self, item, item_script
+  self = FindSelf()
+  item = ItemIn(slot)
+  SystemSet(SYS_ITEMINDEX, 0, 0, item)
+  item_script = SystemGet(SYS_ITEMREGISTRYSCRIPT, item, 0)
+  SystemSet(SYS_KEEPITEM, 0, 0, TRUE)
+  SystemSet(SYS_FASTFUNCTION, self, item_script, FAST_FUNCTION_DIRECTUSAGE)
+  if(!SystemGet(SYS_FASTFUNCTIONFOUND, 0, 0))
+    return FALSE
+  // Use up the item if DirectUsage said it's a one use type of thing...
+  if(SystemGet(SYS_KEEPITEM, 0, 0) == FALSE)
+    if(ItemIn(slot) == item)
+      SystemSet(SYS_ITEMSLOT, FindBinding(), slot, ITEM_NONE)
+  return TRUE
+
+
+//-----------------------------------------------------------------------
+int Swap(int from, int to)
+  int self
+  self = FindSelf()
+  icon_from = 65535
+  WSTATUS.IconSwap(from, to)
+  return TRUE
+
+
+//-----------------------------------------------------------------------
+int Refuse(int text)
+  BuzzerSound()
+  LocalMessage(StringLanguage(TEXT_STATUS_ITEMS), StringLanguage(text))
+  return FALSE
+
+
+//-----------------------------------------------------------------------
+int IsStillThere()
+  // Helpers use their items, and somebody else could have taken this one...
+  int self
+  self = FindSelf()
+  if(bag_slot < 224 && !shop_on)
+    return FALSE
+  return (ItemIn(bag_slot) == bag_item && bag_item != ITEM_NONE)
+
+
+//-----------------------------------------------------------------------
+int Do(int binding, int action)
+  // Somebody picked an action for the item in bag_slot...
+  int self, to
+  self = FindSelf()
+  bag_step = STEP_BROWSE
+  if(action == DO_MOVE)
+    bag_step = STEP_MOVE
+  if(action == DO_GIVE)
+    bag_step = STEP_GIVE
+  if(action == DO_DISCARD)
+    bag_step = STEP_DISCARD
+  if(action == DO_SELL && (bag_slot > 239 || SellPrice(bag_item) >= MUCH_MONEY))
+    bag_step = STEP_SELL
+  if(bag_step != STEP_BROWSE)
+    ButtonSound()
+    return TRUE
+
+  if(action == DO_SELL)
+    return Swap(bag_slot, 140)
+  if(action == DO_USE)
+    return UseItem(bag_slot)
+  if(action == DO_BUY || action == DO_TAKE_OFF)
+    to = FreeSlot(binding)
+    if(!to)
+      return Refuse(TEXT_HINTS_BAG_FULL)
+  else
+    to = ActionSlot(action, bag_item)
+  return Swap(bag_slot, to)
+
+
+//-----------------------------------------------------------------------
+int GiveTo(int binding, int target)
+  int self
+  self = FindSelf()
+  bag_step = STEP_BROWSE
+  if(!GiveItemToCharacter(target, bag_item))
+    return Refuse(TEXT_BAG_THEIRS_IS_FULL)
+  SystemSet(SYS_ITEMSLOT, binding, bag_slot, ITEM_NONE)
+  // It could have been equipped...
+  SystemSet(SYS_CHARFASTFUNCTION, FindIndex(binding), 0, FAST_FUNCTION_MODELSETUP)
+  SystemSet(SYS_CHARFASTFUNCTION, FindIndex(binding), 0, FAST_FUNCTION_DEFENSERATING)
+  ButtonSound()
+  return TRUE
+
+
+//-----------------------------------------------------------------------
+int Pick(int slot)
+  // Somebody without a mouse picked a slot...
+  int self, item
+  self = FindSelf()
+  item = ItemIn(slot)
+  if(SystemGet(SYS_ENCHANTCURSOR, 0, ENCHANT_CURSOR_ACTIVE))
+    // It's for a spell...
+    if(item == ITEM_NONE)
+      BuzzerSound()
+    else
+      SystemSet(SYS_ENCHANTCURSOR, self.binding, slot, self)
+    return TRUE
+
+  if(bag_step == STEP_MOVE)
+    if(slot == bag_slot)
+      bag_step = STEP_BROWSE
+      ButtonSound()
+      return TRUE
+    Swap(bag_slot, slot)
+    if(ItemIn(slot) == bag_item)
+      bag_step = STEP_BROWSE
+    return TRUE
+
+  if(item == ITEM_NONE)
+    BuzzerSound()
+    return FALSE
+  ButtonSound()
+  bag_slot = slot
+  bag_item = item
+  bag_step = STEP_ACTIONS
+  return TRUE
+
+
+//-----------------------------------------------------------------------
+int GoBack()
+  // One step back...  Returns FALSE if there wasn't any...
+  int self
+  self = FindSelf()
+  if(bag_step != STEP_BROWSE)
+    bag_step = STEP_BROWSE
+    ButtonSound()
+    return TRUE
+  if(SystemGet(SYS_ENCHANTCURSOR, 0, ENCHANT_CURSOR_ACTIVE))
+    SystemSet(SYS_ENCHANTCURSOR, 0, 0, NULL)
+    ButtonSound()
+    return TRUE
+  return FALSE
+
+
+//-----------------------------------------------------------------------
+int Rows(int binding)
+  // How many buttons the list has...
+  int self, i, count
+  self = FindSelf()
+  if(bag_step == STEP_DISCARD || bag_step == STEP_SELL)
+    return 3
+  i = 0
+  count = 1
+  if(bag_step == STEP_GIVE)
+    while(count < 8 && Taker(binding, i))
+      i++
+      count++
+    return count
+  while(i < DO_COUNT)
+    if(IsAllowed(binding, i))
+      count++
+    i++
+  return count
+
+
+//-----------------------------------------------------------------------
+DrawQuestion(int binding, float y)
+  int self
+  self = FindSelf()
+  if(bag_step == STEP_SELL)
+    CenterString(WHITE, 7.0, y+0.2, StringLanguage(TEXT_BAG_REALLY_SELL))
+    if(ButtonImage(0, 0.0, y+ROW, 14.0, ROW, Label(DO_SELL)) == 255)
+      bag_step = STEP_BROWSE
+      Swap(bag_slot, 140)
+  else
+    CenterString(WHITE, 7.0, y+0.2, StringLanguage(TEXT_BAG_REALLY_DISCARD))
+    if(ButtonImage(0, 0.0, y+ROW, 14.0, ROW, Label(DO_DISCARD)) == 255)
+      bag_step = STEP_BROWSE
+      Swap(bag_slot, 254)
+  SystemSet(SYS_MENU, MENU_FIRST, 0, MENU_ALWAYS)
+
+
+//-----------------------------------------------------------------------
+DrawActions(int binding, float y)
+  int self, i, picked
+  self = FindSelf()
+  picked = DO_COUNT
+  i = 0
+  while(i < DO_COUNT)
+    if(IsAllowed(binding, i))
+      if(ButtonImage(0, 0.0, y, 14.0, ROW, Label(i)) == 255)
+        picked = i
+      y = y+ROW
+    i++
+  if(picked < DO_COUNT)
+    Do(binding, picked)
+
+
+//-----------------------------------------------------------------------
+DrawTakers(int binding, float y)
+  int self, i, last, target, picked
+  self = FindSelf()
+  picked = 0
+  last = Rows(binding)-1
+  i = 0
+  while(i < last)
+    target = Taker(binding, i)
+    if(ButtonImage(0, 0.0, y, 14.0, ROW, CharacterName(target)) == 255)
+      picked = target
+    y = y+ROW
+    i++
+  if(picked)
+    GiveTo(binding, picked)
+
+
+//-----------------------------------------------------------------------
+Draw(float y, int is_above)
+  // The list for the item that was picked, if any...  It goes above or below y
+  // in the current window...
+  int self, binding, lines
+  float bottom
+  self = FindSelf()
+  binding = FindBinding()
+  if(bag_step != STEP_BROWSE)
+    if(!IsStillThere())
+      bag_step = STEP_BROWSE
+      Refuse(TEXT_BAG_ITEM_CHANGED)
+  if(bag_step == STEP_BROWSE || bag_step == STEP_MOVE)
+    return 0
+
+  SystemSet(SYS_CURRENTITEM, 0, 0, 600)
+  SystemSet(SYS_MENU, MENU_LAYER, 0, bag_step)
+  lines = Rows(binding)
+  if(is_above)
+    y = y-(lines*ROW)
+  // Long ones would leave the screen...
+  bottom = (300.0-self.y)/((SystemGet(SYS_WINDOWSCALE, 0, 0)/600.0)+6.0)
+  bottom = bottom-0.75-(lines*ROW)
+  if(y > bottom)
+    y = bottom
+  WindowBorder(FALSE, -7.0, y, 14, (lines*3+1)>>1, BORDER_BOX)
+  if(bag_step == STEP_ACTIONS)
+    DrawActions(binding, 0.0)
+  else
+    if(bag_step == STEP_GIVE)
+      DrawTakers(binding, 0.0)
+    else
+      DrawQuestion(binding, 0.0)
+  y = (lines-1)*ROW
+  if(ButtonImage(0, 0.0, y, 14.0, ROW, StringLanguage(TEXT_BUTTONS_CANCEL)) == 255)
+    bag_step = STEP_BROWSE
+    ButtonSound()
+  SystemSet(SYS_MENU, MENU_LAYER, 0, 0)
+
+
+//-----------------------------------------------------------------------
+int DamageIcon(int type)
+  if(type == DAMAGE_EDGE)
+    return "FILE:=ISSWORD.RGB"
+  if(type == DAMAGE_BASH)
+    return "FILE:=IHAMMER.RGB"
+  if(type == DAMAGE_ACID)
+    return "FILE:=OACID.RGB"
+  if(type == DAMAGE_FIRE)
+    return "FILE:=OFIRE.RGB"
+  if(type == DAMAGE_ICE)
+    return "FILE:=OICE.RGB"
+  return "FILE:=OVOLT.RGB"
+
+
+//-----------------------------------------------------------------------
+DrawChange(float x, float y, int change)
+  // How much better or worse something is...
+  int color
+  color = GREEN
+  StringClear(String(0))
+  if(change > 0)
+    StringAppend(String(0), "+", 8)
+  if(change < 0)
+    color = RED
+    StringAppend(String(0), "-", 8)
+    change = 0-change
+  if(change)
+    StringAppendNumber(String(0), change, 8)
+  else
+    color = WHITE
+    StringAppend(String(0), "=", 8)
+  WindowString(color, x, y, String(0))
+
+
+//-----------------------------------------------------------------------
+int Defense(int binding, int type)
+  // Some are below 0, which are the highest numbers of a byte...
+  int amount
+  amount = binding.defedge
+  if(type == DAMAGE_BASH)
+    amount = binding.defbash
+  if(type == DAMAGE_ACID)
+    amount = binding.defacid
+  if(type == DAMAGE_FIRE)
+    amount = binding.deffire
+  if(type == DAMAGE_ICE)
+    amount = binding.defice
+  if(type == DAMAGE_VOLT)
+    amount = binding.defvolt
+  if(amount > 127)
+    amount = amount-256
+  return amount
+
+
+//-----------------------------------------------------------------------
+int PackDefenses(int binding, int first)
+  // Three of them in one number...
+  int packed
+  packed = Defense(binding, first)+128
+  packed = packed | ((Defense(binding, first+1)+128)<<8)
+  packed = packed | ((Defense(binding, first+2)+128)<<16)
+  return packed
+
+
+//-----------------------------------------------------------------------
+DrawArmor(int binding, int item, int slot)
+  // Tries the armor for a moment, so that the numbers are always right...
+  int old, low, high, type, change, before, index, changes, icon
+  float x, y
+  index = FindIndex(binding)
+  old = SystemGet(SYS_ITEMSLOT, binding, slot)
+  low = PackDefenses(binding, 0)
+  high = PackDefenses(binding, 3)
+  SystemSet(SYS_ITEMSLOT, binding, slot, item)
+  SystemSet(SYS_CHARFASTFUNCTION, index, 0, FAST_FUNCTION_DEFENSERATING)
+  changes = 0
+  type = DAMAGE_EDGE
+  while(type < DAMAGE_WOUND)
+    before = low
+    if(type > 2)
+      before = high
+    before = ((before>>((type%3)<<3))&255)-128
+    change = Defense(binding, type)-before
+    if(change)
+      x = 0.5+((changes%3)*6.0)
+      y = 2.0+((changes/3)*1.5)
+      icon = DamageIcon(type)
+      WindowMegaImage(x,y-0.2,  x+1.4,y-0.2,  x+1.4,y+1.2,  x,y+1.2,  0.0,0.0,  1.0,1.0,  WHITE, ALPHA_TRANS | 255, icon)
+      DrawChange(x+1.7, y, change)
+      changes++
+    type++
+  SystemSet(SYS_ITEMSLOT, binding, slot, old)
+  SystemSet(SYS_CHARFASTFUNCTION, index, 0, FAST_FUNCTION_DEFENSERATING)
+  if(changes == 0)
+    WindowString(WHITE, 0.0, 2.0, StringLanguage(TEXT_BAG_SAME_DEFENSE))
+
+
+//-----------------------------------------------------------------------
+int DrawDamage(float x, float y, int text)
+  // What the last weapon does that was asked for its name...  Returns the sum,
+  // to compare it with others...
+  int low, high, wound_low, wound_high, type, icon
+  type = SystemGet(SYS_ITEMINFO, ITEM_INFO_TYPE, 0)
+  WindowString(WHITE, x, y, text)
+  x = x+7.0
+  if(type > DAMAGE_WOUND)
+    WindowString(WHITE, x, y, "-")
+    return 0
+  low = SystemGet(SYS_ITEMINFO, ITEM_INFO_LOW, 0)
+  high = SystemGet(SYS_ITEMINFO, ITEM_INFO_HIGH, 0)
+  wound_low = SystemGet(SYS_ITEMINFO, ITEM_INFO_WOUND_LOW, 0)
+  wound_high = SystemGet(SYS_ITEMINFO, ITEM_INFO_WOUND_HIGH, 0)
+  StringClear(String(0))
+  StringAppendNumber(String(0), low, 8)
+  if(low != high)
+    StringAppend(String(0), "-", 8)
+    StringAppendNumber(String(0), high, 8)
+  icon = DamageIcon(type)
+  WindowMegaImage(x-0.2,y-0.1,  x+0.9,y-0.1,  x+0.9,y+1.0,  x-0.2,y+1.0,  0.0,0.0,  1.0,1.0,  WHITE, ALPHA_TRANS | 255, icon)
+  x = x+1.2
+  WindowString(WHITE, x, y, String(0))
+  if(wound_high)
+    x = x+StringLength(String(0))
+    StringClear(String(0))
+    StringAppend(String(0), "+", 8)
+    StringAppendNumber(String(0), wound_low, 8)
+    if(wound_low != wound_high)
+      StringAppend(String(0), "-", 8)
+      StringAppendNumber(String(0), wound_high, 8)
+    WindowString(RED, x, y, String(0))
+  return (low+high+wound_low+wound_high)
+
+
+//-----------------------------------------------------------------------
+DrawHand(int binding, float y, int slot, int amount, int text)
+  // Compares a weapon with the one in a hand...
+  int other
+  SystemGet(SYS_ITEMREGISTRYNAME, SystemGet(SYS_ITEMSLOT, binding, slot), 0)
+  other = DrawDamage(0.0, y, text)
+  DrawChange(16.0, y, (amount-other)/2)
+
+
+//-----------------------------------------------------------------------
+DrawWeapon(int binding, int item, int slot)
+  int amount, flags
+  // This is still about the item...
+  amount = DrawDamage(0.0, 2.0, StringLanguage(TEXT_BAG_DAMAGE))
+  flags = SystemGet(SYS_ITEMREGISTRYFLAGS, item, 0)
+  if(slot < 240)
+    if(flags & WSTATUS.GetSlotFlags(243))
+      DrawHand(binding, 3.0, 243, amount, StringLanguage(TEXT_BAG_IN_RIGHT))
+    if(flags & WSTATUS.GetSlotFlags(242))
+      DrawHand(binding, 4.0, 242, amount, StringLanguage(TEXT_BAG_IN_LEFT))
+
+
+//-----------------------------------------------------------------------
+int Hint(int item)
+  // What isn't obvious about an item, or 0...
+  if(ITHROW.IsThrown(item))
+    if(ITHROW.IsAxe(item))
+      return TEXT_BAG_HINT_AXE
+    return TEXT_BAG_HINT_SPEAR
+  if(item == ITEM_SNIPER)
+    return TEXT_BAG_HINT_SNIPER
+  if(item == ITEM_BAZOOKA)
+    return TEXT_BAG_HINT_BAZOOKA
+  return 0
+
+
+//-----------------------------------------------------------------------
+DrawName(int binding, int item)
+  // In the first two rows...  NAME_STRING is like SWORD (EDGE: 1-4, WOUND: 1),
+  // or SPELL ORB (HASTE)...
+  int i, length, letter, detail, color
+  StringClear(String(1))
+  StringClear(String(2))
+  length = StringLength(NAME_STRING)
+  detail = 0
+  i = 0
+  while(i < length)
+    letter = StringGetValue(NAME_STRING, i)
+    if(letter == '(')
+      detail = i+1
+    if(!detail)
+      StringSetValue(String(1), i, letter)
+      StringSetValue(String(1), i+1, 0)
+    else
+      if(i >= detail && letter != ')')
+        StringSetValue(String(2), i-detail, letter)
+        StringSetValue(String(2), i-detail+1, 0)
+    i++
+  WindowString(YELLOW, 0.0, 0.0, String(1))
+
+  color = WHITE
+  if(!IsStrongEnough(binding, item))
+    color = RED
+  else
+    if(SystemGet(SYS_ITEMINFO, ITEM_INFO_TYPE, 0) <= DAMAGE_WOUND)
+      // The damage is below...
+      StringClear(String(2))
+    if(Hint(item))
+      StringClear(String(2))
+      StringAppend(String(2), StringLanguage(Hint(item)), 32)
+    if(!CLASSES.CanUse(binding, item))
+      color = RED
+      StringClear(String(2))
+      StringAppend(String(2), StringLanguage(TEXT_BAG_NOT_FOR_CLASS), 32)
+  WindowString(color, 0.0, 1.0, String(2))
+
+
+//-----------------------------------------------------------------------
+DrawPrice(int item, int slot)
+  int price, text
+  price = SellPrice(item)
+  if(slot < 224)
+    price = SystemGet(SYS_ITEMREGISTRYPRICE, item, 0)
+  text = String(0)
+  StringClear(text)
+  if(price < 0)
+    StringAppend(text, StringLanguage(TEXT_BAG_CANT_SELL), 20)
+  else
+    StringAppend(text, "$", 20)
+    StringAppendNumber(text, price, 20)
+  WindowString(YELLOW, 19.0-StringLength(text), 0.0, text)
+
+
+//-----------------------------------------------------------------------
+DrawDetails(float y)
+  // The panel about the item that somebody is looking at...
+  int self, binding, item, slot
+  self = FindSelf()
+  binding = FindBinding()
+  item = look_item
+  slot = look_slot
+  if(bag_step != STEP_BROWSE)
+    item = bag_item
+    slot = bag_slot
+  look_item = ITEM_NONE
+
+  WindowBorder(FALSE, -9.5, y, 19, 5, BORDER_BOX)
+  if(item == ITEM_NONE)
+    return 0
+  SystemGet(SYS_ITEMREGISTRYNAME, item, 0)
+  DrawName(binding, item)
+  if(SystemGet(SYS_ITEMINFO, ITEM_INFO_TYPE, 0) <= DAMAGE_WOUND)
+    DrawWeapon(binding, item, slot)
+  if(ArmorSlot(item) && slot < 240)
+    if(HasSlot(binding, ArmorSlot(item)))
+      DrawArmor(binding, item, ArmorSlot(item))
+  if(shop_on && gem3 && !shop_pet)
+    DrawPrice(item, slot)
+
+
+//-----------------------------------------------------------------------

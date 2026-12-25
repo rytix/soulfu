@@ -1,7 +1,5 @@
 //-----------------------------------------------------------------------
 // Common stuff for Enchantment Targeting with joystick...
-#define joy_mode  self.stat15l  // Must match WSTATUS.SRC and WHELPER.SRC
-#define joy_hit   self.stat15h  // Must match WSTATUS.SRC and WHELPER.SRC
 #define targetx   self.lastway  // Offset of targeting circle...
 #define targety   self.nextway  // Offset of targeting circle...
 
@@ -284,12 +282,6 @@ int Unpressed(int mana_cost)
 int DirectUsage(int mana_cost)
   int self
 
-  self = FindSelf()
-  if(joy_mode && joy_hit < 4)
-    // Window is in joystick access mode and joystick button is being hit...
-    //  We want to equip, not use...
-    SystemSet(SYS_FASTFUNCTIONFOUND, 0, 0, FALSE)
-    return FALSE
   self = FindBinding()
   Effect(self, mana_cost)
   return TRUE

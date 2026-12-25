@@ -1099,7 +1099,7 @@ impl Game {
             if character < MAX_CHARACTER {
                 if self.object.main_character_on[character as usize] != 0 {
                     let ch = Character::nth(character as u32);
-                    if self.input.player_device_controls_active[i as usize] != 0 {
+                    if self.input.player_device_controls_active[i as usize] != 0 && !self.menu.is_busy(i as usize) {
                         // Somebody who points a wheel or aims doesn't walk...
                         let is_busy = self.wheel_update(i as usize, ch)
                             | self.aim_update(i as usize, ch)
@@ -1130,11 +1130,14 @@ impl Game {
                             if self.input.player_device_button_pressed[i as usize][button as usize] {
                                 self.character_button_function(character, BUTTON_PRESS, button, axis);
                                 self.input.player_device_button_pressed[i as usize][button as usize] = false;
+                                self.input.player_character_holds[i as usize][button as usize] = true;
                                 self.mem[ch.button_timer(button as u32)] = 0;
                                 // Make it not release right away...
                             }
                             if self.input.player_device_button_unpressed[i as usize][button as usize] {
-                                self.character_button_function(character, BUTTON_UNPRESS, button, axis);
+                                if std::mem::take(&mut self.input.player_character_holds[i as usize][button as usize]) {
+                                    self.character_button_function(character, BUTTON_UNPRESS, button, axis);
+                                }
                                 self.input.player_device_button_unpressed[i as usize][button as usize] = false;
                                 self.input.player_device_button_pressed[i as usize][button as usize] = false;
                             }
@@ -1156,6 +1159,9 @@ impl Game {
 
                         // Don't allow button presses just yet...
                         for button in 0..4u8 {
+                            if std::mem::take(&mut self.input.player_character_holds[i as usize][button as usize]) {
+                                self.character_button_function(character, BUTTON_UNPRESS, button, 0);
+                            }
                             self.input.player_device_button_unpressed[i as usize][button as usize] = false;
                             self.input.player_device_button_pressed[i as usize][button as usize] = false;
                         }

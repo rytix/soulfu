@@ -37,6 +37,9 @@
 #define KEYD     7
 #define KEYU     24
 
+// The pages of the game are open...
+#define ROG_PAGETURN 32
+
 #define WEAPON_TORCH   0
 #define WEAPON_MATTOCK 1
 #define WEAPON_DAGGER  2
@@ -882,9 +885,22 @@ int RogEndGame()
 // Returns 0 if no key pressed...  Otherwise returns one of the KEYxxxx
 // defines...
 int RogGetKey()
-  int key
+  int self, key
 
+  self = FindSelf()
   key = 0
+  if(pageturn == ROG_PAGETURN)
+    // Without a keypad...
+    if(SystemGet(SYS_MENU, MENU_TAKE, ACT_UP))
+      key = KEYPAD8
+    if(SystemGet(SYS_MENU, MENU_TAKE, ACT_DOWN))
+      key = KEYPAD2
+    if(SystemGet(SYS_MENU, MENU_TAKE, ACT_LEFT))
+      key = KEYPAD4
+    if(SystemGet(SYS_MENU, MENU_TAKE, ACT_RIGHT))
+      key = KEYPAD6
+    if(SystemGet(SYS_MENU, MENU_TAKE, ACT_CONFIRM))
+      key = KEYSPACE
   if(SystemGet(SYS_KEYPRESSED, KEYPAD0, 0))
     key = KEYPAD0
   if(SystemGet(SYS_KEYPRESSED, KEYPAD1, 0))
@@ -908,6 +924,15 @@ int RogGetKey()
   if(SystemGet(SYS_KEYPRESSED, KEYSPACE, 0))
     key = KEYSPACE
   return key
+
+
+//-----------------------------------------------------------------------
+int RogIsUsing()
+  return (SystemGet(SYS_KEYDOWN, KEYU, 0) || SystemGet(SYS_MENU, MENU_HELD, ACT_Y))
+
+//-----------------------------------------------------------------------
+int RogIsDigging()
+  return (SystemGet(SYS_KEYDOWN, KEYD, 0) || SystemGet(SYS_MENU, MENU_HELD, ACT_X))
 
 
 //-----------------------------------------------------------------------
@@ -1185,7 +1210,7 @@ int RogMoveCharacter(int chartomove, int xadd, int yadd, int special)
                 RogMessage("This stone is too hard...")
         else
           if(chartomove == 0)
-            if(SystemGet(SYS_KEYDOWN, KEYU, 0))
+            if(RogIsUsing())
               // Trying to cause a cave in...
               tile = FileReadByte(file, 1875+(y*25)+x)
               if(tile == '#')
@@ -1241,9 +1266,9 @@ int RogUpdateGame(int force_update)
         xadd++
         yadd--
       special = SPECIAL_WALK
-      if(SystemGet(SYS_KEYDOWN, KEYU, 0))
+      if(RogIsUsing())
         special = SPECIAL_USE
-      if(SystemGet(SYS_KEYDOWN, KEYD, 0))
+      if(RogIsDigging())
         special = SPECIAL_DIG
       RogMoveCharacter(0, xadd, yadd, special)
 
@@ -1339,6 +1364,23 @@ int RogUpdateGame(int force_update)
 
 
 //-----------------------------------------------------------------------
+int UseMenu()
+  // For who has no mouse...  The directions turn the pages
+  int self, last
+  self = FindSelf()
+  if(flipdirection != 0)
+    return FALSE
+  last = ((pages>>1)<<5)
+  if(SystemGet(SYS_MENU, MENU_TAKE, ACT_RIGHT) || SystemGet(SYS_MENU, MENU_TAKE, ACT_NEXT))
+    if(pageturn < last)
+      flipdirection = 1
+  if(SystemGet(SYS_MENU, MENU_TAKE, ACT_LEFT) || SystemGet(SYS_MENU, MENU_TAKE, ACT_PREVIOUS))
+    if(pageturn > 0)
+      flipdirection = -1
+  return TRUE
+
+
+//-----------------------------------------------------------------------
 Refresh()
   int    self, i, count, lastpageturn, button
 
@@ -1372,8 +1414,10 @@ Refresh()
 
 
   // Do all of the Roguelike stuff here...
+  SystemSet(SYS_MENU, MENU_USER, 0, MENU_EVERYBODY)
+  SystemSet(SYS_MENU, MENU_STAY, 0, TRUE)
   if(file == "FILE:BKROGUE.DAT")
-    if(pageturn == 32)
+    if(pageturn == ROG_PAGETURN)
       SystemSet(SYS_BLOCKKEYBOARD, 0, 0, 5)
     if(rog_active)
       // Update the game
@@ -1387,8 +1431,14 @@ Refresh()
 
 
 
+  // The game above has already used what it needs...
+  UseMenu()
+
+
   // Title bar...  !!!BAD!!!  Do language!!!
   TitleFull(TRUE, -6.0, -8.0, "BOOK")
+  if(file == "FILE:BKROGUE.DAT" && SystemGet(SYS_MENU, MENU_DEVICE, 0) == 2)
+    WSTATUS.MockText(8.0, 19.8, StringLanguage(TEXT_BAG_ROGUE_BUTTONS))
 
 
   // Book background...
@@ -1401,11 +1451,14 @@ Refresh()
     icon0 = WindowImage(20.00, 16.0, 3.0, 4.0, "FILE:=BOOKMK.RGB", "Close", icon0)
   else
     icon0 = WindowImage(20.00, 16.0, 3.0, 3.0, "FILE:=BOOKMK.RGB", NULL, 0)
+  if(SystemGet(SYS_MENU, MENU_TAKE, ACT_BACK))
+    icon0 = 255
 
 
   // Do stuff for the book and turning pages...
   lastpageturn = ((pages>>1)<<5)
   WindowBook(8.0, 4.0, 25, 15, pages, pageturn, file)
+  SystemSet(SYS_MENU, MENU_USER, 0, MENU_NOBODY)
   button = WindowImage(8.0, 3.5, 19.5, 11.5, NULL, 0, 0)
   if(button == 255)
     if(pageturn < lastpageturn)

@@ -9,6 +9,8 @@
 #define oldroom  self.stat08w
 #define button1  self.stat09l
 #define force_update self.stat09h
+#define is_for_all self.stat10l   // Opened from the menu, so that everybody can use it
+#define button2  self.stat10h
 
 //-----------------------------------------------------------------------
 Spawn()
@@ -26,7 +28,49 @@ Spawn()
   oldroom = 65535
   button0 = 0
   button1 = 0
+  button2 = 0
+  is_for_all = FALSE
   force_update = FALSE
+
+//-----------------------------------------------------------------------
+OpenForAll()
+  int map
+  map = FindWindow(65535, "FILE:WAUTOMAP.RUN")
+  if(!map)
+    map = Spawn(WINDOW, SystemGet(SYS_SCREENPARAMS, 0, 2)*0.5, 60.0, 1.0, "FILE:WAUTOMAP.RUN")
+  if(map)
+    map.stat10l = TRUE
+
+//-----------------------------------------------------------------------
+Move(float x, float y)
+  // Goes to a side of the map, as it's on the screen...
+  int self
+  float sx, sy
+  self = FindSelf()
+  sy = SystemGet(SYS_MAPSIDENORMAL, 0, 0)*-0.0035
+  sx = SystemGet(SYS_MAPSIDENORMAL, 1, 0)*0.0035
+  camx = camx+(x*sy)+(y*sx)
+  camy = camy-(x*sx)+(y*sy)
+
+//-----------------------------------------------------------------------
+UseMenu()
+  // The directions move the map, and there's a button to close it...
+  int self, step
+  self = FindSelf()
+  SystemSet(SYS_TOPWINDOW, 0, 0, 0)
+  SystemSet(SYS_MENU, MENU_USER, 0, MENU_EVERYBODY)
+  step = SystemGet(SYS_MAINFRAMESKIP, 0, 0) * 3
+  if(SystemGet(SYS_MENU, MENU_HELD, ACT_UP))
+    Move(0.0, step)
+  if(SystemGet(SYS_MENU, MENU_HELD, ACT_DOWN))
+    Move(0.0, -step)
+  if(SystemGet(SYS_MENU, MENU_HELD, ACT_LEFT))
+    Move(step, 0.0)
+  if(SystemGet(SYS_MENU, MENU_HELD, ACT_RIGHT))
+    Move(-step, 0.0)
+  button2 = ButtonImage(button2, 0.0, 15.0, 15.0, 2.0, StringLanguage(TEXT_BUTTONS_CLOSE))
+  if(button2 == 250 || SystemGet(SYS_MENU, MENU_TAKE, ACT_BACK))
+    button0 = 255
 
 //-----------------------------------------------------------------------
 Refresh()
@@ -52,7 +96,11 @@ Refresh()
 
 
   // Main window
-  WindowBorder(FALSE,-7.5, 1.5, 15, 15, BORDER_FULL)
+  if(is_for_all)
+    WindowBorder(FALSE,-7.5, 1.5, 15, 17, BORDER_FULL)
+    UseMenu()
+  else
+    WindowBorder(FALSE,-7.5, 1.5, 15, 15, BORDER_FULL)
 
 
   // Camera movement
@@ -130,6 +178,7 @@ Refresh()
   StringClear(String(0))
   StringAppendNumber(String(0), curlevel, 3)
   CenterString(WHITE, x, y-0.4, String(0))
+  SystemSet(SYS_MENU, MENU_USER, 0, MENU_NOBODY)
   button1 = WindowImage(x-1.0, y-1.0, 2.0, 2.0, NULL, NULL, 0)
   if(curroom != oldroom || button1 == 255)
     // Autocenter

@@ -117,12 +117,7 @@ int ModelSetup()
   self = FindSelf()
 
 
-  ModelAssign(self+MODEL_BASE_FILE, "FILE:MINIGON.RDY")
-  ModelAssign(self+MODEL_BASE_TEX0, "FILE:HEDGEHOG.RGB")
-  ModelAssign(self+MODEL_BASE_TEX1, "FILE:DULL.RGB")
-  ModelAssign(self+MODEL_BASE_TEX2, "FILE:MINIGON.RGB")
-  ModelAssign(self+MODEL_BASE_TEX3, "FILE:MINIGON.RGB")
-  ModelAssign(self+MODEL_BASE_COLOR, WHITE)
+  INVENT.GearModel(self+MODEL_BASE_FILE, "FILE:BOLTGON.RDY", "FILE:NCYAN.RGB")
 
 //-----------------------------------------------------------------------
 int GetName()

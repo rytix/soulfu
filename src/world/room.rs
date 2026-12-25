@@ -806,6 +806,7 @@ impl Game {
         tex_vertex_data += 2;
         let mut triangle_data = data + self.mem.u32(data + SRF_TRIANGLE_OFFSET);
         let texture_data = data + self.mem.u32(data + SRF_TEXTURE_OFFSET);
+        let room_light = self.room_light();
 
         // Setup some basic display stuff...
         display_blend_off();
@@ -850,21 +851,19 @@ impl Game {
                             let current_tex_vertex_data = tex_vertex_data + tex_vertex as u32 * 22;
 
                             // Determine final light intensity...
-                            let mut light = if flags & ROOM_TEXTURE_FLAG_SMOOTH != 0 {
+                            let light = if flags & ROOM_TEXTURE_FLAG_SMOOTH != 0 {
                                 self.mem[current_vertex_data + 25]
                             } else {
                                 ((self.mem[current_vertex_data + 25] as i32
                                     * self.mem[current_tex_vertex_data + 21] as i32)
                                     >> 8) as u8
                             };
-                            light = if flags & ROOM_TEXTURE_FLAG_PAPERDOLL != 0 {
-                                ((light as i32 + 255) >> 1) as u8
+                            let color = if flags & ROOM_TEXTURE_FLAG_PAPERDOLL != 0 {
+                                [((light as i32 + 255) >> 1) as u8; 3]
                             } else {
-                                light
+                                room_light.color(light, self.mem.f32(current_vertex_data + 8))
                             };
-                            self.mem[COLOR_TEMP] = light;
-                            self.mem[COLOR_TEMP + 1] = light;
-                            self.mem[COLOR_TEMP + 2] = light;
+                            self.mem.slice_mut(COLOR_TEMP, 3).copy_from_slice(&color);
                             self.display_color(COLOR_TEMP);
 
                             // Add to draw list...

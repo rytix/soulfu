@@ -136,6 +136,7 @@ Refresh()
 
   // Make this the topmost window...
   SystemSet(SYS_TOPWINDOW, 0, 0, 0)
+  SystemSet(SYS_BACKDROP, 0, 0, TRUE)
 
 
   // Keep tryin' to leave any network game we're in...
@@ -271,6 +272,7 @@ Refresh()
 
 
   // Button images
+  SystemSet(SYS_MENU, MENU_FIRST, 0, TRUE)
   button1 = ButtonImage(button1, 0.0, 0.0, 16.0, 2.0, StringLanguage(TEXT_MENU_LOCAL_GAME))   // Local Game
   button8 = ButtonImage(button8, 0.0, 2.0, 16.0, 2.0, StringLanguage(TEXT_MENU_LOAD_GAME))  // Load Game
   button2 = ButtonImage(button2, 0.0, 4.0, 16.0, 2.0, StringLanguage(TEXT_MENU_NETWORK_GAME))   // Network Game

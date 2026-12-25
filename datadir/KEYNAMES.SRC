@@ -1,0 +1,129 @@
+// What the buttons of the players are called...  They're short enough for the labels of the inventory
+
+//-----------------------------------------------------------------------
+Letter(int text, int letter)
+  // Adds one letter to a string...
+  int length
+  length = StringLength(text)
+  StringSetValue(text, length, letter)
+  StringSetValue(text, length+1, 0)
+
+
+//-----------------------------------------------------------------------
+Pad(int text, int key)
+  // The names are the same for all gamepads, see src/platform/windows.rs
+  if(key == 1)
+    StringAppend(text, "A", 256)
+  if(key == 2)
+    StringAppend(text, "B", 256)
+  if(key == 3)
+    StringAppend(text, "X", 256)
+  if(key == 4)
+    StringAppend(text, "Y", 256)
+  if(key == 5)
+    StringAppend(text, "LB", 256)
+  if(key == 6)
+    StringAppend(text, "RB", 256)
+  if(key == 7)
+    StringAppend(text, "Back", 256)
+  if(key == 8)
+    StringAppend(text, "Start", 256)
+  if(key == 9)
+    StringAppend(text, "LS", 256)
+  if(key == 10)
+    StringAppend(text, "RS", 256)
+  if(key == 26)
+    StringAppend(text, "LT", 256)
+  if(key == 29)
+    StringAppend(text, "RT", 256)
+
+  // Arrows in the font...  Up, down, left and right are 220 to 223
+  if(key >= 20 && key < 24)
+    StringAppend(text, "Pad", 256)
+    Letter(text, key+200)
+  if(key == 24 || key == 25 || key == 27 || key == 28)
+    StringAppend(text, "RS", 256)
+  if(key == 24)
+    Letter(text, 222)
+  if(key == 25)
+    Letter(text, 220)
+  if(key == 27)
+    Letter(text, 223)
+  if(key == 28)
+    Letter(text, 221)
+
+
+//-----------------------------------------------------------------------
+Keyboard(int text, int key)
+  // The numbers are in src/platform/scancode.rs
+  int length
+  length = StringLength(text)
+  if(key >= 4 && key < 30)
+    Letter(text, key-4+'A')
+  if(key >= 30 && key < 39)
+    Letter(text, key-30+'1')
+  if(key == 39)
+    Letter(text, '0')
+  if(key == 40)
+    StringAppend(text, "Enter", 256)
+  if(key == 41)
+    StringAppend(text, "Esc", 256)
+  if(key == 42)
+    StringAppend(text, "Backsp", 256)
+  if(key == 43)
+    StringAppend(text, "Tab", 256)
+  if(key == 44)
+    StringAppend(text, "Space", 256)
+  if(key == 45)
+    Letter(text, '-')
+  if(key == 46)
+    Letter(text, '=')
+  if(key == 54)
+    Letter(text, ',')
+  if(key == 55)
+    Letter(text, '.')
+  if(key == 56)
+    Letter(text, '/')
+  if(key == 57)
+    StringAppend(text, "Caps", 256)
+  if(key == 79)
+    Letter(text, 223)
+  if(key == 80)
+    Letter(text, 222)
+  if(key == 81)
+    Letter(text, 221)
+  if(key == 82)
+    Letter(text, 220)
+  if(key >= 89 && key < 98)
+    StringAppend(text, "Num", 256)
+    Letter(text, key-89+'1')
+  if(key == 98)
+    StringAppend(text, "Num0", 256)
+  if(key == 224 || key == 228)
+    StringAppend(text, "Ctrl", 256)
+  if(key == 225 || key == 229)
+    StringAppend(text, "Shift", 256)
+  if(key == 226 || key == 230)
+    StringAppend(text, "Alt", 256)
+
+  // All others only have a number...
+  if(StringLength(text) == length)
+    StringAppendNumber(text, key, 256)
+
+
+//-----------------------------------------------------------------------
+Button(int text, int player, int button)
+  // Adds the name of what a player has for one of the PLAYER_DEVICE_BUTTONs
+  int device, key
+  device = SystemGet(SYS_PLAYERDEVICE, player, PLAYER_DEVICE_TYPE)
+  key = SystemGet(SYS_PLAYERDEVICE, player, button)
+  if(key == 0 || device == PLAYER_DEVICE_NONE)
+    StringAppend(text, "-", 256)
+  else
+    if(device == PLAYER_DEVICE_KEYBOARD)
+      Keyboard(text, key)
+    else
+      Pad(text, key)
+
+
+//-----------------------------------------------------------------------

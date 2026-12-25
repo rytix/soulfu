@@ -1,10 +1,12 @@
-#define CHEAT FALSE //SystemGet(SYS_KEYDOWN, 6, 0)
 #define button_one    self.stat02h
 #define button_two    self.stat03l
 #define slot          self.stat00w
 #define slot_save     self.stat12l
-  
-#define KEYESCAPE  41
+#define state         self.stat12h
+
+#define STATE_READY   0
+#define STATE_ASKS    1  // There's already a game in the slot
+#define STATE_SAVED   2
 
 //-----------------------------------------------------------------------
 Spawn()
@@ -14,59 +16,73 @@ Spawn()
   button_two = 0
   slot = 0
   slot_save = 0
-  
-  
+  state = STATE_READY
+
+
+//-----------------------------------------------------------------------
+Save()
+  int self
+  self = FindSelf()
+  if(state != STATE_ASKS && SystemGet(SYS_LOAD, slot_save+1, 0))
+    state = STATE_ASKS
+    ButtonSound()
+  else
+    SystemSet(SYS_SAVE, slot_save+1, 0, 0)
+    if(SystemGet(SYS_LOAD, slot_save+1, 0))
+      state = STATE_SAVED
+      ButtonSound()
+    else
+      state = STATE_READY
+      BuzzerSound()
+
+
 //-----------------------------------------------------------------------
 Refresh()
-  int self, curroom, srf_file, twset, target, i, fader
-  
+  int self, curroom, text
+
   self = FindSelf()
-  slot_save = slot>>8
- 
-  if(SystemGet(SYS_KEYPRESSED, KEYESCAPE, 0))
-    fader = FindWindow(65535,"FILE:WFADER.RUN")
-    fader.stat02l = TRUE
+  SystemSet(SYS_MENU, MENU_USER, 0, MENU_EVERYBODY)
+  if(slot_save != (slot>>8))
+    slot_save = slot>>8
+    state = STATE_READY
+
+  if(SystemGet(SYS_MENU, MENU_TAKE, ACT_BACK))
+    // Back to the menu...
+    ButtonSound()
+    Spawn(WINDOW, self.x, self.y, 1.0, "FILE:WPAUSE.RUN")
     GoPoof(POOF_SELF)
-  
+    return 0
+
   //Save Characters Button
   curroom = MAPGEN.GetCurrentRoom()
-  if((MAPGEN.GetRoomFlags(curroom) & MAP_ROOM_FLAG_TOWN) || CHEAT)
+  if(MAPGEN.GetRoomFlags(curroom) & MAP_ROOM_FLAG_TOWN)
     if(button_one == 250)
-      ButtonSound()
-      //Save Game
-      SystemSet(SYS_SAVE,slot_save+1,0,0)
+      Save()
   else
     SystemSet(SYS_PAUSE, 0, 0, FALSE)
     GoPoof(POOF_SELF)
-  
-  
+    return 0
+
+
   //Continue Button
   if(button_two == 250)
     ButtonSound()
-    if(CHEAT)
-      //Load Game
-      if(SystemGet(SYS_LOAD, slot_save+1, 0))
-        SystemSet(SYS_LOAD,slot_save+1,0,0)
-        curroom = MAPGEN.GetCurrentRoom()
-        MAPGEN.SetCurrentRoom(curroom)
-        SystemSet(SYS_LOAD,slot_save+1,0,0)
-        SystemSet(SYS_PAUSE, 0, 0, FALSE)
-        GoPoof(POOF_SELF)
-      else
-        BuzzerSound()
-    else
-      SystemSet(SYS_PAUSE, 0, 0, FALSE)
-      GoPoof(POOF_SELF)
-  
+    SystemSet(SYS_PAUSE, 0, 0, FALSE)
+    GoPoof(POOF_SELF)
+    return 0
+
   //Window Setup
-  TitleBar(TRUE, 1.0, -8.0, StringLanguage(TEXT_GAME_SAVE_GAME))        
+  TitleBar(TRUE, 1.0, -8.0, StringLanguage(TEXT_GAME_SAVE_GAME))
   WindowBorder(FALSE, -5.0, -8.0, 12, 19, BORDER_FULL)
-  button_one = ButtonImage(button_one,1.0, 15.0, 10.0, 2.0, StringLanguage(TEXT_GAME_SAVE_GAME))
-  if(CHEAT)
-    button_two = ButtonImage(button_two,1.0, 17.0, 10.0, 2.0, StringLanguage(TEXT_MENU_LOAD_GAME))
-  else
-    button_two = ButtonImage(button_two,1.0, 17.0, 10.0, 2.0, StringLanguage(TEXT_GAME_CONTINUE))
-  
+  text = StringLanguage(TEXT_GAME_SAVE_GAME)
+  if(state == STATE_ASKS)
+    CenterString(YELLOW, 6.0, 14.0, StringLanguage(TEXT_GAME_SLOT_IN_USE))
+    text = StringLanguage(TEXT_GAME_OVERWRITE)
+  if(state == STATE_SAVED)
+    CenterString(WHITE, 6.0, 14.0, StringLanguage(TEXT_GAME_SAVED))
+  button_one = ButtonImage(button_one,1.0, 15.0, 10.0, 2.0, text)
+  button_two = ButtonImage(button_two,1.0, 17.0, 10.0, 2.0, StringLanguage(TEXT_GAME_CONTINUE))
+
   //Setup Slot
   slot = WindowMiniList(2.0, 0.5, 8, 12, slot, StringLanguage(TEXT_GAME_SLOTS))
 

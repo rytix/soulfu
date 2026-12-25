@@ -18,7 +18,8 @@
   "buttons": {
     "go_back": "Revenez",
     "close": "24 Close !!!BAD!!!",
-    "save_changes": "Acceptez"
+    "save_changes": "Acceptez",
+    "cancel": "Annuler"
   },
   "game": {
     "save_game": "Sauvegarder le jeu",
@@ -26,9 +27,21 @@
     "continue": "Continuez",
     "exit_game": "Quitter le jeu",
     "start_game": "Démarrer le jeu",
-    "really_quit": "Vous avez vraiment arrêté ?",
-    "cant_save": "Ne peut pas sauver",
+    "cant_save": "Impossible",
+    "slot_in_use": "Place occupée",
+    "overwrite": "Remplacer",
+    "saved": "Sauvé !",
     "hope_was_lost": "L'espoir a failli être perdu...  Presque..."
+  },
+  "pause": {
+    "title": "Pause",
+    "resume": "Reprendre",
+    "minimap_on": "Mini-carte : oui",
+    "minimap_off": "Mini-carte : non",
+    "messages": "Messages",
+    "really_exit": "Quitter la partie ?",
+    "not_saved": "Ce qui n'est pas sauvé sera perdu",
+    "stay": "Rester"
   },
   "windows": {
     "message": "Message",
@@ -145,6 +158,43 @@
     "bag_full": "Ton sac est plein.  Fais d'abord de la place.",
     "too_expensive": "Tu n'as pas assez de pièces.",
     "wallet_full": "Tu ne peux pas porter autant de pièces.  Garde l'objet."
+  },
+  "bag": {
+    "actions": [
+      "Acheter",
+      "Vendre",
+      "Utiliser",
+      "Équiper",
+      "Droite",
+      "Gauche",
+      "Spécial 1",
+      "Spécial 2",
+      "Enlever",
+      "Déplacer",
+      "Donner",
+      "Jeter"
+    ],
+    "really_sell": "Vendre ?",
+    "really_discard": "Jeter ?",
+    "helpers": "Alliés",
+    "help_pick": "Choisir",
+    "help_put": "Poser ici",
+    "help_cast": "Lancer ici",
+    "help_back": "Retour",
+    "help_page": "Page",
+    "damage": "Dégâts",
+    "in_right": "Droite",
+    "in_left": "Gauche",
+    "same_defense": "Même défense",
+    "cant_sell": "Invendable",
+    "not_for_class": "Pas pour ta classe",
+    "hint_axe": "Revient",
+    "hint_spear": "Maintiens : lancer",
+    "hint_sniper": "Perce les armures",
+    "hint_bazooka": "Touche autour",
+    "theirs_is_full": "Son sac est plein.  Tu gardes l'objet.",
+    "item_changed": "Cet objet n'est plus là.",
+    "rogue_buttons": "A:Lancer  X:Creuser  Y:Agir"
   },
   "favors": {
     "mira": "Mira",

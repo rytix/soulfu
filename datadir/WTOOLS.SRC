@@ -38,6 +38,7 @@ Refresh()
 
   // Force large scaling...
   SystemSet(SYS_WINDOWSCALE, 0, 0, 2<<10)
+  SystemSet(SYS_BACKDROP, 0, 0, FALSE)
 
 
   // Button actions

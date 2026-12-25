@@ -18,7 +18,8 @@
   "buttons": {
     "go_back": "Volver atrás",
     "close": "Cerrar",
-    "save_changes": "Guardar cambios"
+    "save_changes": "Guardar cambios",
+    "cancel": "Cancelar"
   },
   "game": {
     "save_game": "Guardar Juego",
@@ -26,9 +27,21 @@
     "continue": "Continuar",
     "exit_game": "Salir del juego",
     "start_game": "Empezar partida",
-    "really_quit": "¿De verdad renunciar?",
-    "cant_save": "Cant Save",
+    "cant_save": "No se puede",
+    "slot_in_use": "Slot ocupado",
+    "overwrite": "Reemplazar",
+    "saved": "¡Guardado!",
     "hope_was_lost": "Y casi se pierde la esperanza...  Casi..."
+  },
+  "pause": {
+    "title": "Pausa",
+    "resume": "Seguir",
+    "minimap_on": "Minimapa: sí",
+    "minimap_off": "Minimapa: no",
+    "messages": "Mensajes",
+    "really_exit": "¿Salir de la partida?",
+    "not_saved": "Lo que no guardaste se perderá",
+    "stay": "Quedarse"
   },
   "windows": {
     "message": "Mensaje",
@@ -145,6 +158,43 @@
     "bag_full": "Tu bolsa está llena.  Primero haz sitio.",
     "too_expensive": "No tienes suficientes monedas.",
     "wallet_full": "No puedes llevar tantas monedas.  Quédate con el objeto."
+  },
+  "bag": {
+    "actions": [
+      "Comprar",
+      "Vender",
+      "Usar",
+      "Equipar",
+      "Derecha",
+      "Izquierda",
+      "Especial 1",
+      "Especial 2",
+      "Quitar",
+      "Mover",
+      "Dar",
+      "Tirar"
+    ],
+    "really_sell": "¿Vender?",
+    "really_discard": "¿Tirar?",
+    "helpers": "Ayudantes",
+    "help_pick": "Elegir",
+    "help_put": "Poner aquí",
+    "help_cast": "Lanzar aquí",
+    "help_back": "Volver",
+    "help_page": "Página",
+    "damage": "Daño",
+    "in_right": "Derecha",
+    "in_left": "Izquierda",
+    "same_defense": "Misma defensa",
+    "cant_sell": "No se vende",
+    "not_for_class": "No es de tu clase",
+    "hint_axe": "Vuelve a ti",
+    "hint_spear": "Mantén y lanza",
+    "hint_sniper": "Contra armaduras",
+    "hint_bazooka": "Golpea alrededor",
+    "theirs_is_full": "Su bolsa está llena.  Te quedas el objeto.",
+    "item_changed": "Ese objeto ya no está.",
+    "rogue_buttons": "A:Empezar  X:Cavar  Y:Usar"
   },
   "favors": {
     "mira": "Mira",

@@ -18,7 +18,8 @@
   "buttons": {
     "go_back": "Wróć",
     "close": "Zamknij",
-    "save_changes": "Zapisz zmiany"
+    "save_changes": "Zapisz zmiany",
+    "cancel": "Anuluj"
   },
   "game": {
     "save_game": "Zapisz grę",
@@ -26,9 +27,21 @@
     "continue": "Kontynuuj",
     "exit_game": "Opuść grę",
     "start_game": "Zacznij grę",
-    "really_quit": "Naprawdę wyjść?",
     "cant_save": "Nie można",
+    "slot_in_use": "Slot zajęty",
+    "overwrite": "Zastąp",
+    "saved": "Zapisano!",
     "hope_was_lost": "Nadzieja została stracona...  Prawie..."
+  },
+  "pause": {
+    "title": "Pauza",
+    "resume": "Wróć do gry",
+    "minimap_on": "Minimapa: tak",
+    "minimap_off": "Minimapa: nie",
+    "messages": "Wiadomości",
+    "really_exit": "Opuścić grę?",
+    "not_saved": "Niezapisane rzeczy przepadną",
+    "stay": "Zostań"
   },
   "windows": {
     "message": "Wiadomość",
@@ -145,6 +158,43 @@
     "bag_full": "Twoja torba jest pełna.  Najpierw zrób trochę miejsca.",
     "too_expensive": "Nie masz dość monet.",
     "wallet_full": "Nie uniesiesz tylu monet.  Zatrzymaj przedmiot."
+  },
+  "bag": {
+    "actions": [
+      "Kup",
+      "Sprzedaj",
+      "Użyj",
+      "Załóż",
+      "Prawa",
+      "Lewa",
+      "Specjal 1",
+      "Specjal 2",
+      "Zdejmij",
+      "Przenieś",
+      "Daj",
+      "Wyrzuć"
+    ],
+    "really_sell": "Sprzedać?",
+    "really_discard": "Wyrzucić?",
+    "helpers": "Pomocnicy",
+    "help_pick": "Wybierz",
+    "help_put": "Połóż tu",
+    "help_cast": "Rzuć tutaj",
+    "help_back": "Wróć",
+    "help_page": "Strona",
+    "damage": "Obrażenia",
+    "in_right": "Prawa",
+    "in_left": "Lewa",
+    "same_defense": "Ta sama obrona",
+    "cant_sell": "Nie na sprzedaż",
+    "not_for_class": "Nie dla twojej klasy",
+    "hint_axe": "Wraca do ręki",
+    "hint_spear": "Trzymaj, by rzucić",
+    "hint_sniper": "Dobry na pancerze",
+    "hint_bazooka": "Trafia wokół",
+    "theirs_is_full": "Ich torba jest pełna.  Zatrzymujesz to.",
+    "item_changed": "Tego przedmiotu już tu nie ma.",
+    "rogue_buttons": "A:Start  X:Kop  Y:Użyj"
   },
   "favors": {
     "mira": "Mira",

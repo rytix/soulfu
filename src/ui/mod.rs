@@ -6,6 +6,16 @@
 
 /// Pointing at a place in the room
 pub mod aim;
+/// The picture behind the menus
+pub mod backdrop;
+#[cfg(test)]
+mod bag_tests;
+/// Going from button to button without a mouse
+pub mod focus;
+/// Writing without a keyboard
+pub mod letters;
+/// Keyboards and gamepads in menus
+pub mod menu;
 /// Messages for the players, without the bad words
 pub mod message;
 /// How the pages of a book turn

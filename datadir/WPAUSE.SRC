@@ -1,0 +1,185 @@
+// The menu that stops the game...  Opened by WFADER with escape or Start
+
+#define view          self.stat00l
+#define button_resume self.stat01l
+#define button_map    self.stat01h
+#define button_lines  self.stat02l
+#define button_save   self.stat02h
+#define button_exit   self.stat03l
+#define button_stay   self.stat03h
+#define button_small  self.stat04l
+
+#define VIEW_MENU     0
+#define VIEW_MAP      1  // The map is another window
+#define VIEW_LINES    2  // The last messages
+#define VIEW_EXIT     3  // Asks before leaving
+
+#define LINES         16  // The game keeps so many messages
+
+//-----------------------------------------------------------------------
+Spawn()
+  int self
+  self = FindSelf()
+  view = VIEW_MENU
+  button_resume = 0
+  button_map = 0
+  button_lines = 0
+  button_save = 0
+  button_exit = 0
+  button_stay = 0
+  button_small = 0
+  SystemSet(SYS_PAUSE, 0, 0, TRUE)
+
+
+//-----------------------------------------------------------------------
+int CanSave()
+  // Only in town...
+  int room
+  room = MAPGEN.GetCurrentRoom()
+  return (MAPGEN.GetRoomFlags(room) & MAP_ROOM_FLAG_TOWN)
+
+
+//-----------------------------------------------------------------------
+Resume()
+  SystemSet(SYS_PAUSE, 0, 0, FALSE)
+  GoPoof(POOF_SELF)
+
+
+//-----------------------------------------------------------------------
+Leave()
+  float x
+  x = SystemGet(SYS_SCREENPARAMS, 0, 2) / 2
+  GoPoof(POOF_ALL_OTHER_WINDOWS)
+  Spawn(WINDOW, x, 150.0, 1.0, "FILE:WMAIN.RUN")
+  SystemSet(SYS_LEAVEGAME, 0, 0, 0)
+  GoPoof(POOF_SELF)
+
+
+//-----------------------------------------------------------------------
+DrawMenu()
+  int self, text
+  self = FindSelf()
+
+  if(SystemGet(SYS_MENU, MENU_TAKE, ACT_BACK))
+    ButtonSound()
+    Resume()
+    return 0
+
+  TitleBar(FALSE, 0.0, -7.0, StringLanguage(TEXT_PAUSE_TITLE))
+  WindowBorder(FALSE, -9.0, -7.0, 18, 12, BORDER_FULL)
+  SystemSet(SYS_MENU, MENU_FIRST, 0, TRUE)
+  button_resume = ButtonImage(button_resume, 0.0, 0.0, 18.0, 2.0, StringLanguage(TEXT_PAUSE_RESUME))
+  button_map = ButtonImage(button_map, 0.0, 2.0, 18.0, 2.0, StringLanguage(TEXT_WINDOWS_MAP))
+  if(WMINIMAP.IsOn())
+    text = StringLanguage(TEXT_PAUSE_MINIMAP_ON)
+  else
+    text = StringLanguage(TEXT_PAUSE_MINIMAP_OFF)
+  button_small = ButtonImage(button_small, 0.0, 4.0, 18.0, 2.0, text)
+  button_lines = ButtonImage(button_lines, 0.0, 6.0, 18.0, 2.0, StringLanguage(TEXT_PAUSE_MESSAGES))
+  if(CanSave())
+    text = StringLanguage(TEXT_GAME_SAVE_GAME)
+  else
+    text = StringLanguage(TEXT_GAME_CANT_SAVE)
+  button_save = ButtonImage(button_save, 0.0, 8.0, 18.0, 2.0, text)
+  button_exit = ButtonImage(button_exit, 0.0, 10.0, 18.0, 2.0, StringLanguage(TEXT_GAME_EXIT_GAME))
+
+  if(button_resume == 250)
+    ButtonSound()
+    Resume()
+  if(button_map == 250)
+    ButtonSound()
+    view = VIEW_MAP
+    WAUTOMAP.OpenForAll()
+  if(button_small == 250)
+    ButtonSound()
+    WMINIMAP.Toggle()
+  if(button_lines == 250)
+    ButtonSound()
+    view = VIEW_LINES
+  if(button_save == 250)
+    if(CanSave())
+      ButtonSound()
+      Spawn(WINDOW, self.x, 150.0, 1.0, "FILE:WSAVE.RUN")
+      GoPoof(POOF_SELF)
+    else
+      BuzzerSound()
+  if(button_exit == 250)
+    ButtonSound()
+    view = VIEW_EXIT
+
+
+//-----------------------------------------------------------------------
+DrawLines()
+  int self, i, width
+  float left
+  self = FindSelf()
+
+  // As wide as the window of the messages...
+  left = (SystemGet(SYS_WINDOWSCALE, 0, 0) * 0.00166666666) + 6.0
+  width = SystemGet(SYS_SCREENPARAMS, 0, 2) / left
+  width--
+  left = width * -0.5
+  TitleBar(FALSE, 0.0, -9.0, StringLanguage(TEXT_PAUSE_MESSAGES))
+  WindowBorder(FALSE, left, -9.0, width, 18, BORDER_FULL)
+  i = 0
+  while(i < LINES)
+    WindowString(WHITE, 0.0, LINES-1-i, SystemGet(SYS_MESSAGE, i, 0))
+    i++
+  button_resume = ButtonImage(button_resume, 0.0, 16.0, width, 2.0, StringLanguage(TEXT_BUTTONS_GO_BACK))
+  if(button_resume == 250 || SystemGet(SYS_MENU, MENU_TAKE, ACT_BACK))
+    ButtonSound()
+    button_resume = 0
+    view = VIEW_MENU
+
+
+//-----------------------------------------------------------------------
+DrawExit()
+  int self, width, other
+  float left
+  self = FindSelf()
+
+  width = StringLength(StringLanguage(TEXT_PAUSE_REALLY_EXIT))
+  other = StringLength(StringLanguage(TEXT_PAUSE_NOT_SAVED))
+  if(other > width)
+    width = other
+  width = width + 2
+  left = width * -0.5
+  WindowBorder(FALSE, left, -3.0, width, 6, BORDER_FULL)
+  left = width * 0.5
+  CenterString(WHITE, left, 0.5, StringLanguage(TEXT_PAUSE_REALLY_EXIT))
+  CenterString(YELLOW, left, 2.0, StringLanguage(TEXT_PAUSE_NOT_SAVED))
+  SystemSet(SYS_MENU, MENU_FIRST, 0, MENU_ALWAYS)
+  button_stay = ButtonImage(button_stay, 0.0, 4.0, left, 2.0, StringLanguage(TEXT_PAUSE_STAY))
+  button_exit = ButtonImage(button_exit, left, 4.0, left, 2.0, StringLanguage(TEXT_GAME_EXIT_GAME))
+  if(button_exit == 250)
+    ButtonSound()
+    Leave()
+    return 0
+  if(button_stay == 250 || SystemGet(SYS_MENU, MENU_TAKE, ACT_BACK))
+    ButtonSound()
+    button_stay = 0
+    view = VIEW_MENU
+
+
+//-----------------------------------------------------------------------
+Refresh()
+  int self
+  self = FindSelf()
+  SystemSet(SYS_TOPWINDOW, 0, 0, 0)
+  SystemSet(SYS_MENU, MENU_USER, 0, MENU_EVERYBODY)
+  SystemSet(SYS_MENU, MENU_LAYER, 0, view)
+
+  if(view == VIEW_MAP)
+    // The map is still there?
+    if(!FindWindow(65535, "FILE:WAUTOMAP.RUN"))
+      view = VIEW_MENU
+  if(view == VIEW_MENU)
+    DrawMenu()
+  else
+    if(view == VIEW_LINES)
+      DrawLines()
+    if(view == VIEW_EXIT)
+      DrawExit()
+
+
+//-----------------------------------------------------------------------
