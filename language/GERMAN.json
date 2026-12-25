@@ -7,10 +7,6 @@
     "settings": "Einstellungen",
     "controls": "Steuerung",
     "tools": "Werkzeuge",
-    "thanks": "Danke",
-    "want_more": "Mehr?!",
-    "be_nice": "Sei nice!",
-    "its_free": "Kostet nix!",
     "high_scores": "Hightscore",
     "quit": "Beenden",
     "rights_reserved": "Alle Rechte vorbehalten"
@@ -45,6 +41,34 @@
     "really_exit": "Spiel verlassen?",
     "not_saved": "Nicht Gespeichertes geht verloren",
     "stay": "Bleiben"
+  },
+  "hints": {
+    "_names": "In the order of What in src/ui/hints.rs, and at most 16 letters each",
+    "names": [
+      "Laufen",
+      "Kamera",
+      "Zoom",
+      "Linke Hand",
+      "Rechte Hand",
+      "Spezial 1",
+      "Spezial 2",
+      "Inventar",
+      "Menü",
+      "Ausblenden",
+      "Bewegen",
+      "Wählen",
+      "Zurück",
+      "Nächste Seite",
+      "Zeigen",
+      "Los: wählen",
+      "Zielen",
+      "Los: ausführen",
+      "Abbrechen",
+      "Absteigen",
+      "Angreifen",
+      "Fertig",
+      "Maus"
+    ]
   },
   "windows": {
     "message": "Nachricht",
@@ -367,20 +391,6 @@
     "name": "Name",
     "score": "Punkte",
     "class": "Klasse"
-  },
-  "niceware": {
-    "title": "SEID NICE!",
-    "line_1": "Dieses Spiel ist NICEWARE! Um die",
-    "line_2": "Vollversion zu aktivieren, MUSST du",
-    "line_3": "etwas nettes für jemand anderen tun.",
-    "line_4": "So geht's! Tippe einfach den Satz",
-    "line_5": "ein, und schon geht's los...",
-    "line_6": "Hier ist der Haken: Du musst",
-    "line_7": "jedes Mal, wenn du das Spiel spielst,",
-    "line_8": "eine gute Tat begehen...",
-    "line_9": "Und erzähle Anderen von SoulFu",
-    "line_10": "wenn du schon dabei bist!",
-    "thanks": "DANKE!"
   },
   "quotes": [
     "\"Alle Tiere sind gleich, aber manche Tiere sind gleicher als andere.\" -George_Orwell",

@@ -113,6 +113,9 @@ impl Game {
         }
 
         // Draw the window
+        if side_mask != 0 && self.split.shown.is_none() {
+            self.hints.avoid([x - scale, y - scale, x + scale + scale_w, y + scale + scale_h]);
+        }
         self.display_window(x, y, w as f32, h as f32, scale, side_mask);
     }
 

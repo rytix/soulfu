@@ -85,7 +85,7 @@ Refresh()
     FileWriteByte(file, 66, music_volume)
     FileWriteByte(file, 98, mip_on)
     FileWriteByte(file, 99, pretty_water_on)
-    i = FileReadByte(file, 71)&4  // The minimap is in the pause menu
+    i = FileReadByte(file, 71)&12  // The minimap is in the pause menu, and F1 hides the buttons in the corner
     FileWriteByte(file, 71, i | (pretty_shadows_on&1) | ((skip_intro_on&1)<<1))
     FileWriteByte(file, 100, cartoon_mode)
     FileWriteByte(file, 101, fastandugly_on)

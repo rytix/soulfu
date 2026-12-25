@@ -27,7 +27,6 @@
 #define ticker7 self.stat14w
 #define ticker8 self.stat15w
 #define ticker_alpha self.stat16l
-#define timer   self.stat17l
 
 #define FLASH_RATE 300
 
@@ -103,7 +102,6 @@ Spawn()
   flag5 = 0
   flag6 = 0
   flag7 = 0
-  timer = 0
   picked_flag = FileReadByte("FILE:CONFIG.DAT", 67) + 1
   no_players = FALSE
   ticker_alpha = 0
@@ -225,20 +223,11 @@ Refresh()
     GoPoof(POOF_SELF)
   if(button5 == 250)
     StopMusic()
-    if(SystemGet(SYS_DEVTOOL, 0, 0) && CHEAT)
-      ButtonSound()
-      GoPoof(POOF_ALL_OTHER_WINDOWS)
-      Spawn(WINDOW, self.x, self.y, 1.0, "FILE:WMESSAGE.RUN")
-      Spawn(WINDOW, self.x, self.y, 1.0, "FILE:WTOOLS.RUN")
-      GoPoof(POOF_SELF)
-    else
-      if(SystemGet(SYS_PAYINGCUSTOMER, 0, 0) == FALSE)
-        ButtonSound()
-        GoPoof(POOF_ALL_OTHER_WINDOWS)
-        Spawn(WINDOW, screenx / 2, 150.0, 1.0, "FILE:WMONEY.RUN")
-        GoPoof(POOF_SELF)
-      else
-        PlaySound("FILE:-THANKS.RAW", 256, 255)
+    ButtonSound()
+    GoPoof(POOF_ALL_OTHER_WINDOWS)
+    Spawn(WINDOW, self.x, self.y, 1.0, "FILE:WMESSAGE.RUN")
+    Spawn(WINDOW, self.x, self.y, 1.0, "FILE:WTOOLS.RUN")
+    GoPoof(POOF_SELF)
   if(button6 == 250)
     StopMusic()
     ButtonSound()
@@ -267,8 +256,11 @@ Refresh()
   WindowString(WHITE, 15.0-(0.5*StringLength(StringLanguage(TEXT_MENU_RIGHTS_RESERVED))), 1.0, StringLanguage(TEXT_MENU_RIGHTS_RESERVED))
 
 
-  // Main window
-  WindowBorder(FALSE, -8.0, -7.0, 16, 16, BORDER_FULL)
+  // Main window...  The tools need one more line
+  i = 14
+  if(SystemGet(SYS_DEVTOOL, 0, 0) && CHEAT)
+    i = 16
+  WindowBorder(FALSE, -8.0, -7.0, 16, i, BORDER_FULL)
 
 
   // Button images
@@ -278,24 +270,12 @@ Refresh()
   button2 = ButtonImage(button2, 0.0, 4.0, 16.0, 2.0, StringLanguage(TEXT_MENU_NETWORK_GAME))   // Network Game
   button3 = ButtonImage(button3, 0.0, 6.0, 16.0, 2.0, StringLanguage(TEXT_MENU_SETTINGS))    // Settings
   button4 = ButtonImage(button4, 0.0, 8.0, 16.0, 2.0, StringLanguage(TEXT_MENU_CONTROLS))   // Controls
+  y = 10.0
   if(SystemGet(SYS_DEVTOOL, 0, 0) && CHEAT)
     button5 = ButtonImage(button5, 0.0, 10.0, 16.0, 2.0, StringLanguage(TEXT_MENU_TOOLS)) // Tools
-  else
-    if(SystemGet(SYS_PAYINGCUSTOMER, 0, 0))
-      button5 = ButtonImage(button5, 0.0, 10.0, 16.0, 2.0, StringLanguage(TEXT_MENU_THANKS)) // Thanks!
-    else
-      if(timer & 128)
-        if(timer & 64)
-          button5 = ButtonImage(button5, 0.0, 10.0, 16.0, 2.0, StringLanguage(TEXT_MENU_WANT_MORE))      // Want More?
-        else
-          button5 = ButtonImage(button5, 0.0, 10.0, 16.0, 2.0, StringLanguage(TEXT_MENU_BE_NICE))          // Be Nice!
-      else
-        if(timer & 64)
-          button5 = ButtonImage(button5, 0.0, 10.0, 16.0, 2.0, StringLanguage(TEXT_MENU_ITS_FREE))  // It's Free!
-        else
-          button5 = ButtonImage(button5, 0.0, 10.0, 16.0, 2.0, StringLanguage(TEXT_MENU_BE_NICE))        // Be Nice!
-  button6 = ButtonImage(button6, 0.0,12.0, 16.0, 2.0, StringLanguage(TEXT_MENU_HIGH_SCORES))          // High Scores
-  button7 = ButtonImage(button7, 0.0,14.0, 16.0, 2.0, StringLanguage(TEXT_MENU_QUIT))   // Quit
+    y = 12.0
+  button6 = ButtonImage(button6, 0.0, y, 16.0, 2.0, StringLanguage(TEXT_MENU_HIGH_SCORES))          // High Scores
+  button7 = ButtonImage(button7, 0.0, y+2.0, 16.0, 2.0, StringLanguage(TEXT_MENU_QUIT))   // Quit
 
 
   // Language Flags
@@ -380,7 +360,6 @@ Refresh()
 
 
   // Highlight controls menu if we don't have any players setup...
-  timer = timer + SystemGet(SYS_MAINFRAMESKIP, 0, 0)
   if(no_players)
     ticker1 = ticker1 + SystemGet(SYS_MAINFRAMESKIP, 0, 0)*FLASH_RATE
     ticker2 = ticker2 + SystemGet(SYS_MAINFRAMESKIP, 0, 0)*FLASH_RATE

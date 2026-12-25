@@ -35,12 +35,8 @@ int Effect(int self)
 //        self.virdill = 255
 //        self.vircomp = 255
       else
-        if(SystemGet(SYS_PAYINGCUSTOMER, 0, 0))
-          self.statpts = self.statpts + 5
-          self.level++
-        else
-          self.statpts = self.statpts + 2
-          self.level++
+        self.statpts = self.statpts + 5
+        self.level++
     else
       self.statpts = self.statpts + 1
       if(self.statpts > 100)

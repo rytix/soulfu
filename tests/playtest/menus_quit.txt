@@ -14,8 +14,6 @@ seed 25
 694 key 81 0 0
 702 key 81 1 0
 706 key 81 0 0
-714 key 81 1 0
-718 key 81 0 0
 746 picture
 748 key 40 1 0
 752 key 40 0 0

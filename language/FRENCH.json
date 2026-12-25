@@ -7,10 +7,6 @@
     "settings": "Cadres",
     "controls": "Contrôles",
     "tools": "Outils",
-    "thanks": "Remerciements",
-    "want_more": "Vous en voulez encore ?",
-    "be_nice": "Soyez sympas !",
-    "its_free": "C'est gratuit !",
     "high_scores": "Meilleurs scores",
     "quit": "Quittez",
     "rights_reserved": "Tous droits réservés"
@@ -45,6 +41,34 @@
     "really_exit": "Quitter la partie ?",
     "not_saved": "Ce qui n'est pas sauvé sera perdu",
     "stay": "Rester"
+  },
+  "hints": {
+    "_names": "In the order of What in src/ui/hints.rs, and at most 16 letters each",
+    "names": [
+      "Marcher",
+      "Caméra",
+      "Zoom",
+      "Main gauche",
+      "Main droite",
+      "Spécial 1",
+      "Spécial 2",
+      "Objets",
+      "Menu",
+      "Cacher ceci",
+      "Bouger",
+      "Choisir",
+      "Retour",
+      "Page suivante",
+      "Viser",
+      "Lâcher : choisir",
+      "Viser",
+      "Lâcher : agir",
+      "Annuler",
+      "Descendre",
+      "Attaquer",
+      "Terminé",
+      "Souris"
+    ]
   },
   "windows": {
     "message": "Message",
@@ -367,20 +391,6 @@
     "name": "Nom",
     "score": "Score",
     "class": "Classe"
-  },
-  "niceware": {
-    "title": "!BE NICE !",
-    "line_1": "Ce jeu est NICEWARE !  Pour débloquer",
-    "line_2": "la version complète, vous DEVEZ faire",
-    "line_3": "quelque chose de gentil pour quelqu'un d'autre.",
-    "line_4": "C'est la solution !  Tapez simplement la phrase",
-    "line_5": "ci-dessous et c'est parti...",
-    "line_6": "Mais voilà le piège !  Vous devez faire",
-    "line_7": "une bonne action à chaque fois que vous jouez",
-    "line_8": "jeu...",
-    "line_9": "Et parler de SoulFu à d'autres personnes",
-    "line_10": "pendant que vous y êtes !",
-    "thanks": "MERCI !"
   },
   "quotes": [
     "\"Tous les animaux sont égaux, mais certains sont plus égaux que d'autres.\" -George_Orwell",

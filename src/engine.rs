@@ -27,8 +27,6 @@ pub struct EngineState {
     pub global_button_handled: bool,
     /// TRUE if game simulation is paused (F9 or escape menu)
     pub pause_active: u8,
-    /// Is the local machine a paying customer?
-    pub paying_customer: u8,
     /// Number of game frames in last update...
     pub main_frame_skip: u16,
 }
@@ -48,7 +46,6 @@ impl Default for EngineState {
             debug_active: 0,
             global_button_handled: false,
             pause_active: 0,
-            paying_customer: 0,
             main_frame_skip: 0,
         }
     }
@@ -199,6 +196,7 @@ impl Game {
             if self.menu.has_backdrop && !self.engine.play_game_active {
                 self.backdrop_draw();
             }
+            self.hints_draw();
             self.windows_update();
 
             // Handle funky enchantment targeting clicks...

@@ -112,12 +112,7 @@ Spawn()
   monster_mode = FALSE
 
 
-  // Check for paying customers...
-  num_class = 2
-  if(SystemGet(SYS_PAYINGCUSTOMER, 0, 0))
-    num_class = 9
-
-
+  num_class = 9
   if(SystemGet(SYS_DEVTOOL, 0, 0))
     monster_mode = FileReadByte(file, 18+offset)
     if(monster_mode)
@@ -456,9 +451,7 @@ Refresh()
     StringAppend(class_string, "Skulton,", 256)
   else
     // Only allow normal player classes...
-    num_class = 2
-    if(SystemGet(SYS_PAYINGCUSTOMER, 0, 0))
-      num_class = 9
+    num_class = 9
     StringClear(class_string)
     i = 0
     while(i < num_class)

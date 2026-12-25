@@ -7,10 +7,6 @@
     "settings": "Settings",
     "controls": "Controls",
     "tools": "Tools",
-    "thanks": "Thanks",
-    "want_more": "Want More?!",
-    "be_nice": "Be Nice!",
-    "its_free": "It's Free!",
     "high_scores": "High Scores",
     "quit": "Quit",
     "rights_reserved": "All rights reserved"
@@ -45,6 +41,34 @@
     "really_exit": "Leave this game?",
     "not_saved": "What you didn't save will be lost",
     "stay": "Stay"
+  },
+  "hints": {
+    "_names": "In the order of What in src/ui/hints.rs, and at most 16 letters each",
+    "names": [
+      "Walk",
+      "Camera",
+      "Zoom",
+      "Left hand",
+      "Right hand",
+      "Special 1",
+      "Special 2",
+      "Items",
+      "Menu",
+      "Hide this",
+      "Move",
+      "Pick",
+      "Back",
+      "Next page",
+      "Point",
+      "Let go to pick",
+      "Aim",
+      "Let go to do it",
+      "Cancel",
+      "Get off",
+      "Attack",
+      "Done",
+      "Mouse"
+    ]
   },
   "windows": {
     "message": "Message",
@@ -367,20 +391,6 @@
     "name": "Name",
     "score": "Score",
     "class": "Class"
-  },
-  "niceware": {
-    "title": "!BE NICE!",
-    "line_1": "This game is NICEWARE!  To unlock",
-    "line_2": "the full version, you MUST do",
-    "line_3": "something nice for somebody else.",
-    "line_4": "That's it!  Just type the phrase",
-    "line_5": "below and you're good to go...",
-    "line_6": "Here's the catch!  You have to do",
-    "line_7": "a good deed every time you play the",
-    "line_8": "game...",
-    "line_9": "And tell other folks about SoulFu",
-    "line_10": "while you're at it!",
-    "thanks": "THANKS!"
   },
   "quotes": [
     "\"All animals are equal, but some animals are more equal than others.\" -George_Orwell",

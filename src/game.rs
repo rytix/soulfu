@@ -24,6 +24,7 @@ pub struct Game {
     pub display: crate::graphics::display::DisplayState,
     pub engine: crate::engine::EngineState,
     pub input: crate::platform::input::InputState,
+    pub hints: crate::ui::hints::HintState,
     pub item: crate::world::item::ItemState,
     pub map: crate::world::map::MapState,
     pub menu: crate::ui::menu::MenuState,

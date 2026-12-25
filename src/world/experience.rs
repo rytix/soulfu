@@ -16,6 +16,9 @@ pub const EXPERIENCE_GET_SCORE_XP: u8 = 9;
 
 pub const MAX_LEVEL: u8 = 10;
 
+/// What each new level gives, to improve strength and the others.
+const LEVEL_POINTS: u8 = 5;
+
 /// What scripts get when there's nothing to tell
 const NOTHING: u16 = 65535;
 
@@ -92,8 +95,7 @@ impl Game {
         let level = self.mem[ch.level()] + 1;
         self.mem[ch.level()] = level;
         self.mem.set(ch.experience(), level_start(level).unwrap());
-        let points = if self.engine.paying_customer != 0 { 5 } else { 2 };
-        self.mem[ch.stat_points()] = self.mem[ch.stat_points()].saturating_add(points).min(100);
+        self.mem[ch.stat_points()] = self.mem[ch.stat_points()].saturating_add(LEVEL_POINTS).min(100);
 
         let backup_data = self.script.current_object_data;
         let backup_item = self.script.current_object_item;
@@ -226,7 +228,7 @@ mod tests {
             let start = LEVEL_START[level as usize - 1];
             assert_eq!(level_and_experience(&room, player), (level, start), "one level at a time");
         }
-        assert!(room.mem[player.stat_points()] > 0);
+        assert_eq!(room.mem[player.stat_points()], 9 * LEVEL_POINTS);
         give(&mut room, player, i16::MAX);
         assert_eq!(level_and_experience(&room, player), (MAX_LEVEL, 10000));
     }

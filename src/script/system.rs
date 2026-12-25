@@ -210,7 +210,6 @@ pub const SYS_INPUTACTIVE: i32 = 197;
 pub const SYS_LOCALPLAYERINPUT: i32 = 198;
 pub const SYS_ROOMMONSTERTYPE: i32 = 199;
 pub const SYS_SANDTEXTURE: i32 = 200;
-pub const SYS_PAYINGCUSTOMER: i32 = 201;
 pub const SYS_FILESETFLAG: i32 = 202;
 pub const SYS_ENCHANTCURSOR: i32 = 203;
 pub const SYS_CHARACTERSCRIPTFILE: i32 = 204;
@@ -256,6 +255,7 @@ pub const SYS_ITEMINFO: i32 = 244;
 pub const SYS_BACKDROP: i32 = 245;
 pub const SYS_VIEW: i32 = 246;
 pub const SYS_SEETHROUGH: i32 = 247;
+pub const SYS_HINTS: i32 = 248;
 pub const SYS_MODELCHECKHACK: i32 = 255;
 // What to do with SYS_MODELSELECT and SYS_ROOMSELECT...
 pub const SELECT_ALL: i32 = 0;
@@ -318,7 +318,6 @@ impl Game {
                 self.engine.pause_active = 0;
             }
             SYS_PAUSE => self.engine.pause_active = value as u8,
-            SYS_PAYINGCUSTOMER => self.engine.paying_customer = value as u8,
             SYS_RANDOMSEED => self.random.next_random = value as u16,
             SYS_LUCK => self.script.global_luck_timer = value as u16,
             SYS_SAVE => self.save_game(number),
@@ -438,6 +437,7 @@ impl Game {
             SYS_BACKDROP => self.menu.has_backdrop = value != 0,
             SYS_VIEW => self.view_set(number, value),
             SYS_SEETHROUGH => self.see_through_set(number, value),
+            SYS_HINTS => self.hints_set(number, sub_number, value),
             SYS_PULLGOODIES => self.pull_goodies(number),
             SYS_KEEPITEM => self.script.global_keep_item = value,
             SYS_ITEMDEFENSERATING => self.item_run_function(value as u16, FAST_FUNCTION_DEFENSERATING),
@@ -566,7 +566,6 @@ impl Game {
             SYS_STARTGAME => self.engine.play_game_active as i32,
             SYS_MAINGAMEACTIVE => self.engine.main_game_active as i32,
             SYS_PAUSE => self.engine.pause_active as i32,
-            SYS_PAYINGCUSTOMER => self.engine.paying_customer as i32,
             SYS_MAINVIDEOFRAME => self.engine.main_video_frame as i32,
             SYS_MAINGAMEFRAME => self.engine.main_game_frame as i32,
             SYS_MAINFRAMESKIP => self.engine.main_frame_skip as i32,
@@ -711,6 +710,7 @@ impl Game {
             SYS_SHAPE => self.shape_get(number, sub_number),
             SYS_MENU => self.menu_get(number, sub_number),
             SYS_VIEW => self.view_get(number),
+            SYS_HINTS => self.hints_get(number, sub_number),
             SYS_ITEMINFO => self.item_info_get(number, sub_number),
             SYS_ITEMREGISTRYNAME => {
                 // Runs the GetName() function for the given item type...

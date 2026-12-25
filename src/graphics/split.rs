@@ -123,7 +123,7 @@ impl Game {
     // ---- who has a part
 
     /// The players with a character.  Those who are defeated keep theirs.
-    fn split_players(&self) -> Vec<usize> {
+    pub fn split_players(&self) -> Vec<usize> {
         let has_character = |player: &usize| {
             self.input.player_device_type[*player] != 0
                 && self.mem.u16(LOCAL_PLAYER_CHARACTER + *player as u32 * 2) < MAX_CHARACTER

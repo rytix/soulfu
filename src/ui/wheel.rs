@@ -160,6 +160,12 @@ impl Game {
         (layout(if self.split.is_on() { 0 } else { player }, size), mouse)
     }
 
+    /// The button that is held, while the player sees a wheel.
+    pub fn wheel_button(&self, player: usize) -> Option<usize> {
+        let wheel = self.wheel.wheels[player]?;
+        (!wheel.is_hidden(self.engine.main_game_frame)).then_some(wheel.button as usize)
+    }
+
     pub fn wheel_close(&mut self, player: usize) {
         self.wheel.wheels[player] = None;
     }

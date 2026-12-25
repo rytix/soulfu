@@ -1088,9 +1088,24 @@ KeyLabel(float x, float y, int button)
   CenterString(YELLOW, x+1.5, y, text)
 
 //-----------------------------------------------------------------------
+int PickText(int self)
+  // What picking something in the panels does now...
+  if(bag_step == STEP_MOVE)
+    return TEXT_BAG_HELP_PUT
+  if(bag_step == STEP_BROWSE)
+    if(SystemGet(SYS_ENCHANTCURSOR, 0, ENCHANT_CURSOR_ACTIVE))
+      // An orb waits for an item...
+      return TEXT_BAG_HELP_CAST
+  return TEXT_BAG_HELP_PICK
+
+//-----------------------------------------------------------------------
 DrawHelp(int self)
   // What the buttons do in the panels, or how to get there...
-  int text, device, is_casting
+  int text, device
+  if(is_open && SystemGet(SYS_HINTS, HINT_PANELS, player))
+    // The corner of the screen has them...
+    SystemSet(SYS_HINTS, HINT_PANELS, player, PickText(self))
+    return 0
   if(NumLocalPlayer() > 2 && place != PLACE_VIEW)
     // There isn't enough room...
     return 0
@@ -1111,17 +1126,7 @@ DrawHelp(int self)
     else
       StringAppend(text, "A", 40)
     StringAppend(text, ":", 40)
-    is_casting = FALSE
-    if(bag_step == STEP_BROWSE)
-      is_casting = SystemGet(SYS_ENCHANTCURSOR, 0, ENCHANT_CURSOR_ACTIVE)
-    if(bag_step == STEP_MOVE)
-      StringAppend(text, StringLanguage(TEXT_BAG_HELP_PUT), 40)
-    else
-      if(is_casting)
-        // An orb waits for an item...
-        StringAppend(text, StringLanguage(TEXT_BAG_HELP_CAST), 40)
-      else
-        StringAppend(text, StringLanguage(TEXT_BAG_HELP_PICK), 40)
+    StringAppend(text, StringLanguage(PickText(self)), 40)
     StringAppend(text, "  ", 40)
     if(device == 1)
       KEYNAMES.Button(text, player, PLAYER_DEVICE_BUTTON_RIGHT)
@@ -1129,7 +1134,7 @@ DrawHelp(int self)
       StringAppend(text, "B", 40)
     StringAppend(text, ":", 40)
     StringAppend(text, StringLanguage(TEXT_BAG_HELP_BACK), 40)
-    if(bag_step == STEP_BROWSE && !is_casting)
+    if(bag_step == STEP_BROWSE && PickText(self) == TEXT_BAG_HELP_PICK)
       if(device == 1)
         StringAppend(text, "  Tab:", 40)
       else
@@ -1703,9 +1708,7 @@ Refresh()
 
       if(binding.statpts > 0)
         // Show points, and allow stat purchases...
-        statmax = 20
-        if(SystemGet(SYS_PAYINGCUSTOMER, 0, 0))
-          statmax = 50
+        statmax = 50
         NumberString(binding.statpts, -1, TEXT_CHARACTERS_POINTS, 13, 3.0, 1.0)
         if(button2 == 255 && binding.statpts > 0)
           button2 = 252
@@ -1869,13 +1872,6 @@ Refresh()
       else
         if(ButtonImage(0, 0.0, -0.5, 10.0, 1.0, "NoWhammy") == 255)
           binding.vflags = binding.vflags | VIRTUE_FLAG_HITS
-      if(SystemGet(SYS_PAYINGCUSTOMER, 0, 0))
-        if(ButtonImage(0, 0.0, 0.5, 10.0, 1.0, "Paying") == 255)
-          SystemSet(SYS_PAYINGCUSTOMER, 0, 0, FALSE)
-          binding.statpts = 0
-      else
-        if(ButtonImage(0, 0.0, 0.5, 10.0, 1.0, "NonPaying") == 255)
-          SystemSet(SYS_PAYINGCUSTOMER, 0, 0, TRUE)
       if(ButtonImage(0, 0.0, 1.5, 10.0, 1.0, "Splash") == 255)
         Spawn(WINDOW, 200.0, 150.0, 1.0, "FILE:WSPLASH.RUN")
     // !!!BAD!!!

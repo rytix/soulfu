@@ -7,10 +7,6 @@
     "settings": "Ajustes",
     "controls": "Controles",
     "tools": "Herramientas",
-    "thanks": "Gracias",
-    "want_more": "¿Quieres más?",
-    "be_nice": "¡Sé amable!",
-    "its_free": "¡Es gratis!",
     "high_scores": "Puntuaciones altas",
     "quit": "Salir de",
     "rights_reserved": "Todos los derechos reservados"
@@ -45,6 +41,34 @@
     "really_exit": "¿Salir de la partida?",
     "not_saved": "Lo que no guardaste se perderá",
     "stay": "Quedarse"
+  },
+  "hints": {
+    "_names": "In the order of What in src/ui/hints.rs, and at most 16 letters each",
+    "names": [
+      "Caminar",
+      "Cámara",
+      "Zoom",
+      "Mano izquierda",
+      "Mano derecha",
+      "Especial 1",
+      "Especial 2",
+      "Objetos",
+      "Menú",
+      "Ocultar esto",
+      "Mover",
+      "Elegir",
+      "Volver",
+      "Otra página",
+      "Señalar",
+      "Soltar: elegir",
+      "Apuntar",
+      "Soltar: hacerlo",
+      "Cancelar",
+      "Bajar",
+      "Atacar",
+      "Listo",
+      "Ratón"
+    ]
   },
   "windows": {
     "message": "Mensaje",
@@ -367,20 +391,6 @@
     "name": "Nombre",
     "score": "Puntuación",
     "class": "Clase"
-  },
-  "niceware": {
-    "title": "¡SE AMABLE!",
-    "line_1": "¡Este juego es NICEWARE!  Para desbloquear",
-    "line_2": "la versión completa, DEBES hacer",
-    "line_3": "algo bueno por otra persona.",
-    "line_4": "Así de fácil.  Sólo tienes que escribir la frase",
-    "line_5": "de abajo y ya está...",
-    "line_6": "¡Aquí está el truco!  Tienes que hacer",
-    "line_7": "una buena acción cada vez que juegues al",
-    "line_8": "juego...",
-    "line_9": "Y hablar a otros sobre SoulFu",
-    "line_10": "de paso.",
-    "thanks": "¡GRACIAS!"
   },
   "quotes": [
     "\"Todos los animales son iguales, pero algunos son más iguales que otros.\"",

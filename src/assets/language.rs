@@ -157,6 +157,12 @@ impl Language {
         Ok((file, missing.map(|entry| entry.name.as_str()).collect()))
     }
 
+    /// What a text is, or all of them if it's a list.
+    #[cfg(test)]
+    pub fn texts(&self, name: &str) -> Option<&[String]> {
+        self.find(name).map(|entry| entry.texts.as_slice())
+    }
+
     fn find(&self, name: &str) -> Option<&Entry> {
         self.entries.iter().find(|entry| entry.name == name)
     }

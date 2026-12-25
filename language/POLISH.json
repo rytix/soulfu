@@ -7,10 +7,6 @@
     "settings": "Ustawienia",
     "controls": "Sterowanie",
     "tools": "Narzędzia",
-    "thanks": "Dzięki",
-    "want_more": "Chcesz więcej?!",
-    "be_nice": "Bądź miły!",
-    "its_free": "Jest darmowa!",
     "high_scores": "Najlepsi",
     "quit": "Wyjście",
     "rights_reserved": "Wszelkie prawa zastrzeżone"
@@ -45,6 +41,34 @@
     "really_exit": "Opuścić grę?",
     "not_saved": "Niezapisane rzeczy przepadną",
     "stay": "Zostań"
+  },
+  "hints": {
+    "_names": "In the order of What in src/ui/hints.rs, and at most 16 letters each",
+    "names": [
+      "Idź",
+      "Kamera",
+      "Zoom",
+      "Lewa ręka",
+      "Prawa ręka",
+      "Specjalne 1",
+      "Specjalne 2",
+      "Rzeczy",
+      "Menu",
+      "Ukryj to",
+      "Ruch",
+      "Wybierz",
+      "Wróć",
+      "Dalej",
+      "Wskaż",
+      "Puść: wybierz",
+      "Celuj",
+      "Puść: wykonaj",
+      "Anuluj",
+      "Zsiądź",
+      "Atakuj",
+      "Gotowe",
+      "Mysz"
+    ]
   },
   "windows": {
     "message": "Wiadomość",
@@ -367,20 +391,6 @@
     "name": "Imię",
     "score": "Wynik",
     "class": "Klasa"
-  },
-  "niceware": {
-    "title": "!Bądź miły!",
-    "line_1": "Ta gra to NICEWARE!  By odblokować",
-    "line_2": "pełną wersję, MUSISZ zrobić coś",
-    "line_3": "miłego dla kogoś innego. I już!",
-    "line_4": "Po prostu przepisz zdanie poniżej",
-    "line_5": "i możesz grać...",
-    "line_6": "Jest haczyk! Musisz zrobić dobry",
-    "line_7": "uczynek za każdym razem, kiedy",
-    "line_8": "chcesz zagrać...",
-    "line_9": "I powiedz innym o SoulFu, jeśli",
-    "line_10": "jeszcze tego nie zrobiłeś!",
-    "thanks": "Dzięki!"
   },
   "quotes": [
     "\"Wszystkie zwierzeta sa rowne, ale niektore sa rowniejsze od innych.\" -George_Orwell",

@@ -111,7 +111,6 @@ fn badges_do_not_forbid_food_nor_healing() {
 #[test]
 fn badges_do_not_forbid_companions() {
     let (mut room, player) = new_player();
-    room.engine.paying_customer = 1;
     room.mem[player.intelligence()] = 30;
     let mut helpers = |badge| {
         room.mem[player.virtue(0)] = badge;

@@ -40,19 +40,6 @@ seed 25
 1124 picture
 1126 key 41 1 0
 1130 key 41 0 0
-1198 key 81 1 0
-1202 key 81 0 0
-1210 key 40 1 0
-1214 key 40 0 0
-1282 picture
-1284 key 26 1 0
-1288 key 26 0 0
-1296 key 4 1 0
-1300 key 4 0 0
-1318 picture
-1320 key 41 1 0
-1324 key 41 0 0
-1392 picture
 1394 key 81 1 0
 1398 key 81 0 0
 1406 key 40 1 0
@@ -61,8 +48,6 @@ seed 25
 1480 key 41 1 0
 1484 key 41 0 0
 1552 picture
-1554 key 82 1 0
-1558 key 82 0 0
 1566 key 82 1 0
 1570 key 82 0 0
 1578 key 82 1 0

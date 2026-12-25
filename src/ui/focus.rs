@@ -491,6 +491,11 @@ impl Focus {
         self.at.map(|at| at.window)
     }
 
+    /// Whether the actions for that go to another window.
+    pub fn has_more_windows(&self) -> bool {
+        self.at.is_some_and(|at| next_window(&self.before, &at, Action::Next).is_some())
+    }
+
     /// Whether there was something to pick in the last frame.
     pub fn is_used(&self) -> bool {
         !self.before.is_empty() || !self.now.is_empty()

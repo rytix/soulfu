@@ -55,6 +55,7 @@ This is an independent fork. It won't be merged into the repository that it came
 + `return` needs parentheses around anything that is calculated: `return (a == b)`. Without them it returns `a`, without any error. And both sides of `&&` and `||` always run.
 + Texts that the player sees go in `language/*.json`, and scripts use their names. Don't write them in scripts or in Rust, even if a few old ones are still there.
 + Every window has to work without a mouse. What `ButtonImage`, `WindowImage` and the others draw gets the focus of keyboards and gamepads by itself (`src/ui/menu.rs`), so usually a window only has to close with `ACT_BACK`, and in a game to say with `SYS_MENU` who can use it.
++ The corner shows what the buttons do (`src/ui/hints.rs`), until F1 hides it. A window whose script asks for an `ACT_...` with `MENU_TAKE` gets that line by itself. A new kind of line needs its name in all languages.
 + On a split screen (`src/graphics/split.rs`) the game still goes on only once, and only the drawing happens for each player. A window of one player calls `WSTATUS.BeginView` first, which puts it in the part of that player. Other windows are on the whole screen.
 + After changing `datadir` or `language`, run `cargo run --release -- --pack`. It compiles all scripts and stops at errors, which are in `LOGFILE.TXT`.
 

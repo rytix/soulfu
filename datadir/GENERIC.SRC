@@ -83,10 +83,6 @@ int MaxHelpers(int self, int monster_override)
       return 0
 
 
-  if(SystemGet(SYS_PAYINGCUSTOMER, 0, 0) == FALSE)
-    return 1
-
-
   // If we got here, it means we need to count all the local players...
   number = 0
   player = 0

@@ -123,6 +123,11 @@ impl Game {
             .map(|aim| Character::nth(aim.character as u32))
     }
 
+    /// The button of the item that a player aims with.
+    pub fn aim_button(&self, player: usize) -> Option<usize> {
+        self.aim.aims[player].filter(|aim| aim.state == State::Aiming).map(|aim| aim.button as usize)
+    }
+
     pub fn aim_close(&mut self, player: usize) {
         self.aim.aims[player] = None;
     }

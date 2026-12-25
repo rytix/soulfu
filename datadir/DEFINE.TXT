@@ -501,7 +501,6 @@
 #define SYS_LOCALPLAYERINPUT        198
 #define SYS_ROOMMONSTERTYPE         199
 #define SYS_SANDTEXTURE             200
-#define SYS_PAYINGCUSTOMER          201
 #define SYS_FILESETFLAG             202
 #define SYS_ENCHANTCURSOR           203
 #define SYS_CHARACTERSCRIPTFILE     204
@@ -614,6 +613,10 @@
 #define   VIEW_WANTED                 2 // SystemSet lets the players have one
 #define   VIEW_POSSIBLE               3 // TRUE if there are players for that, and enough space
 #define SYS_SEETHROUGH              247 // SystemSet(SYS_SEETHROUGH, character number, 0, least alpha) lets the players see through something that's in front of the camera
+#define SYS_HINTS                   248 // For the buttons in the corner of the screen, see HINTS.SRC and src/ui/hints.rs...  Needs one of these...
+#define   HINT_NAMES                  0 // SystemSet(SYS_HINTS, HINT_NAMES, 0, number of the first text)
+#define   HINT_BUTTON                 1 // SystemGet is a key that needs a name, or 256 and a button of a gamepad, or 0...  SystemSet(SYS_HINTS, HINT_BUTTON, 0, text) gives it
+#define   HINT_PANELS                 2 // SystemGet(SYS_HINTS, HINT_PANELS, player) is TRUE if the corner has the buttons for the inventory...  SystemSet(SYS_HINTS, HINT_PANELS, player, number of a text) tells what picking does there in the next frame
 #define SYS_MODELCHECKHACK          255
 
 

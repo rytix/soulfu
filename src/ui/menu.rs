@@ -11,6 +11,7 @@
 //! On gamepads A confirms, B goes back, LB and RB go to other windows, and Start opens the menu.
 
 use super::focus::{slide, stick, Action, Actions, First, Focus, Held, Kind, Look, Widget};
+use super::hints::Needs;
 use super::letters::{Letters, ENTER};
 use crate::prelude::*;
 
@@ -64,6 +65,8 @@ struct User {
     focus: Focus,
     device: Device,
     held: Actions,
+    /// What scripts have asked for in this frame
+    asked: Actions,
     /// A list that is open, and the option that the focus is on
     list: Option<(Widget, i32)>,
 }
@@ -126,6 +129,25 @@ impl MenuState {
         self.users[EVERYBODY].focus.is_used()
     }
 
+    /// A script waits for any button, so none of them means something else.
+    pub fn is_ignored(&self) -> bool {
+        self.is_ignored
+    }
+
+    /// What the menus of a player, or those for everybody, wait for.
+    pub fn needs(&self, player: Option<usize>, is_somebody_writing: bool) -> Needs {
+        let number = player.unwrap_or(EVERYBODY);
+        let user = &self.users[number];
+        Needs {
+            has_widgets: user.focus.is_used(),
+            asked: user.asked,
+            has_more_windows: user.focus.has_more_windows(),
+            has_pad: user.device == Device::Pad,
+            is_writing: is_somebody_writing && (player.is_none() || self.writer == Some(number)),
+            has_letters: self.writer == Some(number),
+        }
+    }
+
     /// Before the script of a window draws it.
     fn begin_window(&mut self, is_playing: bool) {
         // While playing, windows have to tell that they're for more than the mouse
@@ -178,7 +200,9 @@ impl Game {
         let mut actions = [Actions::NONE; PLAYERS + 1];
         let mut devices = [None; PLAYERS + 1];
         let is_ignored = std::mem::take(&mut self.menu.is_ignored);
-        self.menu.users.iter_mut().for_each(|user| user.held = Actions::NONE);
+        for user in &mut self.menu.users {
+            (user.held, user.asked) = (Actions::NONE, Actions::NONE);
+        }
         for number in 0..SOURCES {
             let source = Source::nth(number);
             let (held, pressed) = self.source_actions(source);
@@ -548,7 +572,10 @@ impl Game {
         let window = self.script.current_object_data;
         let Some(user) = self.menu.current() else { return 0 };
         match what {
-            MENU_TAKE => action.is_some_and(|action| user.focus.actions.take(*action)) as i32,
+            MENU_TAKE => action.is_some_and(|action| {
+                user.asked.set(*action, true);
+                user.focus.actions.take(*action)
+            }) as i32,
             MENU_HELD => action.is_some_and(|action| user.held.has(*action)) as i32,
             MENU_DEVICE => user.device as i32,
             MENU_HERE => (user.focus.window() == Some(window)) as i32,

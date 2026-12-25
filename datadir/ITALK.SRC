@@ -6,7 +6,7 @@
 
 //-----------------------------------------------------------------------
 int GetName()
-  STANDARD.ItemName("TALK", "F1-F4 FOR TEXT", 255, 0, 0, 0, 0)
+  STANDARD.ItemName("TALK", NULL, 255, 0, 0, 0, 0)
 
 //-----------------------------------------------------------------------
 int ExpressionFromAxis(int axis)

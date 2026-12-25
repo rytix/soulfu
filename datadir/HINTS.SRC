@@ -1,0 +1,17 @@
+// The names for the buttons in the corner of the screen...  src/ui/hints.rs draws them, and asks for what it doesn't know yet
+
+//-----------------------------------------------------------------------
+Refresh()
+  int key, text
+  SystemSet(SYS_HINTS, HINT_NAMES, 0, TEXT_HINTS_NAMES)
+  key = SystemGet(SYS_HINTS, HINT_BUTTON, 0)
+  if(key)
+    text = String(0)
+    StringClear(text)
+    if(key >= 256)
+      KEYNAMES.Pad(text, key-256)
+    else
+      KEYNAMES.Keyboard(text, key)
+    SystemSet(SYS_HINTS, HINT_BUTTON, 0, text)
+
+//-----------------------------------------------------------------------

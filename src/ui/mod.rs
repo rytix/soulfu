@@ -12,6 +12,8 @@ pub mod backdrop;
 mod bag_tests;
 /// Going from button to button without a mouse
 pub mod focus;
+/// The buttons that do something now
+pub mod hints;
 /// Writing without a keyboard
 pub mod letters;
 /// Keyboards and gamepads in menus

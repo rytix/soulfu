@@ -7,10 +7,6 @@
     "settings": "Impostazioni",
     "controls": "Controlli",
     "tools": "Strumenti",
-    "thanks": "Grazie",
-    "want_more": "Ne vuoi ancora?",
-    "be_nice": "Sii gentile!",
-    "its_free": "È gratis!",
     "high_scores": "Punteggi alti",
     "quit": "Esci",
     "rights_reserved": "Tutti i diritti riservati"
@@ -45,6 +41,34 @@
     "really_exit": "Lasciare la partita?",
     "not_saved": "Ciò che non è salvato andrà perso",
     "stay": "Resta"
+  },
+  "hints": {
+    "_names": "In the order of What in src/ui/hints.rs, and at most 16 letters each",
+    "names": [
+      "Cammina",
+      "Telecamera",
+      "Zoom",
+      "Mano sinistra",
+      "Mano destra",
+      "Speciale 1",
+      "Speciale 2",
+      "Oggetti",
+      "Menu",
+      "Nascondi",
+      "Muovi",
+      "Scegli",
+      "Indietro",
+      "Altra pagina",
+      "Punta",
+      "Lascia: scegli",
+      "Mira",
+      "Lascia: esegui",
+      "Annulla",
+      "Scendi",
+      "Attacca",
+      "Fatto",
+      "Mouse"
+    ]
   },
   "windows": {
     "message": "Messaggio",
@@ -367,20 +391,6 @@
     "name": "Nome",
     "score": "Punteggio",
     "class": "Classe"
-  },
-  "niceware": {
-    "title": "SIATE GENTILI!",
-    "line_1": "Questo gioco è NICEWARE!  Per sbloccare",
-    "line_2": "per sbloccare la versione completa, DEVI fare",
-    "line_3": "qualcosa di gentile per qualcun altro.",
-    "line_4": "Ecco come fare!  Basta digitare la frase",
-    "line_5": "qui sotto e il gioco è fatto...",
-    "line_6": "Ecco il trucco!  Dovete fare",
-    "line_7": "una buona azione ogni volta che si gioca",
-    "line_8": "gioco...",
-    "line_9": "E dire agli altri di SoulFu",
-    "line_10": "mentre lo fate!",
-    "thanks": "GRAZIE!"
   },
   "quotes": [
     "\"Tutti gli animali sono uguali, ma alcuni sono più uguali di altri.\" -George_Orwell",
