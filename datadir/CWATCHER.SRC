@@ -7,9 +7,101 @@ int ButtonEvent()
   STANDARD.ButtonEvent()
 
 //-----------------------------------------------------------------------
+// Watchers and Spork Wraithes throw a spark at their target...  They stop first, and sparks show that it's
+// coming.  Only Watchers do it to somebody who is close, where it's faster and weaker.
+#define ARC_DISTANCE 32.0
+#define ARC_CLOSE 9.0
+#define ARC_SPEED 0.50
+#define ARC_PAUSE 100    // From one to the next
+#define ARC_WARNING 30
+#define ARC_CLOSE_WARNING 15
+#define ARC_COLOR 7132415
+
+//-----------------------------------------------------------------------
+int ArcIsReady(int self)
+  if(self.team != TEAM_MONSTER || !self.hits || self.pttimer || (self.sflags & SCRIPT_BOSS_DEFEAT))
+    return FALSE
+  if(self.setimer || self.tetimer)
+    return FALSE
+  return (self.action == ACTION_STAND || self.action == ACTION_WALK)
+
+//-----------------------------------------------------------------------
+int ArcCanHit(int enemy)
+  if(enemy.team != TEAM_GOOD && enemy.team != TEAM_EVIL)
+    return FALSE
+  if(!enemy.hits || (enemy.eflags & ENCHANT_FLAG_INVISIBLE) || (enemy.flags & CHAR_NO_COLLISION))
+    return FALSE
+  return (enemy.daction != ACTION_KNOCK_OUT)
+
+//-----------------------------------------------------------------------
+int Arc(int is_released, int is_watcher)
+  // Warns about the spark, or throws it...  The target may have gone away in between.
+  int self, enemy, child, damage, warning
+  float x, y, z, height, distance, speed
+  self = FindSelf()
+  if(!ArcIsReady(self))
+    return FALSE
+  enemy = FindTarget()
+  if(!enemy)
+    return FALSE
+  if(!ArcCanHit(enemy))
+    return FALSE
+
+  height = self.height*0.5
+  x = enemy.x-self.x
+  y = enemy.y-self.y
+  z = (enemy.z+(enemy.height*0.5))-(self.z+height)
+  distance = sqrt(x*x + y*y + z*z)
+  if(distance < 0.5 || distance > ARC_DISTANCE)
+    return FALSE
+  damage = 2
+  warning = ARC_WARNING
+  if(distance < ARC_CLOSE)
+    if(!is_watcher)
+      return FALSE
+    damage = 1
+    warning = ARC_CLOSE_WARNING
+  else
+    // Only to the front...
+    if(((x*self.frontx)+(y*self.fronty)) < distance*0.70)
+      return FALSE
+
+  if(is_released)
+    self.tetimer = ARC_PAUSE
+    speed = ARC_SPEED/distance
+    child = PBEAM.Effect(x*speed, y*speed, z*speed, height, 0.55, ARC_COLOR, DAMAGE_VOLT, damage, 0, FindIndex(self), 0)
+    if(child)
+      child.evtimer = (distance*2.0)+6
+  else
+    self.gotox = self.x
+    self.gotoy = self.y
+    self.setimer = warning
+    self.aitimer = warning+2
+    PSPARK.Effect(self.x, self.y, self.z+height, 6, 4)
+  return TRUE
+
+//-----------------------------------------------------------------------
+int ArcAI(int is_watcher)
+  // Returns TRUE if there's nothing else to do for now...
+  int self
+  self = FindSelf()
+  if(self.team != TEAM_MONSTER)
+    return FALSE
+  if(self.setimer)
+    self.aitimer = self.setimer+2
+    return TRUE
+  if(self.tetimer)
+    return FALSE
+  self.target = AcquireTarget(ACQUIRE_SEE_ENEMY | ACQUIRE_SEE_BEHIND | ACQUIRE_STANDING_ONLY, NULL, ARC_DISTANCE)
+  return Arc(FALSE, is_watcher)
+
+//-----------------------------------------------------------------------
 int Event()
   int self, spin, eframe
   self = FindSelf()
+  if(self.event == EVENT_SECONDARY_TIMER && self.team == TEAM_MONSTER)
+    Arc(TRUE, TRUE)
+    return 0
   spin = self.spin
   eframe = self.eframe
   STANDARD.Event()
@@ -71,6 +163,8 @@ int GetName()
 
 //-----------------------------------------------------------------------
 int AIScript()
+  if(ArcAI(TRUE))
+    return 0
   STANDARD.AIScript()
 
 //-----------------------------------------------------------------------

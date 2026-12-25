@@ -159,6 +159,14 @@
     "too_expensive": "Nie masz dość monet.",
     "wallet_full": "Nie uniesiesz tylu monet.  Zatrzymaj przedmiot."
   },
+  "twins": {
+    "abyss": "Otchłań",
+    "seek": "Przejdź przez most i poszukaj przełącznika na podłodze.",
+    "one_left": "Został jeden smok.",
+    "won": "Otchłań jest wolna, a brama otwarta.",
+    "dragons": "Bliźniacze smoki",
+    "conquered": "Otchłań zdobyta"
+  },
   "bag": {
     "actions": [
       "Kup",

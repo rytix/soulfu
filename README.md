@@ -71,7 +71,7 @@ cargo run --release -- --pack
 ```
 cargo test
 ```
-This checks the parts of the engine and what some of the creatures do, how players get on, and then plays whole games by itself, without opening a window: menus, one and four players, fighting, companions and mounts, merchants, weapons and inventions, dying, saving and loading. Every frame has to be the same as in the recorded games: what's drawn, where everybody is, the dice and the sound. Some of the finished pictures are checked too. In the end there's a list of what passed, which also goes to `target/playtest/relatorio.md` (both are in Portuguese).
+This checks the parts of the engine and what some of the creatures do, how players get on, and then plays whole games by itself, without opening a window: menus, one and four players, only a gamepad, fighting, companions and mounts, merchants, weapons and inventions, dying, saving and loading. Every frame has to be the same as in the recorded games: what's drawn, where everybody is, the dice and the sound. Some of the finished pictures are checked too. In the end there's a list of what passed, which also goes to `target/playtest/relatorio.md` (both are in Portuguese).
 
 + `cargo test -- --include-ignored` also opens the real game for a moment, to see if the window, the sound card and closing it work.
 + `cargo test --features devtool` tests the development tools instead.

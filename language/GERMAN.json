@@ -159,6 +159,14 @@
     "too_expensive": "Du hast nicht genug Münzen.",
     "wallet_full": "So viele Münzen kannst du nicht tragen.  Behalte den Gegenstand."
   },
+  "twins": {
+    "abyss": "Abgrund",
+    "seek": "Geh über die Brücke und such einen Schalter am Boden.",
+    "one_left": "Ein Drache ist noch übrig.",
+    "won": "Der Abgrund ist frei und das Tor ist offen.",
+    "dragons": "Zwillingsdrachen",
+    "conquered": "Abgrund bezwungen"
+  },
   "bag": {
     "actions": [
       "Kaufen",

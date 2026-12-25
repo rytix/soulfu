@@ -159,6 +159,14 @@
     "too_expensive": "Non hai abbastanza monete.",
     "wallet_full": "Non puoi portare così tante monete.  Tieni l'oggetto."
   },
+  "twins": {
+    "abyss": "Abisso",
+    "seek": "Attraversa il ponte e cerca un interruttore sul pavimento.",
+    "one_left": "Resta un drago.",
+    "won": "L'Abisso è libero e il cancello è aperto.",
+    "dragons": "Draghi Gemelli",
+    "conquered": "Abisso conquistato"
+  },
   "bag": {
     "actions": [
       "Compra",

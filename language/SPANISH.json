@@ -159,6 +159,14 @@
     "too_expensive": "No tienes suficientes monedas.",
     "wallet_full": "No puedes llevar tantas monedas.  Quédate con el objeto."
   },
+  "twins": {
+    "abyss": "Abismo",
+    "seek": "Cruza el puente y busca un interruptor en el suelo.",
+    "one_left": "Queda un dragón.",
+    "won": "El Abismo está despejado y la puerta está abierta.",
+    "dragons": "Dragones Gemelos",
+    "conquered": "Abismo conquistado"
+  },
   "bag": {
     "actions": [
       "Comprar",

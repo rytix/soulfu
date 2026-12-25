@@ -26,6 +26,7 @@ pub const MAP_ROOM_LEVEL: i32 = 9;
 pub const MAP_ROOM_FLAGS: i32 = 10;
 pub const MAP_ROOM_DIFFICULTY: i32 = 11;
 pub const MAP_ROOM_AREA: i32 = 12;
+pub const MAP_ROOM_DEFEATED_CHARACTER: i32 = 13;
 pub const MAP_ROOM_NEXT_ROOM: i32 = 14;
 pub const MAP_ROOM_FROM_ROOM: i32 = 15;
 pub const MAP_ROOM_MULTI_CONNECT: i32 = 16;
@@ -899,6 +900,9 @@ fn map_room(number: u32) -> Ptr {
     MAP_ROOM_DATA + number * 40
 }
 
+/// How `PTRAP.SRC` marks the characters that it hides until somebody steps on it.
+const RESERVED_BY_TRAP: u8 = 255;
+
 impl Game {
     /// Used to add a room to the map...  Called several times to specify all the parameters...
     pub fn map_set(&mut self, room: i32, parameter: i32, value: i32) {
@@ -947,7 +951,7 @@ impl Game {
     }
 
     /// Used to get map info...  The room number is only needed for some of the parameters...  Its top
-    /// 16 bits are the number of one of its doors.
+    /// 16 bits are the number of one of its doors, or of one of its objects.
     pub fn map_get(&mut self, room: i32, parameter: i32) -> Option<i32> {
         match parameter {
             MAP_ROOM_NUMBER => return Some(self.map.num_map_room as i32),
@@ -977,6 +981,7 @@ impl Game {
             MAP_ROOM_FLAGS | MAP_ROOM_UPDATE_FLAGS => self.mem[data + 13] as i32,
             MAP_ROOM_DIFFICULTY => self.mem[data + 30] as i32,
             MAP_ROOM_AREA => self.mem[data + 31] as i32,
+            MAP_ROOM_DEFEATED_CHARACTER => self.map_object_is_defeated(room as u16, door) as i32,
             MAP_ROOM_NEXT_ROOM => self.mem.u16(data + 14 + (((door % 5) as u32) << 1)) as i32,
             _ => return None,
         })
@@ -1058,23 +1063,37 @@ impl Game {
         // One bit for each object.  Whoever is still here wasn't...
         let defeated = map_room(self.map.map_current_room as u32) + 32;
         self.mem.fill(defeated, 255, 8);
-        for i in 0..MAX_CHARACTER {
-            if self.object.main_character_on[i as usize] == 0 {
-                continue;
-            }
-            let ch = Character::nth(i as u32);
+        for ch in (0..MAX_CHARACTER as u32).map(Character::nth) {
             let object = self.mem[ch.room_object()];
-            if object >= 64 {
-                continue;
-            }
-            // The helpers of the players go with them
-            let owner = self.mem.get(ch.owner());
-            let is_helper = (0..MAX_LOCAL_PLAYER as u32).any(|i| self.mem.u16(LOCAL_PLAYER_CHARACTER + i * 2) == owner);
-            if self.mem[ch.team()] != TEAM_GOOD || !is_helper {
+            if self.object.main_character_on[ch.number() as usize] != 0 && object < 64 && !self.is_players_helper(ch) {
                 self.mem[defeated + (object >> 3) as u32] &= !(1 << (object & 7));
                 self.mem[ch.room_object()] = 255;
             }
         }
+    }
+
+    /// Helpers go with their players, and don't belong to the room anymore.
+    fn is_players_helper(&self, ch: Character) -> bool {
+        let owner = self.mem.get(ch.owner());
+        self.mem[ch.team()] == TEAM_GOOD
+            && (0..MAX_LOCAL_PLAYER as u32).any(|i| self.mem.u16(LOCAL_PLAYER_CHARACTER + i * 2) == owner)
+    }
+
+    /// Whether one of the 64 objects of a room is gone.  The map only knows it after the players leave, so
+    /// in the current room it's about who is there, or waits for a trap.
+    fn map_object_is_defeated(&self, room: u16, object: i32) -> bool {
+        if !(0..64).contains(&object) {
+            return false;
+        }
+        if room != self.map.map_current_room {
+            return self.mem[map_room(room as u32) + 32 + (object >> 3) as u32] >> (object & 7) & 1 != 0;
+        }
+        !(0..MAX_CHARACTER as u32).map(Character::nth).any(|ch| {
+            let number = ch.number() as usize;
+            let is_there = self.object.main_character_on[number] != 0
+                || self.object.main_character_reserve_on[number] == RESERVED_BY_TRAP;
+            is_there && self.mem[ch.room_object()] as i32 == object && !self.is_players_helper(ch)
+        })
     }
 
     /// Used to make the map remember that a door is open...

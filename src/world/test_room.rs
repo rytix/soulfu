@@ -48,6 +48,8 @@ impl TestRoom {
     pub fn new() -> Self {
         let mut game = Box::<Game>::default();
         game.get_mainbuffer();
+        // Nobody edits anything here, and the extra room of each model would need more than a gigabyte
+        game.datafile.sdf_dev_size = [0; 16];
         assert!(game.sdf_load(archive()));
         game.sine_table_setup();
         assert!(game.random_setup(5) && game.load_definitions());

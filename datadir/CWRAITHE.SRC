@@ -2,6 +2,8 @@
 // !!!BAD!!!  Should do follow the leader procession march when there's more than one...
 // !!!BAD!!!
 
+#define SPORK_WRAITHE 3
+
 //-----------------------------------------------------------------------
 int ButtonEvent()
   STANDARD.ButtonEvent()
@@ -11,6 +13,9 @@ int Event()
   int self, subtype, target
   self = FindSelf()
   subtype = self.eqcol01>>6
+  if(self.event == EVENT_SECONDARY_TIMER && self.team == TEAM_MONSTER && subtype == SPORK_WRAITHE)
+    CWATCHER.Arc(TRUE, FALSE)
+    return 0
   STANDARD.DamageSoundEvent("FILE:-GHOST.RAW", NULL, NULL)
   if(subtype < 2)
     self.target = SystemGet(SYS_COLLISIONCHAR, 0, 0)
@@ -93,6 +98,11 @@ int GetName()
 
 //-----------------------------------------------------------------------
 int AIScript()
+  int self
+  self = FindSelf()
+  if((self.eqcol01>>6) == SPORK_WRAITHE)
+    if(CWATCHER.ArcAI(FALSE))
+      return 0
   STANDARD.AIUseMeat()
   STANDARD.AIScript()
 

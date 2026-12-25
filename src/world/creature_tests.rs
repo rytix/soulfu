@@ -567,3 +567,103 @@ fn a_rowboat_comes_down_when_the_rider_that_made_it_fly_is_gone() {
     room.run(30);
     assert!(!room.has_flag(boat, CHAR_HOVER_ON) && room.has_flag(boat, CHAR_GRAVITY_ON));
 }
+
+// ---- monsters
+
+const SPORK_WRAITHE: u8 = 192;
+const DAMAGE_VOLT: u32 = 5;
+
+/// Defeats a Lumpkin at [0, 0], and tells how far each of the others wants to go from there.
+fn flights(room: &mut TestRoom, others: &[[f32; 2]]) -> Vec<f32> {
+    let victim = room.spawn("CLUMPKIN", [0.0, 0.0], TEAM_MONSTER, 0);
+    let others: Vec<_> = others.iter().map(|place| room.spawn("CLUMPKIN", *place, TEAM_MONSTER, 0)).collect();
+    for ch in &others {
+        let place = room.place(*ch);
+        room.mem.set(ch.goto_x(), place[0]);
+        room.mem.set(ch.goto_y(), place[1]);
+    }
+    room.damage_character(victim.number(), 0, 32000, 0, TEAM_GOOD);
+    let goal = |ch: &Character| length([room.mem.get(ch.goto_x()), room.mem.get(ch.goto_y())]);
+    others.iter().map(|ch| goal(ch) - length(room.place(*ch))).collect()
+}
+
+#[test]
+fn lumpkins_run_when_one_of_them_falls() {
+    let mut room = TestRoom::new();
+    let steps = flights(&mut room, &[[10.0, 0.0], [-6.0, 8.0], [0.0, 25.0]]);
+    assert!((steps[0] - 6.0).abs() < 0.01 && (steps[1] - 6.0).abs() < 0.01, "{steps:?}");
+    assert_eq!(steps[2], 0.0, "it's too far away to see it");
+}
+
+#[test]
+fn lumpkins_do_not_run_into_holes_or_when_somebody_is_only_hurt() {
+    let mut room = TestRoom::new();
+    room.set_floor(-10.0, |x, _| x > 13.0);
+    let steps = flights(&mut room, &[[10.0, 0.0], [-10.0, 0.0]]);
+    assert_eq!(steps[0], 0.0);
+    assert!(steps[1] > 5.0);
+
+    let mut room = TestRoom::new();
+    let hurt = room.spawn("CLUMPKIN", [0.0, 0.0], TEAM_MONSTER, 0);
+    let other = room.spawn("CLUMPKIN", [10.0, 0.0], TEAM_MONSTER, 0);
+    room.mem[hurt.hits()] = 50;
+    let before = room.steps(other);
+    room.damage_character(hurt.number(), 0, 5, 0, TEAM_GOOD);
+    assert!(room.mem[hurt.hits()] > 0);
+    assert_eq!(room.steps(other), before);
+}
+
+/// Lets a monster that looks to the north think, and tells if a spark hurt somebody at that place.
+fn spark_hits(monster: &str, subtype: u8, team: u8, place: [f32; 2]) -> bool {
+    let mut room = TestRoom::new();
+    let monster = room.spawn(monster, [0.0, 0.0], team, subtype);
+    let target = room.enemy(place);
+    room.mem[target.team()] = TEAM_GOOD;
+    room.mem[target.hits_max()] = 100;
+    room.mem[target.hits()] = 100;
+    // The armor of a squire is enough against sparks
+    room.mem[target.defense(DAMAGE_VOLT)] = 0;
+    room.think(monster);
+    let is_warned = !room.particles("PSPARK").is_empty();
+    assert!(room.particles("PBEAM").is_empty(), "the sparks come first");
+    // Its AI doesn't think again, so nothing else can hurt
+    room.mem.set(monster.ai_timer(), 0);
+    room.run(100);
+    let is_hurt = room.mem[target.hits()] < 100;
+    assert_eq!(is_warned, is_hurt);
+    is_hurt
+}
+
+#[test]
+fn watchers_and_spork_wraithes_throw_sparks() {
+    assert!(spark_hits("CWATCHER", 0, TEAM_MONSTER, [0.0, 20.0]));
+    assert!(spark_hits("CWATCHER", 0, TEAM_MONSTER, [0.0, -8.0]), "close, and behind it");
+    assert!(!spark_hits("CWATCHER", 0, TEAM_MONSTER, [0.0, -20.0]));
+    assert!(!spark_hits("CWATCHER", 0, TEAM_MONSTER, [0.0, 40.0]));
+    assert!(!spark_hits("CWATCHER", 0, TEAM_GOOD, [0.0, 20.0]), "friends don't");
+
+    assert!(spark_hits("CWRAITHE", SPORK_WRAITHE, TEAM_MONSTER, [0.0, 20.0]));
+    assert!(!spark_hits("CWRAITHE", SPORK_WRAITHE, TEAM_MONSTER, [0.0, 8.0]), "it has a weapon for that");
+    assert!(!spark_hits("CWRAITHE", 0, TEAM_MONSTER, [0.0, 20.0]));
+}
+
+#[test]
+fn sparks_need_a_pause() {
+    let mut room = TestRoom::new();
+    let watcher = room.spawn("CWATCHER", [0.0, 0.0], TEAM_MONSTER, 0);
+    let target = room.enemy([0.0, 20.0]);
+    room.mem[target.team()] = TEAM_GOOD;
+    room.mem[target.hits_max()] = 200;
+    room.mem[target.hits()] = 200;
+    let mut sparks = 0;
+    let mut was_there = false;
+    for _ in 0..400 {
+        room.mem.set(watcher.spin(), 16384);
+        room.think(watcher);
+        room.run(1);
+        let is_there = !room.particles("PBEAM").is_empty();
+        sparks += (is_there && !was_there) as i32;
+        was_there = is_there;
+    }
+    assert_eq!(sparks, 3, "every 100 frames, and 30 for the warning");
+}

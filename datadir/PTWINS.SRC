@@ -1,0 +1,51 @@
+// Tells the players about the two dragons at the end of the Abyss...  It's an object of their room, and so are
+// the PTRAP that wakes them up, the PSHUTTER for the gate and the PBOSSMUS for the music.
+#define TWIN_FIRST_OBJECT  7  // The numbers that the dragons have in BOSS000.SRF
+#define TWIN_SECOND_OBJECT 8
+
+//-----------------------------------------------------------------------
+int IsHere()
+  return (SystemGet(SYS_MAPROOM, MAPGEN.GetCurrentRoom(), MAP_ROOM_SRF) == "FILE:BOSS000.SRF")
+
+//-----------------------------------------------------------------------
+int NumberDefeated()
+  int room, first, second
+  room = MAPGEN.GetCurrentRoom()
+  first = SystemGet(SYS_MAPROOM, room | (TWIN_FIRST_OBJECT<<16), MAP_ROOM_DEFEATED_CHARACTER)
+  second = SystemGet(SYS_MAPROOM, room | (TWIN_SECOND_OBJECT<<16), MAP_ROOM_DEFEATED_CHARACTER)
+  return (first+second)
+
+//-----------------------------------------------------------------------
+Tell(int text)
+  LocalMessage(StringLanguage(TEXT_TWINS_ABYSS), StringLanguage(text))
+
+//-----------------------------------------------------------------------
+int Refresh()
+  int self, count
+  self = FindSelf()
+  self.timer = 10
+  count = NumberDefeated()
+  if(self.misc6 == FALSE)
+    // The players just came in...
+    self.misc6 = TRUE
+    WTWINS.Open()
+    if(count < 2)
+      Tell(TEXT_TWINS_SEEK)
+  else
+    if(count > self.misc5)
+      if(count < 2)
+        Tell(TEXT_TWINS_ONE_LEFT)
+      else
+        Tell(TEXT_TWINS_WON)
+  self.misc5 = count
+
+//-----------------------------------------------------------------------
+int Spawn()
+  int self
+  self = FindSelf()
+  // The trap hides the dragons first...
+  self.timer = 5
+  self.misc5 = 0
+  self.misc6 = FALSE
+
+//-----------------------------------------------------------------------

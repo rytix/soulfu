@@ -159,6 +159,14 @@
     "too_expensive": "Tu n'as pas assez de pièces.",
     "wallet_full": "Tu ne peux pas porter autant de pièces.  Garde l'objet."
   },
+  "twins": {
+    "abyss": "Abîme",
+    "seek": "Traverse le pont et cherche un interrupteur au sol.",
+    "one_left": "Il reste un dragon.",
+    "won": "L'Abîme est libre et la grille est ouverte.",
+    "dragons": "Dragons Jumeaux",
+    "conquered": "Abîme conquis"
+  },
   "bag": {
     "actions": [
       "Acheter",

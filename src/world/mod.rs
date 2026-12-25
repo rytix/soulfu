@@ -4,6 +4,8 @@
 
 //! What's in the dungeon, and its rules.
 
+#[cfg(test)]
+mod arena_tests;
 /// What the rites of Priests do for a while
 pub mod blessing;
 /// Characters: bumping into each other, bones, drawing and the players' buttons

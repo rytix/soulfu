@@ -3,7 +3,63 @@ int ButtonEvent()
   STANDARD.ButtonEvent()
 
 //-----------------------------------------------------------------------
+#define FEAR_DISTANCE 18.0  // Lumpkins that are closer are afraid
+#define FEAR_STEPS 12       // How many half feet they run
+#define FEAR_TIME 35
+int CanFlee(int self)
+  if(self.hits == 0 || self.pttimer || self.mount < MAX_CHARACTER)
+    return FALSE
+  if(self.action != ACTION_STAND && self.action != ACTION_WALK)
+    return FALSE
+  if(self.flags & (CHAR_IN_WATER | CHAR_HOVER_ON))
+    return FALSE
+  return (self.flags & CHAR_ON_GROUND)
+
+//-----------------------------------------------------------------------
+int FleeFrom(int self, float x, float y)
+  // Runs away from a place, unless there is water, a hole or a wall on the way...
+  float distance, z, last_z, water
+  int step
+  x = self.x-x
+  y = self.y-y
+  distance = sqrt(x*x + y*y)
+  if(distance > FEAR_DISTANCE || distance < 0.01)
+    return FALSE
+  x = x/(distance*2.0)
+  y = y/(distance*2.0)
+  water = RoomWaterLevel()
+  last_z = RoomHeightXY(self.x, self.y)
+  step = 1
+  while(step <= FEAR_STEPS)
+    z = RoomHeightXY(self.x+(x*step), self.y+(y*step))
+    if(z < water || z < last_z-2.0 || z > last_z+1.0)
+      return FALSE
+    last_z = z
+    step++
+  self.gotox = self.x+(x*FEAR_STEPS)
+  self.gotoy = self.y+(y*FEAR_STEPS)
+  self.aitimer = FEAR_TIME
+  return TRUE
+
+//-----------------------------------------------------------------------
+int ScareOthers(int self)
+  int i, other
+  i = 0
+  while(i < MAX_CHARACTER)
+    other = FindByIndex(i)
+    if(other && other != self)
+      if(other.team == TEAM_MONSTER && SystemGet(SYS_CHARACTERSCRIPTFILE, 0, i) == "FILE:CLUMPKIN.RUN")
+        if(other.z > self.z-4.0 && other.z < self.z+4.0)
+          if(CanFlee(other))
+            FleeFrom(other, self.x, self.y)
+    i++
+
+//-----------------------------------------------------------------------
 int Event()
+  int self
+  self = FindSelf()
+  if(self.event == EVENT_DAMAGED && self.hits == 0 && self.team == TEAM_MONSTER)
+    ScareOthers(self)
   STANDARD.DamageSoundEvent("FILE:-LUMP01.RAW", "FILE:-LUMP02.RAW", "FILE:-LUMP03.RAW")
   STANDARD.Event()
   STANDARD.LevelUpEvent(2, 0, 0, 3, 0)

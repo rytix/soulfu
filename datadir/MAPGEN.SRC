@@ -297,6 +297,22 @@ SuperPlopRoom(int file, int area, int force_from_room, int rotation_fix, int fla
   return FALSE
 
 //-----------------------------------------------------------------------
+// Adds a room to the end of a level, but never next to its first room, where the stairs are...
+// Returns TRUE if it failed.
+int PlopLastRoom(int file, int area, int first_room_on_level, int flags)
+  int attempt, count, from_room
+  count = GetNumberOfRooms() - first_room_on_level
+  if(count < 2)
+    return TRUE
+  attempt = 0
+  while(attempt < 10)
+    from_room = first_room_on_level + RollDice(1, count-1)
+    if(!SuperPlopRoom(file, area, from_room, FALSE, flags))
+      return FALSE
+    attempt++
+  return TRUE
+
+//-----------------------------------------------------------------------
 // This function adds a room to the map...
 AddRoom(float x, float y, int level, int area, int difficulty, int rotation, int file, int from_room, int multi_connect, int seed, int twset, int flags)
   SystemSet(SYS_MAPROOM, 0, MAP_ROOM_SRF, file)
@@ -318,7 +334,7 @@ AddRoom(float x, float y, int level, int area, int difficulty, int rotation, int
 //-----------------------------------------------------------------------
 // This function is supposed to build the whole world map...
 Setup()
-  int seed, i, flags, difficulty, mine_fork_room, fail
+  int seed, i, flags, difficulty, mine_fork_room, fail, first_room
 
 
   // Set the game seed...
@@ -548,6 +564,7 @@ Setup()
     fail = TRUE
     while(fail)
       fail = FALSE
+      first_room = GetNumberOfRooms()
       fail = fail | SuperPlopRoom("FILE:ABYSS000.SRF", AREA_ABYSS_1, -1, FALSE, flags)
       fail = fail | SuperPlopRoom("FILE:ABYSS001.SRF", AREA_ABYSS_1, -1, FALSE, flags)
       fail = fail | SuperPlopRoom("FILE:ABYSS002.SRF", AREA_ABYSS_1, -1, FALSE, flags)
@@ -563,7 +580,7 @@ Setup()
       fail = fail | SuperPlopRoom("FILE:ABYSS012.SRF", AREA_ABYSS_1, -1, FALSE, flags)
       fail = fail | SuperPlopRoom("FILE:ABYSS013.SRF", AREA_ABYSS_1, -1, FALSE, flags)
       fail = fail | SuperPlopRoom("FILE:ABYSS014.SRF", AREA_ABYSS_1, -1, FALSE, flags)
-//      fail = fail | SuperPlopRoom("FILE:ABYSSST0.SRF", AREA_ABYSS_1, -1, FALSE, flags | MAP_ROOM_FLAG_DUAL_LEVEL)
+      fail = fail | PlopLastRoom("FILE:BOSS000.SRF", AREA_ABYSS_1, first_room, flags | MAP_ROOM_FLAG_BOSS)
       if(fail)
         ClearLevel()
 

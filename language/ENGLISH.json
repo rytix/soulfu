@@ -159,6 +159,14 @@
     "too_expensive": "You don't have enough coins.",
     "wallet_full": "You can't carry that many coins.  Keep the item."
   },
+  "twins": {
+    "abyss": "Abyss",
+    "seek": "Cross the bridge, and look for a switch on the floor.",
+    "one_left": "One dragon is left.",
+    "won": "The Abyss is clear, and the gate is open.",
+    "dragons": "Twin Dragons",
+    "conquered": "Abyss conquered"
+  },
   "bag": {
     "actions": [
       "Buy",
