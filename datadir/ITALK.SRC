@@ -105,8 +105,8 @@ int Unpressed()
 
 
 
-    // Call a rally!
-    if(expression == EXPR_FOLLOW)
+    // Call a rally!  "Hey" does it too...
+    if(expression == EXPR_FOLLOW || expression == EXPR_ASK)
       count = 1
       i = 0
       while(i < MAX_CHARACTER)
@@ -148,6 +148,7 @@ int Unpressed()
     if(expression == EXPR_THROUGH)
       // find the nearest one
       mindist = -1.0
+      door = 65535
       i = 0
       while(i < MAX_CHARACTER)
         target = FindByIndex(i)
@@ -163,7 +164,7 @@ int Unpressed()
         i++
 
       // issue command
-      if (mindist > 0.0)
+      if (mindist >= 0.0 && door != 65535)
         i = 0
         while(i < MAX_CHARACTER)
           target = FindByIndex(i)

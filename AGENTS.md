@@ -59,6 +59,7 @@ cargo test
 cargo test --features devtool --target-dir target/devtool
 ```
 + New logic comes with unit tests, in the same file. When you fix a bug, see the test fail without the fix.
++ Scripts can be tested too: `TestRoom` (`src/world/test_room.rs`) has the real `datadir` and a room without a window, where a test spawns characters, runs their AI or presses their buttons. `src/world/creature_tests.rs` has examples.
 + The recorded games compare every frame. After the first difference all later ones count as different too, so the report only says which one was first. To see everything that is different, play the same test with the code from before too, and compare both `target/playtest/<test>/frames.txt`.
 + **Don't use `--record` just to make a test pass.** First find out what is different and why, and make sure that nothing else is. Then record both variants, and say in the commit what changed.
 + The `archive` test covers everything in `datadir` and `language`, so it changes with any of them. A new file in the archive also changes the loading bar, and with it every recorded game.

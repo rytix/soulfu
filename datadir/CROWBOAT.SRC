@@ -45,7 +45,10 @@ int Event()
       self.dex = rider.dex
     return 0
   if(self.event == EVENT_DISMOUNTED)
-    self.aitimer = 5
+    self.gotox = self.x
+    self.gotoy = self.y
+    self.target = 65535
+    self.aitimer = 1
     self.team = TEAM_NEUTRAL
     self.dex = 0
     return 0
@@ -125,6 +128,10 @@ int AIScript()
     if(dis > 9.0)
       self.action = ACTION_EXTRA
   else
+    // The rider that made it fly is gone...
+    if(self.flags & CHAR_HOVER_ON)
+      self.flags = self.flags & (65535-CHAR_HOVER_ON)
+      self.flags = self.flags | CHAR_GRAVITY_ON
     if(self.flags & CHAR_IN_WATER)
       // Turn in water...
       self.vspin = (self.dex<<3) + 200

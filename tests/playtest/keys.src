@@ -2,6 +2,9 @@
   //   F1  go to a random room            F2  get strong and rich
   //   F3  make a random monster          F4  hold random things
   //   F5  wear random things             F6  save           F7  load
+  //   F8  get three companions           Home, Page Up and Page Down  get a Wuff, a Tanke or a Tranch to ride
+  //   End hurt the companions, and leave a heart             Insert  make two Porcs that attack
+  //   Delete  take all monsters out of the room
   player = FindByIndex(SystemGet(SYS_LOCALPLAYER, 0, 0))
   if(player)
     if(SystemGet(SYS_KEYPRESSED, 58, 0))
@@ -106,6 +109,54 @@
     if(SystemGet(SYS_KEYPRESSED, 64, 0))
       if(SystemGet(SYS_LOAD, 1, 0))
         SystemSet(SYS_LOAD, 1, 0, 0)
+    if(SystemGet(SYS_KEYPRESSED, 65, 0))
+      SystemSet(SYS_GLOBALSPAWN, 0, GLOBAL_SPAWN_TEAM, TEAM_GOOD)
+      SystemSet(SYS_GLOBALSPAWN, 0, GLOBAL_SPAWN_OWNER, FindIndex(player))
+      child = Spawn(CHARACTER, player.x-4.0, player.y, player.z, "FILE:CSQUIRE.RUN")
+      child.aitimer = 1
+      SystemSet(SYS_GLOBALSPAWN, 0, GLOBAL_SPAWN_TEAM, TEAM_GOOD)
+      SystemSet(SYS_GLOBALSPAWN, 0, GLOBAL_SPAWN_SUBTYPE, 128)
+      SystemSet(SYS_GLOBALSPAWN, 0, GLOBAL_SPAWN_OWNER, FindIndex(player))
+      child = Spawn(CHARACTER, player.x+4.0, player.y, player.z, "FILE:CSQUIRE.RUN")
+      child.aitimer = 1
+      SystemSet(SYS_GLOBALSPAWN, 0, GLOBAL_SPAWN_TEAM, TEAM_GOOD)
+      SystemSet(SYS_GLOBALSPAWN, 0, GLOBAL_SPAWN_OWNER, FindIndex(player))
+      child = Spawn(CHARACTER, player.x, player.y-5.0, player.z, "FILE:CPORC.RUN")
+      child.aitimer = 1
+    if(SystemGet(SYS_KEYPRESSED, 74, 0))
+      SystemSet(SYS_GLOBALSPAWN, 0, GLOBAL_SPAWN_TEAM, TEAM_GOOD)
+      SystemSet(SYS_GLOBALSPAWN, 0, GLOBAL_SPAWN_SUBTYPE, 128)
+      Spawn(CHARACTER, player.x+player.frontx*5.0, player.y+player.fronty*5.0, player.z, "FILE:CWUFF.RUN")
+    if(SystemGet(SYS_KEYPRESSED, 75, 0))
+      Spawn(CHARACTER, player.x+player.frontx*6.0, player.y+player.fronty*6.0, player.z, "FILE:CTANKE.RUN")
+    if(SystemGet(SYS_KEYPRESSED, 78, 0))
+      SystemSet(SYS_GLOBALSPAWN, 0, GLOBAL_SPAWN_TEAM, TEAM_GOOD)
+      Spawn(CHARACTER, player.x+player.frontx*5.0, player.y+player.fronty*5.0, player.z, "FILE:CTRANCH.RUN")
+    if(SystemGet(SYS_KEYPRESSED, 77, 0))
+      i = 0
+      while(i < MAX_CHARACTER)
+        child = FindByIndex(i)
+        if(child)
+          if(child != player && child.team == TEAM_GOOD)
+            child.hits = 2
+        i++
+      PHEART.Effect(0, player.x+player.frontx*8.0, player.y+player.fronty*8.0, player.z+3.0, 0.0, 0.0, 0.0)
+    if(SystemGet(SYS_KEYPRESSED, 73, 0))
+      SystemSet(SYS_GLOBALSPAWN, 0, GLOBAL_SPAWN_TEAM, TEAM_MONSTER)
+      child = Spawn(CHARACTER, player.x+player.frontx*20.0, player.y+player.fronty*20.0, player.z, "FILE:CPORC.RUN")
+      child.aitimer = 1
+      SystemSet(SYS_GLOBALSPAWN, 0, GLOBAL_SPAWN_TEAM, TEAM_MONSTER)
+      child = Spawn(CHARACTER, player.x+player.frontx*25.0, player.y+player.fronty*25.0, player.z, "FILE:CPORC.RUN")
+      child.aitimer = 1
+    if(SystemGet(SYS_KEYPRESSED, 76, 0))
+      i = 0
+      while(i < MAX_CHARACTER)
+        child = FindByIndex(i)
+        if(child)
+          if(child.team == TEAM_MONSTER)
+            self.target = i
+            GoPoof(POOF_TARGET)
+        i++
     if(SystemGet(SYS_KEYPRESSED, 62, 0))
       player.eqhelm = RollDice(1, 250)
       player.eqbody = RollDice(1, 250)

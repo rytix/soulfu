@@ -19,7 +19,8 @@ int Event()
 
   // Handle wall bumps for AI...
   if(self.aitimer > 0 && self.event == EVENT_HIT_WALL)
-    self.aistate = STATE_HIT_WALL
+    if(self.team != TEAM_GOOD)
+      self.aistate = STATE_HIT_WALL
     self.aitimer = 1
     self.cdtimer = 130 // Extra long delay until we get another hit wall event...
     return TRUE
@@ -45,12 +46,13 @@ int Event()
             y = target.y - self.y
             dot = (self.sidex*x) + (self.sidey*y)
             if(dot > 0.0)
-              self.gotox = self.x + (self.sidex*5.0)
-              self.gotoy = self.y + (self.sidey*5.0)
+              self.gotox = self.x + (self.sidex*-5.0)
+              self.gotoy = self.y + (self.sidey*-5.0)
             else
               self.gotox = self.x + (self.sidex*5.0)
               self.gotoy = self.y + (self.sidey*5.0)
             self.aitimer = 10 + RollDice(1, 8)
+            STANDARD.AIKeepSafe()
         else
           // We've bumped an enemy...
           self.aitimer = 1
@@ -264,6 +266,11 @@ int AIScript()
   self = FindSelf()
 
 
+  if(self.team == TEAM_GOOD)
+    // The orders are the same for all friends...
+    STANDARD.AIScript()
+    return 0
+
   // Twiddle some stuff...
   state = self.aistate
   self.aistate = STATE_NORMAL
@@ -273,7 +280,7 @@ int AIScript()
 
   // Look around for an enemy to fight...
   oldtarget = self.target
-  self.target = AcquireTarget(ACQUIRE_SEE_ENEMY, NULL, 75.0)
+  self.target = AcquireTarget(ACQUIRE_SEE_ENEMY | ACQUIRE_STANDING_ONLY, NULL, 75.0)
   target = FindTarget()
   if(target)
     // We had an enemy in front of us, but can we see 'em?
@@ -294,7 +301,8 @@ int AIScript()
 //      if(target.alpha <= 100)
 //        // Harder to keep track of invisible guys
 //        distance = distance * 4.0
-      if(distance > 400.0)
+      // It may have died, or changed sides...
+      if(distance > 400.0 || target.hits == 0 || target.team == TEAM_NEUTRAL || target.team == self.team || target.daction == ACTION_KNOCK_OUT)
         target = NULL
         self.target = 65535
     else
@@ -392,7 +400,10 @@ int AIScript()
         y = sin(angle+90.0)*30.0
         self.gotox = self.x + x
         self.gotoy = self.y + y
-        FindPath()
+        if(!FindPath())
+          self.gotox = self.x
+          self.gotoy = self.y
+          self.aitimer = 5
 
 
 

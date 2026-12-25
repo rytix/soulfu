@@ -101,6 +101,8 @@ int ButtonEvent()
             self.action = ACTION_BASH_RIGHT
             self.daction = ACTION_THRUST_LEFT
             self.vspin = 0
+            // It can't breathe forever...
+            self.setimer = 60
           ButtonHandled()
       return 0
 
@@ -119,12 +121,33 @@ int Event()
     return 0
   if(self.event == EVENT_DISMOUNTED)
     index = FindIndex(self)
+    self.gotox = self.x
+    self.gotoy = self.y
+    self.target = 65535
+    // Cancel what the rider was charging, before the buttons are released...  Otherwise it would leap.
+    if(self.daction == ACTION_BLOCK)
+      self.action = ACTION_BLOCK_END
+      self.daction = ACTION_STAND
+      self.charge = 0
+    if(self.daction == ACTION_THRUST_LEFT)
+      self.action = ACTION_THRUST_RIGHT
+      self.daction = ACTION_STAND
+      self.charge = 0
+      self.vspin = 768
+    ButtonPress(BUTTON_UNPRESS, BUTTON_LEFT, 0)
+    ButtonPress(BUTTON_UNPRESS, BUTTON_RIGHT, 0)
+    ButtonPress(BUTTON_UNPRESS, BUTTON_SPECIAL1, 0)
     ButtonPress(BUTTON_UNPRESS, BUTTON_SPECIAL2, 0)
     if(IndexIsLocalPlayer(index) == FALSE)
       // Wuff isn't a player, so turn it's AI back on...
       self.aitimer = 20
     return 0
   if(self.event == EVENT_SECONDARY_TIMER)
+    // Out of breath...
+    if(self.action == ACTION_THRUST_LEFT && self.daction == ACTION_THRUST_LEFT)
+      self.action = ACTION_THRUST_RIGHT
+      self.daction = ACTION_STAND
+      self.charge = 0
     if(self.vspin > 768)
       self.vspin = 768
       if(self.sflags & SCRIPT_BUMP_DAMAGE)

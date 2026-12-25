@@ -2,6 +2,7 @@
 // <ZZ> This file contains standard functions for character & item scripts...
 //-----------------------------------------------------------------------
 #define GLOBAL_EXPERIENCE_MODIFIER 0.50  // Make higher to make level ups easier...
+#define HEART_PATIENCE 150               // Frames that companions stay next to a heart without getting it...
 
 
 //-----------------------------------------------------------------------
@@ -1196,6 +1197,10 @@ int BumpDamageEvent(int damage_type, int damage_amount, int wound_amount, int kn
           y = self.y - target.y
           dotself = -(x*self.frontx + y*self.fronty)
           dottarget = x*target.frontx + y*target.fronty
+          // A Wuff that crouches to leap doesn't have a shield...
+          if(target.daction == ACTION_BLOCK)
+            if(SystemGet(SYS_CHARACTERSCRIPTFILE, 0, FindIndex(target)) == "FILE:CWUFF.RUN")
+              blockable = FALSE
           if(dottarget > 0.0 && target.daction == ACTION_BLOCK && blockable && target.pttimer == 0)
             // Attack has been blocked...
             PlaySound("FILE:BLOCK.RAW", 225 + RollDice(1, 50), 255)
@@ -1718,15 +1723,21 @@ AIPitAvoidance()
 
 //-----------------------------------------------------------------------
 
+// Lava only hurts those who don't resist fire well enough...  Defenses are signed.
+int HurtByLava()
+  int self
+  self = FindSelf()
+  return (RoomWaterType() == WATER_TYPE_LAVA && (self.deffire < 4 || self.deffire > 127))
+
+//-----------------------------------------------------------------------
 // far from ideal...
-// TODO - take deffire into account (fire creatures like lava)
 AILavaAvoidance()
   int self, found_pit, mount
   float x, y, z, distance, search_dist
 
   self = FindSelf()
 
-  if (self.z > RoomWaterLevel() && RoomWaterType() == WATER_TYPE_LAVA)
+  if (HurtByLava() && self.z > RoomWaterLevel())
 
     // do not step into lava if you know there is lava
     z = RoomHeightXY(self.gotox, self.gotoy)
@@ -1827,14 +1838,209 @@ int AIIsStuck()
   return FALSE
 
 //-----------------------------------------------------------------------
+// Checks the next few steps to somewhere, for a companion that walks...  TRUE if there's
+// no pit, no lava that hurts and no water to drown in...
+int RouteIsSafe(float destx, float desty)
+  int self, lava, drown
+  float dx, dy, length, step, ground, previous, level, height
+  self = FindSelf()
+  if(self.team != TEAM_GOOD || !(self.flags & CHAR_ON_GROUND) || (self.flags & (CHAR_HOVER_ON | CHAR_IN_WATER)))
+    return TRUE
+  if(FindByIndex(self.mount))
+    return TRUE
+  dx = destx - self.x
+  dy = desty - self.y
+  length = sqrt(dx*dx + dy*dy)
+  if(length < 0.01)
+    return TRUE
+  dx = dx / length
+  dy = dy / length
+  if(length > 6.0)
+    length = 6.0
+  previous = self.z
+  level = RoomWaterLevel()
+  height = self.height - 1.0  // Where the mouth is
+  lava = HurtByLava()
+  // Those who can swim only drown in quicksand
+  drown = RoomWaterType() == WATER_TYPE_SAND || (RoomWaterType() == WATER_TYPE_WATER && SystemGet(SYS_MODELACTIONSTART, NULL, ACTION_SWIM) == 65535)
+  if(self.vflags & VIRTUE_FLAG_NO_DROWN)
+    drown = FALSE
+  step = 0.0
+  while(step < length)
+    step = step + 0.5
+    if(step > length)
+      step = length
+    ground = RoomHeightXY(self.x + dx*step, self.y + dy*step)
+    if(ground < previous - 10.0)
+      return FALSE
+    if(lava && ground < level)
+      return FALSE
+    if(drown && ground + height < level)
+      return FALSE
+    previous = ground
+  return TRUE
+
+//-----------------------------------------------------------------------
+// Turns to somewhere without leaving the place...  Characters only turn when they
+// want to go farther than 1.0
+AITurnTo(float x, float y)
+  int self
+  float distance
+  self = FindSelf()
+  x = x - self.x
+  y = y - self.y
+  distance = sqrt(x*x + y*y)
+  if(distance > 0.01)
+    self.gotox = self.x + (x*1.1)/distance
+    self.gotoy = self.y + (y*1.1)/distance
+
+//-----------------------------------------------------------------------
+// The last check before a companion goes anywhere...
+AIKeepSafe()
+  int self
+  float x, y
+  self = FindSelf()
+  if(self.team == TEAM_GOOD)
+    if(self.aistate == STANDARD_AISTATE_STAND)
+      // It may turn, but it has to stay...
+      x = self.gotox - self.x
+      y = self.gotoy - self.y
+      if(x*x + y*y > 1.5)
+        self.gotox = self.x
+        self.gotoy = self.y
+      return 0
+    if(!RouteIsSafe(self.gotox, self.gotoy))
+      self.gotox = self.x
+      self.gotoy = self.y
+      self.aitimer = 4
+
+//-----------------------------------------------------------------------
+// Jumps with the button that has the item, for some time...  Some monsters can jump
+// without one.  Returns FALSE if it can't jump.
+int AIJump(int hold)
+  int self, button
+  self = FindSelf()
+  if(FindByIndex(self.mount) || self.daction == ACTION_KNOCK_OUT || self.daction == ACTION_STUN)
+    return FALSE
+  if(!RouteIsSafe(self.gotox, self.gotoy))
+    return FALSE
+  button = BUTTON_SPECIAL1
+  if(self.eqspec1 != ITEM_JUMP && self.eqspec1 != ITEM_NONE)
+    if(self.eqspec2 == ITEM_JUMP)
+      button = BUTTON_SPECIAL2
+    else
+      if(self.eqleft == ITEM_JUMP)
+        button = BUTTON_LEFT
+      else
+        if(self.eqright == ITEM_JUMP)
+          button = BUTTON_RIGHT
+        else
+          return FALSE
+  if(hold)
+    ButtonPress(BUTTON_PRESS_AND_HOLD, button, hold)
+  else
+    ButtonPress(BUTTON_PRESS, button, 0)
+  return TRUE
+
+//-----------------------------------------------------------------------
+// The nearest heart that somebody dropped, or 0...  Hearts that nobody could reach don't count.
+int NearestHeart()
+  int self, i, heart, target
+  float x, y, distance, nearest
+  self = FindSelf()
+  heart = 0
+  nearest = -1.0
+  i = 0
+  while(i < MAX_PARTICLE)
+    target = FindParticle(i)
+    if(target)
+      if(SystemGet(SYS_PARTICLESCRIPTFILE, 0, i) == "FILE:PHEART.RUN" && target.misc6 < HEART_PATIENCE)
+        x = target.x - self.x
+        y = target.y - self.y
+        distance = x*x + y*y
+        if(nearest < 0.0 || distance < nearest)
+          nearest = distance
+          heart = target
+    i++
+  return heart
+
+//-----------------------------------------------------------------------
+// Goes to a heart, unless a friend who needs it more is closer to it, or there's no way...
+int AIGoToHeart(int heart, int hold_jump)
+  int self, i, target, last, next
+  float x, y, distance, oldx, oldy
+  self = FindSelf()
+
+  x = heart.x - self.x
+  y = heart.y - self.y
+  distance = x*x + y*y
+  i = 0
+  while(i < MAX_CHARACTER)
+    target = FindByIndex(i)
+    if(target)
+      if(target.team == self.team && target.hits > 0 && target.hits < self.hits && target.hits != target.hitsmax)
+        if(target.daction != ACTION_KNOCK_OUT && target.daction != ACTION_STUN)
+          x = target.x - heart.x
+          y = target.y - heart.y
+          if(x*x + y*y <= distance)
+            return FALSE
+    i++
+
+  // FindPath() changes all of these, even if there's no way...
+  last = self.lastway
+  next = self.nextway
+  oldx = self.gotox
+  oldy = self.gotoy
+  self.gotox = heart.x
+  self.gotoy = heart.y
+  if(!FindPath() || !RouteIsSafe(self.gotox, self.gotoy))
+    self.lastway = last
+    self.nextway = next
+    self.gotox = oldx
+    self.gotoy = oldy
+    return FALSE
+  self.aitimer = 1
+  if(distance < 25.0)
+    // It may be in a wall, or too high for us...  Don't stay here forever...
+    heart.misc6++
+  if(AIIsStuck())
+    AIJump(hold_jump)
+  return TRUE
+
+//-----------------------------------------------------------------------
+// For companions that got hurt...
+int AISeekHeart()
+  int self, heart
+  self = FindSelf()
+  if(self.team != TEAM_GOOD || self.hits >= self.hitsmax || !AICanSeekHeart())
+    return FALSE
+  heart = NearestHeart()
+  if(heart)
+    return AIGoToHeart(heart, 0)
+  return FALSE
+
+//-----------------------------------------------------------------------
+int AICanSeekHeart()
+  int self
+  self = FindSelf()
+  if(self.hits == 0 || self.daction == ACTION_KNOCK_OUT || self.daction == ACTION_STUN || (self.oflags & OTHER_FLAG_NO_HEARTS))
+    return FALSE
+  return (!FindByIndex(self.mount) && !FindByIndex(self.rider))
+
+//-----------------------------------------------------------------------
 
 int AIScript()
-  int self, target, mount, rider, index, temp
+  int self, target, mount, rider, index, temp, path_found, idle
   float x, y, distance, angle
   self = FindSelf()
   self.aitimer = 10 + RollDice(1, 10)
 
-
+  // Get off a mount that can't move (Entangle does that too)...
+  mount = FindByIndex(self.mount)
+  if(mount)
+    if(mount.daction == ACTION_STUN)
+      Dismount()
+      self.aistate = STANDARD_AISTATE_FOLLOW
 
 
   // Spend any stat points we've got lying around...
@@ -1847,12 +2053,14 @@ int AIScript()
 
 
   if(self.daction == ACTION_KNOCK_OUT)
-    if(self.aistate == STANDARD_AISTATE_WANDER || self.aistate == STANDARD_AISTATE_STAND || self.aistate == STANDARD_AISTATE_CHARGE || STANDARD_AISTATE_DOOR)
+    if(self.aistate == STANDARD_AISTATE_WANDER || self.aistate == STANDARD_AISTATE_STAND || self.aistate == STANDARD_AISTATE_CHARGE || self.aistate == STANDARD_AISTATE_DOOR)
       self.aistate = STANDARD_AISTATE_ATTACK
 
   // Stand your ground...
   if (self.aistate == STANDARD_AISTATE_STAND)
-    target = FindByIndex(AcquireTarget(ACQUIRE_SEE_BEHIND | ACQUIRE_SEE_ENEMY, NULL, 25.0))
+    self.gotox = self.x
+    self.gotoy = self.y
+    target = FindByIndex(AcquireTarget(ACQUIRE_SEE_BEHIND | ACQUIRE_SEE_ENEMY | ACQUIRE_STANDING_ONLY, NULL, 25.0))
     if (target)
       if(GetDirection(target.x, target.y) == DIRECTION_FRONT)
         x = self.x - target.x
@@ -1861,25 +2069,28 @@ int AIScript()
         x = self.boxsize + target.boxsize + 2.0
         if(distance < (x*x))
           // Close enough to strike...
-          self.gotox = target.x
-          self.gotoy = target.y
+          AITurnTo(target.x, target.y)
           ButtonPress(BUTTON_PRESS, BUTTON_RIGHT, 0)
         else
           // Defend
           if((SystemGet(SYS_ITEMFAMILY, self.eqleft, 0) & 248) == ITEM_SHIELD)
             ButtonPress(BUTTON_PRESS_AND_HOLD, BUTTON_LEFT, 40)
       else
-        self.gotox = target.x
-        self.gotoy = target.y
+        // Somebody's behind us...
+        AITurnTo(target.x, target.y)
 
   // Charge towards target...
   if(self.aistate == STANDARD_AISTATE_ATTACK || self.aistate == STANDARD_AISTATE_ATTACK_FOLLOW || self.aistate == STANDARD_AISTATE_CHARGE)
-    self.target = AcquireTarget(ACQUIRE_SEE_BEHIND | ACQUIRE_SEE_ENEMY, NULL, 500.0)
+    self.target = AcquireTarget(ACQUIRE_SEE_BEHIND | ACQUIRE_SEE_ENEMY | ACQUIRE_STANDING_ONLY, NULL, 500.0)
     target = FindTarget()
     if(target)
       self.gotox = target.x
       self.gotoy = target.y
-      FindPath()
+      path_found = FindPath()
+      if(!path_found)
+        // There's no way, so fight from here...
+        self.gotox = self.x
+        self.gotoy = self.y
 
       mount = FindByIndex(self.mount)
       if(mount)
@@ -1887,16 +2098,17 @@ int AIScript()
           x = target.x - self.x
           y = target.y - self.y
           distance = x*self.sidex + y*self.sidey
-          if(distance < -2.0)
-            ButtonPress(BUTTON_PRESS_AND_HOLD, BUTTON_RIGHT, self.aitimer)
-          if(distance > 2.0)
-            ButtonPress(BUTTON_PRESS_AND_HOLD, BUTTON_LEFT, self.aitimer)
-          if(distance > -2.0 && distance < 2.0)
+          if(path_found)
+            if(distance < -2.0)
+              ButtonPress(BUTTON_PRESS_AND_HOLD, BUTTON_RIGHT, self.aitimer)
+            if(distance > 2.0)
+              ButtonPress(BUTTON_PRESS_AND_HOLD, BUTTON_LEFT, self.aitimer)
+          if(path_found && distance > -2.0 && distance < 2.0)
             distance = x*self.frontx + y*self.fronty
             if(distance > 0.0)
               ButtonPress(BUTTON_PRESS_AND_HOLD, BUTTON_SPECIAL2, 60)
         else
-          if(GetDirection(target.x, target.y) == DIRECTION_FRONT)
+          if(path_found && GetDirection(target.x, target.y) == DIRECTION_FRONT)
             // Fire at will
             self.gotox = target.x
             self.gotoy = target.y
@@ -1913,7 +2125,7 @@ int AIScript()
         else
           x = self.boxsize + target.boxsize + 3.0
         // if we overlap with the enemy...
-        if (distance < ((self.boxsize + target.boxsize) / 2))
+        if (distance < ((self.boxsize + target.boxsize)*(self.boxsize + target.boxsize)*0.25))
           if (self.rrtimer == 0)
             ButtonPress(BUTTON_PRESS, BUTTON_RIGHT, 0)
             self.aitimer = 10
@@ -1921,12 +2133,12 @@ int AIScript()
             if (self.eqspec1 == ITEM_JUMP)
               x = self.x - target.x
               y = self.y - target.y
-              if (x == 0 || y == 0)
+              if (x == 0 && y == 0)
                 x = RollDice(1, 100) / 100.0
                 y = RollDice(1, 100) / 100.0
               self.gotox = self.x + (x*5.0)
               self.gotoy = self.y + (y*5.0)
-              ButtonPress(BUTTON_PRESS_AND_HOLD, BUTTON_SPECIAL1, 30)
+              AIJump(30)
               self.aitimer = 30
         else
           if (distance < (x*x))
@@ -1953,15 +2165,16 @@ int AIScript()
                 y = self.y - target.y
                 self.gotox = self.x + (x*5.0)
                 self.gotoy = self.y + (y*5.0)
-                ButtonPress(BUTTON_PRESS_AND_HOLD, BUTTON_SPECIAL1, 30)
+                AIJump(30)
                 self.aitimer = 30
-            if (AIIsStuck())
-              ButtonPress(BUTTON_PRESS, BUTTON_SPECIAL1, 0)
+            if (path_found && AIIsStuck())
+              AIJump(0)
             // Randomly break off attack...
             if(self.aistate != STANDARD_AISTATE_CHARGE && RollDice(1, 100) > 80)
-              self.aistate = STANDARD_AISTATE_WANDER
               if(self.aistate == STANDARD_AISTATE_ATTACK_FOLLOW)
                 self.aistate = STANDARD_AISTATE_FOLLOW
+              else
+                self.aistate = STANDARD_AISTATE_WANDER
               if(self.flags & CHAR_CAN_RIDE_MOUNT)
                 if(!FindByIndex(self.mount))
                   target = FindByIndex(AcquireTarget(ACQUIRE_SEE_BEHIND | ACQUIRE_SEE_FRIENDLY | ACQUIRE_SEE_NEUTRAL | ACQUIRE_OPEN_MOUNT_ONLY, NULL, 50.0))
@@ -1985,19 +2198,38 @@ int AIScript()
       if(rider)
         self.target = target.rider
         target = rider
-      if(target.target == FindIndex(self) || target.target == self.mount)
+      if(target.target == FindIndex(self) || (self.mount < MAX_CHARACTER && target.target == self.mount))
         self.aistate = STANDARD_AISTATE_WANDER
       else
-        self.gotox = target.x - target.frontx*10.0
-        self.gotoy = target.y - target.fronty*10.0
-        if (!FindByIndex(self.mount) && AIIsStuck())
-          ButtonPress(BUTTON_PRESS, BUTTON_SPECIAL1, 0)
+        // Everybody has their own place behind the leader...
+        index = FindIndex(self)%9
+        temp = index%3
+        distance = 0.0
+        if(temp == 1)
+          distance = 5.0
+        if(temp == 2)
+          distance = -5.0
+        angle = (index/3)*5.0
+        self.gotox = target.x + target.sidex*distance - target.frontx*(10.0+angle)
+        self.gotoy = target.y + target.sidey*distance - target.fronty*(10.0+angle)
+        path_found = FindPath()
+        if(!path_found)
+          // That place can't be reached, but maybe the leader can...
+          self.gotox = target.x
+          self.gotoy = target.y
+          path_found = FindPath()
+          if(!path_found)
+            self.gotox = self.x
+            self.gotoy = self.y
+            self.aitimer = 2
+        if (path_found && !FindByIndex(self.mount) && AIIsStuck())
+          AIJump(0)
         if(self.flags & CHAR_CAN_RIDE_MOUNT)
           if(!FindByIndex(self.mount))
             target = FindByIndex(AcquireTarget(ACQUIRE_SEE_BEHIND | ACQUIRE_SEE_FRIENDLY | ACQUIRE_SEE_NEUTRAL | ACQUIRE_OPEN_MOUNT_ONLY, NULL, 15.0))
             if(target)
               self.aistate = STANDARD_AISTATE_MOUNT
-        target = FindByIndex(AcquireTarget(ACQUIRE_SEE_BEHIND | ACQUIRE_SEE_ENEMY, NULL, 25.0))
+        target = FindByIndex(AcquireTarget(ACQUIRE_SEE_BEHIND | ACQUIRE_SEE_ENEMY | ACQUIRE_STANDING_ONLY, NULL, 25.0))
         if(target)
           self.aistate = STANDARD_AISTATE_ATTACK_FOLLOW
         else
@@ -2028,8 +2260,10 @@ int AIScript()
               x = self.boxsize + target.boxsize + 6.0
               if(distance < (x*x))
                 // Close enough to jump on mount...
-                ButtonPress(BUTTON_PRESS, BUTTON_SPECIAL1, 0)
-                self.aistate = STANDARD_AISTATE_FOLLOW
+                if(AIJump(0))
+                  self.aistate = STANDARD_AISTATE_FOLLOW
+                else
+                  self.aistate = STANDARD_AISTATE_WANDER
               else
                 // Still trying to get to mount...
                 if(RollDice(1, 100) > 90)
@@ -2040,21 +2274,25 @@ int AIScript()
 
 
   // Wander around aimlessly until we find a target...
+  idle = FALSE
   if(self.aistate == STANDARD_AISTATE_WANDER)
     self.aitimer = self.aitimer << 2
     self.gotox = self.x + (RollDice(1, 19) - 10.0)*5.0
     self.gotoy = self.y + (RollDice(1, 19) - 10.0)*5.0
-    if(!FindPath())
+    path_found = FindPath()
+    if(!path_found)
       self.gotox = self.x
       self.gotoy = self.y
       self.aitimer = 1
     if(RollDice(1, 100) > 50)
       // Try switching modes randomly...
       self.aistate = RollDice(1, 4)&3
-    if(FindByIndex(AcquireTarget(ACQUIRE_SEE_BEHIND | ACQUIRE_SEE_ENEMY, NULL, 25.0)))
+    idle = TRUE
+    if(FindByIndex(AcquireTarget(ACQUIRE_SEE_BEHIND | ACQUIRE_SEE_ENEMY | ACQUIRE_STANDING_ONLY, NULL, 25.0)))
       self.aistate = STANDARD_AISTATE_ATTACK
-    if (!FindByIndex(self.mount) && AIIsStuck())
-      ButtonPress(BUTTON_PRESS, BUTTON_SPECIAL1, 0)
+      idle = FALSE
+    if (path_found && !FindByIndex(self.mount) && AIIsStuck())
+      AIJump(0)
 
 
 
@@ -2073,20 +2311,28 @@ int AIScript()
       self.gotoy = target.y + target.sidey*distance - target.fronty*angle
       x = self.gotox-self.x
       y = self.gotoy-self.y
-      FindPath()
+      path_found = FindPath()
+      if(!path_found)
+        // There's no way right now, so wait here and try again later...
+        self.gotox = self.x
+        self.gotoy = self.y
       // Break off rally to fight nearby enemies...
       distance = x*x + y*y
-      if(distance < 25.0)
+      if(path_found && distance < 25.0)
         // We're at the rally...
-        target = FindByIndex(AcquireTarget(ACQUIRE_SEE_BEHIND | ACQUIRE_SEE_ENEMY, NULL, 15.0))
+        target = FindByIndex(AcquireTarget(ACQUIRE_SEE_BEHIND | ACQUIRE_SEE_ENEMY | ACQUIRE_STANDING_ONLY, NULL, 15.0))
         if(target)
           self.aistate = STANDARD_AISTATE_ATTACK_FOLLOW
           self.aitimer = 1
       else
         mount = FindByIndex(self.mount)
-        if(!mount && AIIsStuck())
+        if(path_found && !mount && AIIsStuck())
           // Try to jump if we are stuck, and not at the destination yet
-          ButtonPress(BUTTON_PRESS, BUTTON_SPECIAL1, 0)
+          AIJump(0)
+    else
+      // Whoever called us is gone...
+      self.aistate = STANDARD_AISTATE_FOLLOW
+      self.aitimer = 1
 
   if(self.aistate == STANDARD_AISTATE_DOOR)
     target = FindTarget()
@@ -2095,9 +2341,13 @@ int AIScript()
       self.gotoy = target.y
       x = self.gotox-self.x
       y = self.gotoy-self.y
-      FindPath()
+      path_found = FindPath()
+      if(!path_found)
+        // There's no way right now, so wait here and try again later...
+        self.gotox = self.x
+        self.gotoy = self.y
       distance = x*x + y*y
-      if(distance < 25.0)
+      if(path_found && distance < 25.0)
         // We're at the door...
         self.gotox = self.x
         self.gotoy = self.y
@@ -2105,17 +2355,26 @@ int AIScript()
         self.aitimer = 1
       else
         mount = FindByIndex(self.mount)
-        if(!mount && AIIsStuck())
+        if(path_found && !mount && AIIsStuck())
           // Try to jump if we are stuck, and not at the destination yet
-          ButtonPress(BUTTON_PRESS, BUTTON_SPECIAL1, 0)
+          AIJump(0)
     else
-      self.aistate = STANDARD_AISTATE_ATTACK
+      // The door is gone...
+      self.aistate = STANDARD_AISTATE_FOLLOW
+      self.aitimer = 1
 
+  // Pick up hearts, but only when there's nothing better to do...
+  if(idle || self.aistate == STANDARD_AISTATE_FOLLOW)
+    if(AISeekHeart())
+      if(idle)
+        // Don't change our mind on the way...
+        self.aistate = STANDARD_AISTATE_WANDER
 
   // Standard pit avoidance hack...
   if(!(self.flags & (CHAR_HOVER_ON | CHAR_IN_WATER)))
-    //AILavaAvoidance()
+    AILavaAvoidance()
     AIPitAvoidance()
+  AIKeepSafe()
 
 
 //-----------------------------------------------------------------------

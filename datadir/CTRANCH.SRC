@@ -66,6 +66,14 @@ int Event()
     self.aitimer = 0
     return 0
   if(self.event == EVENT_DISMOUNTED)
+    self.gotox = self.x
+    self.gotoy = self.y
+    self.target = 65535
+    // Stop an attack that the rider started...
+    if(self.action == ACTION_BASH_LEFT)
+      self.action = ACTION_STAND
+      self.sflags = self.sflags & (255-SCRIPT_BUMP_DAMAGE)
+      self.setimer = 0
     index = FindIndex(self)
     if(IndexIsLocalPlayer(index) == FALSE)
       // Tranch isn't a player, so turn it's AI back on...
@@ -148,15 +156,24 @@ int AIScript()
   subtype = self.eqcol01>>6
 
 
+  if(self.team == TEAM_GOOD)
+    if(self.aistate == STANDARD_AISTATE_RALLY || self.aistate == STANDARD_AISTATE_DOOR || self.aistate == STANDARD_AISTATE_STAND)
+      STANDARD.AIScript()
+      return 0
   STANDARD.AIUseTripe()
-  self.target = AcquireTarget(ACQUIRE_SEE_BEHIND | ACQUIRE_SEE_ENEMY, NULL, 75.0)
+  self.target = AcquireTarget(ACQUIRE_SEE_BEHIND | ACQUIRE_SEE_ENEMY | ACQUIRE_STANDING_ONLY, NULL, 75.0)
   target = FindTarget()
   if(target)
     self.gotox = target.x
     self.gotoy = target.y
-    FindPath()
-    self.gotox = self.gotox + (RollDice(1, 5)-3)
-    self.gotoy = self.gotoy + (RollDice(1, 5)-3)
+    if(FindPath())
+      self.gotox = self.gotox + (RollDice(1, 5)-3)
+      self.gotoy = self.gotoy + (RollDice(1, 5)-3)
+    else
+      self.gotox = self.x
+      self.gotoy = self.y
+      self.aitimer = 5
+      return 0
 
     x = self.x - target.x
     y = self.y - target.y
@@ -169,7 +186,7 @@ int AIScript()
       self.gotoy = target.y
       if(distance < (x*0.25))
         // Close enough to strike...
-        if(GetDirection(target.x, target.y) == DIRECTION_FRONT && target.daction != ACTION_KNOCK_OUT)
+        if(GetDirection(target.x, target.y) == DIRECTION_FRONT && target.daction != ACTION_KNOCK_OUT && STANDARD.RouteIsSafe(target.x, target.y))
           // We're facing the enemy...
           ButtonPress(BUTTON_PRESS, BUTTON_RIGHT, 0)
         else
@@ -181,7 +198,8 @@ int AIScript()
   else
     self.gotox = self.x
     self.gotoy = self.y
-  self.aitimer = 10 + RollDice(1, 10)
+    self.aitimer = 10 + RollDice(1, 10)
+  STANDARD.AIKeepSafe()
 
 
 //-----------------------------------------------------------------------

@@ -7,22 +7,19 @@ int ButtonEvent()
   float x, y, angle, vx, vy
 
 
-  if(STANDARD.RestrictedButtonEvent())
-    return TRUE
-
-
   self = FindSelf()
-  event = self.event & 7
-  if((self.event & 8))
-    ButtonHandled()
-    if(event == BUTTON_SPECIAL1)
+  event = self.event & 3
+  i = SystemGet(SYS_ITEMSLOT, self, 242+event)
+  // Fly with any button that has the jump...  Without items it's Special 1.
+  if(i == ITEM_JUMP || (event == BUTTON_SPECIAL1 && i == ITEM_NONE))
+    if(self.event & 8)
       // End flight if jump button is released...
-      self.flags = self.flags & (65535 - CHAR_HOVER_ON)
+      self.flags = self.flags & (65535-CHAR_HOVER_ON)
       self.flags = self.flags | CHAR_GRAVITY_ON
       self.vspin = 1024
+      ButtonHandled()
       return TRUE
-  else
-    if(event == BUTTON_SPECIAL1 && self.eqspec1 == ITEM_NONE)
+    else
       if((self.action == ACTION_WALK || self.action == ACTION_STAND || self.daction == ACTION_SWIM) && (self.flags & (CHAR_IN_WATER | CHAR_ON_GROUND | CHAR_ON_PLATFORM)))
         dex = self.dex
         if(dex > 50)
@@ -36,6 +33,13 @@ int ButtonEvent()
         self.vspin = 512
         ButtonHandled()
       return TRUE
+  // Doing something else ends the flight too...
+  if(!(self.event & 8) && (self.flags & CHAR_HOVER_ON))
+    self.flags = self.flags & (65535-CHAR_HOVER_ON)
+    self.flags = self.flags | CHAR_GRAVITY_ON
+    self.vspin = 1024
+  if(STANDARD.RestrictedButtonEvent())
+    return TRUE
   STANDARD.ButtonEvent()
 
 //-----------------------------------------------------------------------
@@ -48,6 +52,7 @@ int Event()
     if(self.flags & CHAR_HOVER_ON)
       self.flags = self.flags & (65535-CHAR_HOVER_ON)
       self.flags = self.flags | CHAR_GRAVITY_ON
+      self.vspin = 1024
     return 0
   STANDARD.Event()
   STANDARD.LevelUpEvent(2, 0, 1, 1, 1)
@@ -182,6 +187,10 @@ int AIScript()
   self = FindSelf()
 
 
+  if(self.team == TEAM_GOOD)
+    if(self.aistate == STANDARD_AISTATE_RALLY || self.aistate == STANDARD_AISTATE_DOOR || self.aistate == STANDARD_AISTATE_STAND)
+      STANDARD.AIScript()
+      return 0
   // Ranged state checks...
   if(self.aistate == AISTATE_RANGED_FIRE || self.aistate == AISTATE_RANGED_AIM)
     // Check for quiver in inventory...  Also check mana...
@@ -259,7 +268,7 @@ int AIScript()
       max_dis = 10.0
     if(self.eqspec2 == ITEM_SPELL_KNOCK && hand == 2)
       max_dis = 10.0
-    self.target = AcquireTarget(ACQUIRE_SEE_BEHIND | ACQUIRE_SEE_ENEMY, NULL, 75.0)
+    self.target = AcquireTarget(ACQUIRE_SEE_BEHIND | ACQUIRE_SEE_ENEMY | ACQUIRE_STANDING_ONLY, NULL, 75.0)
     target = FindTarget()
     if(target)
       if(LineOfSight(target.x, target.y, target.z+target.height))
@@ -298,7 +307,7 @@ int AIScript()
 
   // Randomly fly around...
   if(RollDice(1, 100) < 10)
-    ButtonPress(BUTTON_PRESS_AND_HOLD, BUTTON_SPECIAL1, 40)
+    STANDARD.AIJump(40)
 
 
   STANDARD.AIUseTripe()

@@ -8,6 +8,8 @@
 pub mod character;
 /// What happens to each character in a frame: animation, moving, water and timers
 pub mod character_update;
+#[cfg(test)]
+mod creature_tests;
 /// Attacks
 pub mod damage;
 /// Enchantments, and picking their targets
@@ -36,3 +38,5 @@ pub mod room_build;
 pub mod save;
 /// Finding somebody to attack, and aiming
 pub mod targeting;
+#[cfg(test)]
+pub mod test_room;

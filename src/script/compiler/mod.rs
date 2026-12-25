@@ -28,6 +28,8 @@ mod tests;
 
 pub use code::compile;
 pub use definitions::{Definitions, Scope};
+#[cfg(test)]
+pub use run_file::function_place;
 pub use run_file::{link, make_header};
 pub use words::Source;
 

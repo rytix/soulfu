@@ -216,8 +216,17 @@ int Event()
     ModelSetup()
     return 0
   if(self.event == EVENT_DISMOUNTED)
+    // Stop everything that the rider was doing...
     self.gotox = self.x
     self.gotoy = self.y
+    self.vx = 0.0
+    self.vy = 0.0
+    self.target = MAX_CHARACTER
+    self.charge = 0
+    ButtonPress(BUTTON_UNPRESS, BUTTON_LEFT, 0)
+    ButtonPress(BUTTON_UNPRESS, BUTTON_RIGHT, 0)
+    ButtonPress(BUTTON_UNPRESS, BUTTON_SPECIAL1, 0)
+    ButtonPress(BUTTON_UNPRESS, BUTTON_SPECIAL2, 0)
     if(!impish)
       if(self.team == TEAM_MONSTER)
         PFLASH.Effect(self, "FILE:LITESPRK.RGB", WHITE, TRUE, 1.5)
