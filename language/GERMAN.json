@@ -49,6 +49,7 @@
   "windows": {
     "message": "Nachricht",
     "map": "Karte",
+    "forest": "Wald",
     "network_players": " Spieler online",
     "helpers": " Helfer"
   },

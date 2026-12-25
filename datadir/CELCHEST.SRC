@@ -1,0 +1,57 @@
+// Chests of the Forest.
+// They only look different, and everything else is in CCHEST.SRC.  Other
+// scripts can't tell them apart (see src/world/script_family.rs)...
+
+//-----------------------------------------------------------------------
+int ModelSetup()
+  int self, subtype
+  self = FindSelf()
+  CCHEST.ModelSetup()
+  if(self.eqcol01 & 32)
+    // Broken
+    CELBARR.Dress("FILE:ELCHSTBK.RDY")
+    return TRUE
+
+
+  ModelAssign(self+MODEL_BASE_FILE, "FILE:ELCHBASE.RDY")
+  subtype = self.eqcol01 >> 6
+  if(subtype == 3)
+    ModelAssign(self+MODEL_CHEST_FILE, "FILE:ELCHSPC.RDY")
+    ModelAssign(self+MODEL_CHEST_TEX0, "FILE:ELSPMAT.RGB")
+  else
+    ModelAssign(self+MODEL_CHEST_FILE, "FILE:ELCHEST.RDY")
+    ModelAssign(self+MODEL_CHEST_TEX0, "FILE:ELCHMAT.RGB")
+
+//-----------------------------------------------------------------------
+int Spawn()
+  CCHEST.Spawn()
+  ModelSetup()
+
+//-----------------------------------------------------------------------
+int Event()
+  int self, broken, answer
+  self = FindSelf()
+  broken = self.eqcol01 & 32
+  answer = CCHEST.Event()
+  if((self.eqcol01 & 32) != broken)
+    // It just broke...
+    ModelSetup()
+  return answer
+
+//-----------------------------------------------------------------------
+int AIScript()
+  return CCHEST.AIScript()
+
+//-----------------------------------------------------------------------
+int ButtonEvent()
+  return CCHEST.ButtonEvent()
+
+//-----------------------------------------------------------------------
+int Refresh()
+  return CCHEST.Refresh()
+
+//-----------------------------------------------------------------------
+int GetName()
+  return CCHEST.GetName()
+
+//-----------------------------------------------------------------------

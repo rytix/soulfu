@@ -1,13 +1,34 @@
 //-----------------------------------------------------------------------
+//The floors after the Forest keep the tunes that they had before it was there.  It has
+//the one of the Sewers.  Saved games from before don't have a Forest.
+int MusicLevel(int room)
+  int level, area
+  level = MAPGEN.GetRoomLevel(room)
+  area = MAPGEN.GetRoomArea(room)
+  if(area > AREA_SEWERS && level > 2)
+    if(area == AREA_FOREST || MAPGEN.HasForest())
+      return (level-1)
+  return level
+
+//-----------------------------------------------------------------------
+//The whole Forest is outside, but only the starting town has its own tune because of that.
+int MusicFlags(int room)
+  int flags
+  flags = MAPGEN.GetRoomFlags(room)
+  if(MAPGEN.GetRoomArea(room) == AREA_FOREST)
+    flags = flags & (255-MAP_ROOM_FLAG_OUTSIDE)
+  return flags
+
+//-----------------------------------------------------------------------
 //This sets up the music track...
 //-----------------------------------------------------------------------
 int Music(int cur_room, int next_room)
   int cur_level, next_level, cur_flags, next_flags
 
-  cur_level  = MAPGEN.GetRoomLevel(cur_room)
-  next_level = MAPGEN.GetRoomLevel(next_room)
-  cur_flags  = MAPGEN.GetRoomFlags(cur_room)
-  next_flags = MAPGEN.GetRoomFlags(next_room)
+  cur_level  = MusicLevel(cur_room)
+  next_level = MusicLevel(next_room)
+  cur_flags  = MusicFlags(cur_room)
+  next_flags = MusicFlags(next_room)
 
   if(cur_room == next_room) //From wfader, for (re)spawn/load
     if(cur_flags & MAP_ROOM_FLAG_OUTSIDE)

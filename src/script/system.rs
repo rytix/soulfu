@@ -678,7 +678,7 @@ impl Game {
             SYS_RESERVECHARACTER => 0,
             SYS_CHARACTERSCRIPTFILE => {
                 let character = sub_number & (MAX_CHARACTER as i32 - 1);
-                self.object.main_character_script_start[character as usize] as i32
+                self.character_family_script(character as u16) as i32
             }
             SYS_PARTICLESCRIPTFILE => {
                 let particle = sub_number & (MAX_PARTICLE as i32 - 1);

@@ -128,7 +128,7 @@ I do not promise anything as the project is done in my free time. I have some id
 + network game - Aaron wrote a bunch of code for this feature, so I guess it could be made usable with relatively little effort,
 + port to platforms other than PC *(xmeadow confirms that build is possible for RG351 handheld console)*,
 + a new spell Drain - Aaron left some notes and an image (=ODRAIN.PCX), so maybe it could be finished,
-+ new areas - judging from music files Aaron left, he had in mind designing Airship, Desert, Forest and Mountain areas,
++ new areas - judging from music files Aaron left, he had in mind designing Airship, Desert and Mountain areas (there is a Forest now),
 + even better AI - Apprentices could use a Gonne (G'nome's gun) and open chests or doors on demand, Kittens/Puppies could stop drowning so easily, heart collection AI could be refactored and extended to other characters, etc.
 + new weapons - maybe a spear, a trident?
 

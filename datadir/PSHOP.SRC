@@ -36,8 +36,17 @@
 #define shop_pet_two_file  wstatus_data.int2425
 
 //-----------------------------------------------------------------------
+// The shops of the Forest are at the doors of houses that belong to the
+// room, so they have no roof.  They're open for who stands at the door...
+int IsForestShop()
+  return (MAPGEN.GetCurrentArea() == AREA_FOREST)
+
+
+//-----------------------------------------------------------------------
 // Some merchants ask for a favor.  Returns the name of the merchant, or 0...
 int FavorName(int shop_type)
+  if(IsForestShop())
+    return 0
   if(shop_type == SHOP_TYPE_GENERAL)
     return StringLanguage(TEXT_FAVORS_MIRA)
   if(shop_type == SHOP_TYPE_WEAPON)
@@ -161,6 +170,10 @@ SetupShopInventory(int wstatus_data, int shop_type)
         SystemSet(SYS_ITEMSLOT, wstatus_data, 143, ITEM_SPELL_LIGHTNING_BOLT)
         SystemSet(SYS_ITEMSLOT, wstatus_data, 144, ITEM_SPELL_ENCHANT)
         SystemSet(SYS_ITEMSLOT, wstatus_data, 145, ITEM_SPELL_TELEPORT)
+        if(IsForestShop())
+          // Spells of plants in place of the last two...
+          SystemSet(SYS_ITEMSLOT, wstatus_data, 144, ITEM_SPELL_POISON_CLOUD)
+          SystemSet(SYS_ITEMSLOT, wstatus_data, 145, ITEM_SPELL_ENTANGLE)
 
       if(shop_type == SHOP_TYPE_GNOME_GENERAL)
         PlayCenterSound("FILE:SHOPGEN.RAW", 256, 255)
@@ -312,6 +325,8 @@ int Event()
   float disx, disy, disz, distance, floorz
 
   self = FindSelf()
+  if(IsForestShop())
+    return FALSE
   if(self.event == EVENT_HIT_CHARACTER || self.event == EVENT_BLOCKED || self.event == EVENT_DEFLECTED)
     target = FindTarget()
     if(target)
@@ -359,10 +374,35 @@ int Event()
                 target.z = target.floorz
 
 //-----------------------------------------------------------------------
+// Opens a shop of the Forest for the local players at its door...
+ServeAtDoor()
+  int self, i, number, customer, window_data
+  float disx, disy, disz
+  self = FindSelf()
+  i = 0
+  while(i < 4)
+    number = SystemGet(SYS_LOCALPLAYER, i, 0)
+    customer = FindByIndex(number)
+    if(customer)
+      disx = customer.x - self.x
+      disy = customer.y - self.y
+      disz = customer.z - self.z
+      if(customer.hits > 0 && (disx*disx + disy*disy) < 12.25 && disz > -1.0 && disz < 1.65)
+        window_data = FindWindow(number, "FILE:WSTATUS.RUN")
+        if(window_data)
+          SetupShopInventory(window_data, self.misc7)
+    i++
+
+//-----------------------------------------------------------------------
 int Refresh()
   int self
   self = FindSelf()
   self.image = NULL
+  if(IsForestShop())
+    self.flags = 0
+    ServeAtDoor()
+    self.timer = 5
+    return TRUE
   if(SystemGet(SYS_DEBUGACTIVE, 0, 0))
     self.image = "FILE:=GREEN.RGB"
   self.timer = 30

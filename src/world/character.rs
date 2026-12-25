@@ -4,6 +4,10 @@
 
 use crate::prelude::*;
 
+/// The kind of `CDOOR.SRC` that is only a hole in the wall.
+const OPEN_DOOR: u8 = 0;
+/// How far characters go into an open door before they leave the room.  Counted from their front.
+pub const WAY_OUT: f32 = 6.0;
 pub const MAX_SHADOW_DISTANCE: f32 = 20.0;
 pub const BUTTON_PRESS: u8 = 0;
 pub const BUTTON_UNPRESS: u8 = 1;
@@ -102,6 +106,7 @@ impl Game {
 
         // Check each door against each normal character...  (Doors shouldn't be in collision list...  Should be flag'd as CHAR_NO_COLLISION)
         self.room.global_room_changed = false;
+        let way_out = self.room.forest.as_ref().map_or(WAY_OUT, |forest| forest.way_out());
         let mut check: u16 = 0;
         while check < MAX_CHARACTER {
             let check_ch = Character::nth(check as u32);
@@ -134,7 +139,7 @@ impl Game {
                                 - (self.mem.get(ch.z()) + self.mem[ch.height()] as f32); // Distance between head and top of door passage (in feet)
                             if self.mem[check_ch.default_action()] != ACTION_KNOCK_OUT
                                 || clearance < 0.0
-                                || distance > 6.0
+                                || distance > way_out
                             {
                                 // We have a collision...
                                 // Run the bump event for the door...
@@ -640,6 +645,10 @@ impl Game {
                 if self.character.character_draw_on_pass[i as usize] == 7 {
                     // It's a door...
                     let ch = Character::nth(i as u32);
+                    if self.room.forest.is_some() && self.mem[ch.equip_colors(0)] >> 6 == OPEN_DOOR {
+                        // The gate is a part of the room...
+                        continue;
+                    }
                     let x = self.mem.f32(CAMERA_XYZ) - self.mem.get(ch.x());
                     let y = self.mem.f32(CAMERA_XYZ + 4) - self.mem.get(ch.y());
                     let z = self.mem.f32(CAMERA_XYZ + 8) - self.mem.get(ch.z());

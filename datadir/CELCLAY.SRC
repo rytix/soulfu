@@ -1,0 +1,43 @@
+// Clay pots of the Forest, which are a kind of crate.
+// They only look different, and everything else is in CCRATE.SRC.  Other
+// scripts can't tell them apart (see src/world/script_family.rs)...
+
+//-----------------------------------------------------------------------
+int ModelSetup()
+  int self
+  self = FindSelf()
+  if((self.eqcol01 >> 6) == 3)
+    // Broken
+    CELBARR.Dress("FILE:ELCLAYBK.RDY")
+  else
+    CELBARR.Dress("FILE:ELCLAY.RDY")
+
+//-----------------------------------------------------------------------
+int Spawn()
+  CCRATE.Spawn()
+  ModelSetup()
+
+//-----------------------------------------------------------------------
+int Event()
+  int self, kind, answer
+  self = FindSelf()
+  kind = self.eqcol01
+  answer = CCRATE.Event()
+  if(self.eqcol01 != kind)
+    // It just broke...
+    ModelSetup()
+  return answer
+
+//-----------------------------------------------------------------------
+int AIScript()
+  return CCRATE.AIScript()
+
+//-----------------------------------------------------------------------
+int Refresh()
+  return CCRATE.Refresh()
+
+//-----------------------------------------------------------------------
+int GetName()
+  return CCRATE.GetName()
+
+//-----------------------------------------------------------------------

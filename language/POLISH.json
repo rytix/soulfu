@@ -49,6 +49,7 @@
   "windows": {
     "message": "Wiadomość",
     "map": "Mapa",
+    "forest": "Las",
     "network_players": " graczy sieciowych",
     "helpers": " pomocników"
   },

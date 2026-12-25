@@ -560,6 +560,23 @@ impl Game {
         }
     }
 
+    /// Has to come before the first `ddd_create_strip()` for some triangles.
+    ///
+    /// Strips always came from a loop that cleared marks in the wrong places, and it cut the high byte of
+    /// a neighbor's number there.  Without that, some strips would be different.
+    pub fn ddd_start_strips(&mut self, helper_data: Ptr, num_triangle: u16) {
+        for i in 0..num_triangle.div_ceil(2) as u32 {
+            self.mem[helper_data + i * 32 + 15] &= USED_PERMANENT;
+        }
+    }
+
+    /// Clears the marks of the triangles that one search went through.
+    fn ddd_unmark_triangles(&mut self, helper_data: Ptr, triangles: impl Iterator<Item = u16>) {
+        for triangle in triangles {
+            self.mem[helper_data + triangle as u32 * 32 + 31] &= USED_PERMANENT;
+        }
+    }
+
     /// This function adds a strip for the strip_fan_geometry function...  Returns next primitive
     /// position...  Checks all 3 directions for largest strip possible, and uses that one...
     pub fn ddd_create_strip(
@@ -580,17 +597,14 @@ impl Game {
         let mut vertex_edge: [u16; 2] = [0; 2];
         let mut tex_vertex_edge: [u16; 2] = [0; 2];
         let mut j: u16;
-        let mut temp_data: Ptr;
         let mut set_count: u16;
         let mut keep_looking: bool;
+        // The triangles that have a temporary used flag
+        let mut marked = vec![];
         // Check all 3 directions for strip size...  Direction depends on the starting vertex...
         for i in 0..3u16 {
-            // Clear out all temporary used flags
-            temp_data = helper_data;
-            for _j in 0..num_triangle {
-                self.mem[temp_data + 15] &= USED_PERMANENT;
-                temp_data += 16;
-            }
+            // Clear out the temporary used flags...  The second half of the triangles always kept them
+            self.ddd_unmark_triangles(helper_data, marked.iter().copied().filter(|i| *i < num_triangle / 2));
 
             // Figure out which vertices are in the triangle...
             for j in 0..3u16 {
@@ -600,6 +614,7 @@ impl Game {
                     self.mem.u16(helper_data + ((main_triangle as u32) << 5) + ((k as u32) << 1) + 24);
             }
             self.mem[helper_data + ((main_triangle as u32) << 5) + 31] |= USED_TEMPORARY;
+            marked.push(main_triangle);
             num_found_triangle[i as usize] = 1;
 
             // Go forwards...  Connected triangle should have points 1 and 2...
@@ -661,6 +676,7 @@ impl Game {
                 } else {
                     num_found_triangle[i as usize] += 1;
                     self.mem[helper_data + ((look_triangle as u32) << 5) + 31] = USED_TEMPORARY;
+                    marked.push(look_triangle);
 
                     // Figure out next pair of vertices...
                     j = 0;
@@ -770,6 +786,7 @@ impl Game {
                 } else {
                     num_found_triangle[i as usize] += 1;
                     self.mem[helper_data + ((look_triangle as u32) << 5) + 31] = USED_TEMPORARY;
+                    marked.push(look_triangle);
 
                     // Figure out next pair of vertices...
                     j = 0;
@@ -827,11 +844,7 @@ impl Game {
         }
 
         // Clear out all temporary used flags
-        temp_data = helper_data;
-        for _j in 0..num_triangle {
-            self.mem[temp_data + 31] &= USED_PERMANENT;
-            temp_data += 32;
-        }
+        self.ddd_unmark_triangles(helper_data, marked.into_iter());
         self.mem[helper_data + ((main_triangle as u32) << 5) + 31] = USED_PERMANENT;
         self.mem[new_data] = b'S';
         new_data += 1;
@@ -1102,6 +1115,7 @@ impl Game {
             }
         } else {
             // Turn the triangles into strips...  Used to do fans too, but took out...
+            self.ddd_start_strips(helper_data, num_triangle);
             data = helper_data;
             for i in 0..num_triangle {
                 while self.mem[data + 31] & USED_PERMANENT == 0 {

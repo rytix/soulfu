@@ -1,0 +1,54 @@
+// Barrels of the Forest.
+// They only look different, and everything else is in CBARREL.SRC.  Other
+// scripts can't tell them apart (see src/world/script_family.rs)...
+
+//-----------------------------------------------------------------------
+// Puts on a model that has all of its colors in one texture...
+int Dress(int file)
+  int self
+  self = FindSelf()
+  ModelAssign(self+MODEL_BASE_FILE, file)
+  ModelAssign(self+MODEL_BASE_TEX0, "FILE:ELBRKCOL.RGB")
+  ModelAssign(self+MODEL_BASE_TEX1, "FILE:WHITE.RGB")
+  ModelAssign(self+MODEL_BASE_TEX2, "FILE:WHITE.RGB")
+  ModelAssign(self+MODEL_BASE_TEX3, "FILE:WHITE.RGB")
+
+//-----------------------------------------------------------------------
+int ModelSetup()
+  int self
+  self = FindSelf()
+  if((self.eqcol01 >> 6) == 3)
+    // Broken
+    Dress("FILE:ELBARBK.RDY")
+  else
+    Dress("FILE:ELBARREL.RDY")
+
+//-----------------------------------------------------------------------
+int Spawn()
+  CBARREL.Spawn()
+  ModelSetup()
+
+//-----------------------------------------------------------------------
+int Event()
+  int self, kind, answer
+  self = FindSelf()
+  kind = self.eqcol01
+  answer = CBARREL.Event()
+  if(self.eqcol01 != kind)
+    // It just broke...
+    ModelSetup()
+  return answer
+
+//-----------------------------------------------------------------------
+int AIScript()
+  return CBARREL.AIScript()
+
+//-----------------------------------------------------------------------
+int Refresh()
+  return CBARREL.Refresh()
+
+//-----------------------------------------------------------------------
+int GetName()
+  return CBARREL.GetName()
+
+//-----------------------------------------------------------------------

@@ -3,6 +3,7 @@
   //   F3  make a random monster          F4  hold random things
   //   F5  wear random things             F6  save           F7  load
   //   F8  get three companions           Home, Page Up and Page Down  get a Wuff, a Tanke or a Tranch to ride
+  //   Keypad 0  go to the next room of the Forest
   //   End hurt the companions, and leave a heart             Insert  make two Porcs that attack
   //   Delete  take all monsters out of the room
   //   Keypad 1 and 2  go to a merchant with what they ask for           Keypad 3  starve
@@ -14,6 +15,12 @@
     if(SystemGet(SYS_KEYPRESSED, 58, 0))
       i = RollDice(1, MAPGEN.GetNumberOfRooms())-1
       CDOOR.ChangeRoom(i, TRUE)
+    if(SystemGet(SYS_KEYPRESSED, 98, 0))
+      i = MAPGEN.GetCurrentRoom()+1
+      while(i < MAPGEN.GetNumberOfRooms() && MAPGEN.GetRoomArea(i) != AREA_FOREST)
+        i++
+      if(i < MAPGEN.GetNumberOfRooms())
+        CDOOR.ChangeRoom(i, TRUE)
     if(SystemGet(SYS_KEYPRESSED, 59, 0))
       player.hits = 99
       player.hitsmax = 99

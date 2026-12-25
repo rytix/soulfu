@@ -22,6 +22,12 @@ pub mod damage;
 pub mod enchant;
 /// Experience points and levels
 pub mod experience;
+/// What looks different in the Forest
+pub mod forest_look;
+/// The map of the Forest
+pub mod forest_map;
+#[cfg(test)]
+mod forest_tests;
 /// Items
 pub mod item;
 /// Where characters, windows and particles keep the numbers of their items
@@ -32,7 +38,6 @@ pub mod item_types;
 pub mod magnet;
 /// Which rooms there are, and how they're connected
 pub mod map;
-
 /// The small map that is always there while playing
 pub mod minimap;
 /// Creates and removes characters, particles and windows
@@ -51,6 +56,8 @@ pub mod room_build;
 pub mod room_light;
 /// Saved games
 pub mod save;
+/// Characters that behave like others
+pub mod script_family;
 /// Doors and trees that are between the camera and the players
 pub mod see_through;
 /// Druids turn into animals

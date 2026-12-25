@@ -210,8 +210,25 @@ int GetRoomDoorDestination(int room, int door)
 
 
 //-----------------------------------------------------------------------
+int GetRoomArea(int room)
+  return SystemGet(SYS_MAPROOM, room, MAP_ROOM_AREA)
+
+
+//-----------------------------------------------------------------------
 int GetNumberOfRooms()
   return SystemGet(SYS_MAPROOM, 0, MAP_ROOM_NUMBER)
+
+
+//-----------------------------------------------------------------------
+// Saved games from before there was a Forest don't have one...
+int HasForest()
+  int room
+  room = GetNumberOfRooms()
+  while(room > 0)
+    room--
+    if(GetRoomArea(room) == AREA_FOREST)
+      return TRUE
+  return FALSE
 
 //-----------------------------------------------------------------------
 int GetLastRoom()
@@ -313,6 +330,20 @@ int PlopLastRoom(int file, int area, int first_room_on_level, int flags)
   return TRUE
 
 //-----------------------------------------------------------------------
+// Adds all rooms of the Forest behind the last room...  They're planned together, because
+// its paths split and meet again.  Returns TRUE if it failed, and then nothing was added.
+int AddForest(int flags)
+  int from_room
+  from_room = GetLastRoom()
+  SystemSet(SYS_MAPROOM, 0, MAP_ROOM_LEVEL, GetRoomLevel(from_room)+1)
+  SystemSet(SYS_MAPROOM, 0, MAP_ROOM_FLAGS, flags)
+  SystemSet(SYS_MAPROOM, 0, MAP_ROOM_AREA, AREA_FOREST)
+  SystemSet(SYS_MAPROOM, 0, MAP_ROOM_DIFFICULTY, (NumLocalPlayer()-1)*42)
+  SystemSet(SYS_MAPROOM, 0, MAP_ROOM_FROM_ROOM, from_room)
+  SystemSet(SYS_MAPROOM, 0, MAP_ROOM_ADD_FOREST, 0)
+  return (GetLastRoom() == from_room)
+
+//-----------------------------------------------------------------------
 // This function adds a room to the map...
 AddRoom(float x, float y, int level, int area, int difficulty, int rotation, int file, int from_room, int multi_connect, int seed, int twset, int flags)
   SystemSet(SYS_MAPROOM, 0, MAP_ROOM_SRF, file)
@@ -394,7 +425,7 @@ Setup()
     AddRoom( 450.0, -370.0, 1,  AREA_CELLAR,  difficulty,    0, "FILE:CELLRST0.SRF",14, FALSE, RollDice(1, 256), 0, flags | MAP_ROOM_FLAG_DUAL_LEVEL)
 
 
-  // Sewers
+  // Sewers, and the Forest behind their stairs
   if(START_LEVEL <= 1)
     fail = TRUE
     while(fail)
@@ -419,6 +450,9 @@ Setup()
       fail = fail | SuperPlopRoom("FILE:SEWERBS0.SRF", AREA_SEWERS, -1, FALSE, flags | MAP_ROOM_FLAG_BOSS)
       fail = fail | SuperPlopRoom("FILE:SEWERBS1.SRF", AREA_SEWERS, -1, FALSE, flags | MAP_ROOM_FLAG_BOSS)
       fail = fail | SuperPlopRoom("FILE:SEWERST0.SRF", AREA_SEWERS, -1, FALSE, flags | MAP_ROOM_FLAG_DUAL_LEVEL)
+      if(!fail)
+        // If it doesn't fit there, then the Sewers are made again
+        fail = AddForest(flags)
       if(fail)
         ClearLevel()
 

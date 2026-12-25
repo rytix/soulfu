@@ -36,6 +36,7 @@ pub const MAP_ROOM_DOOR_PUSHBACK: i32 = 19;
 pub const MAP_ROOM_DOOR_SPIN: i32 = 20;
 pub const MAP_ROOM_LAST_TOWN: i32 = 21;
 pub const MAP_ROOM_REMOVE: i32 = 128;
+pub const MAP_ROOM_ADD_FOREST: i32 = 253;
 pub const MAP_ROOM_UPDATE_FLAGS: i32 = 254;
 pub const MAP_ROOM_ADD: i32 = 255;
 pub const MAX_MAP_ROOM: u16 = 4000;
@@ -924,6 +925,9 @@ impl Game {
             MAP_ROOM_LAST_TOWN => self.map.map_last_town_room = value as u16,
             // Remove the last room added...
             MAP_ROOM_REMOVE => self.map_remove_room(),
+            MAP_ROOM_ADD_FOREST => {
+                self.forest_add(self.map.map_add_from_room);
+            }
             MAP_ROOM_UPDATE_FLAGS => {
                 // Hrmmm...  Here we're actually modifying room data, instead of buffering it for later...
                 if room < self.map.num_map_room as i32 {

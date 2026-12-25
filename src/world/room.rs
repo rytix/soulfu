@@ -3,7 +3,9 @@
 // Free software under the GNU General Public License, version 3 or later.  See main.rs.
 
 use crate::prelude::*;
+use crate::world::forest_look::{ForestLook, ForestView, Shown, CITY, CITY_GATES};
 use crate::world::room_build::RoomPlan;
+use crate::world::room_light::RoomLight;
 
 pub const ROOM_CEILING_BUMP_Z: f32 = 18.0;
 pub const ROOM_HEIGHTMAP_Z: f32 = 40.0;
@@ -72,7 +74,47 @@ pub struct RoomState {
     pub room_metal_box_item: u16,
     /// = -2.0f;
     pub room_water_level: f32,
+    /// If the room belongs to the Forest
+    pub forest: Option<ForestLook>,
 }
+
+/// What's drawn with the triangles of a room.
+#[derive(Clone, Copy, PartialEq)]
+enum RoomLayer {
+    Solid,
+    Transparent,
+    Outline,
+}
+
+impl RoomLayer {
+    /// TRUE for textures with triangles in this layer.
+    fn has(self, flags: u8) -> bool {
+        let is_transparent = flags & ROOM_TEXTURE_FLAG_ALPHATRANS != 0;
+        flags & ROOM_TEXTURE_FLAG_NODRAW == 0
+            && match self {
+                RoomLayer::Solid => !is_transparent,
+                RoomLayer::Transparent => is_transparent,
+                RoomLayer::Outline => flags & ROOM_TEXTURE_FLAG_NOLINE == 0,
+            }
+    }
+}
+
+/// The parts of an uncompressed room, while it's drawn.
+struct RoomDrawing {
+    vertices: Ptr,
+    tex_vertices: Ptr,
+    triangles: Ptr,
+    textures: Ptr,
+    light: RoomLight,
+    forest: Option<ForestView>,
+    line_size: f32,
+    line_xyz: Ptr,
+}
+
+/// How far from the second gate of the city the players are, and how much to the side.
+const CITY_PILLAR: [f32; 2] = [3.5, 2.8];
+/// The Forest has stronger outlines.
+const FOREST_LINE_SCALE: f32 = 1.25;
 
 /// Where a compressed room is drawn: it's turned around its center, and then moved.
 #[derive(Clone, Copy)]
@@ -135,6 +177,7 @@ impl Default for RoomState {
             room_water_type: WATER_TYPE_WATER,
             room_metal_box_item: 0,
             room_water_level: -2.0,
+            forest: None,
         }
     }
 }
@@ -573,6 +616,7 @@ impl Game {
         offset_xyz: Ptr,
         mut normal_add: f32,
     ) -> bool {
+        let door = wall;
         // Generate the rotation information...
         let angle = rotation as f32 * (2.0 * PI / 65536.0);
         let sine = sin(angle);
@@ -635,6 +679,18 @@ impl Game {
                 self.mem.set_f32(center_xyz, self.mem.f32(center_xyz) * 0.5);
                 self.mem.set_f32(center_xyz + 4, self.mem.f32(center_xyz + 4) * 0.5);
                 self.mem.set_f32(center_xyz + 8, self.mem.f32(center_xyz + 8) * 0.5);
+                let forest = self.forest_room_number(data);
+                if forest == Some(CITY) && door == CITY_GATES[1] && normal_add * distance > 1.0 {
+                    // There's a pillar in the way
+                    normal_add = normal_add.min(CITY_PILLAR[0] / distance);
+                    let aside = CITY_PILLAR[1] / distance;
+                    self.mem.set_f32(center_xyz, self.mem.f32(center_xyz) - side_xy[Y] * aside);
+                    self.mem.set_f32(center_xyz + 4, self.mem.f32(center_xyz + 4) + side_xy[X] * aside);
+                }
+                if forest.is_some() {
+                    // The gates are at the edge of the room, and the way is inside of it
+                    normal_add = -normal_add;
+                }
                 self.mem.set_f32(center_xyz, self.mem.f32(center_xyz) + (side_xy[X] * normal_add));
                 self.mem.set_f32(center_xyz + 4, self.mem.f32(center_xyz + 4) + (side_xy[Y] * normal_add));
                 self.map.map_room_door_spin =
@@ -793,20 +849,21 @@ impl Game {
         }
     }
 
-    /// This function draws an uncompressed room...
+    /// This function draws an uncompressed room...  Last two textures are used for water...  Drawn later...
     pub fn room_draw(&mut self, data: Ptr) {
         let stack = self.mem.enter();
-        let vertex_xyz = self.mem.alloca(12); // [f32; 3]
-
-        // Read the header...
-        let mut vertex_data = data + self.mem.u32(data + SRF_VERTEX_OFFSET);
-        let mut num_vertex;
-        vertex_data += 2;
-        let mut tex_vertex_data = data + self.mem.u32(data + SRF_TEX_VERTEX_OFFSET);
-        tex_vertex_data += 2;
-        let mut triangle_data = data + self.mem.u32(data + SRF_TRIANGLE_OFFSET);
-        let texture_data = data + self.mem.u32(data + SRF_TEXTURE_OFFSET);
-        let room_light = self.room_light();
+        let vertices = data + self.mem.u32(data + SRF_VERTEX_OFFSET) + 2;
+        let forest = self.room.forest.take();
+        let mut drawing = RoomDrawing {
+            vertices,
+            tex_vertices: data + self.mem.u32(data + SRF_TEX_VERTEX_OFFSET) + 2,
+            triangles: data + self.mem.u32(data + SRF_TRIANGLE_OFFSET),
+            textures: data + self.mem.u32(data + SRF_TEXTURE_OFFSET),
+            light: self.room_light(),
+            forest: forest.as_ref().map(|look| self.forest_view(look, vertices, self.mem.u16(vertices - 2))),
+            line_size: (self.display.camera_distance + 60.0) * ROOM_LINE_SIZE,
+            line_xyz: self.mem.alloca(12), // [f32; 3]
+        };
 
         // Setup some basic display stuff...
         display_blend_off();
@@ -815,196 +872,163 @@ impl Game {
         display_shade_on();
         display_texture_on();
 
-        // Draw the triangle strips...  Last two textures are used for water...  Drawn later...
-        // First pass is for non-transparent textures...
-        for texture in 0..MAX_ROOM_TEXTURE as u8 - 2 {
-            let num_strip = self.mem.u16(triangle_data);
-            triangle_data += 2;
-            if num_strip > 0 {
-                let flags = self.mem[texture_data + ((texture as u32) << 3) + 4];
-                if flags & ROOM_TEXTURE_FLAG_NODRAW != 0 || flags & ROOM_TEXTURE_FLAG_ALPHATRANS != 0 {
-                    // Skip over this texture...
-                    for _i in 0..num_strip {
-                        num_vertex = self.mem.u16(triangle_data);
-                        triangle_data += 2;
-                        triangle_data += (num_vertex as u32) << 2;
-                    }
-                } else {
-                    // Draw the triangle strips...
-                    let hardware_texture = self.mem.u32(texture_data + ((texture as u32) << 3));
-                    display_pick_texture(hardware_texture);
-
-                    if flags & ROOM_TEXTURE_FLAG_PAPERDOLL != 0 {
-                        display_paperdoll_on();
-                    }
-                    for _i in 0..num_strip {
-                        num_vertex = self.mem.u16(triangle_data);
-                        triangle_data += 2;
-                        display_start_strip();
-                        for _j in 0..num_vertex {
-                            // Read the vertex and tex vertex
-                            let vertex = self.mem.u16(triangle_data);
-                            triangle_data += 2;
-                            let tex_vertex = self.mem.u16(triangle_data);
-                            triangle_data += 2;
-                            let current_vertex_data = vertex_data + vertex as u32 * 26;
-                            let current_tex_vertex_data = tex_vertex_data + tex_vertex as u32 * 22;
-
-                            // Determine final light intensity...
-                            let light = if flags & ROOM_TEXTURE_FLAG_SMOOTH != 0 {
-                                self.mem[current_vertex_data + 25]
-                            } else {
-                                ((self.mem[current_vertex_data + 25] as i32
-                                    * self.mem[current_tex_vertex_data + 21] as i32)
-                                    >> 8) as u8
-                            };
-                            let color = if flags & ROOM_TEXTURE_FLAG_PAPERDOLL != 0 {
-                                [((light as i32 + 255) >> 1) as u8; 3]
-                            } else {
-                                room_light.color(light, self.mem.f32(current_vertex_data + 8))
-                            };
-                            self.mem.slice_mut(COLOR_TEMP, 3).copy_from_slice(&color);
-                            self.display_color(COLOR_TEMP);
-
-                            // Add to draw list...
-                            self.display_texpos(current_tex_vertex_data);
-                            self.display_vertex(current_vertex_data);
-                        }
-                        display_end();
-                    }
-                    if flags & ROOM_TEXTURE_FLAG_PAPERDOLL != 0 {
-                        display_paperdoll_off();
-                    }
-                }
-            }
+        self.room_draw_layer(&drawing, RoomLayer::Solid);
+        if let Some(look) = &forest {
+            self.forest_draw_gates(look, drawing.textures);
         }
+        self.room_draw_layer(&drawing, RoomLayer::Transparent);
 
-        // Draw the triangle strips...  Last two textures are used for water...  Drawn later...
-        // Second pass is for transparent textures...
-        triangle_data = data + self.mem.u32(data + SRF_TRIANGLE_OFFSET);
-        for texture in 0..MAX_ROOM_TEXTURE as u8 - 2 {
-            let num_strip = self.mem.u16(triangle_data);
-            triangle_data += 2;
-            if num_strip > 0 {
-                let flags = self.mem[texture_data + ((texture as u32) << 3) + 4];
-                if flags & ROOM_TEXTURE_FLAG_NODRAW != 0 || flags & ROOM_TEXTURE_FLAG_ALPHATRANS == 0 {
-                    // Skip over this texture...
-                    for _i in 0..num_strip {
-                        num_vertex = self.mem.u16(triangle_data);
-                        triangle_data += 2;
-                        triangle_data += (num_vertex as u32) << 2;
-                    }
-                } else {
-                    // Draw the triangle strips...
-                    let hardware_texture = self.mem.u32(texture_data + ((texture as u32) << 3));
-                    display_pick_texture(hardware_texture);
-                    if flags & ROOM_TEXTURE_FLAG_ALPHATRANS != 0 {
-                        display_blend_trans();
-                        display_zbuffer_write_off();
-                    }
-                    for _i in 0..num_strip {
-                        num_vertex = self.mem.u16(triangle_data);
-                        triangle_data += 2;
-                        display_start_strip();
-                        for _j in 0..num_vertex {
-                            // Read the vertex and tex vertex
-                            let vertex = self.mem.u16(triangle_data);
-                            triangle_data += 2;
-                            let tex_vertex = self.mem.u16(triangle_data);
-                            triangle_data += 2;
-                            let current_vertex_data = vertex_data + vertex as u32 * 26;
-                            let current_tex_vertex_data = tex_vertex_data + tex_vertex as u32 * 22;
-
-                            // Determine final light intensity...
-                            let light = if flags & ROOM_TEXTURE_FLAG_SMOOTH != 0 {
-                                self.mem[current_vertex_data + 25]
-                            } else {
-                                ((self.mem[current_vertex_data + 25] as i32
-                                    * self.mem[current_tex_vertex_data + 21] as i32)
-                                    >> 8) as u8
-                            };
-                            self.mem[COLOR_TEMP] = light;
-                            self.mem[COLOR_TEMP + 1] = light;
-                            self.mem[COLOR_TEMP + 2] = light;
-                            self.display_color(COLOR_TEMP);
-
-                            // Add to draw list...
-                            self.display_texpos(current_tex_vertex_data);
-                            self.display_vertex(current_vertex_data);
-                        }
-                        display_end();
-                    }
-                    if flags & ROOM_TEXTURE_FLAG_ALPHATRANS != 0 {
-                        display_blend_off();
-                        display_zbuffer_write_on();
-                    }
-                }
-            }
-        }
-
-        // Check user flag for whether or not we should draw room outline...
-        if self.display.line_mode & 2 != 0 {
-            // Now draw the backfaces...
-            triangle_data = data + self.mem.u32(data + SRF_TRIANGLE_OFFSET);
-            let cartoon_line_size = (self.display.camera_distance + 60.0) * ROOM_LINE_SIZE;
-
-            // Setup some basic display stuff...
+        // Check user flag for whether or not we should draw room outline...  In the Forest, the outlines of
+        // characters are enough for that, because its textures don't have lines of their own like the others
+        if self.display.line_mode & 2 != 0 || (forest.is_some() && self.display.line_mode & 1 != 0) {
             display_blend_off();
             display_shade_off();
             display_texture_off();
             display_cull_frontface();
             self.display_color(BLACK);
-
-            // Draw the triangle strips...
-            for texture in 0..MAX_ROOM_TEXTURE as u8 - 2 {
-                let num_strip = self.mem.u16(triangle_data);
-                triangle_data += 2;
-                let flags = self.mem[texture_data + ((texture as u32) << 3) + 4];
-                if flags & ROOM_TEXTURE_FLAG_NODRAW != 0 || flags & ROOM_TEXTURE_FLAG_NOLINE != 0 {
-                    // Skip over the line for this texture...
-                    for _i in 0..num_strip {
-                        num_vertex = self.mem.u16(triangle_data);
-                        triangle_data += 2;
-                        triangle_data += (num_vertex as u32) << 2;
-                    }
-                } else {
-                    // Draw the line for this texture...  Backfaces...
-                    for _i in 0..num_strip {
-                        num_vertex = self.mem.u16(triangle_data);
-                        triangle_data += 2;
-                        display_start_strip();
-                        for _j in 0..num_vertex {
-                            // Read the vertex
-                            let vertex = self.mem.u16(triangle_data);
-                            triangle_data += 4;
-                            let current_vertex_data = vertex_data + vertex as u32 * 26;
-                            self.mem.set_f32(
-                                vertex_xyz,
-                                self.mem.f32(current_vertex_data)
-                                    + self.mem.f32(current_vertex_data + 12) * cartoon_line_size,
-                            );
-                            self.mem.set_f32(
-                                vertex_xyz + 4,
-                                self.mem.f32(current_vertex_data + 4)
-                                    + self.mem.f32(current_vertex_data + 16) * cartoon_line_size,
-                            );
-                            self.mem.set_f32(
-                                vertex_xyz + 8,
-                                self.mem.f32(current_vertex_data + 8)
-                                    + self.mem.f32(current_vertex_data + 20) * cartoon_line_size,
-                            );
-
-                            // Add to draw list...
-                            self.display_vertex(vertex_xyz);
-                        }
-                        display_end();
-                    }
-                }
+            if forest.is_some() {
+                drawing.line_size *= FOREST_LINE_SCALE;
             }
+            self.room_draw_layer(&drawing, RoomLayer::Outline);
             display_cull_on();
+            if let (Some(look), Some(view)) = (&forest, &drawing.forest) {
+                self.forest_draw_edges(look, view, vertices);
+            }
         }
         display_shade_off();
+        self.room.forest = forest;
         self.mem.leave(stack);
+    }
+
+    /// Finds the strips of each texture, except for the last two.
+    fn room_strips(&self, triangles: Ptr) -> Vec<(u8, Ptr)> {
+        let mut read = triangles;
+        let mut strips = vec![];
+        for texture in 0..MAX_ROOM_TEXTURE as u8 - 2 {
+            strips.push((texture, read));
+            let num_strip = self.mem.u16(read);
+            read += 2;
+            for _ in 0..num_strip {
+                read += 2 + self.mem.u16(read) as u32 * 4;
+            }
+        }
+        strips
+    }
+
+    /// Draws the triangle strips of all textures that belong to a layer.
+    fn room_draw_layer(&mut self, drawing: &RoomDrawing, layer: RoomLayer) {
+        let mut strips = self.room_strips(drawing.triangles);
+        if drawing.forest.is_some() {
+            // The trees come last and hide a lot, so it's faster to start with them
+            strips.reverse();
+        }
+        for (texture, mut read) in strips {
+            let num_strip = self.mem.u16(read);
+            read += 2;
+            let texture_data = drawing.textures + texture as u32 * 8;
+            let flags = self.mem[texture_data + 4];
+            let is_drawn = num_strip > 0 && layer.has(flags);
+            if is_drawn && layer != RoomLayer::Outline {
+                display_pick_texture(self.mem.u32(texture_data));
+            }
+            if is_drawn && layer == RoomLayer::Transparent {
+                display_blend_trans();
+                display_zbuffer_write_off();
+            }
+            let is_paperdoll = layer == RoomLayer::Solid && flags & ROOM_TEXTURE_FLAG_PAPERDOLL != 0;
+            if is_drawn && is_paperdoll {
+                display_paperdoll_on();
+            }
+            for _ in 0..num_strip {
+                let num_vertex = self.mem.u16(read);
+                read += 2;
+                if is_drawn {
+                    self.room_draw_strip(drawing, layer, texture, flags, read, num_vertex);
+                }
+                read += num_vertex as u32 * 4;
+            }
+            if is_drawn && is_paperdoll {
+                display_paperdoll_off();
+            }
+            if is_drawn && layer == RoomLayer::Transparent {
+                display_blend_off();
+                display_zbuffer_write_on();
+            }
+        }
+    }
+
+    fn room_draw_strip(
+        &mut self,
+        drawing: &RoomDrawing,
+        layer: RoomLayer,
+        texture: u8,
+        flags: u8,
+        strip: Ptr,
+        num_vertex: u16,
+    ) {
+        let corners = (0..num_vertex as u32).map(|i| strip + i * 4);
+        let shown = drawing.forest.as_ref().map_or(Shown::All, |view| {
+            let vertices = corners.clone().map(|corner| self.mem.u16(corner));
+            view.shown(texture, vertices)
+        });
+        match shown {
+            Shown::Nothing => {}
+            Shown::All => {
+                display_start_strip();
+                for corner in corners {
+                    self.room_draw_corner(drawing, layer, flags, corner);
+                }
+                display_end();
+            }
+            Shown::Some => {
+                for i in 2..num_vertex as u32 {
+                    // Every other one is the other way around
+                    let triangle = [i - 2 + i % 2, i - 1 - i % 2, i].map(|corner| strip + corner * 4);
+                    let is_hidden = |corner: &Ptr| {
+                        drawing.forest.as_ref().is_some_and(|view| view.is_hidden(self.mem.u16(*corner)))
+                    };
+                    if triangle.iter().all(is_hidden) {
+                        continue;
+                    }
+                    display_start_fan();
+                    for corner in triangle {
+                        self.room_draw_corner(drawing, layer, flags, corner);
+                    }
+                    display_end();
+                }
+            }
+        }
+    }
+
+    /// Draws a pair of a vertex and a tex vertex.
+    fn room_draw_corner(&mut self, drawing: &RoomDrawing, layer: RoomLayer, flags: u8, corner: Ptr) {
+        let vertex = drawing.vertices + self.mem.u16(corner) as u32 * 26;
+        if layer == RoomLayer::Outline {
+            // A bit larger, and only the back of it can be seen
+            for i in [0, 4, 8] {
+                let place = self.mem.f32(vertex + i) + self.mem.f32(vertex + 12 + i) * drawing.line_size;
+                self.mem.set_f32(drawing.line_xyz + i, place);
+            }
+            self.display_vertex(drawing.line_xyz);
+            return;
+        }
+        let tex_vertex = drawing.tex_vertices + self.mem.u16(corner + 2) as u32 * 22;
+
+        // Determine final light intensity...
+        let light = if flags & ROOM_TEXTURE_FLAG_SMOOTH != 0 {
+            self.mem[vertex + 25]
+        } else {
+            ((self.mem[vertex + 25] as i32 * self.mem[tex_vertex + 21] as i32) >> 8) as u8
+        };
+        let color = match layer {
+            RoomLayer::Solid if flags & ROOM_TEXTURE_FLAG_PAPERDOLL != 0 => [((light as i32 + 255) >> 1) as u8; 3],
+            RoomLayer::Solid => drawing.light.color(light, self.mem.f32(vertex + 8)),
+            _ => [light; 3],
+        };
+        self.mem.slice_mut(COLOR_TEMP, 3).copy_from_slice(&color);
+        self.display_color(COLOR_TEMP);
+        self.display_texpos(tex_vertex);
+        self.display_vertex(vertex);
     }
 
     /// This function searches the waypoints of an uncompress'd room (data) for the

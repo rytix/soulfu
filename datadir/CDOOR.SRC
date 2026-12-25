@@ -147,6 +147,19 @@ int ChangeRoom(int next_room, int respawn)
   self.target = old_target
 
 
+  if(respawn && MAPGEN.GetRoomArea(next_room) == AREA_FOREST)
+    // The middle of its city is higher than others...
+    i = 0
+    while(i < MAX_CHARACTER)
+      target = FindByIndex(i)
+      if(target)
+        if(target.team == TEAM_GOOD)
+          target.z = RoomHeightXY(target.x, target.y)
+          target.floorz = target.z
+          target.hoverz = target.z+1.0
+      i++
+
+
   // Now make sure all characters are up to date...
   i = 0
   while(i < MAX_CHARACTER)

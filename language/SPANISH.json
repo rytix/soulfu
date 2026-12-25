@@ -49,6 +49,7 @@
   "windows": {
     "message": "Mensaje",
     "map": "Mapa",
+    "forest": "Bosque",
     "network_players": " Jugadores en red",
     "helpers": "249 Reservado"
   },

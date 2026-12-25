@@ -24,7 +24,7 @@ impl Game {
         for i in 0..MAX_CHARACTER {
             // Is this character on, and is it the right kind?
             if self.object.main_character_on[i as usize] == 0
-                || (script != NULL && self.object.main_character_script_start[i as usize] != script)
+                || (script != NULL && self.character_family_script(i) != script)
             {
                 continue;
             }

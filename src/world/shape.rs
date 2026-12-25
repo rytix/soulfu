@@ -430,7 +430,7 @@ impl Game {
         }
         let team = self.mem[target.team()];
         if team == TEAM_NEUTRAL {
-            let name = self.mem.slice(MAIN_CHARACTER_SCRIPT_NAME + target.number() as u32 * 8, 8);
+            let name = self.character_family(target.number());
             return [&b"CCRATE"[..], b"CBARREL", b"CCHEST"].iter().any(|start| name.starts_with(start));
         }
         team != self.mem[ch.team()]

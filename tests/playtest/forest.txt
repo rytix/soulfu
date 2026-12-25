@@ -1,0 +1,59 @@
+# title: Partida na Floresta
+# Walks through its rooms, breaks what's there and goes shopping
+seed 57
+610 move 521 423
+615 button 0 1
+619 button 0 0
+640 move 344 104
+645 button 0 1
+649 button 0 0
+670 move 344 154
+675 button 0 1
+679 button 0 0
+710 move 513 726
+715 button 0 1
+719 button 0 0
+770 move 511 265
+775 button 0 1
+779 button 0 0
+830 move 690 716
+835 button 0 1
+839 button 0 0
+855 key 59 1 0
+858 key 59 0 0
+890 key 98 1 0
+893 key 98 0 0
+930 key 26 1 0
+990 key 26 0 0
+992 picture
+1000 key 12 1 0
+1004 key 12 0 0
+1030 key 7 1 0
+1060 key 7 0 0
+1080 key 43 1 0
+1084 key 43 0 0
+1110 picture
+1130 key 43 1 0
+1134 key 43 0 0
+1150 key 98 1 0
+1153 key 98 0 0
+1180 key 22 1 0
+1240 key 22 0 0
+1245 key 24 1 0
+1249 key 24 0 0
+1280 picture
+1300 key 98 1 0
+1303 key 98 0 0
+1350 key 98 1 0
+1353 key 98 0 0
+1380 key 4 1 0
+1430 key 4 0 0
+1440 picture
+1450 key 98 1 0
+1453 key 98 0 0
+1500 key 98 1 0
+1503 key 98 0 0
+1540 key 98 1 0
+1543 key 98 0 0
+1580 picture
+1600 end

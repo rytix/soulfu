@@ -40,6 +40,8 @@ This is an independent fork. It won't be merged into the repository that it came
 + Items have numbers from 0 to 4095, in two bytes that aren't together (`src/world/item_slot.rs`). Rust reads them with `Mem::item`. Scripts use the names, such as `self.eqleft`, or `SystemGet(SYS_ITEMSLOT, character, 224+i)`, and never `FileReadByte`, which only finds the low byte.
 + An item from 256 on that behaves like an old one joins its family with `SYS_ITEMFAMILY`. Scripts that look for a kind of item, such as any bow, have to compare the family and not the number.
 + What's new in saved games goes at the end of the file, so that older games can still be loaded (`src/world/save.rs`).
++ Barrels, crates and chests that only look different have scripts of their own, which call the usual ones. `src/world/script_family.rs` lets other scripts take them for the usual ones.
++ `JNGOCCnn.DAT` and `JNGEDGnn.DAT` have the trees and the edges of the rooms of the Forest, with the numbers of their vertices (`src/world/forest_look.rs`). Who changes one of those rooms has to change its files too.
 
 ## Style
 + Comments and names are in simple English. A comment says why, or what isn't obvious. New files start with a `//!` that says what they're for (some old ones don't have it yet).
@@ -50,6 +52,7 @@ This is an independent fork. It won't be merged into the repository that it came
 ## Scripts and texts
 + `datadir/*.SRC` files aren't UTF-8, and their lines end with LF. Some editors break them: change only the bytes that you need, and look at the diff. `*.DAT` files are binary, even if they look like texts.
 + Names in scripts don't care about upper and lower case, and share one space with the `#define`s and the functions. A variable called `window` or `character` is really the number of `WINDOW` or `CHARACTER`, without any error. There can be 256 `#proper` names, and almost all are taken.
++ `return` needs parentheses around anything that is calculated: `return (a == b)`. Without them it returns `a`, without any error. And both sides of `&&` and `||` always run.
 + Texts that the player sees go in `language/*.json`, and scripts use their names. Don't write them in scripts or in Rust, even if a few old ones are still there.
 + Every window has to work without a mouse. What `ButtonImage`, `WindowImage` and the others draw gets the focus of keyboards and gamepads by itself (`src/ui/menu.rs`), so usually a window only has to close with `ACT_BACK`, and in a game to say with `SYS_MENU` who can use it.
 + On a split screen (`src/graphics/split.rs`) the game still goes on only once, and only the drawing happens for each player. A window of one player calls `WSTATUS.BeginView` first, which puts it in the part of that player. Other windows are on the whole screen.

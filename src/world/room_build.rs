@@ -12,6 +12,8 @@
 //! waypoints, and the characters and particles that are in the room.
 
 use crate::prelude::*;
+use crate::world::forest_look::{CITY, CITY_GATES};
+use std::collections::hash_map::{Entry, HashMap};
 
 const ROOM_CEILING_Z: f32 = 20.0;
 /// Don't allow short walls...
@@ -64,6 +66,8 @@ pub struct RoomPlan {
 /// A room that's being built.
 struct RoomBuild {
     plan: RoomPlan,
+    /// Which room of the Forest it is
+    forest: Option<usize>,
     buffer: Ptr,
     /// Where the next data goes
     write: Ptr,
@@ -174,6 +178,7 @@ impl Game {
         let buffer = self.common.roombuffer;
         let mut build = RoomBuild {
             plan,
+            forest: self.forest_room_number(plan.srf_file),
             buffer,
             write: buffer + 96,
             vertices: NULL,
@@ -191,6 +196,10 @@ impl Game {
         self.room_build_neighbors(&build);
         self.room_build_normals(&build);
         self.room_build_light(&build);
+        self.room.forest = build.forest.map(|number| {
+            let num_vertex = self.mem.u16(build.vertices - 2);
+            self.forest_look_new(number, plan.srf_file, plan.door_walls, build.vertices, num_vertex)
+        });
         self.room_build_strips(&mut build);
         self.room_build_textures(&mut build);
         self.room_build_heightmap(&mut build);
@@ -513,7 +522,7 @@ impl Game {
                 log!("ERROR:    Room_walls():  Invalid vertex ({} or {}) (num vertex is {})", to, from, num_vertex);
                 continue;
             }
-            if length < MINIMUM_WALL_LENGTH {
+            if length < MINIMUM_WALL_LENGTH || build.forest == Some(CITY) && CITY_GATES.contains(&number) {
                 continue;
             }
             let number_of_model = self.room_wall_model(plan, number, self.mem[read + 4 + number as u32 * 3]);
@@ -680,12 +689,22 @@ impl Game {
     fn room_build_neighbors(&mut self, build: &RoomBuild) {
         let triangles: Vec<[u16; 3]> =
             (0..build.num_triangle).map(|i| self.room_build_corners(build, i, TRIANGLE_VERTICES)).collect();
-        for i in 0..build.num_triangle {
-            for j in 0..i {
-                let [this, other] = [i, j].map(|i| triangles[i as usize]);
-                if other.iter().filter(|vertex| this.contains(vertex)).count() > 1 {
+        // The triangles before this one, for each of the vertices that they have
+        let mut before = vec![vec![]; build.num_vertex as usize];
+        for (i, this) in (0..).zip(&triangles) {
+            let mut others: Vec<u16> =
+                this.iter().filter_map(|vertex| before.get(*vertex as usize)).flatten().copied().collect();
+            others.sort_unstable();
+            others.dedup();
+            for j in others {
+                if triangles[j as usize].iter().filter(|vertex| this.contains(vertex)).count() > 1 {
                     self.room_build_neighbor(build, j, i);
                     self.room_build_neighbor(build, i, j);
+                }
+            }
+            for vertex in this {
+                if let Some(before) = before.get_mut(*vertex as usize) {
+                    before.push(i);
                 }
             }
         }
@@ -785,6 +804,7 @@ impl Game {
     fn room_build_strips(&mut self, build: &mut RoomBuild) {
         // In the third buffer, each strip starts with an 'S' and the number of its texture
         let mut write = self.common.thirdbuffer;
+        self.ddd_start_strips(build.triangles, build.num_triangle);
         for i in 0..build.num_triangle {
             while self.mem[build.triangles + i as u32 * TRIANGLE_SIZE + TRIANGLE_USED] & USED_PERMANENT == 0 {
                 write = self.ddd_create_strip(build.triangles, write, i, build.num_triangle);
@@ -888,10 +908,13 @@ impl Game {
         if !self.display.volumetric_shadows_on {
             return;
         }
-        for [a, b, c] in self.room_strip_triangles(build, ROOM_TEXTURE_FLAG_NODRAW | ROOM_TEXTURE_FLAG_NOSHADOW) {
-            self.room_edge_line_add(build.write, a, b, c);
-            self.room_edge_line_add(build.write, b, c, a);
-            self.room_edge_line_add(build.write, c, a, b);
+        let triangles = self.room_strip_triangles(build, ROOM_TEXTURE_FLAG_NODRAW | ROOM_TEXTURE_FLAG_NOSHADOW);
+        let lines = edge_lines(&triangles);
+        self.mem.set_u16(build.write, lines.len() as u16);
+        for (i, line) in (0..).zip(&lines) {
+            for (j, vertex) in (0..).zip(line) {
+                self.mem.set_u16(build.write + 2 + i * 8 + j * 2, *vertex);
+            }
         }
 
         // The shadows end below the lowest place of the room
@@ -1074,30 +1097,45 @@ impl Game {
             y += 1;
         }
     }
+}
 
-    /// This function is a helper for figgering edge lines for volumetric room shadows...
-    /// Should be called twice for each line in the room geometry - but triangle edges
-    /// without neighbors should only be called once...
-    fn room_edge_line_add(&mut self, edge_line_data: Ptr, vertex_a: u16, vertex_b: u16, check_vertex: u16) {
-        let mut write = edge_line_data;
-        let mut num_line = self.mem.u16(write);
-        write += 2;
-        for _i in 0..num_line {
-            let a = self.mem.u16(write);
-            let b = self.mem.u16(write + 2);
-            if (vertex_a == a && vertex_b == b) || (vertex_a == b && vertex_b == a) {
-                // This is the second add for this line...
-                self.mem.set_u16(write + 6, check_vertex);
-                return;
+/// The edges of triangles, each with the third vertex of the triangles on both of its sides.  It's the same
+/// one twice where there's only one triangle.
+fn edge_lines(triangles: &[[u16; 3]]) -> Vec<[u16; 4]> {
+    let mut lines: Vec<[u16; 4]> = vec![];
+    let mut known: HashMap<[u16; 2], usize> = HashMap::new();
+    for [a, b, c] in triangles.iter().copied() {
+        for [from, to, third] in [[a, b, c], [b, c, a], [c, a, b]] {
+            match known.entry([from.min(to), from.max(to)]) {
+                Entry::Occupied(line) => lines[*line.get()][3] = third,
+                // They're counted with 16 bits
+                Entry::Vacant(line) if lines.len() < u16::MAX as usize => {
+                    line.insert(lines.len());
+                    lines.push([from, to, third, third]);
+                }
+                Entry::Vacant(_) => {}
             }
-            write += 8;
         }
-        // We didn't find the line we're trying to add, so let's add it already...
-        self.mem.set_u16(write, vertex_a);
-        self.mem.set_u16(write + 2, vertex_b);
-        self.mem.set_u16(write + 4, check_vertex);
-        self.mem.set_u16(write + 6, check_vertex);
-        num_line += 1;
-        self.mem.set_u16(edge_line_data, num_line);
+    }
+    lines
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn edges_know_the_triangles_on_both_sides() {
+        let square = [[0, 1, 2], [2, 1, 3]];
+        assert_eq!(edge_lines(&square), [[0, 1, 2, 2], [1, 2, 0, 3], [2, 0, 1, 1], [1, 3, 2, 2], [3, 2, 1, 1]]);
+        assert_eq!(edge_lines(&[]), [[0; 4]; 0]);
+    }
+
+    #[test]
+    fn there_are_not_more_edges_than_can_be_counted() {
+        let apart: Vec<[u16; 3]> = (0..21844).map(|i| [i * 3, i * 3 + 1, i * 3 + 2]).collect();
+        assert_eq!(edge_lines(&apart).len(), 65532);
+        let fan: Vec<[u16; 3]> = (1..65535).map(|i| [0, i, i + 1]).collect();
+        assert_eq!(edge_lines(&fan).len(), 65535);
     }
 }

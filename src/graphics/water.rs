@@ -100,6 +100,9 @@ impl Game {
             }
         }
 
+        let green = self.room.forest.as_ref().and_then(|forest| forest.water());
+        let [deep_color, top_color] = green.unwrap_or([[0, 0, 200], [0, 0, 250]]);
+
         // Skip the room triangle strips (for walls and stuff)...
         for _texture in 0..MAX_ROOM_TEXTURE as u8 - 2 {
             let num_strip = self.mem.u16(triangle_data);
@@ -125,9 +128,7 @@ impl Game {
                         [(((self.engine.main_game_frame + 30) / 3) & (MAX_WATER_FRAME - 1)) as usize],
                 );
                 display_blend_trans();
-                self.mem[COLOR_TEMP] = 0;
-                self.mem[COLOR_TEMP + 1] = 0;
-                self.mem[COLOR_TEMP + 2] = 200;
+                self.mem.slice_mut(COLOR_TEMP, 3).copy_from_slice(&deep_color);
                 self.mem[COLOR_TEMP + 3] = alpha;
                 self.display_color_alpha(COLOR_TEMP);
                 let angle = (self.engine.main_game_frame & 1023) as f32 * 6.2832 / 1024.0;
@@ -204,9 +205,7 @@ impl Game {
                     self.water.texture_water[((self.engine.main_game_frame >> 2) & (MAX_WATER_FRAME - 1)) as usize],
                 );
                 display_blend_trans();
-                self.mem[COLOR_TEMP] = 0;
-                self.mem[COLOR_TEMP + 1] = 0;
-                self.mem[COLOR_TEMP + 2] = 250;
+                self.mem.slice_mut(COLOR_TEMP, 3).copy_from_slice(&top_color);
                 self.mem[COLOR_TEMP + 3] = alpha;
                 self.display_color_alpha(COLOR_TEMP);
                 let angle = (self.engine.main_game_frame & 1023) as f32 * 6.2832 / 1024.0;

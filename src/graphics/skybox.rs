@@ -20,6 +20,13 @@ const TEXTURE_ORDER: [usize; 6] = [4, 3, 5, 2, 0, 1];
 /// Corner numbers of each side: back, bottom, front, right, left, top.
 const FACES: [[usize; 4]; 6] = [[1, 2, 6, 5], [5, 4, 0, 1], [3, 0, 4, 7], [6, 7, 4, 5], [1, 0, 3, 2], [2, 3, 7, 6]];
 
+/// The sky of the town, and the one of the Forest.
+const USUAL_SKY: usize = 1;
+const FOREST_SKY: usize = 2;
+/// The Forest has textures of 512 texels, and a few of them for each pixel.  Half a texel is left out at the
+/// ends, because what's outside of a texture is black.
+const FOREST_EDGE: f32 = 0.5 / 512.0;
+
 /// Opposite corners of the box.
 const LOW: [f32; 3] = [-200.0, -200.0, -100.0];
 const HIGH: [f32; 3] = [200.0, 200.0, 100.0];
@@ -34,7 +41,8 @@ impl Game {
         gl::tex_parameteri(gl::TEXTURE_2D, gl::TEXTURE_WRAP_S, gl::CLAMP as i32);
         gl::tex_parameteri(gl::TEXTURE_2D, gl::TEXTURE_WRAP_T, gl::CLAMP as i32);
         gl::tex_parameteri(gl::TEXTURE_2D, gl::TEXTURE_MAG_FILTER, gl::LINEAR as i32);
-        gl::tex_parameteri(gl::TEXTURE_2D, gl::TEXTURE_MIN_FILTER, gl::NEAREST as i32);
+        let far = if name[6..].starts_with(b"2") { gl::LINEAR } else { gl::NEAREST };
+        gl::tex_parameteri(gl::TEXTURE_2D, gl::TEXTURE_MIN_FILTER, far as i32);
         if let [sky @ b'0'..=b'9', side @ b'1'..=b'6', ..] = name[6..] {
             self.skybox.textures[(sky - b'0') as usize][(side - b'1') as usize] = texture;
         }
@@ -49,10 +57,18 @@ impl Game {
             let z = if matches!(i & 3, 0 | 3) { LOW[2] } else { HIGH[2] };
             gl::vertex3f(x, y, z);
         };
+        let (sky, low, high) = match self.room.forest {
+            Some(_) => (FOREST_SKY, FOREST_EDGE, 1.0 - FOREST_EDGE),
+            None => (USUAL_SKY, 0.0, 1.0),
+        };
+        if sky == FOREST_SKY {
+            // The usual one has the color of whatever was drawn before it
+            gl::color3ub(255, 255, 255);
+        }
         for (face, texture) in FACES.iter().zip(TEXTURE_ORDER).rev() {
-            gl::bind_texture(gl::TEXTURE_2D, self.skybox.textures[1][texture]);
+            gl::bind_texture(gl::TEXTURE_2D, self.skybox.textures[sky][texture]);
             gl::begin(gl::QUADS);
-            for (i, (s, t)) in face.iter().zip([(0.0, 0.0), (0.0, 1.0), (1.0, 1.0), (1.0, 0.0)]) {
+            for (i, (s, t)) in face.iter().zip([(low, low), (low, high), (high, high), (high, low)]) {
                 gl::tex_coord2f(s, t);
                 corner(*i);
             }

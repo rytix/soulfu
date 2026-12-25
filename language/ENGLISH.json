@@ -49,6 +49,7 @@
   "windows": {
     "message": "Message",
     "map": "Map",
+    "forest": "Forest",
     "network_players": " network players",
     "helpers": " helpers"
   },
