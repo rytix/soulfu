@@ -76,7 +76,7 @@ int ModelSetup()
 
 
   // Body type...
-  armor_type = self.eqbody & 252
+  armor_type = SystemGet(SYS_ITEMFAMILY, self.eqbody, 0) & 252
   if(armor_type >= ITEM_BODY_1 && armor_type <= ITEM_BODY_5)
     // Character is wearing armor...
     if(armor_type == ITEM_BODY_1)
@@ -498,7 +498,7 @@ int CollectHeart(int attack)
   else
     if(attack == 1)
       return 0
-    if(((self.eqleft >= ITEM_DAGGER && self.eqleft <= (ITEM_WAR_HAMMER+7)) || self.eqright >= ITEM_DAGGER && self.eqright <= (ITEM_WAR_HAMMER+7)))
+    if(((SystemGet(SYS_ITEMFAMILY, self.eqleft, 0) >= ITEM_DAGGER && SystemGet(SYS_ITEMFAMILY, self.eqleft, 0) <= (ITEM_WAR_HAMMER+7)) || SystemGet(SYS_ITEMFAMILY, self.eqright, 0) >= ITEM_DAGGER && SystemGet(SYS_ITEMFAMILY, self.eqright, 0) <= (ITEM_WAR_HAMMER+7)))
       // If there aren't any hearts, try destroying crates, barrels and statues if there aren't any immediate monsters
       if(monster)
         x = self.boxsize + monster.boxsize + 4.0
@@ -556,9 +556,9 @@ int CollectHeart(int attack)
 
       // Attack the nearest container if it's close enough
       if(distance < (x*x) && distance > (y*y) && GetDirection(heart.x, heart.y) == DIRECTION_FRONT)
-        if(self.eqleft >= ITEM_DAGGER && self.eqleft <= (ITEM_WAR_HAMMER+7))
+        if(SystemGet(SYS_ITEMFAMILY, self.eqleft, 0) >= ITEM_DAGGER && SystemGet(SYS_ITEMFAMILY, self.eqleft, 0) <= (ITEM_WAR_HAMMER+7))
           ButtonPress(BUTTON_PRESS, BUTTON_LEFT, 0)
-        if(self.eqright >= ITEM_DAGGER && self.eqright <= (ITEM_WAR_HAMMER+7))
+        if(SystemGet(SYS_ITEMFAMILY, self.eqright, 0) >= ITEM_DAGGER && SystemGet(SYS_ITEMFAMILY, self.eqright, 0) <= (ITEM_WAR_HAMMER+7))
           ButtonPress(BUTTON_PRESS, BUTTON_RIGHT, 0)
 
       // We don't want the player to get stuck on top of a container
@@ -600,13 +600,13 @@ int AIUseBow()
     return FALSE
 
   if (self.aistate == STANDARD_AISTATE_CHARGE || self.aistate == STANDARD_AISTATE_ATTACK || self.aistate == STANDARD_AISTATE_ATTACK_FOLLOW)
-      if (self.eqleft >= ITEM_BOW && self.eqleft <= (ITEM_LONG_BOW+3))
+      if (SystemGet(SYS_ITEMFAMILY, self.eqleft, 0) >= ITEM_BOW && SystemGet(SYS_ITEMFAMILY, self.eqleft, 0) <= (ITEM_LONG_BOW+3))
         // search for quiver
         found = FALSE
         i = 224
         while(i < 246)
           if(i != 240 && i != 241)
-            target = FileReadByte(self, i)
+            target = SystemGet(SYS_ITEMSLOT, self, i)
             if(target >= ITEM_QUIVER_10 && target <= ITEM_QUIVER_1)
               found = TRUE
               i = 255
@@ -615,7 +615,7 @@ int AIUseBow()
         if (found)
           // calculate approximate range of bow
           dist = 1.0 + (0.006 * self.str)
-          if (self.eqleft >= ITEM_LONG_BOW && self.eqleft <= (ITEM_LONG_BOW+3))
+          if (SystemGet(SYS_ITEMFAMILY, self.eqleft, 0) >= ITEM_LONG_BOW && SystemGet(SYS_ITEMFAMILY, self.eqleft, 0) <= (ITEM_LONG_BOW+3))
             dist = dist + 0.6
           dist = dist * 20.0
           self.target = AcquireTarget(ACQUIRE_SEE_BEHIND | ACQUIRE_SEE_ENEMY, NULL, dist)
@@ -798,7 +798,7 @@ int AIUseShield()
     return FALSE
 
   if (self.aistate == STANDARD_AISTATE_ATTACK || self.aistate == STANDARD_AISTATE_ATTACK_FOLLOW)
-    if ((self.eqleft & 248) == ITEM_SHIELD && RollDice(1, 15) < 3)
+    if ((SystemGet(SYS_ITEMFAMILY, self.eqleft, 0) & 248) == ITEM_SHIELD && RollDice(1, 15) < 3)
       target = FindTarget()
       if(target)
         if(target.team != self.team && target.daction != ACTION_KNOCK_OUT && GetDirection(target.x, target.y) == DIRECTION_FRONT)
@@ -848,7 +848,7 @@ int AIScript()
         found = FALSE
         i = 0
         while(i < 16)
-          item = FileReadByte(self+224, i)
+          item = SystemGet(SYS_ITEMSLOT, self, 224+i)
           if(item == ITEM_HEAL || item == ITEM_SUPER_HEAL)
             found = TRUE
             i = 16
@@ -891,7 +891,7 @@ int AIScript()
       return 0
 
   // Do not rush without a shield...
-  if (self.aistate == STANDARD_AISTATE_ATTACK && (self.eqleft & 248) != ITEM_SHIELD)
+  if (self.aistate == STANDARD_AISTATE_ATTACK && (SystemGet(SYS_ITEMFAMILY, self.eqleft, 0) & 248) != ITEM_SHIELD)
     self.aistate == STANDARD_AISTATE_ATTACK_FOLLOW
 
   if (AIUseBow())

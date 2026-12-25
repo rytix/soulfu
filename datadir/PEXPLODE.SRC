@@ -50,12 +50,12 @@ int Effect(float x, float y, float z, float vx, float vy, float vz, int dtype, i
               child.vspin = 2000 - (RollDice(1, 2)-1) * 4000
             // Make potions explode in a chain reaction...
             if(child_script == "FILE:PDROP.RUN")
-              if(child.misc6 >= ITEM_HEAL && child.misc6 <= ITEM_SUPER_MANA)
+              if(SystemGet(SYS_ITEMSLOT, child, 74) >= ITEM_HEAL && SystemGet(SYS_ITEMSLOT, child, 74) <= ITEM_SUPER_MANA)
                 child.evtimer = 1
                 child.team = team
                 child.owner = owner_index
                 child.dtype = dtype
-              if(child.misc6 == ITEM_EXPLOSIVES && dtype == DAMAGE_FIRE)
+              if(SystemGet(SYS_ITEMSLOT, child, 74) == ITEM_EXPLOSIVES && dtype == DAMAGE_FIRE)
                 child.evtimer = 1
                 child.team = team
                 child.owner = owner_index
@@ -190,9 +190,9 @@ int Event()
         i = 224
         while(i < 246)
           if(i != 240 && i != 241)
-            item = FileReadByte(target, i)
+            item = SystemGet(SYS_ITEMSLOT, target, i)
             if(item == ITEM_SUPER_HEAL || item == ITEM_SUPER_MANA)
-              FileWriteByte(target, i, ITEM_NONE)
+              SystemSet(SYS_ITEMSLOT, target, i, ITEM_NONE)
               scale = (RollDice(1, 4)*0.05) + 0.2
               angle = RollDice(1, 100)*3.60
               vx = sin(angle)*scale

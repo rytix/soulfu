@@ -16,10 +16,26 @@ Spawn()
   level = 0
 
 //-----------------------------------------------------------------------
-RowIcon(float x, float y, int offset, int openfile, int allow_copy, int allow_all)
-  int item, image, overlay, left, right, copy_left, copy_right
+// Returns the first item type that exists, from this one on...  Step is 1 or
+// -1.  The first 256 are never skipped...
+int KnownItem(int item, int step)
+  if(item < 0)
+    item = ITEM_LAST
+  while(item > 255 && item <= ITEM_LAST)
+    if(SystemGet(SYS_ITEMREGISTRYSCRIPT, item, 0))
+      return item
+    item = item + step
+  if(item > ITEM_LAST)
+    item = ITEM_NONE
+  return item
 
-  item = FileReadByte(openfile, offset%192)
+//-----------------------------------------------------------------------
+// The low byte of the item type is at offset, and the high one at
+// offset+high...
+RowIcon(float x, float y, int offset, int high, int openfile, int allow_copy, int allow_all)
+  int item, image, overlay, left, right, copy_left, copy_right, family, plain
+
+  item = FileReadByte(openfile, offset) | (FileReadByte(openfile, offset+high)<<8)
   image = SystemGet(SYS_ITEMREGISTRYICON, item, 0)
   overlay=SystemGet(SYS_ITEMREGISTRYOVERLAY, item, 0)
   StringClear(NAME_STRING)
@@ -44,15 +60,18 @@ RowIcon(float x, float y, int offset, int openfile, int allow_copy, int allow_al
     if(!allow_all)
       if(item == ITEM_NONE)
         item--
+    item = KnownItem(item, 0-1)
+    if(!allow_all)
       if(item >= ITEM_QUIVER_10 && item <= ITEM_AMMO_1)
         // Item is ammo of some sort
         item = item - ((item-ITEM_QUIVER_10) % 10)
-      if(item >= ITEM_DAGGER && item <= (ITEM_WAR_HAMMER+7))
+      family = SystemGet(SYS_ITEMFAMILY, item, 0)
+      if(family >= ITEM_DAGGER && family <= (ITEM_WAR_HAMMER+7))
         // Item is a weapon
-        item = (item & 248)
-      if(item >= ITEM_SHIELD && item <= (ITEM_LEGS_5+3))
+        item = SystemGet(SYS_ITEMVARIANT, item, 0)
+      if(family >= ITEM_SHIELD && family <= (ITEM_LEGS_5+3))
         // Item is an armor piece
-        item = (item & 252)
+        item = SystemGet(SYS_ITEMVARIANT, item, 0)
 
 
 
@@ -61,24 +80,33 @@ RowIcon(float x, float y, int offset, int openfile, int allow_copy, int allow_al
     if(!allow_all)
       if(item == ITEM_NONE)
         item++
+    item = KnownItem(item, 1)
+    if(!allow_all)
       if(item >= ITEM_QUIVER_10 && item <= ITEM_AMMO_1)
         // Item is ammo of some sort
         if(((item - ITEM_QUIVER_10) % 10) > 0)
           item = item - ((item-ITEM_QUIVER_10) % 10) + 10
-      if(item >= ITEM_DAGGER && item <= (ITEM_WAR_HAMMER+7))
+      family = SystemGet(SYS_ITEMFAMILY, item, 0)
+      if(family >= ITEM_DAGGER && family <= (ITEM_WAR_HAMMER+7))
         // Item is a weapon
-        item = (item & 248) + 8
-      if(item >= ITEM_SHIELD && item <= (ITEM_LEGS_5+3))
+        plain = SystemGet(SYS_ITEMVARIANT, item, 0)
+        if(item < 256 || item != plain)
+          item = KnownItem(plain + 8, 1)
+      if(family >= ITEM_SHIELD && family <= (ITEM_LEGS_5+3))
         // Item is an armor piece
-        item = (item & 252) + 4
+        plain = SystemGet(SYS_ITEMVARIANT, item, 0)
+        if(item < 256 || item != plain)
+          item = KnownItem(plain + 4, 1)
 
 
   if(allow_copy)
     if(copy_left == 255)
-      item = FileReadByte(openfile, ((offset-1)&7) + (offset&248))
+      item = ((offset-1)&7) + (offset&248)
+      item = FileReadByte(openfile, item) | (FileReadByte(openfile, item+high)<<8)
 
     if(copy_right == 255)
-      item = FileReadByte(openfile, ((offset+1)&7) + (offset&248))
+      item = ((offset+1)&7) + (offset&248)
+      item = FileReadByte(openfile, item) | (FileReadByte(openfile, item+high)<<8)
   else
     if(copy_left == 255 || copy_right == 255)
       item = ITEM_NONE
@@ -86,7 +114,8 @@ RowIcon(float x, float y, int offset, int openfile, int allow_copy, int allow_al
 
 
   if((left == 255) || (right == 255) || (copy_left == 255) || (copy_right == 255))
-    FileWriteByte(openfile, offset%192, item)
+    FileWriteByte(openfile, offset, item)
+    FileWriteByte(openfile, offset+high, item>>8)
 
 
 //-----------------------------------------------------------------------
@@ -145,7 +174,7 @@ Refresh()
   while(i < 4)
     j = 0
     while(j < 8)
-      RowIcon(j*4.0, 2.0+(i*4.0), offset, "FILE:RANDITEM.DAT", TRUE, FALSE)
+      RowIcon(j*4.0, 2.0+(i*4.0), offset, 192, "FILE:RANDITEM.DAT", TRUE, FALSE)
       offset++
       j++
     i++

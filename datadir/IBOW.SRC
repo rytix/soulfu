@@ -3,7 +3,7 @@ int GetName()
   int type, damage_type, damage_low, damage_high
   int name, enchantment, binding, strength
 
-  type = SystemGet(SYS_ITEMINDEX, 0, 0) & 252
+  type = SystemGet(SYS_ITEMFAMILY, SystemGet(SYS_ITEMINDEX, 0, 0), 0) & 252
   enchantment = SystemGet(SYS_ITEMINDEX, 0, 0) & 3
   damage_type = DAMAGE_EDGE
   damage_low = 1
@@ -41,7 +41,7 @@ int ModelSetup()
   grip = SystemGet(SYS_WEAPONGRIP, 0, 0)
   if(grip == MODEL_LEFT_FILE)
     self = FindSelf()
-    type = SystemGet(SYS_ITEMINDEX, 0, 0) & 252
+    type = SystemGet(SYS_ITEMFAMILY, SystemGet(SYS_ITEMINDEX, 0, 0), 0) & 252
 
     if(type == ITEM_BOW)
       // Normal bow...
@@ -83,7 +83,7 @@ int FrameEvent()
 
 
   // Aim at the best enemy target...
-  type = SystemGet(SYS_ITEMINDEX, 0, 0) & 252
+  type = SystemGet(SYS_ITEMFAMILY, SystemGet(SYS_ITEMINDEX, 0, 0), 0) & 252
   speed = 1.0 + (0.006*str)
   if(type == ITEM_LONG_BOW)
     speed = speed + 0.6
@@ -117,7 +117,7 @@ int Event()
         i = 224
         while(i < 246)
           if(i != 240 && i != 241)
-            item_type = FileReadByte(self, i)
+            item_type = SystemGet(SYS_ITEMSLOT, self, i)
             if(item_type >= ITEM_QUIVER_10 && item_type <= ITEM_QUIVER_1)
               found = TRUE
               i = 255

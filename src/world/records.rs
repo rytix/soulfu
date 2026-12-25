@@ -9,6 +9,7 @@
 
 use crate::base::field::{record, Field};
 use crate::prelude::*;
+use crate::world::item_slot::ItemSlot;
 
 record! {
     /// One of the characters: a player, a monster, a door...  It only tells where the data is, so it
@@ -159,15 +160,15 @@ record! {
         /// Stat points that a point of mana costs
         mana_cost: u8 = 217, "manacst";
         /// What it carries
-        item[16]: u8 = 224, "item00", "item01", "item02", "item03", "item04", "item05", "item06", "item07", "item08",
+        item[16]: ItemSlot = 224, "item00", "item01", "item02", "item03", "item04", "item05", "item06", "item07", "item08",
             "item09", "item10", "item11", "item12", "item13", "item14", "item15";
         /// Two colors each
         equip_colors[2]: u8 = 240, "eqcol01", "eqcol23";
         /// The items in the left and right hands, and the two specials
-        weapon[4]: u8 = 242, "eqleft", "eqright", "eqspec1", "eqspec2";
-        helmet: u8 = 246, "eqhelm";
-        body_armor: u8 = 247, "eqbody";
-        leg_armor: u8 = 248, "eqlegs";
+        weapon[4]: ItemSlot = 242, "eqleft", "eqright", "eqspec1", "eqspec2";
+        helmet: ItemSlot = 246, "eqhelm";
+        body_armor: ItemSlot = 247, "eqbody";
+        leg_armor: ItemSlot = 248, "eqlegs";
         /// Which of the room's objects it is, to remember who was defeated.  255 for none.
         room_object: u8 = 249;
         /// Its number in the computer that it comes from
@@ -183,6 +184,8 @@ record! {
         mouth_model: [u8; 24] = 472;
         left_model: [u8; 24] = 520;
         right_model: [u8; 24] = 544;
+        /// The other half of the numbers of its items, see `item_slot.rs`
+        item_high_bytes: [u8; 32] = 616;
     }
 }
 
@@ -232,6 +235,10 @@ record! {
         place_on_bone[6]: u8 = 68;
         /// For the scripts
         misc[8]: u8 = 68, "misc0", "misc1", "misc2", "misc3", "misc4", "misc5", "misc6", "misc7";
+        /// What was dropped, in place of `misc6`
+        item: ItemSlot = 74;
+        /// The spell that it's going to cast, in place of `misc7`
+        spell: ItemSlot = 75;
         /// Number of the character that made it
         owner: u16 = 76, "owner";
         team: u8 = 78, "team";
@@ -240,6 +247,8 @@ record! {
         collision_size: f32 = 80, "colsize";
         /// 1 until it moves for the first time.  The scripts don't have it.
         just_spawned: u8 = 84;
+        /// The other half of the number of its item, see `item_slot.rs`
+        item_high_byte: u8 = 85;
         /// Number of the character that it's stuck to, with `PART_STUCK_ON`
         stuck_to: u16 = 86, "stuckto";
     }
@@ -257,6 +266,8 @@ record! {
             "stat18w", "stat19w", "stat20w", "stat21w";
         /// What was typed in it.  It has all of the smaller strings of the scripts.
         text: [u8; 144] = 76, "bigtext";
+        /// What the shop has, in the inventory of who is there.  It's a part of `text`.
+        shop_item[6]: ItemSlot = 140;
         /// Number of the character that it's for, `MAX_CHARACTER` for nobody
         binding: u16 = 220, "binding";
         slot_type: u8 = 222, "slotype";
@@ -264,11 +275,13 @@ record! {
         extra[4]: u16 = 224, "xtra00w", "xtra01w", "xtra02w", "xtra03w";
         /// The equipment and the models of the character that it shows, like in [`Character`]
         equip_colors[2]: u8 = 240, "eqcol01", "eqcol23";
-        weapon[4]: u8 = 242, "eqleft", "eqright", "eqspec1", "eqspec2";
-        helmet: u8 = 246, "eqhelm";
-        body_armor: u8 = 247, "eqbody";
-        leg_armor: u8 = 248, "eqlegs";
+        weapon[4]: ItemSlot = 242, "eqleft", "eqright", "eqspec1", "eqspec2";
+        helmet: ItemSlot = 246, "eqhelm";
+        body_armor: ItemSlot = 247, "eqbody";
+        leg_armor: ItemSlot = 248, "eqlegs";
         model[15]: [u8; 24] = 256;
+        /// The other half of the numbers of its items, see `item_slot.rs`
+        item_high_bytes: [u8; 32] = 616;
     }
 }
 
@@ -289,7 +302,7 @@ record! {
         /// Only for windows
         binding: u16 = 220, "binding";
         /// From here on only for characters and windows
-        weapon[4]: u8 = 242, "eqleft", "eqright", "eqspec1", "eqspec2";
+        weapon[4]: ItemSlot = 242, "eqleft", "eqright", "eqspec1", "eqspec2";
         model[15]: [u8; 24] = 256;
     }
 }
@@ -328,6 +341,7 @@ mod tests {
                         "u8" => "B",
                         "u16" => "W",
                         "u32" => "I",
+                        "ItemSlot" => "E",
                         "f32" => "F",
                         "[u8; 16]" => "S",
                         "[u8; 144]" => "T",

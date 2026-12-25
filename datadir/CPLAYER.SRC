@@ -35,9 +35,9 @@ int ModelSetup()
 
 
   // Use the character's inventory to handle equip'd armor...
-  helm_type = self.eqhelm & 252
-  armor_type = self.eqbody & 252
-  legging_type = self.eqlegs & 252
+  helm_type = SystemGet(SYS_ITEMFAMILY, self.eqhelm, 0) & 252
+  armor_type = SystemGet(SYS_ITEMFAMILY, self.eqbody, 0) & 252
+  legging_type = SystemGet(SYS_ITEMFAMILY, self.eqlegs, 0) & 252
 
 
   // Figger which hair color the user wants...
@@ -287,7 +287,7 @@ int ModelSetup()
       ModelAssign(self+MODEL_HEAD_TEX3, "FILE:HAIRSHIN.RGB")
       ModelAssign(self+MODEL_HEAD_COLOR, hair_color_rgb)
 
-      ammo_on_back = (self.eqright >= ITEM_BOW && self.eqright <= (ITEM_LONG_BOW+3))
+      ammo_on_back = (SystemGet(SYS_ITEMFAMILY, self.eqright, 0) >= ITEM_BOW && SystemGet(SYS_ITEMFAMILY, self.eqright, 0) <= (ITEM_LONG_BOW+3))
       if(ammo_on_back == FALSE)
         ModelAssign(self+MODEL_HAIR_FILE, "FILE:PLRHAIR1.RDY")
         ModelAssign(self+MODEL_HAIR_TEX0, limb_color_dull)
@@ -479,7 +479,7 @@ int ModelSetup()
       ModelAssign(self+MODEL_CHEST_COLOR, WHITE)
 
       // Cape...
-      ammo_on_back = (self.eqright >= ITEM_BOW && self.eqright <= (ITEM_LONG_BOW+3))
+      ammo_on_back = (SystemGet(SYS_ITEMFAMILY, self.eqright, 0) >= ITEM_BOW && SystemGet(SYS_ITEMFAMILY, self.eqright, 0) <= (ITEM_LONG_BOW+3))
       if(ammo_on_back == FALSE)
         ModelAssign(self+MODEL_PADS_FILE, "FILE:PLRPADS4.RDY")
         ModelAssign(self+MODEL_PADS_TEX0, body_color_dull)
@@ -506,7 +506,7 @@ int ModelSetup()
       ModelAssign(self+MODEL_CHEST_COLOR, WHITE)
 
       // Give Hubbin a cape to start with...
-      ammo_on_back = (self.eqright >= ITEM_BOW && self.eqright <= (ITEM_LONG_BOW+3))
+      ammo_on_back = (SystemGet(SYS_ITEMFAMILY, self.eqright, 0) >= ITEM_BOW && SystemGet(SYS_ITEMFAMILY, self.eqright, 0) <= (ITEM_LONG_BOW+3))
       if(ammo_on_back == FALSE && self.class == CLASS_HUBBIN)
         ModelAssign(self+MODEL_PADS_FILE, "FILE:PLRPADS4.RDY")
         ModelAssign(self+MODEL_PADS_TEX0, body_color_dull)

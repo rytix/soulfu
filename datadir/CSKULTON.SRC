@@ -101,7 +101,7 @@ int ModelSetup()
 
 
   // Mirror shield override
-  if((self.eqleft & 252) == ITEM_MIRROR_SHIELD)
+  if((SystemGet(SYS_ITEMFAMILY, self.eqleft, 0) & 252) == ITEM_MIRROR_SHIELD)
     if(subtype == 0)
       ModelAssign(self+MODEL_LEFT_TEX0, "FILE:STEEL.RGB")
       ModelAssign(self+MODEL_LEFT_TEX2, "FILE:DSTEEL.RGB")
@@ -116,13 +116,13 @@ int ModelSetup()
       ModelAssign(self+MODEL_LEFT_TEX2, "FILE:DGOLD.RGB")
   // Great Sword/Broad Axe override
   if(subtype == 1)
-    if((self.eqleft & 248) == ITEM_GREAT_SWORD)
+    if((SystemGet(SYS_ITEMFAMILY, self.eqleft, 0) & 248) == ITEM_GREAT_SWORD)
       ModelAssign(self+MODEL_LEFT_TEX1, "FILE:=MSWORD.RGB")
-    if((self.eqright & 248) == ITEM_GREAT_SWORD)
+    if((SystemGet(SYS_ITEMFAMILY, self.eqright, 0) & 248) == ITEM_GREAT_SWORD)
       ModelAssign(self+MODEL_RIGHT_TEX1, "FILE:=MSWORD.RGB")
-    if((self.eqleft & 248) == ITEM_BROAD_AXE)
+    if((SystemGet(SYS_ITEMFAMILY, self.eqleft, 0) & 248) == ITEM_BROAD_AXE)
       ModelAssign(self+MODEL_LEFT_TEX3, "FILE:MITHRIL.RGB")
-    if((self.eqright & 248) == ITEM_BROAD_AXE)
+    if((SystemGet(SYS_ITEMFAMILY, self.eqright, 0) & 248) == ITEM_BROAD_AXE)
       ModelAssign(self+MODEL_RIGHT_TEX3, "FILE:MITHRIL.RGB")
 
 

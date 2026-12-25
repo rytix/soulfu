@@ -172,7 +172,6 @@ impl Game {
         self.sound_setup();
         self.page_setup();
         self.render_shadow_setup();
-        self.item_type_setup();
         self.water_setup();
         self.water_drown_delay_setup();
         self.character_action_setup();

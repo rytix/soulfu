@@ -69,7 +69,7 @@ pub struct RoomState {
     /// = WATER_TYPE_WATER;
     pub room_water_type: u8,
     /// = 0;
-    pub room_metal_box_item: u8,
+    pub room_metal_box_item: u16,
     /// = -2.0f;
     pub room_water_level: f32,
 }

@@ -1,6 +1,5 @@
 // Dropped item particle...  Used for collectable
 // food & potions...  Also used for bouncie debris...
-#define item_type   self.misc6
 #define hit_count   self.misc7
 
 #define TRAIL_SMOKE_COLOR (8421504)
@@ -14,7 +13,7 @@ int Effect(float x, float y, float z, float vx, float vy, float vz, float size, 
   child = Spawn(PARTICLE, x, y, z, 0)
   if(child)
     child.image = image
-    child.misc6 = item
+    SystemSet(SYS_ITEMSLOT, child, 74, item)
     child.vx = vx
     child.vy = vy
     child.vz = vz
@@ -36,10 +35,11 @@ int Refresh()
 
 //-----------------------------------------------------------------------
 int Event()
-  int self, target, owner, chance, child, charge
+  int self, target, owner, chance, child, charge, item_type
 
 
   self = FindSelf()
+  item_type = SystemGet(SYS_ITEMSLOT, self, 74)
   if(self.event == EVENT_HIT_WATER)
     STANDARD.PartWaterEvent(self.length)
     if(item_type == ITEM_EXPLOSIVES || item_type == ITEM_SUPER_HEAL || item_type == ITEM_SUPER_MANA)

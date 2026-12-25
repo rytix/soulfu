@@ -73,6 +73,12 @@ int BossMonsterScript(int class)
   return "FILE:CWHELP.RUN"
 
 //-----------------------------------------------------------------------
+// Returns an item type of the random item table...  It has the low bytes
+// of all 192 first, and then the high ones...
+int TableItem(int slot)
+  return (FileReadByte("FILE:RANDITEM.DAT", slot) | (FileReadByte("FILE:RANDITEM.DAT", slot+192)<<8))
+
+//-----------------------------------------------------------------------
 // Returns a random spell orb item...  Level should be from 1 to 4...
 // Level 0 is random...  Spell orbs are assumed to be last 4 items in
 // random item editor thing...
@@ -86,7 +92,7 @@ int SpellOrb(int level)
     level = RollDice(1, 4)
   item = (RollDice(1, 6)-1) + ((level-1)*6)
   item = ((item>>2)<<5) + (item&3) + 28
-  return FileReadByte("FILE:RANDITEM.DAT", item)
+  return TableItem(item)
 
 //-----------------------------------------------------------------------
 // Spawns some treasure particles, for urns and stuff...
@@ -109,7 +115,7 @@ int Goodies(int money)
 // Returns a random item type to use as treasure...  Level should range
 // from 1 - 6...  Level 0 is random...  Higher levels give better items...
 int Treasure(int level)
-  int type, enchant, chance
+  int type, enchant, chance, family
   if(level < 0)
     level = 0
   if(level > 6)
@@ -123,28 +129,29 @@ int Treasure(int level)
   if(level > 1)
     chance--
   type = (level << 5) + (RollDice(1, 255)&31)
-  type = FileReadByte("FILE:RANDITEM.DAT", type)
-  if(type >= ITEM_DAGGER && type <= (ITEM_WAR_HAMMER+7))
+  type = TableItem(type)
+  family = SystemGet(SYS_ITEMFAMILY, type, 0)
+  if(family >= ITEM_DAGGER && family <= (ITEM_WAR_HAMMER+7))
     // Weapon item...  Possibly enchanted...
-    type = type & 248
+    type = SystemGet(SYS_ITEMVARIANT, type, 0)
     if(RollDice(1, chance) == 1)
       if(RollDice(1, 3) == 1 && level > 0)
         // Major enchantment...
-        type = type | (RollDice(1, 6)+1)
+        type = SystemGet(SYS_ITEMVARIANT, type, RollDice(1, 6)+1)
       else
         // Minor enchantment...
-        type = type | WEAPON_VARIANT_MAGIC
+        type = SystemGet(SYS_ITEMVARIANT, type, WEAPON_VARIANT_MAGIC)
   else
-    if(type >= ITEM_SHIELD && type <= (ITEM_LEGS_5+3))
+    if(family >= ITEM_SHIELD && family <= (ITEM_LEGS_5+3))
       // Armor item...  Possibly enchanted...
-      type = type & 252
+      type = SystemGet(SYS_ITEMVARIANT, type, 0)
       if(RollDice(1, chance) == 1)
         if(RollDice(1, 3) == 1 && level > 0)
           // Major enchantment...
-          type = type | (RollDice(1, 2)+1)
+          type = SystemGet(SYS_ITEMVARIANT, type, RollDice(1, 2)+1)
         else
           // Minor enchantment...
-          type = type | ARMOR_VARIANT_MAGIC
+          type = SystemGet(SYS_ITEMVARIANT, type, ARMOR_VARIANT_MAGIC)
   return type
 
 //-----------------------------------------------------------------------

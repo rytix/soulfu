@@ -16,7 +16,7 @@ pub const POOF_STUCK_PARTICLES: i32 = 4;
 pub const POOF_TARGET_STUCK_PARTICLES: i32 = 5;
 pub const POOF_ALL_PARTICLES: i32 = 6;
 pub const POOF_ALL_CHARACTERS: i32 = 7;
-pub const CHARACTER_SIZE: i32 = 616; // The number of bytes for a character's data
+pub const CHARACTER_SIZE: i32 = 648; // The number of bytes for a character's data
 pub const PARTICLE_SIZE: i32 = 88; // The number of bytes for a particle's data
 pub const GLOBAL_SPAWN_OWNER: i32 = 0;
 pub const GLOBAL_SPAWN_TARGET: i32 = 1;
@@ -24,7 +24,7 @@ pub const GLOBAL_SPAWN_TEAM: i32 = 2;
 pub const GLOBAL_SPAWN_SUBTYPE: i32 = 3;
 pub const GLOBAL_SPAWN_CLASS: i32 = 4;
 pub const MAX_WINDOW: u32 = 16; // The maximum number of windows a machine can have open
-pub const WINDOW_SIZE: i32 = 616; // The number of bytes for a window's data
+pub const WINDOW_SIZE: i32 = 648; // The number of bytes for a window's data
 
 pub struct ObjectState {
     pub global_spawn_owner: u16,
@@ -313,6 +313,7 @@ impl Game {
 
                     // Clear out equipment & model assigns, that the last window with this number left...
                     self.mem.fill(win.extra(0).ptr(), 0, 28);
+                    self.mem.fill(win.item_high_bytes().ptr(), 0, 32);
                     self.mem.fill(win.model(0).ptr(), 0, 360);
 
                     self.object.main_window_script_start[i as usize] = script_file_start;
@@ -705,8 +706,8 @@ mod tests {
         let (win, ch) = (Window::nth(number), Character::nth(number));
 
         // The character has things with it, and the window that was there before had them too
-        let window_things = [(win.extra(0).ptr(), 28), (win.model(0).ptr(), 360)];
-        let character_things = [(ch.item(0).ptr(), 28), (ch.model(0).ptr(), 360)];
+        let window_things = [(win.extra(0).ptr(), 28), (win.model(0).ptr(), 392)];
+        let character_things = [(ch.item(0).ptr(), 28), (ch.model(0).ptr(), 392)];
         for (at, size) in window_things.into_iter().chain(character_things) {
             game.mem.fill(at, 7, size);
         }

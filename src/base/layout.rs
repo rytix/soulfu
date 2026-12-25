@@ -6,6 +6,7 @@
 
 use crate::base::defs::*;
 use crate::base::mem::{Mem, Ptr};
+use crate::world::object::{CHARACTER_SIZE, WINDOW_SIZE};
 use std::mem::offset_of;
 
 /// Lays the arrays out one after another and defines their addresses as constants.
@@ -33,9 +34,9 @@ layout! {
     SDF_FILE_DATA_PTRS: [Ptr; 6144];
     /// The extension strings that the program recognizes
     SDF_EXTENSION: [[u8; 4]; 16];
-    MAIN_CHARACTER_DATA: [[u8; 616]; 128];
+    MAIN_CHARACTER_DATA: [[u8; CHARACTER_SIZE as usize]; 128];
     MAIN_PARTICLE_DATA: [[u8; 88]; 4096];
-    MAIN_WINDOW_DATA: [[u8; 616]; 16];
+    MAIN_WINDOW_DATA: [[u8; WINDOW_SIZE as usize]; 16];
     MAIN_CHARACTER_SCRIPT_NAME: [[u8; 8]; 128];
     MAIN_PARTICLE_SCRIPT_NAME: [[u8; 8]; 4096];
     MAIN_WINDOW_SCRIPT_NAME: [[u8; 8]; 16];

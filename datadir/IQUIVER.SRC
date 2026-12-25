@@ -17,7 +17,7 @@ int ModelTweak()
   i = 224
   while(i < 246)
     if(i != 240 && i != 241)
-      item_type = FileReadByte(self, i)
+      item_type = SystemGet(SYS_ITEMSLOT, self, i)
       if(item_type >= ITEM_QUIVER_10 && item_type <= ITEM_QUIVER_1)
         found = TRUE
         i = 255

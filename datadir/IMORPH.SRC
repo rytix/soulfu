@@ -86,11 +86,12 @@ int MorphTarget(int target, int script, int subtype)
 
       // Copy items & stuff...
       i = 224
-      while(i < 250)
+      while(i < 249)
         if(i != 240 && i != 241)
-          item_type = FileReadByte(target, i)
-          FileWriteByte(child, i, item_type)
+          item_type = SystemGet(SYS_ITEMSLOT, target, i)
+          SystemSet(SYS_ITEMSLOT, child, i, item_type)
         i++
+      FileWriteByte(child, 249, FileReadByte(target, 249))  // Room object number
 
 
       // If our target had a rider, knock 'em off...

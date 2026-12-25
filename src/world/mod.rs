@@ -16,6 +16,10 @@ pub mod enchant;
 pub mod experience;
 /// Items
 pub mod item;
+/// Where characters, windows and particles keep the numbers of their items
+pub mod item_slot;
+/// What the game knows about each type of item
+pub mod item_types;
 /// Which rooms there are, and how they're connected
 pub mod map;
 /// Creates and removes characters, particles and windows

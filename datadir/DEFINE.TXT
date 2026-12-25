@@ -471,6 +471,9 @@
 #define SYS_LOAD                    228
 #define SYS_SCREENPARAMS            229
 #define SYS_PAUSE                   230
+#define SYS_ITEMSLOT                232
+#define SYS_ITEMFAMILY              233
+#define SYS_ITEMVARIANT             234
 #define SYS_MODELCHECKHACK          255
 
 
@@ -1087,34 +1090,36 @@
 
 
 // Inventory Stuff (character only)
-#proper item00     B  224
-#proper item01     B  225
-#proper item02     B  226
-#proper item03     B  227
-#proper item04     B  228
-#proper item05     B  229
-#proper item06     B  230
-#proper item07     B  231
-#proper item08     B  232
-#proper item09     B  233
-#proper item10     B  234
-#proper item11     B  235
-#proper item12     B  236
-#proper item13     B  237
-#proper item14     B  238
-#proper item15     B  239
+#proper item00     E  224
+#proper item01     E  225
+#proper item02     E  226
+#proper item03     E  227
+#proper item04     E  228
+#proper item05     E  229
+#proper item06     E  230
+#proper item07     E  231
+#proper item08     E  232
+#proper item09     E  233
+#proper item10     E  234
+#proper item11     E  235
+#proper item12     E  236
+#proper item13     E  237
+#proper item14     E  238
+#proper item15     E  239
 
 
 // Equipment Stuff (character & window)
 #proper eqcol01    B  240  // Color slider 0 is high 4 bits, Color slider 1 is low 4 bits (actual meaning interpreted by script) (always sent over network)
 #proper eqcol23    B  241  // Color slider 2 is high 4 bits, Color slider 3 is low 4 bits (actual meaning interpreted by script) (sent if CHAR_FULL_NETWORK)
-#proper eqleft     B  242  // Left weapon (always sent over network)
-#proper eqright    B  243  // Right weapon (always sent over network)
-#proper eqspec1    B  244  // Special 1 (sent if CHAR_FULL_NETWORK)
-#proper eqspec2    B  245  // Special 2 (sent if CHAR_FULL_NETWORK)
-#proper eqhelm     B  246  // Armor slot 0 (sent if CHAR_FULL_NETWORK)
-#proper eqbody     B  247  // Armor slot 1 (sent if CHAR_FULL_NETWORK)
-#proper eqlegs     B  248  // Armor slot 2 (sent if CHAR_FULL_NETWORK)
+#proper eqleft     E  242  // Left weapon (always sent over network)
+#proper eqright    E  243  // Right weapon (always sent over network)
+#proper eqspec1    E  244  // Special 1 (sent if CHAR_FULL_NETWORK)
+#proper eqspec2    E  245  // Special 2 (sent if CHAR_FULL_NETWORK)
+#proper eqhelm     E  246  // Armor slot 0 (sent if CHAR_FULL_NETWORK)
+#proper eqbody     E  247  // Armor slot 1 (sent if CHAR_FULL_NETWORK)
+#proper eqlegs     E  248  // Armor slot 2 (sent if CHAR_FULL_NETWORK)
+#proper kartrol    B  242  // Roll of a vehicle, which has no weapons in its hands
+#proper kartpit    B  243  // Pitch of a vehicle
 // Byte at 249 is used for room object number - for remembering which have been defeated...  Used in CRANDOM by number...  Used in PTRAP by number...
 // Byte at 250 is used as the remote index number (the character number as it is on the remote's computer that is running this character)
 // Byte at 251 is used for the network script index (see NETLIST.DAT)
@@ -1375,6 +1380,7 @@
 #define ITEM_SPELL_MORPH            253
 #define ITEM_SPELL_FLAME_BRAND      254
 #define ITEM_SPELL_ICE_BRAND        255
+#define ITEM_LAST                   4095
 
 
 

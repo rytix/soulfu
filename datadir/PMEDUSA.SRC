@@ -36,7 +36,7 @@ int Event()
     self.event = EVENT_HIT_CHARACTER
     target = FindTarget()
     if(target)
-      if((target.eqleft & 252) == ITEM_MIRROR_SHIELD && target.action >= ACTION_BLOCK_BEGIN && target.action <= ACTION_BLOCK_END)
+      if((SystemGet(SYS_ITEMFAMILY, target.eqleft, 0) & 252) == ITEM_MIRROR_SHIELD && target.action >= ACTION_BLOCK_BEGIN && target.action <= ACTION_BLOCK_END)
         // Glare was reflected by a mirror shield...
         target = FindOwner()
         if(target.combo < 4)

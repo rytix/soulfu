@@ -1179,8 +1179,8 @@ impl Game {
                             && self.mem.get(ch.flags()) & CHAR_ON_GROUND != 0))
                 {
                     for slot in 0..4u8 {
-                        let item_type = self.mem[ch.weapon(slot as u32)] as u16;
-                        let item_script = self.item.item_type_script[item_type as usize];
+                        let item_type = self.mem.item(ch.weapon(slot as u32));
+                        let item_script = self.item.types.script(item_type);
                         if item_script != NULL {
                             // Call the refresh function...  Used to make flame effects & stuff on weapons...
                             self.item.global_item_index = item_type;

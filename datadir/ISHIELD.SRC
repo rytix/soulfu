@@ -2,7 +2,7 @@
 //-----------------------------------------------------------------------
 int GetName()
   int type
-  type = SystemGet(SYS_ITEMINDEX, 0, 0) & 252
+  type = SystemGet(SYS_ITEMFAMILY, SystemGet(SYS_ITEMINDEX, 0, 0), 0) & 252
   if(type == ITEM_MIRROR_SHIELD)
     STANDARD.ItemName("MIRROR SHIELD", "LEFT HAND", 255, 0, 0, 0, 0)
   else
@@ -19,7 +19,7 @@ int ModelSetup()
     self = FindSelf()
     owner = FindOwner()
 
-    type = SystemGet(SYS_ITEMINDEX, 0, 0) & 252
+    type = SystemGet(SYS_ITEMFAMILY, SystemGet(SYS_ITEMINDEX, 0, 0), 0) & 252
     if(type == ITEM_MIRROR_SHIELD)
       // Mirror shield...
       ModelAssign(self+grip, "FILE:MSHIELD.RDY")
@@ -87,7 +87,7 @@ int Event()
       self.daction = ACTION_BLOCK
       ButtonPress(BUTTON_HANDLED, 0, 0)
       self.eflags = self.eflags & (255-ENCHANT_FLAG_MIRROR_DEFLECT)
-      type = SystemGet(SYS_ITEMINDEX, 0, 0) & 252
+      type = SystemGet(SYS_ITEMFAMILY, SystemGet(SYS_ITEMINDEX, 0, 0), 0) & 252
       if(type == ITEM_MIRROR_SHIELD)
         self.eflags = self.eflags | ENCHANT_FLAG_MIRROR_DEFLECT
 
@@ -103,7 +103,7 @@ int Unpressed()
   if(self.action == ACTION_BLOCK || self.action == ACTION_BLOCK_BEGIN)
     self.action = ACTION_BLOCK_END
     self.daction = ACTION_STAND
-    type = SystemGet(SYS_ITEMINDEX, 0, 0) & 252
+    type = SystemGet(SYS_ITEMFAMILY, SystemGet(SYS_ITEMINDEX, 0, 0), 0) & 252
     if(type == ITEM_MIRROR_SHIELD)
       self.eflags = self.eflags & (255-ENCHANT_FLAG_MIRROR_DEFLECT)
 
@@ -112,7 +112,7 @@ int Unpressed()
 // Called to get item's defense ratings
 int DefenseRating()
   int variant, type
-  type = SystemGet(SYS_ITEMINDEX, 0, 0) & 252
+  type = SystemGet(SYS_ITEMFAMILY, SystemGet(SYS_ITEMINDEX, 0, 0), 0) & 252
   variant = SystemGet(SYS_ITEMINDEX, 0, 0) & 3
   if(type == ITEM_MIRROR_SHIELD)
     STANDARD.DefenseBoost(variant, 2)

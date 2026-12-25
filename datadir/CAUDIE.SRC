@@ -71,7 +71,7 @@ int ModelSetup()
 
 
   // Body type...
-  armor_type = self.eqbody & 252
+  armor_type = SystemGet(SYS_ITEMFAMILY, self.eqbody, 0) & 252
   if(armor_type >= ITEM_BODY_1 && armor_type <= ITEM_BODY_5)
     // Character is wearing armor...
     if(armor_type == ITEM_BODY_1)

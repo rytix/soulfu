@@ -212,7 +212,8 @@ impl Game {
         self.mem.copy(buffer + 32, srf_file + 32, 4);
         self.room.room_water_type = self.mem[srf_file + 33];
         self.room.room_water_level = self.mem[srf_file + 34] as f32 * 100.0 / 255.0 - 50.0;
-        self.room.room_metal_box_item = self.mem[srf_file + 35];
+        // Its high byte is after the name, which is never that long
+        self.room.room_metal_box_item = u16::from_le_bytes([self.mem[srf_file + 35], self.mem[srf_file + 31]]);
         self.water_drown_delay_setup();
 
         // The 4 monster types...  0 is the default, which is another random monster for each room...

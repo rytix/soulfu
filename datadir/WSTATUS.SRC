@@ -229,17 +229,17 @@ int LoseLevels(int self, int levels_to_lose, int items_to_destroy)
     // Randomly discard inventory items...
     while(items_to_destroy > 0)
       i = RollDice(1, 16)-1
-      item = FileReadByte(self, 224+i)
+      item = SystemGet(SYS_ITEMSLOT, self, 224+i)
       price = SystemGet(SYS_ITEMREGISTRYPRICE, item, 0)
       if(price > 0 && item != ITEM_GOLD_BAR && item != ITEM_ONE_UP)
-        FileWriteByte(self, 224+i, ITEM_NONE)
+        SystemSet(SYS_ITEMSLOT, self, 224+i, ITEM_NONE)
       items_to_destroy--
 
 
     // Unequip items...
     i = 0
     while(i < 7)
-      k = FileReadByte(self, 242+i)
+      k = SystemGet(SYS_ITEMSLOT, self, 242+i)
       min_str = SystemGet(SYS_ITEMREGISTRYSTR, k, 0)
       min_dex = SystemGet(SYS_ITEMREGISTRYDEX, k, 0)
       min_int = SystemGet(SYS_ITEMREGISTRYINT, k, 0)
@@ -250,17 +250,17 @@ int LoseLevels(int self, int levels_to_lose, int items_to_destroy)
         // inventory...
         j = 0
         while(j < 16)
-          if(FileReadByte(self, 224+j) == ITEM_NONE)
+          if(SystemGet(SYS_ITEMSLOT, self, 224+j) == ITEM_NONE)
             // We found an empty slot...
-            FileWriteByte(self, 224+j, k)
-            FileWriteByte(self, 242+i, ITEM_NONE)
+            SystemSet(SYS_ITEMSLOT, self, 224+j, k)
+            SystemSet(SYS_ITEMSLOT, self, 242+i, ITEM_NONE)
             j = 255
           j++
         if(j == 16)
           // Our inventory is full, so let's try swapping items...
           j = MODEL_LEFT_FILE
           low = 1
-          high = 255
+          high = ITEM_LAST
           if(i == 1)
             j = MODEL_RIGHT_FILE
           if(i == 2)
@@ -286,19 +286,19 @@ int LoseLevels(int self, int levels_to_lose, int items_to_destroy)
             best_price = 65535
             j = 0
             while(j < 16)
-              item = FileReadByte(self, 224+j)
+              item = SystemGet(SYS_ITEMSLOT, self, 224+j)
               price = SystemGet(SYS_ITEMREGISTRYPRICE, item, 0)
               if(price < best_price && price > 0)
                 best_slot = j
               j++
             if(best_slot < 16)
               // Let's discard the item we found...
-              FileWriteByte(self, 224+best_slot, k)
-              FileWriteByte(self, 242+i, ITEM_NONE)
+              SystemSet(SYS_ITEMSLOT, self, 224+best_slot, k)
+              SystemSet(SYS_ITEMSLOT, self, 242+i, ITEM_NONE)
             else
               // Wow...  We didn't even find anything to throw out...
               // Let's just throw out the equipped item already...
-              FileWriteByte(self, 242+i, ITEM_NONE)
+              SystemSet(SYS_ITEMSLOT, self, 242+i, ITEM_NONE)
       i++
 
 
@@ -471,7 +471,7 @@ int IconSwap(int icon1, int icon2)
       return FALSE
     else
       // Find the price of the item...  Can't throw out if can't sell...
-      value1 = FileReadByte(from_binding, icon1)
+      value1 = SystemGet(SYS_ITEMSLOT, from_binding, icon1)
       price1 = SystemGet(SYS_ITEMREGISTRYPRICE,  value1, 0)
       if(price1 < 0)
         // Can't discard item
@@ -479,7 +479,7 @@ int IconSwap(int icon1, int icon2)
         return FALSE
       else
         // Item thrown out
-        FileWriteByte(from_binding, icon1, ITEM_NONE)
+        SystemSet(SYS_ITEMSLOT, from_binding, icon1, ITEM_NONE)
         ButtonSound()
 
         // Need to update character, in case it was an equip'd item...
@@ -492,9 +492,9 @@ int IconSwap(int icon1, int icon2)
   // Quick equip slot...
   if(icon2 == 255)
     if(icon1 < 224)
-      value1 = FileReadByte(self, icon1)
+      value1 = SystemGet(SYS_ITEMSLOT, self, icon1)
     else
-      value1 = FileReadByte(from_binding, icon1)
+      value1 = SystemGet(SYS_ITEMSLOT, from_binding, icon1)
     flags1 = SystemGet(SYS_ITEMREGISTRYFLAGS, value1, 0) & GetSlotFlags(icon2)
     if(flags1 & ITEM_FLAG_WEAPON)
       icon2 = 243
@@ -521,13 +521,13 @@ int IconSwap(int icon1, int icon2)
       return FALSE
   // Find the item type for each slot...
   if(icon1 < 224)
-    value1 = FileReadByte(self, icon1)
+    value1 = SystemGet(SYS_ITEMSLOT, self, icon1)
   else
-    value1 = FileReadByte(from_binding, icon1)
+    value1 = SystemGet(SYS_ITEMSLOT, from_binding, icon1)
   if(icon2 < 224)
-    value2 = FileReadByte(self, icon2)
+    value2 = SystemGet(SYS_ITEMSLOT, self, icon2)
   else
-    value2 = FileReadByte(binding, icon2)
+    value2 = SystemGet(SYS_ITEMSLOT, binding, icon2)
 
 
 
@@ -632,10 +632,10 @@ int IconSwap(int icon1, int icon2)
       // Then do the item exchange...
       if(icon1 < 224)
         // Buying an item from shop...
-        FileWriteByte(binding, icon2, value1)
+        SystemSet(SYS_ITEMSLOT, binding, icon2, value1)
       else
         // Selling an item to the shop...
-        FileWriteByte(binding, icon1, ITEM_NONE)
+        SystemSet(SYS_ITEMSLOT, binding, icon1, ITEM_NONE)
 
 
       // Switched some icons...  Need to call the binding's
@@ -646,8 +646,8 @@ int IconSwap(int icon1, int icon2)
       ButtonSound()
     else
       // Nope, this is a simple inventory exchange...
-      FileWriteByte(from_binding, icon1, value2)
-      FileWriteByte(binding, icon2, value1)
+      SystemSet(SYS_ITEMSLOT, from_binding, icon1, value2)
+      SystemSet(SYS_ITEMSLOT, binding, icon2, value1)
       // Switched some icons...  Need to call the binding's
       // ModelSetup() and DefenseRating() functions...
       index = FindIndex(binding)
@@ -719,10 +719,10 @@ int RowIcon(int icon_index, float x, float y)
     // Other slots...
     if(icon_index < 224)
       // Shop's inventory...
-      item_type = FileReadByte(self, icon_index)
+      item_type = SystemGet(SYS_ITEMSLOT, self, icon_index)
     else
       // Character's inventory or equipment...
-      item_type = FileReadByte(binding, icon_index)
+      item_type = SystemGet(SYS_ITEMSLOT, binding, icon_index)
 
 
   // Get the image...  Some slots have special images...
@@ -902,7 +902,7 @@ int RowIcon(int icon_index, float x, float y)
             price = SystemGet(SYS_ITEMREGISTRYPRICE, item_type, 0)
             if(price >= 0 && icon_index >= 224 && icon_index < 240)
               // Discard the item...
-              FileWriteByte(binding, icon_index, ITEM_NONE)
+              SystemSet(SYS_ITEMSLOT, binding, icon_index, ITEM_NONE)
               ButtonSound()
             else
               // Cannot sell/discard
@@ -916,7 +916,7 @@ int RowIcon(int icon_index, float x, float y)
                 // through inventory for an open slot...
                 i = 224
                 while(i < 240)
-                  if(FileReadByte(binding, i) == ITEM_NONE)
+                  if(SystemGet(SYS_ITEMSLOT, binding, i) == ITEM_NONE)
                     // We found an empty slot...
                     icon_from = 65535 // Just in case
                     IconSwap(icon_index, i)
@@ -938,7 +938,7 @@ int RowIcon(int icon_index, float x, float y)
               if(SystemGet(SYS_FASTFUNCTIONFOUND, 0, 0))
                 // Use up the item if DirectUsage said it's a one use type of thing...
                 if(SystemGet(SYS_KEEPITEM, 0, 0) == FALSE)
-                  FileWriteByte(binding, icon_index, ITEM_NONE)
+                  SystemSet(SYS_ITEMSLOT, binding, icon_index, ITEM_NONE)
               else
                 // This item didn't have a DirectUsage script, so we'll auto-equip it instead...
                 if(item_flags & (ITEM_FLAG_HELM | ITEM_FLAG_BODY | ITEM_FLAG_LEGS))
@@ -967,7 +967,7 @@ int RowIcon(int icon_index, float x, float y)
               if(SystemGet(SYS_FASTFUNCTIONFOUND, 0, 0))
                 // Use up the item if DirectUsage said it's a one use type of thing...
                 if(SystemGet(SYS_KEEPITEM, 0, 0) == FALSE)
-                  FileWriteByte(binding, icon_index, ITEM_NONE)
+                  SystemSet(SYS_ITEMSLOT, binding, icon_index, ITEM_NONE)
               else
                 // This item didn't have a DirectUsage script, so we'll auto-equip it instead...
                 icon_from = 65535 // Just in case
@@ -1238,7 +1238,7 @@ int SpecialDragDropStuff()
           // Find item type like above...
           if(icon_pick >= 224 && icon_pick <= 251)
             // Find the type of item to transfer...
-            item_type = FileReadByte(binding, icon_pick)
+            item_type = SystemGet(SYS_ITEMSLOT, binding, icon_pick)
 
             // Find the target of the item transfer
             if(last_object == 0)
@@ -1247,7 +1247,7 @@ int SpecialDragDropStuff()
               if(target && target != binding)
                 if(SystemGet(SYS_ITEMREGISTRYPRICE, item_type, 0) >= 0)
                   if(GiveItemToCharacter(target, item_type))
-                    FileWriteByte(binding, icon_pick, ITEM_NONE)
+                    SystemSet(SYS_ITEMSLOT, binding, icon_pick, ITEM_NONE)
 
                     // Switched some icons...  Need to call the binding's
                     // ModelSetup() and DefenseRating() functions...

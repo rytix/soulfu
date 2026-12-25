@@ -108,9 +108,9 @@ int Event()
                   self.target = oldtarget
 //                  if(facing == DIRECTION_FRONT)
                   if(dis > 0.0)
-                    self.eqright = (self.eqright)>>1
+                    self.kartpit = (self.kartpit)>>1
                   else
-                    self.eqright = (self.eqright+255)>>1
+                    self.kartpit = (self.kartpit+255)>>1
             else
               // Running over an enemy...
               oldvx = self.vx
@@ -127,9 +127,9 @@ int Event()
                 self.rltimer = 5
                 if(dis > 0.0)
 //                if(facing == DIRECTION_FRONT)
-                  self.eqright = (self.eqright)>>1
+                  self.kartpit = (self.kartpit)>>1
                 else
-                  self.eqright = (self.eqright+255)>>1
+                  self.kartpit = (self.kartpit+255)>>1
                 SystemSet(SYS_BUMPABORT, 0, 0, 0)
     return 0
 

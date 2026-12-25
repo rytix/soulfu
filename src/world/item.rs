@@ -2,23 +2,16 @@
 // Copyright (C) 2007 Aaron Bishop
 // Free software under the GNU General Public License, version 3 or later.  See main.rs.
 
+use crate::base::field::Field;
 use crate::prelude::*;
 use crate::script::interpreter::MODEL_LEFT_FILE;
 use crate::script::system::*;
+use crate::world::item_slot::is_item_slot;
+use crate::world::item_types::ItemTypes;
 
-pub const MAX_ITEM_TYPE: i32 = 256;
-
+#[derive(Default)]
 pub struct ItemState {
-    pub item_type_script: [Ptr; 256],
-    pub item_type_icon: [Ptr; 256],
-    pub item_type_overlay: [Ptr; 256],
-    pub item_type_price: [i16; 256],
-    pub item_type_flags: [u16; 256],
-    pub item_type_str: [u8; 256],
-    pub item_type_dex: [u8; 256],
-    pub item_type_int: [u8; 256],
-    pub item_type_mana: [u8; 256],
-    pub item_type_ammo: [u8; 256],
+    pub types: ItemTypes,
     /// For scripted ModelAssign() call to weapons...
     pub weapon_setup_grip: u16,
     pub global_item_index: u16,
@@ -26,57 +19,16 @@ pub struct ItemState {
     pub weapon_refresh_xyz: [f32; 3],
 }
 
-impl Default for ItemState {
-    fn default() -> Self {
-        Self {
-            item_type_script: [NULL; 256],
-            item_type_icon: [NULL; 256],
-            item_type_overlay: [NULL; 256],
-            item_type_price: [0; 256],
-            item_type_flags: [0; 256],
-            item_type_str: [0; 256],
-            item_type_dex: [0; 256],
-            item_type_int: [0; 256],
-            item_type_mana: [0; 256],
-            item_type_ammo: [0; 256],
-            weapon_setup_grip: 0,
-            global_item_index: 0,
-            global_item_bone_name: 0,
-            weapon_refresh_xyz: [0.0; 3],
-        }
-    }
-}
-
 impl Game {
-    /// This function clears out all of the item data...
-    pub fn item_type_setup(&mut self) {
-        for i in 0..MAX_ITEM_TYPE as u16 {
-            self.item.item_type_script[i as usize] = NULL;
-            self.item.item_type_icon[i as usize] = NULL;
-            self.item.item_type_overlay[i as usize] = NULL;
-            self.item.item_type_price[i as usize] = 0;
-            self.item.item_type_flags[i as usize] = 0;
-            self.item.item_type_str[i as usize] = 0;
-            self.item.item_type_dex[i as usize] = 0;
-            self.item.item_type_int[i as usize] = 0;
-            self.item.item_type_mana[i as usize] = 0;
-            self.item.item_type_ammo[i as usize] = 0;
-        }
-    }
-
     /// This function calls the GetName() script for a given item type...
     /// Should fill in NAME_STRING for later use...  Returns TRUE if it worked...
-    pub fn item_get_type_name(&mut self, mut item_type: u16) -> bool {
+    pub fn item_get_type_name(&mut self, item_type: u16) -> bool {
         self.mem[NAME_STRING] = 0;
-        item_type %= MAX_ITEM_TYPE as u16;
-        if self.item.item_type_script[item_type as usize] != NULL {
+        let script = self.item.types.script(item_type);
+        if script != NULL {
             let backup_address = self.script.current_object_data;
             let backup_item = self.script.current_object_item;
-            self.fast_run_script(
-                self.item.item_type_script[item_type as usize],
-                FAST_FUNCTION_GETNAME,
-                self.script.current_object_data,
-            );
+            self.fast_run_script(script, FAST_FUNCTION_GETNAME, self.script.current_object_data);
             self.script.current_object_data = backup_address;
             self.script.current_object_item = backup_item;
             if self.mem[NAME_STRING] != 0 {
@@ -181,48 +133,97 @@ impl Game {
 impl Game {
     /// Registers something about an item type.
     pub fn item_registry_set(&mut self, kind: i32, item_type: i32, value: i32) {
-        let item_type = (item_type % MAX_ITEM_TYPE) as usize;
+        let Some(item) = self.item.types.get_mut(item_type) else {
+            log!("ERROR:  There can't be an item number {item_type}");
+            return;
+        };
         match kind {
-            // The script file (.RUN)
-            SYS_ITEMREGISTRYSCRIPT => self.item.item_type_script[item_type] = value as u32,
-            // The image files (.RGB)
-            SYS_ITEMREGISTRYICON => self.item.item_type_icon[item_type] = value as u32,
-            SYS_ITEMREGISTRYOVERLAY => self.item.item_type_overlay[item_type] = value as u32,
-            // What it costs in a shop
-            SYS_ITEMREGISTRYPRICE => self.item.item_type_price[item_type] = value as i16,
-            SYS_ITEMREGISTRYFLAGS => self.item.item_type_flags[item_type] = value as u16,
-            // What a character needs to use it
-            SYS_ITEMREGISTRYSTR => self.item.item_type_str[item_type] = value as u8,
-            SYS_ITEMREGISTRYDEX => self.item.item_type_dex[item_type] = value as u8,
-            SYS_ITEMREGISTRYINT => self.item.item_type_int[item_type] = value as u8,
-            SYS_ITEMREGISTRYMANA => self.item.item_type_mana[item_type] = value as u8,
-            // The number displayed over top the item's icon
-            SYS_ITEMREGISTRYAMMO => self.item.item_type_ammo[item_type] = value as u8,
+            SYS_ITEMREGISTRYSCRIPT => item.script = value as u32,
+            SYS_ITEMREGISTRYICON => item.icon = value as u32,
+            SYS_ITEMREGISTRYOVERLAY => item.overlay = value as u32,
+            SYS_ITEMREGISTRYPRICE => item.price = value as i16,
+            SYS_ITEMREGISTRYFLAGS => item.flags = value as u16,
+            SYS_ITEMREGISTRYSTR => item.strength = value as u8,
+            SYS_ITEMREGISTRYDEX => item.dexterity = value as u8,
+            SYS_ITEMREGISTRYINT => item.intelligence = value as u8,
+            SYS_ITEMREGISTRYMANA => item.mana = value as u8,
+            SYS_ITEMREGISTRYAMMO => item.ammo = value as u8,
             _ => {}
         }
     }
 
-    /// Returns something about an item type.
+    /// Returns something about an item type.  Everything is 0 if there can't be one with that number.
     pub fn item_registry_get(&self, kind: i32, item_type: i32) -> i32 {
-        let item_type = (item_type % MAX_ITEM_TYPE) as usize;
+        let Some(item) = self.item.types.get(item_type) else { return 0 };
         match kind {
-            SYS_ITEMREGISTRYSCRIPT => self.item.item_type_script[item_type] as i32,
-            SYS_ITEMREGISTRYICON => self.item.item_type_icon[item_type] as i32,
-            SYS_ITEMREGISTRYOVERLAY => self.item.item_type_overlay[item_type] as i32,
-            SYS_ITEMREGISTRYPRICE => self.item.item_type_price[item_type] as i32,
-            SYS_ITEMREGISTRYFLAGS => self.item.item_type_flags[item_type] as i32,
-            SYS_ITEMREGISTRYSTR => self.item.item_type_str[item_type] as i32,
-            SYS_ITEMREGISTRYDEX => self.item.item_type_dex[item_type] as i32,
-            SYS_ITEMREGISTRYINT => self.item.item_type_int[item_type] as i32,
-            SYS_ITEMREGISTRYMANA => self.item.item_type_mana[item_type] as i32,
-            SYS_ITEMREGISTRYAMMO => self.item.item_type_ammo[item_type] as i32,
+            SYS_ITEMREGISTRYSCRIPT => item.script as i32,
+            SYS_ITEMREGISTRYICON => item.icon as i32,
+            SYS_ITEMREGISTRYOVERLAY => item.overlay as i32,
+            SYS_ITEMREGISTRYPRICE => item.price as i32,
+            SYS_ITEMREGISTRYFLAGS => item.flags as i32,
+            SYS_ITEMREGISTRYSTR => item.strength as i32,
+            SYS_ITEMREGISTRYDEX => item.dexterity as i32,
+            SYS_ITEMREGISTRYINT => item.intelligence as i32,
+            SYS_ITEMREGISTRYMANA => item.mana as i32,
+            SYS_ITEMREGISTRYAMMO => item.ammo as i32,
             _ => 1,
         }
     }
 
+    /// Makes some new item types behave like old ones, see [`ItemTypes::join_family`].
+    pub fn item_join_family(&mut self, first: i32, count: i32, family: i32) {
+        if !self.item.types.join_family(first, count, family) {
+            log!("ERROR:  Items {first} to {} can't be like item {family}", first.saturating_add(count) - 1);
+        }
+    }
+
+    /// Chooses the item that the current script is for...  Used to figure out if weapons & armor are
+    /// enchanted variants of main type...
+    pub fn set_item_index(&mut self, item_type: i32) {
+        self.item.global_item_index = self.item.types.check(item_type).unwrap_or_else(|| {
+            log!("ERROR:  There's no item number {item_type}");
+            0
+        });
+    }
+
+    /// The number of the item at some address.
+    pub fn item_at(&self, slot: Ptr) -> u16 {
+        if !is_item_slot(slot) {
+            log!("ERROR:  A script looked for an item where there can't be one");
+        }
+        self.mem.item(Field::new(slot))
+    }
+
+    /// Puts an item at some address.  If there's no such item, it says so in the log, leaves there what
+    /// was there before, and returns false.
+    pub fn put_item(&mut self, slot: Ptr, item_type: i32) -> bool {
+        if !is_item_slot(slot) {
+            log!("ERROR:  A script put item {item_type} where there can't be one");
+            return false;
+        }
+        let Some(item_type) = self.item.types.check(item_type) else {
+            log!("ERROR:  A script gave somebody item {item_type}, and there's no such item");
+            return false;
+        };
+        self.mem.set_item(Field::new(slot), item_type);
+        true
+    }
+
+    /// The item in the metal box of the room, 0 for a random one.
+    pub fn room_box_item(&self) -> i32 {
+        let item_type = self.room.room_metal_box_item as i32;
+        self.item.types.check(item_type).map_or_else(
+            || {
+                log!("ERROR:  The metal box of this room has item {item_type}, and there's no such item");
+                0
+            },
+            i32::from,
+        )
+    }
+
     /// Runs a function of an item type, for whoever is running the current script.
     pub fn item_run_function(&mut self, item_type: u16, function: u32) {
-        let script = self.item.item_type_script[(item_type & 255) as usize];
+        let script = self.item.types.script(item_type);
         if script != NULL {
             self.item.global_item_index = item_type;
             self.run_script_function(script, function, self.script.current_object_data);
@@ -232,7 +233,7 @@ impl Game {
     /// The item type of the weapon that the current character has in `weapon_setup_grip`.
     pub fn weapon_in_grip(&self) -> u16 {
         let grip = ((self.item.weapon_setup_grip as i32 - MODEL_LEFT_FILE) / 24) as u32 & 3;
-        self.mem[self.current_object().weapon(grip)] as u16
+        self.mem.item(self.current_object().weapon(grip))
     }
 
     /// Calls the ModelSetup callback for the weapon in the grip...
@@ -277,5 +278,38 @@ impl Game {
         // The color of the left or right model...
         let model = self.current_object().model(10 + bone as u32).ptr();
         self.mem.set_i32(model + 20, color);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn scripts_can_move_items_with_big_numbers() {
+        let mut game = Box::<Game>::default();
+        let (first, second) = (Character::nth(1).ptr() as i32, Character::nth(2).ptr() as i32);
+        game.item_registry_set(SYS_ITEMREGISTRYSCRIPT, 1000, 5);
+        assert!(game.system_set(SYS_ITEMSLOT, first, 224, 1000));
+        let item = game.system_get(SYS_ITEMSLOT, first, 224);
+        assert!(game.system_set(SYS_ITEMSLOT, second, 248, item));
+        assert_eq!(game.mem.item(Character::nth(2).leg_armor()), 1000);
+    }
+
+    #[test]
+    fn items_that_dont_exist_change_nothing() {
+        let mut game = Box::<Game>::default();
+        let ch = Character::nth(1);
+        assert!(game.system_set(SYS_ITEMSLOT, ch.ptr() as i32, 224, 7));
+        assert!(!game.system_set(SYS_ITEMSLOT, ch.ptr() as i32, 224, 1000));
+        assert_eq!(game.mem.item(ch.item(0)), 7);
+        // These are the colors of the character
+        assert!(!game.system_set(SYS_ITEMSLOT, ch.ptr() as i32, 240, 7));
+        assert_eq!(game.mem[ch.ptr() + 240], 0);
+        // They used to be items 0 and 1
+        game.item_registry_set(SYS_ITEMREGISTRYPRICE, 4097, 50);
+        assert_eq!([1, 4097, -1].map(|item| game.item_registry_get(SYS_ITEMREGISTRYPRICE, item)), [0; 3]);
+        game.room.room_metal_box_item = 1000;
+        assert_eq!(game.room_box_item(), 0);
     }
 }

@@ -406,7 +406,7 @@ Refresh()
   // Bottom bar
   WindowBorder(FALSE, -18.5, 12.75, 37,  2, BORDER_LOW_TITLE)
   WindowString(WHITE, 0.0,  0.2, "Name:")
-  input_return = WindowInput(5.0, 0.2, 32, openfile, 1)
+  input_return = WindowInput(5.0, 0.2, 31, openfile, 1)
   top_view = WindowYesBox(top_view, 0.0, 1.2)
   WindowString(WHITE, 1.0, 1.2, "TopView")
   StringClear(NAME_STRING)
@@ -1363,8 +1363,9 @@ Refresh()
     // Metal Box subwindow
     TitleBar(FALSE, -13.0, -8.0, "Metal Box")
     WindowBorder(FALSE, -19.0, -8.0, 12,  4, BORDER_BOX)
-    WRAND.RowIcon(0.0, 0.0, 35, openfile, FALSE, TRUE)
-    if(FileReadByte(openfile, 35) == ITEM_NONE)
+    // The high byte is after the room's name...
+    WRAND.RowIcon(0.0, 0.0, 35, 0-4, openfile, FALSE, TRUE)
+    if(FileReadByte(openfile, 35) == ITEM_NONE && FileReadByte(openfile, 31) == 0)
       CenterString(WHITE, 7.0, 1.0, "Random")
 
 

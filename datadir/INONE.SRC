@@ -3,7 +3,7 @@
 // character try to get a weapon from his inventory...
 //-----------------------------------------------------------------------
 int AutoEquipItem(int self, int grip, int search_low, int search_high, int keep_old_item)
-  int offset, item_type, i
+  int offset, item_type, family, i
   int min_str, min_dex, min_int, min_mana, index, old_item_type
 
 
@@ -28,7 +28,7 @@ int AutoEquipItem(int self, int grip, int search_low, int search_high, int keep_
     // empty, but some other items (like quiver) use this
     // function to swap items...
     if(keep_old_item)
-      old_item_type = FileReadByte(self, offset)
+      old_item_type = SystemGet(SYS_ITEMSLOT, self, offset)
     else
       old_item_type = ITEM_NONE
 
@@ -38,8 +38,12 @@ int AutoEquipItem(int self, int grip, int search_low, int search_high, int keep_
     // If slot is RIGHT2, try to find the talk action...
     i = 0
     while(i < 16)
-      item_type = FileReadByte(self, i+224)
-      if(item_type >= search_low && item_type <= search_high)
+      item_type = SystemGet(SYS_ITEMSLOT, self, i+224)
+      family = SystemGet(SYS_ITEMFAMILY, item_type, 0)
+      if(search_high == ITEM_LAST)
+        // Any item will do, even if it isn't like an old one...
+        family = item_type
+      if(family >= search_low && family <= search_high)
         // Found a suitable item in our inventory...  Check if our stats are high enough to use it...
         min_str = SystemGet(SYS_ITEMREGISTRYSTR, item_type, 0)
         min_dex = SystemGet(SYS_ITEMREGISTRYDEX, item_type, 0)
@@ -47,8 +51,8 @@ int AutoEquipItem(int self, int grip, int search_low, int search_high, int keep_
         min_mana = SystemGet(SYS_ITEMREGISTRYMANA, item_type, 0)
         if(self.str >= min_str && self.dex >= min_dex && self.int >= min_int && self.manamax >= min_mana)
           // Safe to use this item...
-          FileWriteByte(self, offset, item_type)
-          FileWriteByte(self, i+224, old_item_type)
+          SystemSet(SYS_ITEMSLOT, self, offset, item_type)
+          SystemSet(SYS_ITEMSLOT, self, i+224, old_item_type)
           SystemSet(SYS_CHARFASTFUNCTION, index, 0, FAST_FUNCTION_MODELSETUP)
           SystemSet(SYS_CHARFASTFUNCTION, index, 0, FAST_FUNCTION_DEFENSERATING)
           return TRUE

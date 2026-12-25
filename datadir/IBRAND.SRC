@@ -29,6 +29,18 @@ int GetName()
 
 
 //-----------------------------------------------------------------------
+// Returns TRUE if this orb can enchant an item...  It has to behave like
+// those from low to high, can't be enchanted yet, and there has to be an
+// enchanted one...
+int Fits(int item, int low, int high)
+  int family, orb
+  family = SystemGet(SYS_ITEMFAMILY, item, 0)
+  if(family < low || family > high || SystemGet(SYS_ITEMVARIANT, item, 0) != item)
+    return FALSE
+  orb = SystemGet(SYS_ITEMINDEX, 0, 0)
+  return (SystemGet(SYS_ITEMVARIANT, item, orb&3) != item)
+
+//-----------------------------------------------------------------------
 // Called when targeting cursor is finally clicked on a target character or item...
 // Returns FALSE if cursor should stay in targeting mode (temporarily unable to cast)...
 // Returns TRUE if cursor should revert to normal mode (spell cast properly or big trouble)...
@@ -52,7 +64,7 @@ int EnchantUsage()
     target = FindByIndex(SystemGet(SYS_ENCHANTCURSOR, 0, ENCHANT_CURSOR_TARGET))
     target_item = SystemGet(SYS_ENCHANTCURSOR, 0, ENCHANT_CURSOR_TARGET_ITEM)
     if(target && target_item)
-      target_item_type = FileReadByte(target, target_item)
+      target_item_type = SystemGet(SYS_ITEMSLOT, target, target_item)
       if(target_item_type == ITEM_MANA || target_item_type == ITEM_HEAL)
         mana_cost = POTION_MANA_COST
         mana_tap = POTION_MANA_TAP
@@ -67,24 +79,24 @@ int EnchantUsage()
         // Targeting a character defaults to their right hand...
         target_item = 243
         if(target)
-          target_item_type = FileReadByte(target, target_item)
-          if(!(target_item_type >= ITEM_DAGGER && target_item_type <= ITEM_WAR_HAMMER && (target_item_type & 7) == 0))
+          target_item_type = SystemGet(SYS_ITEMSLOT, target, target_item)
+          if(!Fits(target_item_type, ITEM_DAGGER, ITEM_WAR_HAMMER))
             // Try left hand if right hand is no good...
             target_item = 242
-            target_item_type = FileReadByte(target, target_item)
-            if(!(target_item_type >= ITEM_DAGGER && target_item_type <= ITEM_WAR_HAMMER && (target_item_type & 7) == 0) && !(target_item_type >= ITEM_SHIELD && target_item_type <= ITEM_LONG_BOW && (target_item_type&3) == 0))
+            target_item_type = SystemGet(SYS_ITEMSLOT, target, target_item)
+            if(!Fits(target_item_type, ITEM_DAGGER, ITEM_WAR_HAMMER) && !Fits(target_item_type, ITEM_SHIELD, ITEM_LONG_BOW))
               // Try body armor
               target_item = 247
-              target_item_type = FileReadByte(target, target_item)
-              if(!(target_item_type >= ITEM_HELM_1 && target_item_type <= ITEM_LEGS_5 && (target_item_type & 3) == 0))
+              target_item_type = SystemGet(SYS_ITEMSLOT, target, target_item)
+              if(!Fits(target_item_type, ITEM_HELM_1, ITEM_LEGS_5))
                 // Try legs armor
                 target_item = 248
-                target_item_type = FileReadByte(target, target_item)
-                if(!(target_item_type >= ITEM_HELM_1 && target_item_type <= ITEM_LEGS_5 && (target_item_type & 3) == 0))
+                target_item_type = SystemGet(SYS_ITEMSLOT, target, target_item)
+                if(!Fits(target_item_type, ITEM_HELM_1, ITEM_LEGS_5))
                   // Try head armor
                   target_item = 246
       if(EnchantItemCheck(target, target_item))
-        target_item_type = FileReadByte(target, target_item)
+        target_item_type = SystemGet(SYS_ITEMSLOT, target, target_item)
         new_item_type = target_item_type
 
         if(item_type == ITEM_SPELL_ENCHANT)
@@ -108,16 +120,16 @@ int EnchantUsage()
               PEXPLODE.Effect(target.x, target.y, target.z, 0.0, 0.0, 3.34, DAMAGE_ICE, 7, 1, FindIndex(self), self.team, "FILE:ICE0.RGB", ICE_COLOR, 255)
               DamageTarget(DAMAGE_ICE, 7, 1)
             self.target = old_target
-        if(target_item_type >= ITEM_SHIELD && target_item_type <= ITEM_LEGS_5 && (target_item_type & 3) == 0)
+        if(Fits(target_item_type, ITEM_SHIELD, ITEM_LEGS_5))
           // Trying to enchant some armor...
-          new_item_type = target_item_type | (item_type&3)
-        if(target_item_type >= ITEM_DAGGER && target_item_type <= ITEM_WAR_HAMMER && (target_item_type & 7) == 0)
+          new_item_type = SystemGet(SYS_ITEMVARIANT, target_item_type, item_type&3)
+        if(Fits(target_item_type, ITEM_DAGGER, ITEM_WAR_HAMMER))
           // Trying to enchant a weapon...
-          new_item_type = target_item_type | (item_type&3)
+          new_item_type = SystemGet(SYS_ITEMVARIANT, target_item_type, item_type&3)
         if(new_item_type != target_item_type)
           worked = TRUE
     if(worked)
-      FileWriteByte(target, target_item, new_item_type)
+      SystemSet(SYS_ITEMSLOT, target, target_item, new_item_type)
       self.mana = self.mana-mana_cost
       self.manatap = self.manatap+mana_tap
       if(self.action != ACTION_RIDE && self.daction != ACTION_KNOCK_OUT)

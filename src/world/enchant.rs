@@ -19,7 +19,7 @@ impl Game {
             let backup_object_data = self.script.current_object_data;
             let backup_object_item = self.script.current_object_item;
             self.fast_run_script(
-                self.item.item_type_script[self.script.enchant_cursor_itemindex as usize],
+                self.item.types.script(self.script.enchant_cursor_itemindex),
                 FAST_FUNCTION_ENCHANTUSAGE,
                 Character::nth(self.script.enchant_cursor_character as u32).ptr(),
             );

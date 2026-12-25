@@ -15,6 +15,7 @@ pub const VAR_TEXT: u8 = b'T';
 pub const VAR_BYTE: u8 = b'B';
 pub const VAR_WORD: u8 = b'W';
 pub const VAR_FILE: u8 = b'P'; // The data of a file
+pub const VAR_ITEM: u8 = b'E'; // The number of an item, in two bytes that aren't together
 
 /// Scripts have integers and floats, and they turn one into the other when they have to.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -87,6 +88,7 @@ impl Game {
                 VAR_BYTE => Number::Int(self.mem[at] as i32),
                 VAR_WORD => Number::Int(self.mem.u16(at) as i32),
                 VAR_FILE => Number::Int(self.model_slot_get_ptr(at) as i32),
+                VAR_ITEM => Number::Int(self.item_at(at) as i32),
                 _ => Number::Int(at as i32),
             },
             Place::Invalid(_) => return None,
@@ -105,6 +107,9 @@ impl Game {
                 (VAR_BYTE, _) => self.mem[at] = value.int() as u8,
                 (VAR_WORD, _) => self.mem.set_u16(at, value.int() as u16),
                 (VAR_FILE, Number::Int(file)) => self.model_slot_set_ptr(at, file as u32),
+                (VAR_ITEM, _) => {
+                    self.put_item(at, value.int());
+                }
                 (VAR_STRING, Number::Int(text)) => self.set_text_property(at, text as u32, 15),
                 (VAR_TEXT, Number::Int(text)) => self.set_text_property(at, text as u32, 63),
                 (_, Number::Int(_)) => {}
@@ -142,6 +147,9 @@ impl Game {
                 VAR_FLOAT => self.mem.set_f32(at, old.float() + amount as f32),
                 VAR_BYTE => self.mem[at] += amount as u8,
                 VAR_WORD => self.mem.set_u16(at, (old.int() + amount) as u16),
+                VAR_ITEM => {
+                    self.put_item(at, old.int() + amount);
+                }
                 _ => return None,
             },
             Place::Invalid(_) => return None,
@@ -223,6 +231,26 @@ mod tests {
         }
         assert_eq!(game.add_to_place(Place::Property(3, object + 300), 1, &mut variables), None);
         assert_eq!(game.mem[object + 300], 0, "a text doesn't change");
+    }
+
+    #[test]
+    fn items_have_big_numbers() {
+        let (mut game, _) = game_with(&[VAR_ITEM]);
+        let mut variables = Variables::default();
+        game.item.types.get_mut(300).unwrap().script = 1000;
+        let slot = Character::nth(3).weapon(0);
+        let place = Place::Property(0, slot.ptr());
+        game.set_place(place, Number::Int(300), &mut variables);
+        assert_eq!(game.place_value(place, &variables), Some(Number::Int(300)));
+        for wrong in [301, 4096, 65536, -1] {
+            game.set_place(place, Number::Int(wrong), &mut variables);
+            assert_eq!(game.mem.item(slot), 300, "{wrong} isn't an item");
+        }
+        assert_eq!(game.add_to_place(place, 1, &mut variables), Some(Number::Int(300)));
+        assert_eq!(game.mem.item(slot), 300);
+        game.set_place(place, Number::Float(255.0), &mut variables);
+        assert_eq!(game.add_to_place(place, -1, &mut variables), Some(Number::Int(255)));
+        assert_eq!(game.mem.item(slot), 254);
     }
 
     #[test]

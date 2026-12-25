@@ -278,6 +278,8 @@ impl Game {
         let enchantments = self.mem[ch.enchant_flags()];
         let other_enchantments =
             ENCHANT_FLAG_SUMMON_3 | ENCHANT_FLAG_LEVITATE | ENCHANT_FLAG_INVISIBLE | ENCHANT_FLAG_MORPH;
+        // The packets have one byte for each item, so the others show no item rather than a wrong one
+        let item = |slot| u8::try_from(self.mem.item(slot)).unwrap_or(0);
         let has_equipment = self.mem.get(ch.flags()) & CHAR_FULL_NETWORK != 0 || mount < MAX_CHARACTER;
         CharacterUpdate {
             number: ch.number() as u8,
@@ -294,15 +296,15 @@ impl Game {
             deflects: enchantments & ENCHANT_FLAG_DEFLECT != 0,
             has_haste: enchantments & ENCHANT_FLAG_HASTE != 0,
             has_other_enchantment: enchantments & other_enchantments != 0,
-            left_weapon: self.mem[ch.weapon(0)],
-            right_weapon: self.mem[ch.weapon(1)],
+            left_weapon: item(ch.weapon(0)),
+            right_weapon: item(ch.weapon(1)),
             colors: self.mem[ch.equip_colors(0)],
             equipment: has_equipment.then(|| Equipment {
                 colors: self.mem[ch.equip_colors(1)],
-                specials: [self.mem[ch.weapon(2)], self.mem[ch.weapon(3)]],
-                helmet: self.mem[ch.helmet()],
-                body_armor: self.mem[ch.body_armor()],
-                leg_armor: self.mem[ch.leg_armor()],
+                specials: [item(ch.weapon(2)), item(ch.weapon(3))],
+                helmet: item(ch.helmet()),
+                body_armor: item(ch.body_armor()),
+                leg_armor: item(ch.leg_armor()),
                 class: self.mem[ch.class()],
                 mount: (mount < MAX_CHARACTER).then_some(mount as u8),
             }),

@@ -175,7 +175,7 @@ int ChildCount(int self)
 int EnchantItemCheck(int target, int target_item)
   int item
   if(target && target_item > 223 && target_item < 249 && target_item != 240 && target_item != 241)
-    item = FileReadByte(target, target_item)
+    item = SystemGet(SYS_ITEMSLOT, target, target_item)
     if(item)
       return TRUE
   return FALSE
@@ -434,20 +434,20 @@ int CharacterHasItem(int target, int item, int remove_it)
   slot = 224
   while(slot < 248)
     if(slot != 240 && slot != 241)
-      item = FileReadByte(target, slot)
+      item = SystemGet(SYS_ITEMSLOT, target, slot)
       if(item >= low && item <= high)
         if(remove_it)
           if(low != high)
             // Quiver or Ammo
             if(item == high)
               // Last one...
-              FileWriteByte(target, slot, ITEM_NONE)
+              SystemSet(SYS_ITEMSLOT, target, slot, ITEM_NONE)
             else
-              FileWriteByte(target, slot, item+1)
+              SystemSet(SYS_ITEMSLOT, target, slot, item+1)
               return TRUE  // No need to update model...
           else
             // Normal item
-            FileWriteByte(target, slot, ITEM_NONE)
+            SystemSet(SYS_ITEMSLOT, target, slot, ITEM_NONE)
         if(slot > 241)
           // Make sure the character looks right (since we removed an equip'd item)
           index = FindIndex(target)
@@ -470,10 +470,10 @@ int GiveItemToCharacter(int target, int item)
   if(IndexIsLocalPlayer(FindIndex(target)))
     num_slot = 16
   while(slot < num_slot)
-    old_item = FileReadByte(target, slot+224)
+    old_item = SystemGet(SYS_ITEMSLOT, target, slot+224)
     if(old_item == ITEM_NONE)
-      FileWriteByte(target, slot+224, item)
-      return TRUE
+      // Doesn't work if there's no such item...
+      return SystemSet(SYS_ITEMSLOT, target, slot+224, item)
     slot++
   // No empty slots...
   return FALSE

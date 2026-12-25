@@ -37,6 +37,9 @@ This is an independent fork. It won't be merged into the repository that it came
 + Use the names in `src/world/records.rs`, such as `ch.hits()`, and never an offset.
 + Don't move fields that exist: saved games have the same bytes. Scripts know the fields from the `#proper` lines in `datadir/DEFINE.TXT`, and a test compares both.
 + State that scripts don't read doesn't belong there. Use normal Rust types.
++ Items have numbers from 0 to 4095, in two bytes that aren't together (`src/world/item_slot.rs`). Rust reads them with `Mem::item`. Scripts use the names, such as `self.eqleft`, or `SystemGet(SYS_ITEMSLOT, character, 224+i)`, and never `FileReadByte`, which only finds the low byte.
++ An item from 256 on that behaves like an old one joins its family with `SYS_ITEMFAMILY`. Scripts that look for a kind of item, such as any bow, have to compare the family and not the number.
++ What's new in saved games goes at the end of the file, so that older games can still be loaded (`src/world/save.rs`).
 
 ## Style
 + Comments and names are in simple English. A comment says why, or what isn't obvious. New files start with a `//!` that says what they're for (some old ones don't have it yet).
@@ -45,7 +48,7 @@ This is an independent fork. It won't be merged into the repository that it came
 + Problems go to the log with `log!("ERROR:  ...")`. A mistake in somebody's file is an error with the name of the file and the line, not a panic.
 
 ## Scripts and texts
-+ `datadir/*.SRC` files aren't UTF-8, and their lines end with LF. Some editors break them: change only the bytes that you need, and look at the diff.
++ `datadir/*.SRC` files aren't UTF-8, and their lines end with LF. Some editors break them: change only the bytes that you need, and look at the diff. `*.DAT` files are binary, even if they look like texts.
 + Texts that the player sees go in `language/*.json`, and scripts use their names. Don't write them in scripts or in Rust, even if a few old ones are still there.
 + After changing `datadir` or `language`, run `cargo run --release -- --pack`. It compiles all scripts and stops at errors, which are in `LOGFILE.TXT`.
 

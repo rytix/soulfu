@@ -93,14 +93,14 @@ int Refresh()
       i = 224
       while(i < 246)
         if(i != 240 && i != 241)
-          item_type = FileReadByte(owner, i)
+          item_type = SystemGet(SYS_ITEMSLOT, owner, i)
           if(item_type >= ITEM_AMMO_10 && item_type <= ITEM_AMMO_1)
             found = TRUE
             if(item_type == ITEM_AMMO_1)
               item_type = ITEM_NONE
             else
               item_type++
-            FileWriteByte(owner, i, item_type)
+            SystemSet(SYS_ITEMSLOT, owner, i, item_type)
             i = 255
         i++
 

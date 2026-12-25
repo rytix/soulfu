@@ -286,7 +286,7 @@ WeaponRefresh(int percent, float scale)
               RestoreCharacterHits(self, 1, 0)
             if(bone == 2)
               // Right handed holy weapon only heals if left isn't holy...
-              if(self.eqleft < ITEM_DAGGER || self.eqleft > (ITEM_WAR_HAMMER+7) || (self.eqleft&7)!=WEAPON_VARIANT_HOLY)
+              if(SystemGet(SYS_ITEMFAMILY, self.eqleft, 0) < ITEM_DAGGER || SystemGet(SYS_ITEMFAMILY, self.eqleft, 0) > (ITEM_WAR_HAMMER+7) || (self.eqleft&7)!=WEAPON_VARIANT_HOLY)
                 RestoreCharacterHits(self, 1, 0)
         return TRUE
       if(enchantment == WEAPON_VARIANT_FIRE)
@@ -422,6 +422,7 @@ ItemName(int base_text, int paren_text, int damage_type, int damage_low, int dam
         StringAppend(NAME_STRING, ")", 256)
     else
       // Show weapon's modified damage ratings...
+      item_index = SystemGet(SYS_ITEMFAMILY, item_index, 0)
       if(item_index > 135 && item_index < 232)
         // Item is an enchantable weapon...
         enchantment = item_index&7
@@ -620,11 +621,11 @@ int DropItems()
   while(i < 246)
     if(i != 240 && i != 241)
       if(self.pstimer > 15)
-        item_type = FileReadByte(self, i)
+        item_type = SystemGet(SYS_ITEMSLOT, self, i)
         if(item_type == ITEM_PORC)
-          FileWriteByte(self, i, ITEM_PORC_ROTTEN)
+          SystemSet(SYS_ITEMSLOT, self, i, ITEM_PORC_ROTTEN)
         if(item_type == ITEM_MEAT)
-          FileWriteByte(self, i, ITEM_MEAT_ROTTEN)
+          SystemSet(SYS_ITEMSLOT, self, i, ITEM_MEAT_ROTTEN)
       count = count + DropItemsHelper(i, FALSE, 0.0, 0.0)
     i++
 
@@ -649,64 +650,65 @@ int DropItems()
 //-----------------------------------------------------------------------
 // Helper for the above...
 int DropItemsHelper(int slot, int do_drop, float vx, float vy)
-  int self, item_type
+  int self, item_type, family
 
   self = FindSelf()
-  item_type = FileReadByte(self, slot)
+  item_type = SystemGet(SYS_ITEMSLOT, self, slot)
+  family = SystemGet(SYS_ITEMFAMILY, item_type, 0)
   if(item_type >= ITEM_QUIVER_10 && item_type <= ITEM_QUIVER_3)
     if(do_drop)
       PDROP.Effect(self.x, self.y, self.z+2.0, vx, vy, 0.5, 2.0, "FILE:=DRPQUIV.RGB", ITEM_QUIVER_10)
-      FileWriteByte(self, slot, ITEM_NONE)
+      SystemSet(SYS_ITEMSLOT, self, slot, ITEM_NONE)
     return TRUE
-  if(item_type == ITEM_MEAT_ROTTEN)
+  if(family == ITEM_MEAT_ROTTEN)
     if(do_drop)
       PDROP.Effect(self.x, self.y, self.z+2.0, vx, vy, 0.5, 2.0, "FILE:=DRPROTT.RGB", item_type)
-      FileWriteByte(self, slot, ITEM_NONE)
+      SystemSet(SYS_ITEMSLOT, self, slot, ITEM_NONE)
     return TRUE
-  if(item_type == ITEM_MEAT)
+  if(family == ITEM_MEAT)
     if(do_drop)
       PDROP.Effect(self.x, self.y, self.z+2.0, vx, vy, 0.5, 2.0, "FILE:=DRPMEAT.RGB", item_type)
-      FileWriteByte(self, slot, ITEM_NONE)
+      SystemSet(SYS_ITEMSLOT, self, slot, ITEM_NONE)
     return TRUE
-  if(item_type == ITEM_PORC_ROTTEN)
+  if(family == ITEM_PORC_ROTTEN)
     if(do_drop)
       PDROP.Effect(self.x, self.y, self.z+2.0, vx, vy, 0.5, 2.0, "FILE:=DRPPORR.RGB", item_type)
-      FileWriteByte(self, slot, ITEM_NONE)
+      SystemSet(SYS_ITEMSLOT, self, slot, ITEM_NONE)
     return TRUE
-  if(item_type == ITEM_PORC)
+  if(family == ITEM_PORC)
     if(do_drop)
       PDROP.Effect(self.x, self.y, self.z+2.0, vx, vy, 0.5, 2.0, "FILE:=DRPPORC.RGB", item_type)
-      FileWriteByte(self, slot, ITEM_NONE)
+      SystemSet(SYS_ITEMSLOT, self, slot, ITEM_NONE)
     return TRUE
-  if(item_type == ITEM_FISH)
+  if(family == ITEM_FISH)
     if(do_drop)
       PDROP.Effect(self.x, self.y, self.z+2.0, vx, vy, 0.5,1.25, "FILE:=DRPFISH.RGB", item_type)
-      FileWriteByte(self, slot, ITEM_NONE)
+      SystemSet(SYS_ITEMSLOT, self, slot, ITEM_NONE)
     return TRUE
-  if(item_type == ITEM_COOKIE)
+  if(family == ITEM_COOKIE)
     if(do_drop)
       PDROP.Effect(self.x, self.y, self.z+2.0, vx, vy, 0.5,1.25, "FILE:=DRPCOOK.RGB", item_type)
-      FileWriteByte(self, slot, ITEM_NONE)
+      SystemSet(SYS_ITEMSLOT, self, slot, ITEM_NONE)
     return TRUE
-  if(item_type == ITEM_HEAL)
+  if(family == ITEM_HEAL)
     if(do_drop)
       PDROP.Effect(self.x, self.y, self.z+2.0, vx, vy, 0.5,1.75, "FILE:=DRPHEAL.RGB", item_type)
-      FileWriteByte(self, slot, ITEM_NONE)
+      SystemSet(SYS_ITEMSLOT, self, slot, ITEM_NONE)
     return TRUE
-  if(item_type == ITEM_MANA)
+  if(family == ITEM_MANA)
     if(do_drop)
       PDROP.Effect(self.x, self.y, self.z+2.0, vx, vy, 0.5,1.75, "FILE:=DRPMANA.RGB", item_type)
-      FileWriteByte(self, slot, ITEM_NONE)
+      SystemSet(SYS_ITEMSLOT, self, slot, ITEM_NONE)
     return TRUE
-  if(item_type == ITEM_SUPER_HEAL)
+  if(family == ITEM_SUPER_HEAL)
     if(do_drop)
       PDROP.Effect(self.x, self.y, self.z+2.0, vx, vy, 0.5,1.75, "FILE:=DRPSHEA.RGB", item_type)
-      FileWriteByte(self, slot, ITEM_NONE)
+      SystemSet(SYS_ITEMSLOT, self, slot, ITEM_NONE)
     return TRUE
-  if(item_type == ITEM_SUPER_MANA)
+  if(family == ITEM_SUPER_MANA)
     if(do_drop)
       PDROP.Effect(self.x, self.y, self.z+2.0, vx, vy, 0.5,1.75, "FILE:=DRPSMAN.RGB", item_type)
-      FileWriteByte(self, slot, ITEM_NONE)
+      SystemSet(SYS_ITEMSLOT, self, slot, ITEM_NONE)
     return TRUE
   return FALSE
 
@@ -1089,7 +1091,7 @@ int AutoReload(int self, int grip)
 
 
   // Which type of item are we trying to reload?
-  item_type = FileReadByte(self, offset)
+  item_type = SystemGet(SYS_ITEMSLOT, self, offset)
 
 
   // Some items have a range to search
@@ -1107,17 +1109,17 @@ int AutoReload(int self, int grip)
   // Look through the inventory for a matching item...
   i = 224
   while(i < 240)
-    item_type = FileReadByte(self, i)
+    item_type = SystemGet(SYS_ITEMSLOT, self, i)
     if(item_type >= item_low && item_type <= item_high)
       // We found a matching item in the inventory...
-      FileWriteByte(self, i, ITEM_NONE)
-      FileWriteByte(self, offset, item_type)
+      SystemSet(SYS_ITEMSLOT, self, i, ITEM_NONE)
+      SystemSet(SYS_ITEMSLOT, self, offset, item_type)
       return TRUE
     i++
 
 
   // No matches...  Destroy the original item and give up...
-  FileWriteByte(self, offset, ITEM_NONE)
+  SystemSet(SYS_ITEMSLOT, self, offset, ITEM_NONE)
   return FALSE
 
 
@@ -1512,12 +1514,14 @@ int ButtonEvent()
 int RestrictItemPressed(int item)
   int self
   self = FindSelf()
+  item = SystemGet(SYS_ITEMFAMILY, item, 0)
   return ((item == ITEM_JUMP && !(self.flags&CHAR_HOVER_ON)) || (item >= ITEM_HEAL && item <= ITEM_SUPER_MANA) || (item >= ITEM_FISH && item <= ITEM_TRIPE) || item >= ITEM_SPELL_MISSILE)
 
 //-----------------------------------------------------------------------
 int RestrictItemUnpressed(int item)
   int self
   self = FindSelf()
+  item = SystemGet(SYS_ITEMFAMILY, item, 0)
   return (item == ITEM_JUMP || (item >= ITEM_HEAL && item <= ITEM_SUPER_MANA) || (item >= ITEM_FISH && item <= ITEM_TRIPE) || item >= ITEM_SPELL_MISSILE)
 
 //-----------------------------------------------------------------------
@@ -1599,16 +1603,16 @@ int AIUseMeat()
 
   // Try to use meat/porc/fish if equipped...
   if(self.hits <= ((self.hitsmax+1)>>1))
-    if(self.eqleft >= ITEM_FISH && self.eqleft <= ITEM_PORC_ROTTEN)
+    if(SystemGet(SYS_ITEMFAMILY, self.eqleft, 0) >= ITEM_FISH && SystemGet(SYS_ITEMFAMILY, self.eqleft, 0) <= ITEM_PORC_ROTTEN)
       ButtonPress(BUTTON_PRESS, BUTTON_LEFT, 0)
       return TRUE
-    if(self.eqright >= ITEM_FISH && self.eqright <= ITEM_PORC_ROTTEN)
+    if(SystemGet(SYS_ITEMFAMILY, self.eqright, 0) >= ITEM_FISH && SystemGet(SYS_ITEMFAMILY, self.eqright, 0) <= ITEM_PORC_ROTTEN)
       ButtonPress(BUTTON_PRESS, BUTTON_RIGHT, 0)
       return TRUE
-    if(self.eqspec1 >= ITEM_FISH && self.eqspec1 <= ITEM_PORC_ROTTEN)
+    if(SystemGet(SYS_ITEMFAMILY, self.eqspec1, 0) >= ITEM_FISH && SystemGet(SYS_ITEMFAMILY, self.eqspec1, 0) <= ITEM_PORC_ROTTEN)
       ButtonPress(BUTTON_PRESS, BUTTON_SPECIAL1, 0)
       return TRUE
-    if(self.eqspec2 >= ITEM_FISH && self.eqspec2 <= ITEM_PORC_ROTTEN)
+    if(SystemGet(SYS_ITEMFAMILY, self.eqspec2, 0) >= ITEM_FISH && SystemGet(SYS_ITEMFAMILY, self.eqspec2, 0) <= ITEM_PORC_ROTTEN)
       ButtonPress(BUTTON_PRESS, BUTTON_SPECIAL2, 0)
       return TRUE
   return FALSE
@@ -1862,7 +1866,7 @@ int AIScript()
           ButtonPress(BUTTON_PRESS, BUTTON_RIGHT, 0)
         else
           // Defend
-          if((self.eqleft & 248) == ITEM_SHIELD)
+          if((SystemGet(SYS_ITEMFAMILY, self.eqleft, 0) & 248) == ITEM_SHIELD)
             ButtonPress(BUTTON_PRESS_AND_HOLD, BUTTON_LEFT, 40)
       else
         self.gotox = target.x
@@ -1904,7 +1908,7 @@ int AIScript()
         x = self.x - target.x
         y = self.y - target.y
         distance = x*x + y*y
-        if (self.eqright == ITEM_NONE || (self.eqright & 248) == ITEM_DAGGER)
+        if (self.eqright == ITEM_NONE || (SystemGet(SYS_ITEMFAMILY, self.eqright, 0) & 248) == ITEM_DAGGER)
           x = self.boxsize + target.boxsize + 2.0
         else
           x = self.boxsize + target.boxsize + 3.0
@@ -1938,7 +1942,7 @@ int AIScript()
                 self.aitimer = 10
               else
                 // Enemy is near but we are not ready to hit...
-                if ((self.eqleft & 248) == ITEM_SHIELD)
+                if ((SystemGet(SYS_ITEMFAMILY, self.eqleft, 0) & 248) == ITEM_SHIELD)
                   ButtonPress(BUTTON_PRESS_AND_HOLD, BUTTON_LEFT, 40)
                   self.aitimer = 10
           else

@@ -141,7 +141,7 @@ int Refresh()
     // Keep attached to our Kart...
     owner_script = SystemGet(SYS_CHARACTERSCRIPTFILE, 0, self.owner)
     if(owner_script == "FILE:CKART.RUN")
-      yroll = (owner.eqright * 17)>>8  // Should range from 0 to 16
+      yroll = (owner.kartpit * 17)>>8  // Should range from 0 to 16
       front = (yroll-8)*0.104
       if(front < 0.0)
         front = -0.4615*front

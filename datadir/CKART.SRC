@@ -138,8 +138,8 @@ int Event()
 
   // Funky bounce when hitting floor...
   if(self.event == EVENT_HIT_FLOOR)
-    xold = self.eqleft-128
-    yold = self.eqright-128
+    xold = self.kartrol-128
+    yold = self.kartpit-128
     xroll = -xold
     yroll = -yold
     weight = -self.vz
@@ -148,8 +148,8 @@ int Event()
     inverse = 1.0-weight
     xroll = xroll*weight + xold*inverse
     yroll = yroll*weight + yold*inverse
-    self.eqleft = xroll+128
-    self.eqright = yroll+128
+    self.kartrol = xroll+128
+    self.kartpit = yroll+128
     self.vz = -self.vz*0.50
     return 0
   // Funky stuff for hitting doors...
@@ -201,9 +201,9 @@ int Event()
                   self.target = oldtarget
 //                  if(facing == DIRECTION_FRONT)
                   if(dis > 0.0)
-                    self.eqright = (self.eqright)>>1
+                    self.kartpit = (self.kartpit)>>1
                   else
-                    self.eqright = (self.eqright+255)>>1
+                    self.kartpit = (self.kartpit+255)>>1
             else
               // Running over an enemy...
               oldvx = self.vx
@@ -220,9 +220,9 @@ int Event()
                 self.rltimer = 5
                 if(dis > 0.0)
 //                if(facing == DIRECTION_FRONT)
-                  self.eqright = (self.eqright)>>1
+                  self.kartpit = (self.kartpit)>>1
                 else
-                  self.eqright = (self.eqright+255)>>1
+                  self.kartpit = (self.kartpit+255)>>1
                 SystemSet(SYS_BUMPABORT, 0, 0, 0)
     return 0
 
@@ -629,22 +629,22 @@ int Refresh()
     if(sideh < -1.05)
       vx = vx - self.sidex*temp
       vy = vy - self.sidey*temp
-      if(self.eqright < 110)
+      if(self.kartpit < 110)
         self.vz = 0.5 * dot
     if(sideh > 1.05)
       vx = vx + self.sidex*temp
       vy = vy + self.sidey*temp
-      if(self.eqright < 110)
+      if(self.kartpit < 110)
         self.vz = 0.5 * dot
     if(fronth < -1.05)
       vx = vx - self.frontx*temp
       vy = vy - self.fronty*temp
-      if(self.eqright < 110)
+      if(self.kartpit < 110)
         self.vz = 0.5 * dot
     if(fronth > 1.05)
       vx = vx + self.frontx*temp
       vy = vy + self.fronty*temp
-      if(self.eqright < 110)
+      if(self.kartpit < 110)
         self.vz = 0.5 * dot
   else
     if(self.vz < -0.10)
@@ -673,37 +673,37 @@ int Refresh()
 
   // Slowly modify eqleft and right to fit...
   if(self.flags & CHAR_ON_GROUND)
-    self.eqleft = ((self.eqleft*31) + xroll)>>5
-    self.eqright = ((self.eqright*31) + yroll)>>5
-    if(self.eqleft > xroll)
-      self.eqleft--
-    if(self.eqleft < xroll)
-      self.eqleft++
-    if(self.eqright > yroll)
-      self.eqright--
-    if(self.eqright < yroll)
-      self.eqright++
+    self.kartrol = ((self.kartrol*31) + xroll)>>5
+    self.kartpit = ((self.kartpit*31) + yroll)>>5
+    if(self.kartrol > xroll)
+      self.kartrol--
+    if(self.kartrol < xroll)
+      self.kartrol++
+    if(self.kartpit > yroll)
+      self.kartpit--
+    if(self.kartpit < yroll)
+      self.kartpit++
   else
     if(self.flags & CHAR_HOVER_ON)
-      if(self.eqright < 128)
-        self.eqright++
-      if(self.eqright > 128)
-        self.eqright--
-      if(self.eqleft < 128)
-        self.eqleft++
-      if(self.eqleft > 128)
-        self.eqleft--
+      if(self.kartpit < 128)
+        self.kartpit++
+      if(self.kartpit > 128)
+        self.kartpit--
+      if(self.kartrol < 128)
+        self.kartrol++
+      if(self.kartrol > 128)
+        self.kartrol--
     else
       if(dot < -0.01)
         // Roll to back when in air and traveling backward...
-        if(self.eqright > 4)
-          self.eqright = self.eqright - 4
+        if(self.kartpit > 4)
+          self.kartpit = self.kartpit - 4
       else
         // Roll to front when in air and traveling forward...
-        if(self.eqright < 252)
-          self.eqright = self.eqright + 4
-  xroll = (self.eqleft * 15)>>8   // Should range from 0 to 14
-  yroll = (self.eqright * 17)>>8  // Should range from 0 to 16
+        if(self.kartpit < 252)
+          self.kartpit = self.kartpit + 4
+  xroll = (self.kartrol * 15)>>8   // Should range from 0 to 14
+  yroll = (self.kartpit * 17)>>8  // Should range from 0 to 16
 
 
 
@@ -914,8 +914,8 @@ int Spawn()
   self.lastway = 128   // Oversteering amount
   self.target  = 32768 // X velocity
   self.lasthit = 32768 // Y velocity
-  self.eqleft = 128    // Rightie/Leftie roll (rightie is 0)
-  self.eqright = 128   // Wheelie/Downie roll (wheelie is 0)
+  self.kartrol = 128    // Rightie/Leftie roll (rightie is 0)
+  self.kartpit = 128   // Wheelie/Downie roll (wheelie is 0)
   self.charge = 128    // Collision spin velocity
   ModelSetup()
 

@@ -207,10 +207,10 @@ int Unpressed()
           items_to_destroy = 4
           while(items_to_destroy > 0)
             i = RollDice(1, 16)-1
-            item = FileReadByte(self, 224+i)
+            item = SystemGet(SYS_ITEMSLOT, self, 224+i)
             price = SystemGet(SYS_ITEMREGISTRYPRICE, item, 0)
             if(price > 0 && item != ITEM_GOLD_BAR && item != ITEM_ONE_UP)
-              FileWriteByte(self, 224+i, ITEM_NONE)
+              SystemSet(SYS_ITEMSLOT, self, 224+i, ITEM_NONE)
             items_to_destroy--
         oldtarget = self.target
         self.target = FindIndex(self)

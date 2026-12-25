@@ -160,7 +160,7 @@ int ModelSetup()
   ModelAssign(self+MODEL_BASE_COLOR, WHITE)
   ModelAssign(self+MODEL_HEAD_COLOR, WHITE)
   STANDARD.EyeSetup(self+MODEL_HEAD_TEX3, self.team)
-  if((self.eqleft & 248) == ITEM_BOW)
+  if((SystemGet(SYS_ITEMFAMILY, self.eqleft, 0) & 248) == ITEM_BOW)
     STANDARD.ItemModelSetup(MODEL_LEFT_FILE)
   STANDARD.ItemModelSetup(MODEL_RIGHT_FILE)
 
@@ -192,7 +192,7 @@ int AIScript()
       i = 255
     while(i < 246)
       if(i != 240 && i != 241)
-        item_type = FileReadByte(self, i)
+        item_type = SystemGet(SYS_ITEMSLOT, self, i)
         if(item_type >= ITEM_QUIVER_10 && item_type <= ITEM_QUIVER_1)
           found = TRUE
           i = 255
@@ -246,10 +246,10 @@ int AIScript()
         self.aitimer = 20
         STANDARD.AIPitAvoidance()
         return TRUE
-    if((self.eqleft & 248) == ITEM_BOW)
+    if((SystemGet(SYS_ITEMFAMILY, self.eqleft, 0) & 248) == ITEM_BOW)
       hand = 1
       max_dis = 35.0
-      if((self.eqleft & 252) == ITEM_BOW)
+      if((SystemGet(SYS_ITEMFAMILY, self.eqleft, 0) & 252) == ITEM_BOW)
         max_dis = 20.0
     if(self.eqleft == ITEM_SPELL_ANIMATE_DEAD && hand == 1)
       max_dis = 15.0

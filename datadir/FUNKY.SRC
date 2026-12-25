@@ -12,7 +12,7 @@ int ShieldUnpress()
   int self, temp
   self = FindSelf()
   if(self.daction == ACTION_BLOCK)
-    if((self.eqleft & 248) != ITEM_SHIELD)
+    if((SystemGet(SYS_ITEMFAMILY, self.eqleft, 0) & 248) != ITEM_SHIELD)
       temp = self.eqleft
       self.eqleft = ITEM_MIRROR_SHIELD
       SystemSet(SYS_WEAPONGRIP, 0, 0, MODEL_LEFT_FILE)

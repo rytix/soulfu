@@ -6,39 +6,39 @@ int GetName()
 
 //-----------------------------------------------------------------------
 int DisenchantItem(int target, int item_slot, int mana_restore)
-  int item_type
+  int item_type, family, plain
   if(target && mana_restore == 0)
-    item_type = FileReadByte(target, item_slot)
+    item_type = SystemGet(SYS_ITEMSLOT, target, item_slot)
+    family = SystemGet(SYS_ITEMFAMILY, item_type, 0)
+    plain = SystemGet(SYS_ITEMVARIANT, item_type, 0)
     if(item_type == ITEM_ONE_UP)
       // Burn up a Wunnup's Cup...
       mana_restore = 4
-      FileWriteByte(target, item_slot, ITEM_NONE)
+      SystemSet(SYS_ITEMSLOT, target, item_slot, ITEM_NONE)
     if(item_type == ITEM_RING)
       // Burn up a Magic Ring...
       mana_restore = 2
-      FileWriteByte(target, item_slot, ITEM_NONE)
+      SystemSet(SYS_ITEMSLOT, target, item_slot, ITEM_NONE)
     if(item_type == ITEM_SUPER_HEAL)
       // Burn up a Super Healing Potion...
       mana_restore = 1
-      FileWriteByte(target, item_slot, ITEM_HEAL)
+      SystemSet(SYS_ITEMSLOT, target, item_slot, ITEM_HEAL)
     if(item_type == ITEM_SUPER_MANA)
       // Burn up a Super MANA Potion...
       mana_restore = 1
-      FileWriteByte(target, item_slot, ITEM_MANA)
-    if(item_type > ITEM_DAGGER && item_type < (ITEM_WAR_HAMMER+8) && (item_type&7)!=0)
+      SystemSet(SYS_ITEMSLOT, target, item_slot, ITEM_MANA)
+    if(family > ITEM_DAGGER && family < (ITEM_WAR_HAMMER+8) && plain != item_type)
       // Disenchant weapon...
       mana_restore = 4
       if((item_type & 7) == WEAPON_VARIANT_MAGIC)
         mana_restore = 2
-      item_type = item_type & (255-7)
-      FileWriteByte(target, item_slot, item_type)
-    if(item_type > ITEM_SHIELD && item_type < (ITEM_LEGS_5+4) && (item_type&3)!=0)
+      SystemSet(SYS_ITEMSLOT, target, item_slot, plain)
+    if(family > ITEM_SHIELD && family < (ITEM_LEGS_5+4) && plain != item_type)
       // Disenchant armor...
       mana_restore = 4
       if((item_type & 3) == ARMOR_VARIANT_MAGIC)
         mana_restore = 2
-      item_type = item_type & (255-3)
-      FileWriteByte(target, item_slot, item_type)
+      SystemSet(SYS_ITEMSLOT, target, item_slot, plain)
   return mana_restore
 
 
@@ -209,11 +209,12 @@ int EnchantUsage()
 
           // Copy items & stuff...
           i = 224
-          while(i < 250)
+          while(i < 249)
             if(i != 240 && i != 241)
-              item_type = FileReadByte(target, i)
-              FileWriteByte(child, i, item_type)
+              item_type = SystemGet(SYS_ITEMSLOT, target, i)
+              SystemSet(SYS_ITEMSLOT, child, i, item_type)
             i++
+          FileWriteByte(child, 249, FileReadByte(target, 249))  // Room object number
 
 
           // If our target had a rider, knock 'em off...

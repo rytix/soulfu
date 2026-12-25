@@ -1,1 +1,4 @@
 *.src text eol=lf
+
+# These are not texts, even if some look like it to Git
+*.DAT binary

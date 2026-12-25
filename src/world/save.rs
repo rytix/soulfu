@@ -5,8 +5,24 @@
 //! Xuln's Saving System: saves and loads the map, the characters and the particles.
 //!
 //! What was done also goes to "SAVELOG.TXT".
+//!
+//! Items had numbers of one byte in the first games that were saved.  The other bytes are at the end of
+//! the file, so older games can still be loaded: they just end before that.
 
 use crate::prelude::*;
+
+/// What's before the high bytes of the item numbers.
+const HIGH_BYTES_TAG: &[u8; 4] = b"ITEM";
+/// How many of them each character has.  The others are only for windows.
+const HIGH_BYTES: u32 = 25;
+
+// How many bytes are before that: for each room, and for everything else.  The characters and particles
+// also have the names of their scripts and images, and whether they're there.
+const SAVED_ROOM: i32 = 8 + 36;
+const SAVED_CHARACTER: i32 = 8 + 2 + 255;
+const SAVED_PARTICLE: i32 = 8 + 1 + PARTICLE_SIZE + 2 * 8;
+const SAVED_REST: i32 =
+    2 + 2 * MAX_LOCAL_PLAYER + MAX_CHARACTER as i32 * SAVED_CHARACTER + MAX_PARTICLE as i32 * SAVED_PARTICLE + 2;
 
 /// Writes a line of the log.
 macro_rules! note {
@@ -57,6 +73,7 @@ impl Game {
         // Save Extra Stuff
         self.fwrite(CAMERA_ROTATION_XY, 2, 1, file);
         note!(self, log, "\nCamera Spin: {}\n", self.mem.u16(CAMERA_ROTATION_XY));
+        self.save_item_high_bytes(file);
 
         // The End
         self.files.close(file);
@@ -76,6 +93,10 @@ impl Game {
         }
         note!(self, log, "\n\n------------\n***LOADING***\n------------\nSLOT: {slot}\n\n");
 
+        // The characters choose their models as soon as they're loaded, and that depends on their items
+        if !self.load_item_high_bytes(file) {
+            log!("INFO:   SAVE{slot}.DAT is from before there were more than 256 items");
+        }
         self.load_map(file, log);
         self.load_characters(file, log);
         self.load_particles(file, log);
@@ -229,6 +250,31 @@ impl Game {
         }
     }
 
+    fn save_item_high_bytes(&mut self, file: u32) {
+        HIGH_BYTES_TAG.iter().for_each(|letter| self.files.put(*letter, file));
+        for i in 0..MAX_CHARACTER as u32 {
+            self.fwrite(Character::nth(i).item_high_bytes().ptr(), 1, HIGH_BYTES, file);
+        }
+        self.script.saved_bytes += HIGH_BYTES_TAG.len() as i32 + (MAX_CHARACTER as u32 * HIGH_BYTES) as i32;
+    }
+
+    /// Reads them before the rest of the file, and goes back to its start.  Returns false if the file
+    /// doesn't have them.  Then all of the numbers are small.
+    fn load_item_high_bytes(&mut self, file: u32) -> bool {
+        let rooms = self.files.get(file).max(0);
+        self.files.seek(file, rooms * SAVED_ROOM + SAVED_REST, SEEK_SET);
+        let has_them = HIGH_BYTES_TAG.iter().all(|letter| self.files.get(file) == *letter as i32);
+        for i in 0..MAX_CHARACTER as u32 {
+            let bytes = Character::nth(i).item_high_bytes().ptr();
+            self.mem.fill(bytes, 0, 32);
+            if has_them {
+                self.fread(bytes, 1, HIGH_BYTES, file);
+            }
+        }
+        self.files.seek(file, 0, SEEK_SET);
+        has_them
+    }
+
     /// Writes in the log what a particle is.
     fn note_particle(&mut self, log: u32, number: u32, first_image: Ptr, second_image: Ptr) {
         let name = self.mem.str(MAIN_PARTICLE_SCRIPT_NAME + number * 8);
@@ -290,6 +336,61 @@ impl Game {
             if index != NULL {
                 self.object.main_particle_script_start[i as usize] = self.sdf_index_get_data(index);
             }
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::base::field::Field;
+    use crate::world::item_slot::ItemSlot;
+
+    /// A saved game without its last part, but with this many rooms.
+    fn old_file(rooms: u8) -> Vec<u8> {
+        let mut bytes = vec![7; (rooms as i32 * SAVED_ROOM + SAVED_REST) as usize];
+        bytes[0] = rooms;
+        bytes
+    }
+
+    /// Has the items that were in the game before, and then loads what it can from this file.
+    fn load(name: &str, bytes: &[u8], items: &[(Field<ItemSlot>, u16)]) -> (Box<Game>, bool) {
+        let path = std::env::temp_dir().join(format!("soulfu_{}_{name}", std::process::id()));
+        std::fs::write(&path, bytes).unwrap();
+        let mut game = Box::<Game>::default();
+        items.iter().for_each(|(slot, item)| game.mem.set_item(*slot, *item));
+        let file = game.fopen(path.to_str().unwrap(), "rb");
+        let has_them = game.load_item_high_bytes(file);
+        assert_eq!(game.files.tell(file), 0, "the rest is read from the start");
+        game.files.close(file);
+        std::fs::remove_file(path).unwrap();
+        (game, has_them)
+    }
+
+    #[test]
+    fn big_item_numbers_are_loaded() {
+        let mut bytes = old_file(142);
+        assert_eq!(bytes.len(), 503028, "the size of a real one");
+        bytes.extend(HIGH_BYTES_TAG);
+        for number in 0..MAX_CHARACTER {
+            bytes.extend([number as u8 & 15; HIGH_BYTES as usize]);
+        }
+        let last = Character::nth(MAX_CHARACTER as u32 - 1);
+        let items = [(Character::nth(3).item(0), 200), (last.weapon(1), 0x0105), (last.leg_armor(), 4)];
+        let (game, has_them) = load("new", &bytes, &items);
+        assert!(has_them);
+        let loaded = items.map(|(slot, _)| game.mem.item(slot));
+        assert_eq!(loaded, [0x0300 | 200, 0x0f05, 0x0f04]);
+    }
+
+    #[test]
+    fn old_games_have_small_item_numbers() {
+        // It's left from the game that was being played
+        let carried = Character::nth(5).weapon(1);
+        for (name, bytes) in [("old", old_file(9)), ("cut", old_file(9)[..1000].to_vec()), ("empty", vec![])] {
+            let (game, has_them) = load(name, &bytes, &[(carried, 300)]);
+            assert!(!has_them, "{name}");
+            assert_eq!(game.mem.item(carried), 300 & 255, "{name}");
         }
     }
 }
