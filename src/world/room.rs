@@ -2,8 +2,11 @@
 // Copyright (C) 2007 Aaron Bishop
 // Free software under the GNU General Public License, version 3 or later.  See main.rs.
 
+use crate::graphics::gl;
 use crate::prelude::*;
-use crate::world::forest_look::{ForestLook, ForestView, Shown, CITY, CITY_GATES};
+use crate::world::forest_look::{
+    bounds_outside, multiplied, ForestLook, ForestView, Shown, StripGroup, CITY, CITY_GATES,
+};
 use crate::world::room_build::RoomPlan;
 use crate::world::room_light::RoomLight;
 
@@ -76,6 +79,64 @@ pub struct RoomState {
     pub room_water_level: f32,
     /// If the room belongs to the Forest
     pub forest: Option<ForestLook>,
+    pub(super) dense_city: Option<DenseCityLook>,
+}
+
+impl RoomState {
+    pub(crate) fn uses_dense_city_shadows(&self) -> bool {
+        self.dense_city.is_some()
+    }
+}
+
+pub(super) struct DenseCityLook {
+    strips: Vec<(u8, Ptr)>,
+    groups: Vec<Vec<StripGroup>>,
+    corners: std::collections::HashMap<Ptr, Vec<DenseCorner>>,
+    depth_prepass: bool,
+}
+
+/// One immutable corner from the assembled room, with the same UV and lighting
+/// values the ordinary strip drawing path reads from the room buffer each frame.
+struct DenseCorner {
+    xyz: [f32; 3],
+    normal: [f32; 3],
+    uv: [f32; 2],
+    smooth_light: u8,
+    flat_light: u8,
+}
+
+impl DenseCorner {
+    fn color(&self, layer: RoomLayer, flags: u8, light: RoomLight) -> [u8; 3] {
+        let brightness = if flags & ROOM_TEXTURE_FLAG_SMOOTH != 0 { self.smooth_light } else { self.flat_light };
+        match layer {
+            RoomLayer::Solid if flags & ROOM_TEXTURE_FLAG_PAPERDOLL != 0 => [((brightness as u16 + 255) >> 1) as u8; 3],
+            RoomLayer::Solid => light.color(brightness, self.xyz[2]),
+            _ => [brightness; 3],
+        }
+    }
+}
+
+impl DenseCityLook {
+    // All six native world axes are bounded by the unit vertex normals; the
+    // expanded silhouette can extend by at most line_size on each dimension.
+    // Extra epsilon also protects exact clip-plane contacts.
+    fn visible(&self, line_size: f32) -> Vec<Vec<(Ptr, u16)>> {
+        let matrix = multiplied(&gl::get_matrix(gl::PROJECTION_MATRIX), &gl::get_matrix(gl::MODELVIEW_MATRIX));
+        let margin = line_size.abs() + 0.1;
+        self.groups
+            .iter()
+            .map(|groups| {
+                groups
+                    .iter()
+                    .filter(|group| {
+                        let [a, b] = group.bounds;
+                        bounds_outside(&matrix, [a.map(|v| v - margin), b.map(|v| v + margin)]) == 0
+                    })
+                    .map(|group| (group.start, group.count))
+                    .collect()
+            })
+            .collect()
+    }
 }
 
 /// What's drawn with the triangles of a room.
@@ -100,13 +161,15 @@ impl RoomLayer {
 }
 
 /// The parts of an uncompressed room, while it's drawn.
-struct RoomDrawing {
+struct RoomDrawing<'a> {
     vertices: Ptr,
     tex_vertices: Ptr,
     triangles: Ptr,
     textures: Ptr,
     light: RoomLight,
     forest: Option<ForestView>,
+    dense_city: Option<Vec<Vec<(Ptr, u16)>>>,
+    dense_mesh: Option<&'a DenseCityLook>,
     line_size: f32,
     line_xyz: Ptr,
 }
@@ -178,6 +241,7 @@ impl Default for RoomState {
             room_metal_box_item: 0,
             room_water_level: -2.0,
             forest: None,
+            dense_city: None,
         }
     }
 }
@@ -849,11 +913,69 @@ impl Game {
         }
     }
 
+    // The redesigns have many thousands of static triangles. Cache only these
+    // three actual SRF IDs; ordinary campaign rooms never enter this path.
+    pub(super) fn dense_city_cache(
+        &self,
+        srf_file: Ptr,
+        num_triangle: u16,
+        vertices: Ptr,
+        tex_vertices: Ptr,
+        triangles: Ptr,
+    ) -> Option<DenseCityLook> {
+        #[cfg(test)]
+        if std::env::var_os("DENSE_CITY_BASELINE").is_some() {
+            return None;
+        }
+        if num_triangle < 4000
+            || !["TOWN000", "CAVESTN0", "MINESTN0"].iter().any(|name| {
+                let index = self.sdf_find_filetype(name, SDF_FILE_IS_SRF);
+                index != NULL && self.sdf_index_get_data(index) == srf_file
+            })
+        {
+            return None;
+        }
+        let strips = self.room_strips(triangles);
+        let groups = self.forest_strip_groups(vertices, &strips);
+        let mut corners = std::collections::HashMap::new();
+        for group in groups.iter().flatten() {
+            let mut read = group.start;
+            let mut target = Vec::new();
+            for _ in 0..group.count {
+                let count = self.mem.u16(read) as u32;
+                read += 2;
+                for i in 2..count {
+                    for corner in [i - 2 + i % 2, i - 1 - i % 2, i] {
+                        let pair = read + corner * 4;
+                        let vertex = vertices + self.mem.u16(pair) as u32 * 26;
+                        let tex = tex_vertices + self.mem.u16(pair + 2) as u32 * 22;
+                        let smooth_light = self.mem[vertex + 25];
+                        let flat_light = ((smooth_light as u16 * self.mem[tex + 21] as u16) >> 8) as u8;
+                        target.push(DenseCorner {
+                            xyz: self.mem.floats(vertex),
+                            normal: self.mem.floats(vertex + 12),
+                            uv: self.mem.floats(tex),
+                            smooth_light,
+                            flat_light,
+                        });
+                    }
+                }
+                read += count * 4;
+            }
+            corners.insert(group.start, target);
+        }
+        let castle = self.sdf_find_filetype("TOWN000", SDF_FILE_IS_SRF);
+        let depth_prepass = castle == NULL || self.sdf_index_get_data(castle) != srf_file;
+        Some(DenseCityLook { strips, groups, corners, depth_prepass })
+    }
+
     /// This function draws an uncompressed room...  Last two textures are used for water...  Drawn later...
     pub fn room_draw(&mut self, data: Ptr) {
         let stack = self.mem.enter();
         let vertices = data + self.mem.u32(data + SRF_VERTEX_OFFSET) + 2;
         let forest = self.room.forest.take();
+        let dense_city = self.room.dense_city.take();
+        let line_size = (self.display.camera_distance + 60.0) * ROOM_LINE_SIZE;
         let mut drawing = RoomDrawing {
             vertices,
             tex_vertices: data + self.mem.u32(data + SRF_TEX_VERTEX_OFFSET) + 2,
@@ -861,7 +983,9 @@ impl Game {
             textures: data + self.mem.u32(data + SRF_TEXTURE_OFFSET),
             light: self.room_light(),
             forest: forest.as_ref().map(|look| self.forest_view(look, vertices, self.mem.u16(vertices - 2))),
-            line_size: (self.display.camera_distance + 60.0) * ROOM_LINE_SIZE,
+            dense_city: dense_city.as_ref().map(|look| look.visible(line_size)),
+            dense_mesh: dense_city.as_ref(),
+            line_size,
             line_xyz: self.mem.alloca(12), // [f32; 3]
         };
 
@@ -872,11 +996,29 @@ impl Game {
         display_shade_on();
         display_texture_on();
 
-        self.room_draw_layer(&drawing, RoomLayer::Solid);
+        let mut strips = forest.as_ref().filter(|look| !look.strip_locations.is_empty()).map_or_else(
+            || dense_city.as_ref().map_or_else(|| self.room_strips(drawing.triangles), |look| look.strips.clone()),
+            |look| look.strip_locations.clone(),
+        );
+        if forest.is_some() {
+            strips.reverse();
+        }
+        // Depth-only pass for dense city scenery. This does not change the
+        // later texture order, equal-depth ties, or any transparent material.
+        if drawing.dense_mesh.is_some_and(|mesh| mesh.depth_prepass) && !crate::playtest::active() {
+            #[cfg(test)]
+            let depth_pass = std::env::var_os("DENSE_NO_DEPTH_PASS").is_none();
+            #[cfg(not(test))]
+            let depth_pass = true;
+            if depth_pass {
+                self.dense_city_depth(&drawing, &strips);
+            }
+        }
+        self.room_draw_layer(&drawing, RoomLayer::Solid, &strips);
         if let Some(look) = &forest {
             self.forest_draw_gates(look, drawing.textures);
         }
-        self.room_draw_layer(&drawing, RoomLayer::Transparent);
+        self.room_draw_layer(&drawing, RoomLayer::Transparent, &strips);
 
         // Check user flag for whether or not we should draw room outline...  In the Forest, the outlines of
         // characters are enough for that, because its textures don't have lines of their own like the others
@@ -886,10 +1028,10 @@ impl Game {
             display_texture_off();
             display_cull_frontface();
             self.display_color(BLACK);
-            if forest.is_some() {
+            if forest.as_ref().is_some_and(|f| !f.is_city()) {
                 drawing.line_size *= FOREST_LINE_SCALE;
             }
-            self.room_draw_layer(&drawing, RoomLayer::Outline);
+            self.room_draw_layer(&drawing, RoomLayer::Outline, &strips);
             display_cull_on();
             if let (Some(look), Some(view)) = (&forest, &drawing.forest) {
                 self.forest_draw_edges(look, view, vertices);
@@ -897,11 +1039,12 @@ impl Game {
         }
         display_shade_off();
         self.room.forest = forest;
+        self.room.dense_city = dense_city;
         self.mem.leave(stack);
     }
 
     /// Finds the strips of each texture, except for the last two.
-    fn room_strips(&self, triangles: Ptr) -> Vec<(u8, Ptr)> {
+    pub(super) fn room_strips(&self, triangles: Ptr) -> Vec<(u8, Ptr)> {
         let mut read = triangles;
         let mut strips = vec![];
         for texture in 0..MAX_ROOM_TEXTURE as u8 - 2 {
@@ -915,19 +1058,43 @@ impl Game {
         strips
     }
 
-    /// Draws the triangle strips of all textures that belong to a layer.
-    fn room_draw_layer(&mut self, drawing: &RoomDrawing, layer: RoomLayer) {
-        let mut strips = self.room_strips(drawing.triangles);
-        if drawing.forest.is_some() {
-            // The trees come last and hide a lot, so it's faster to start with them
-            strips.reverse();
+    /// Pre-fill the nearest opaque surface depth, so obscured texture work is skipped.
+    fn dense_city_depth(&self, drawing: &RoomDrawing<'_>, strips: &[(u8, Ptr)]) {
+        let Some(mesh) = drawing.dense_mesh else { return };
+        let Some(visible) = &drawing.dense_city else { return };
+        gl::color_mask(false, false, false, false);
+        display_texture_off();
+        display_shade_off();
+        gl::begin(gl::TRIANGLES);
+        for &(texture, _) in strips {
+            let flags = self.mem[drawing.textures + texture as u32 * 8 + 4];
+            if !RoomLayer::Solid.has(flags) || flags & ROOM_TEXTURE_FLAG_PAPERDOLL != 0 {
+                continue;
+            }
+            for &(start, _) in &visible[texture as usize] {
+                gl::vertex_positions(mesh.corners[&start].iter().map(|corner| corner.xyz));
+            }
         }
-        for (texture, mut read) in strips {
+        gl::end();
+        gl::summarize_depth();
+        gl::color_mask(true, true, true, true);
+        display_texture_on();
+        display_shade_on();
+    }
+
+    /// Draws the triangle strips of all textures that belong to a layer.
+    fn room_draw_layer(&mut self, drawing: &RoomDrawing<'_>, layer: RoomLayer, strips: &[(u8, Ptr)]) {
+        for &(texture, mut read) in strips {
             let num_strip = self.mem.u16(read);
             read += 2;
             let texture_data = drawing.textures + texture as u32 * 8;
             let flags = self.mem[texture_data + 4];
             let is_drawn = num_strip > 0 && layer.has(flags);
+            // Each texture already has its own strip address. No need to scan
+            // triangles from materials that cannot be drawn in this pass.
+            if !is_drawn {
+                continue;
+            }
             if is_drawn && layer != RoomLayer::Outline {
                 display_pick_texture(self.mem.u32(texture_data));
             }
@@ -939,13 +1106,88 @@ impl Game {
             if is_drawn && is_paperdoll {
                 display_paperdoll_on();
             }
-            for _ in 0..num_strip {
-                let num_vertex = self.mem.u16(read);
-                read += 2;
-                if is_drawn {
-                    self.room_draw_strip(drawing, layer, texture, flags, read, num_vertex);
+            // Authored forest meshes have many isolated triangles. Submit a run
+            // of these together, with the same order, winding and per-corner data.
+            // Other rooms and longer strips use the existing drawing path.
+            let mut batch = false;
+            let original = [(read, num_strip)];
+            let groups = drawing
+                .forest
+                .as_ref()
+                .filter(|view| view.is_elf_city() && !crate::playtest::active())
+                .and_then(|view| view.visible_groups(texture))
+                .or_else(|| {
+                    drawing.dense_city.as_ref().and_then(|groups| groups.get(texture as usize).map(Vec::as_slice))
+                })
+                .unwrap_or(&original);
+            if let Some(mesh) = drawing.dense_mesh.filter(|_| !crate::playtest::active()) {
+                // Cache preserves the exact strip winding, including the provoking last corner.
+                // Submit each texture in a single stream and keep vertex access contiguous.
+                gl::begin(gl::TRIANGLES);
+                for &(start, _) in groups {
+                    let corners = &mesh.corners[&start];
+                    if layer == RoomLayer::Outline {
+                        gl::vertex_positions(corners.iter().map(|corner| {
+                            std::array::from_fn(|i| corner.xyz[i] + corner.normal[i] * drawing.line_size)
+                        }));
+                    } else {
+                        gl::colored_tex_vertices(
+                            corners
+                                .iter()
+                                .map(|corner| (corner.xyz, corner.uv, corner.color(layer, flags, drawing.light))),
+                        );
+                        if let Some(last) = corners.last() {
+                            self.mem.slice_mut(COLOR_TEMP, 3).copy_from_slice(&last.color(layer, flags, drawing.light));
+                        }
+                    }
                 }
-                read += num_vertex as u32 * 4;
+                batch = true;
+            } else {
+                for &(mut read, num_strip) in groups {
+                    for _ in 0..num_strip {
+                        let num_vertex = self.mem.u16(read);
+                        read += 2;
+                        if is_drawn {
+                            if drawing.dense_city.is_some() && (3..=6).contains(&num_vertex) {
+                                if !batch {
+                                    gl::begin(gl::TRIANGLES);
+                                    batch = true;
+                                }
+                                for i in 2..num_vertex as u32 {
+                                    for corner in [i - 2 + i % 2, i - 1 - i % 2, i] {
+                                        self.room_draw_corner(drawing, layer, texture, flags, read + corner * 4);
+                                    }
+                                }
+                            } else if let Some(view) =
+                                drawing.forest.as_ref().filter(|view| view.is_elf_city() && num_vertex == 3)
+                            {
+                                let corners = [read, read + 4, read + 8];
+                                let shown = view.shown(texture, corners.into_iter().map(|corner| self.mem.u16(corner)));
+                                let outline = layer != RoomLayer::Outline
+                                    || view.has_outline(corners.into_iter().map(|corner| self.mem.u16(corner)));
+                                if shown != Shown::Nothing && outline {
+                                    if !batch {
+                                        crate::graphics::gl::begin(crate::graphics::gl::TRIANGLES);
+                                        batch = true;
+                                    }
+                                    for corner in corners {
+                                        self.room_draw_corner(drawing, layer, texture, flags, corner);
+                                    }
+                                }
+                            } else {
+                                if batch {
+                                    display_end();
+                                    batch = false;
+                                }
+                                self.room_draw_strip(drawing, layer, texture, flags, read, num_vertex);
+                            }
+                        }
+                        read += num_vertex as u32 * 4;
+                    }
+                }
+            }
+            if batch {
+                display_end();
             }
             if is_drawn && is_paperdoll {
                 display_paperdoll_off();
@@ -959,7 +1201,7 @@ impl Game {
 
     fn room_draw_strip(
         &mut self,
-        drawing: &RoomDrawing,
+        drawing: &RoomDrawing<'_>,
         layer: RoomLayer,
         texture: u8,
         flags: u8,
@@ -967,6 +1209,14 @@ impl Game {
         num_vertex: u16,
     ) {
         let corners = (0..num_vertex as u32).map(|i| strip + i * 4);
+        if layer == RoomLayer::Outline
+            && drawing
+                .forest
+                .as_ref()
+                .is_some_and(|view| !view.has_outline(corners.clone().map(|corner| self.mem.u16(corner))))
+        {
+            return;
+        }
         let shown = drawing.forest.as_ref().map_or(Shown::All, |view| {
             let vertices = corners.clone().map(|corner| self.mem.u16(corner));
             view.shown(texture, vertices)
@@ -976,7 +1226,7 @@ impl Game {
             Shown::All => {
                 display_start_strip();
                 for corner in corners {
-                    self.room_draw_corner(drawing, layer, flags, corner);
+                    self.room_draw_corner(drawing, layer, texture, flags, corner);
                 }
                 display_end();
             }
@@ -992,7 +1242,7 @@ impl Game {
                     }
                     display_start_fan();
                     for corner in triangle {
-                        self.room_draw_corner(drawing, layer, flags, corner);
+                        self.room_draw_corner(drawing, layer, texture, flags, corner);
                     }
                     display_end();
                 }
@@ -1001,10 +1251,17 @@ impl Game {
     }
 
     /// Draws a pair of a vertex and a tex vertex.
-    fn room_draw_corner(&mut self, drawing: &RoomDrawing, layer: RoomLayer, flags: u8, corner: Ptr) {
+    fn room_draw_corner(&mut self, drawing: &RoomDrawing<'_>, layer: RoomLayer, texture: u8, flags: u8, corner: Ptr) {
         let vertex = drawing.vertices + self.mem.u16(corner) as u32 * 26;
         if layer == RoomLayer::Outline {
             // A bit larger, and only the back of it can be seen
+            if drawing.dense_city.is_some() {
+                let [x, y, z] = std::array::from_fn(|i| {
+                    self.mem.f32(vertex + i as u32 * 4) + self.mem.f32(vertex + 12 + i as u32 * 4) * drawing.line_size
+                });
+                gl::vertex3f(x, y, z);
+                return;
+            }
             for i in [0, 4, 8] {
                 let place = self.mem.f32(vertex + i) + self.mem.f32(vertex + 12 + i) * drawing.line_size;
                 self.mem.set_f32(drawing.line_xyz + i, place);
@@ -1025,10 +1282,21 @@ impl Game {
             RoomLayer::Solid => drawing.light.color(light, self.mem.f32(vertex + 8)),
             _ => [light; 3],
         };
+        let color = drawing.forest.as_ref().map_or(color, |view| view.material_tint(texture, color));
         self.mem.slice_mut(COLOR_TEMP, 3).copy_from_slice(&color);
-        self.display_color(COLOR_TEMP);
-        self.display_texpos(tex_vertex);
-        self.display_vertex(vertex);
+        if let Some(view) = drawing.forest.as_ref().filter(|view| view.is_elf_city()) {
+            crate::graphics::gl::colored_tex_vertex(
+                self.mem.floats(vertex),
+                view.material_uv(texture, self.mem.floats(tex_vertex)),
+                color,
+            );
+        } else if drawing.dense_city.is_some() {
+            gl::colored_tex_vertex(self.mem.floats(vertex), self.mem.floats(tex_vertex), color);
+        } else {
+            self.display_color(COLOR_TEMP);
+            self.display_texpos(tex_vertex);
+            self.display_vertex(vertex);
+        }
     }
 
     /// This function searches the waypoints of an uncompress'd room (data) for the

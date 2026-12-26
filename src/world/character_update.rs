@@ -586,7 +586,8 @@ impl Game {
         let [x, y, z] = self.mem.get(ch.position());
         let [velocity_x, velocity_y, _] = self.mem.get(ch.velocity());
         let mut highest = -9999.0;
-        let mut push = None;
+        let mut push =
+            self.room.forest.as_ref().and_then(|forest| forest.pillar_push([x + velocity_x, y + velocity_y], box_size));
         for i in (0..NUM_SINE_ENTRIES as usize).step_by(COLLISION_POINT_STEP) {
             let offset_x = self.common.sine_table[i] * box_size;
             let offset_y = self.common.cosine_table[i] * box_size;
@@ -607,6 +608,11 @@ impl Game {
     fn character_floor(&mut self, ch: Character, floor_z: f32) -> f32 {
         let [x, y, _] = self.mem.get(ch.position());
         let middle_z = self.room_heightmap_height(self.common.roombuffer, x, y);
+        // In the forest, a sloping surface at the edge of a collision box
+        // must not make the feet or an object float above its actual center.
+        if self.room.forest.as_ref().is_some_and(|f| f.is_city()) && middle_z < ROOM_HEIGHTMAP_Z {
+            return middle_z;
+        }
         if middle_z > floor_z {
             middle_z
         } else {
@@ -994,5 +1000,46 @@ impl Game {
         self.damage.global_attacker = attacker;
         self.damage.global_attack_spin = self.mem.get(ch.spin()).wrapping_add(32768);
         self.character_event(ch, EVENT_DAMAGED);
+    }
+}
+
+#[cfg(test)]
+mod forest_pillar_collision_tests {
+    use super::*;
+    use crate::world::test_room::TestRoom;
+
+    #[test]
+    fn a_forest_trunk_is_a_vertical_wall_not_a_floor() {
+        let mut room = TestRoom::new();
+        let srf = room.file("ELFTWN0", SDF_FILE_IS_SRF);
+        let walls = room.file("WALLSET0", SDF_FILE_IS_DDD);
+        room.map_enter_room(srf, walls, -1);
+        room.obj_setup();
+        let pillars: Vec<_> = room.room.forest.as_ref().unwrap().pillars().collect();
+        let ([x, y], radius) = pillars
+            .into_iter()
+            .find(|([x, y], radius)| {
+                x.abs() < 24.0
+                    && y.abs() < 24.0
+                    && *radius > 0.5
+                    && room.room_heightmap_height(room.common.roombuffer, *x, *y) < 6.0
+            })
+            .expect("a real tree in the forest interior");
+        let ground = room.room_heightmap_height(room.common.roombuffer, x, y);
+        let player = room.spawn_player([x + radius + 2.0, y], 0);
+        let crate_object = room.spawn("CCRATE", [x - radius - 2.0, y], TEAM_NEUTRAL, 64);
+        for (actor, side) in [(player, 1.0), (crate_object, -1.0)] {
+            let size = room.mem.get(actor.box_size());
+            let pos = [x + side * (radius + size + 0.25), y];
+            room.mem.set(actor.x(), pos[0]);
+            room.mem.set(actor.y(), pos[1]);
+            room.mem.set(actor.velocity_x(), -side * 0.5);
+            for height in [ground, ground + 12.0] {
+                room.mem.set(actor.z(), height);
+                let (floor, push) = room.character_check_walls(actor, size);
+                assert!(push.is_some_and(|p| p[0] * side > 0.0), "vertical trunk must block player/object at {height}");
+                assert!(floor < ground + 3.0, "tree must not raise the floor to its branches: {floor}");
+            }
+        }
     }
 }

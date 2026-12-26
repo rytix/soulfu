@@ -82,6 +82,8 @@ impl Trunk {
 #[derive(Debug, Default, PartialEq)]
 struct Trees {
     trees: Vec<Vec<Trunk>>,
+    /// Only the trees of the closed forest border may disappear.
+    perimeter: Vec<bool>,
     /// Which tree each vertex belongs to.  0 is for none of them, and the first one has 1.
     owners: Vec<u8>,
 }
@@ -90,7 +92,42 @@ fn u16_at(bytes: &[u8], at: usize) -> Option<u16> {
     Some(u16::from_be_bytes([*bytes.get(at)?, *bytes.get(at + 1)?]))
 }
 
+/// Small geometric tolerance for trunks touching the real SRF exterior wall.
+/// The camera intersection margin is separate; don't classify inner trees by it.
+const PERIMETER_TREE_MARGIN: f32 = 1.0;
+
+/// An outer-wall tree is outside the playable polygon, or its actual trunk
+/// contacts the perimeter. Internal trees never disappear, even on the camera ray.
+fn tree_on_perimeter(trunk: &Trunk, perimeter: &[[f32; 2]]) -> bool {
+    if perimeter.len() < 3 {
+        return false;
+    }
+    let [x, y] = trunk.middle;
+    let extent = (trunk.radius - TRUNK_MARGIN).max(0.0) + PERIMETER_TREE_MARGIN;
+    let mut inside = false;
+    for (i, &[ax, ay]) in perimeter.iter().enumerate() {
+        let [bx, by] = perimeter[(i + 1) % perimeter.len()];
+        let [dx, dy] = [bx - ax, by - ay];
+        let length2 = dx * dx + dy * dy;
+        if length2 > 0.00001 {
+            let t = (((x - ax) * dx + (y - ay) * dy) / length2).clamp(0.0, 1.0);
+            let [px, py] = [x - ax - t * dx, y - ay - t * dy];
+            if px * px + py * py <= extent * extent {
+                return true;
+            }
+        }
+        if (ay > y) != (by > y) && x < ax + (y - ay) * dx / dy {
+            inside = !inside;
+        }
+    }
+    !inside
+}
+
 impl Trees {
+    fn classify_perimeter(&mut self, perimeter: &[[f32; 2]]) {
+        self.perimeter =
+            self.trees.iter().map(|tree| tree.first().is_some_and(|base| tree_on_perimeter(base, perimeter))).collect();
+    }
     /// Reads the file: `JTO1`, the number of vertices, the number of trees, a byte that isn't used, 3 parts of
     /// 14 bytes for each tree, and then a byte for each vertex.
     ///
@@ -120,14 +157,17 @@ impl Trees {
             let parts = parts.into_iter().filter(|part| part.radius > 0.0);
             Some(parts.map(|part| Trunk { radius: part.radius + TRUNK_MARGIN, ..part }).collect())
         });
-        Some(Trees { trees: trees.collect::<Option<_>>()?, owners: owners.to_vec() })
+        Some(Trees { trees: trees.collect::<Option<_>>()?, perimeter: vec![true; num_tree], owners: owners.to_vec() })
     }
 
     /// Finds the vertices of the trees that are in the way.  Nothing if there aren't any.
     fn hidden_vertices(&self, camera: [f32; 3], target: [f32; 3]) -> Vec<bool> {
-        let is_hidden = |tree: &Vec<Trunk>| tree.iter().any(|trunk| trunk.is_between(camera, target));
+        let is_hidden = |(index, tree): (usize, &Vec<Trunk>)| {
+            self.perimeter.get(index).copied().unwrap_or(false)
+                && tree.iter().any(|trunk| trunk.is_between(camera, target))
+        };
         let mut hidden = vec![false];
-        hidden.extend(self.trees.iter().map(is_hidden));
+        hidden.extend(self.trees.iter().enumerate().map(is_hidden));
         if !hidden.contains(&true) {
             return vec![];
         }
@@ -248,9 +288,22 @@ impl Gate {
 
 // ---- the room
 
+/// A contiguous run of strips, in the original drawing order. Its world-space
+/// bounds let the renderer reject a whole run without touching the corners.
+pub(super) struct StripGroup {
+    pub(super) start: Ptr,
+    pub(super) count: u16,
+    pub(super) bounds: [[f32; 3]; 2],
+}
+
 pub struct ForestLook {
     number: usize,
     trees: Trees,
+    tree_bounds: Vec<Option<[[f32; 3]; 2]>>,
+    visible_vertices: Option<Vec<bool>>,
+    pub(super) strip_locations: Vec<(u8, Ptr)>,
+    pub(super) strip_groups: Vec<Vec<StripGroup>>,
+    tree_shadows: Vec<(usize, Vec<Vec<[f32; 3]>>)>,
     edges: Vec<[u16; 2]>,
     /// In the gates that lead nowhere
     leaves: Vec<Leaf>,
@@ -272,6 +325,10 @@ pub struct ForestView {
     outside: Vec<u8>,
     /// Vertices of the trees that are in the way.  Empty if there's none.
     hidden: Vec<bool>,
+    /// Perimeter cards use explicit edges rather than expanded backsides.
+    perimeter_vertices: Vec<bool>,
+    /// Contiguous visible runs in the same material and strip order as before.
+    visible_groups: Vec<Vec<(Ptr, u16)>>,
 }
 
 /// Outlines are a bit outside of the triangles, so there's some space around the screen.
@@ -285,7 +342,36 @@ fn sides_outside(matrix: &[f32; 16], [x, y, z]: [f32; 3]) -> u8 {
     sides.iter().rev().fold(0, |bits, side| bits << 1 | *side as u8)
 }
 
+/// All eight corners have to be beyond the same clipping plane before an
+/// entire tree can be rejected. Its silhouette is otherwise unchanged.
+pub(super) fn bounds_outside(matrix: &[f32; 16], [low, high]: [[f32; 3]; 2]) -> u8 {
+    (0..8).fold(u8::MAX, |sides, corner| {
+        let point = std::array::from_fn(|axis| if corner & (1 << axis) == 0 { low[axis] } else { high[axis] });
+        sides & sides_outside(matrix, point)
+    })
+}
+
+fn owned_tree_bounds(trees: &Trees, place: &impl Fn(u16) -> Option<[f32; 3]>) -> Vec<Option<[[f32; 3]; 2]>> {
+    let mut bounds: Vec<Option<[[f32; 3]; 2]>> = vec![None; trees.trees.len() + 1];
+    for (vertex, &owner) in trees.owners.iter().enumerate().filter(|(_, owner)| **owner != 0) {
+        let Some(point) = place(vertex as u16) else { continue };
+        let slot = &mut bounds[owner as usize];
+        match slot {
+            Some([low, high]) => {
+                for axis in 0..3 {
+                    low[axis] = f32::min(low[axis], point[axis]);
+                    high[axis] = f32::max(high[axis], point[axis]);
+                }
+            }
+            None => *slot = Some([point, point]),
+        }
+    }
+    bounds
+}
 impl ForestView {
+    pub(super) fn is_elf_city(&self) -> bool {
+        self.is_city
+    }
     fn is_tree(&self, texture: u8) -> bool {
         match self.is_city {
             true => matches!(texture, 8..=13 | 23),
@@ -293,28 +379,137 @@ impl ForestView {
         }
     }
 
+    /// The native grass and cave-floor drawings keep the Forest palette.
+    pub(super) fn material_tint(&self, texture: u8, color: [u8; 3]) -> [u8; 3] {
+        if !self.is_city {
+            return color;
+        }
+        let tint = if (self.is_city && texture == 0) || (!self.is_city && texture == 7) {
+            [210, 229, 192]
+        } else if (self.is_city && texture == 1) || (!self.is_city && matches!(texture, 0 | 8)) {
+            [218, 178, 153]
+        } else {
+            return color;
+        };
+        std::array::from_fn(|i| ((u16::from(color[i]) * tint[i]) / 255) as u8)
+    }
+
+    /// The old stone textures use broad blocks instead of tiny repeated bricks.
+    pub(super) fn material_uv(&self, texture: u8, uv: [f32; 2]) -> [f32; 2] {
+        if !self.is_city {
+            return uv;
+        }
+        let scale = if self.is_city {
+            match texture {
+                2..=7 | 22 => 0.44,
+                8 | 9 | 21 => 0.72,
+                0 | 1 => 0.8,
+                _ => 1.0,
+            }
+        } else {
+            match texture {
+                4..=6 | 9 | 10 | 26..=28 => 0.48,
+                11 | 12 | 24 => 0.72,
+                7 | 8 | 0 => 0.8,
+                _ => 1.0,
+            }
+        };
+        uv.map(|v| v * scale)
+    }
+
+    pub(super) fn has_outline(&self, mut vertices: impl Iterator<Item = u16>) -> bool {
+        vertices.any(|vertex| !self.perimeter_vertices.get(vertex as usize).copied().unwrap_or(false))
+    }
+
+    pub(super) fn visible_groups(&self, texture: u8) -> Option<&[(Ptr, u16)]> {
+        self.visible_groups.get(texture as usize).map(Vec::as_slice)
+    }
+
     pub fn is_hidden(&self, vertex: u16) -> bool {
         self.hidden.get(vertex as usize).is_some_and(|hidden| *hidden)
     }
 
     pub fn shown(&self, texture: u8, strip: impl Iterator<Item = u16> + Clone) -> Shown {
-        let outside = |vertex: u16| self.outside.get(vertex as usize).copied().unwrap_or(0);
-        if strip.clone().fold(u8::MAX, |sides, vertex| sides & outside(vertex)) != 0 {
-            return Shown::Nothing;
+        let tree = self.is_tree(texture) && !self.hidden.is_empty();
+        let (mut sides, mut any_hidden, mut all_hidden) = (u8::MAX, false, true);
+        for vertex in strip {
+            sides &= self.outside.get(vertex as usize).copied().unwrap_or(0);
+            if tree {
+                let hidden = self.is_hidden(vertex);
+                any_hidden |= hidden;
+                all_hidden &= hidden;
+            }
         }
-        if self.hidden.is_empty() || !self.is_tree(texture) {
-            return Shown::All;
-        }
-        let mut strip = strip.map(|vertex| self.is_hidden(vertex));
-        match (strip.clone().any(|hidden| hidden), strip.all(|hidden| hidden)) {
-            (false, _) => Shown::All,
-            (_, false) => Shown::Some,
-            (_, true) => Shown::Nothing,
+        if sides != 0 || (tree && all_hidden) {
+            Shown::Nothing
+        } else if tree && any_hidden {
+            Shown::Some
+        } else {
+            Shown::All
         }
     }
 }
 
 impl ForestLook {
+    /// Tree mesh is decorative. Its slanted roots and branches are not terrain.
+    /// The owner table is indexed by the original vertex numbers.
+    pub(super) fn tree_triangle(&self, triangle: [u16; 3]) -> bool {
+        if !self.is_city() {
+            return false;
+        }
+        let owner = |i: u16| self.trees.owners.get(i as usize).copied().unwrap_or(0);
+        let first = owner(triangle[0]);
+        first != 0 && triangle[1..].iter().all(|&i| owner(i) == first)
+    }
+
+    /// Each tree has one physical column at the base. The added radius used for
+    /// hiding a tree from a camera is deliberately not part of its collision.
+    pub(super) fn pillars(&self) -> impl Iterator<Item = ([f32; 2], f32)> + '_ {
+        self.trees
+            .trees
+            .iter()
+            .enumerate()
+            .filter(|(index, _)| self.is_city() && !self.trees.perimeter.get(*index).copied().unwrap_or(false))
+            .filter_map(|(_, tree)| tree.first())
+            .map(|trunk| (trunk.middle, (trunk.radius - TRUNK_MARGIN).max(0.15)))
+    }
+    /// An upright column pushes things sideways at any height; it never raises
+    /// their floor. Use the combined radius for characters or pushable objects.
+    pub(super) fn pillar_push(&self, [x, y]: [f32; 2], size: f32) -> Option<[f32; 2]> {
+        let mut best = None;
+        let mut deepest = 0.0;
+        for ([cx, cy], radius) in self.pillars() {
+            let [dx, dy] = [x - cx, y - cy];
+            let limit = radius + size;
+            let squared = dx * dx + dy * dy;
+            if squared < limit * limit {
+                let distance = squared.sqrt();
+                let overlap = limit - distance;
+                if overlap > deepest {
+                    deepest = overlap;
+                    best = Some(if distance > 0.001 { [dx / distance, dy / distance] } else { [1.0, 0.0] });
+                }
+            }
+        }
+        best
+    }
+
+    /// Same per-camera occlusion used by visible tree triangles, for the room shadow pass.
+    pub(crate) fn shadow_hidden_vertices(&self, camera: [f32; 3], target: [f32; 3]) -> Vec<bool> {
+        self.trees.hidden_vertices(camera, target)
+    }
+    pub(crate) fn uses_contact_shadows(&self) -> bool {
+        self.is_city()
+    }
+    pub(super) fn set_visible_vertices(&mut self, triangles: &[[u16; 3]], count: usize) {
+        let mut used = vec![false; count];
+        for &v in triangles.iter().flatten().chain(self.edges.iter().flatten()) {
+            if let Some(active) = used.get_mut(v as usize) {
+                *active = true;
+            }
+        }
+        self.visible_vertices = Some(used);
+    }
     pub fn is_city(&self) -> bool {
         self.number == CITY
     }
@@ -381,7 +576,7 @@ fn edge_corners(edge: [[f32; 3]; 2], camera: [f32; 3], width: f32) -> [[f32; 3];
 }
 
 /// The first matrix is what happens last.
-fn multiplied(last: &[f32; 16], first: &[f32; 16]) -> [f32; 16] {
+pub(super) fn multiplied(last: &[f32; 16], first: &[f32; 16]) -> [f32; 16] {
     std::array::from_fn(|i| (0..4).map(|k| last[k * 4 + i % 4] * first[i / 4 * 4 + k]).sum())
 }
 
@@ -423,7 +618,30 @@ impl Game {
         });
         let gates = self.forest_closed_gates(number, srf_file, door_walls, &place);
         let leaves = (0..).zip(&gates).flat_map(|(i, gate)| gate.overgrown(i)).collect();
-        ForestLook { number, trees: trees.unwrap_or_default(), edges, leaves }
+        let mut trees = trees.unwrap_or_default();
+        let walls = srf_file + self.sdf_read_unsigned_int(srf_file + SRF_EXTERIOR_WALL_OFFSET);
+        let count = self.sdf_read_unsigned_short(walls) as u32;
+        let perimeter = (0..count)
+            .map(|wall| place(self.sdf_read_unsigned_short(walls + 2 + wall * 3)).map(|[x, y, _]| [x, y]))
+            .collect::<Option<Vec<_>>>()
+            .unwrap_or_default();
+        let tree_bounds = if number == CITY {
+            trees.classify_perimeter(&perimeter);
+            owned_tree_bounds(&trees, &place)
+        } else {
+            Vec::new()
+        };
+        ForestLook {
+            number,
+            trees,
+            tree_bounds,
+            edges,
+            leaves,
+            tree_shadows: Vec::new(),
+            visible_vertices: None,
+            strip_locations: Vec::new(),
+            strip_groups: Vec::new(),
+        }
     }
 
     fn forest_file(&self, name: &str, number: usize) -> Option<&[u8]> {
@@ -482,17 +700,227 @@ impl Game {
     }
 
     /// Finds out what the current camera sees.
+    /// Build small contiguous groups once, without reordering authored geometry.
+    pub(super) fn forest_strip_groups(&self, vertices: Ptr, strips: &[(u8, Ptr)]) -> Vec<Vec<StripGroup>> {
+        const GROUP_STRIPS: u16 = 24;
+        let mut groups: Vec<Vec<StripGroup>> = (0..MAX_ROOM_TEXTURE).map(|_| Vec::new()).collect();
+        for &(texture, address) in strips {
+            let mut left = self.mem.u16(address);
+            let mut read = address + 2;
+            while left > 0 {
+                let count = left.min(GROUP_STRIPS);
+                let start = read;
+                let mut low = [f32::INFINITY; 3];
+                let mut high = [f32::NEG_INFINITY; 3];
+                for _ in 0..count {
+                    let num = self.mem.u16(read);
+                    read += 2;
+                    for i in 0..num as u32 {
+                        let id = self.mem.u16(read + i * 4);
+                        let point = self.mem.floats::<3>(vertices + id as u32 * VERTEX_SIZE);
+                        for k in 0..3 {
+                            low[k] = low[k].min(point[k]);
+                            high[k] = high[k].max(point[k]);
+                        }
+                    }
+                    read += num as u32 * 4;
+                }
+                groups[texture as usize].push(StripGroup { start, count, bounds: [low, high] });
+                left -= count;
+            }
+        }
+        groups
+    }
+
     pub fn forest_view(&self, look: &ForestLook, vertices: Ptr, num_vertex: u16) -> ForestView {
         let matrix = multiplied(&gl::get_matrix(gl::PROJECTION_MATRIX), &gl::get_matrix(gl::MODELVIEW_MATRIX));
         let place = |i: u16| self.mem.floats::<3>(vertices + i as u32 * VERTEX_SIZE);
         ForestView {
             is_city: look.is_city(),
-            outside: (0..num_vertex).map(|i| sides_outside(&matrix, place(i))).collect(),
-            hidden: look.trees.hidden_vertices(self.mem.floats(CAMERA_XYZ), self.mem.floats(TARGET_XYZ)),
+            perimeter_vertices: if !look.is_city() {
+                Vec::new()
+            } else {
+                look.trees
+                    .owners
+                    .iter()
+                    .map(|&owner| owner != 0 && look.trees.perimeter.get(owner as usize - 1).copied().unwrap_or(false))
+                    .collect()
+            },
+            outside: {
+                let bounds: Vec<_> = look
+                    .tree_bounds
+                    .iter()
+                    .map(|bounds| bounds.map_or(0, |bounds| bounds_outside(&matrix, bounds)))
+                    .collect();
+                (0..num_vertex)
+                    .map(|i| {
+                        if look
+                            .visible_vertices
+                            .as_ref()
+                            .is_some_and(|used| !used.get(i as usize).copied().unwrap_or(true))
+                        {
+                            return 0;
+                        }
+                        let owner = look.trees.owners.get(i as usize).copied().unwrap_or(0) as usize;
+                        let sides = bounds.get(owner).copied().unwrap_or(0);
+                        if sides != 0 {
+                            sides
+                        } else {
+                            sides_outside(&matrix, place(i))
+                        }
+                    })
+                    .collect()
+            },
+            hidden: look.shadow_hidden_vertices(self.mem.floats(CAMERA_XYZ), self.mem.floats(TARGET_XYZ)),
+            visible_groups: look
+                .strip_groups
+                .iter()
+                .map(|groups| {
+                    groups
+                        .iter()
+                        .filter(|group| bounds_outside(&matrix, group.bounds) == 0)
+                        .map(|group| (group.start, group.count))
+                        .collect()
+                })
+                .collect(),
         }
     }
 
     /// Draws the leaves in the gates that lead nowhere.
+    /// Bake small contact-shadow footprints once when the room is loaded.
+    /// Reject cliffs, invalid heights, and underwater samples instead of floating them.
+    pub(crate) fn forest_build_tree_shadows(&mut self, vertices: Ptr, floor: &[[u16; 3]]) {
+        let Some(look) = self.room.forest.as_ref() else {
+            return;
+        };
+        // Use actual floor triangles, not branches or the top of a collider.
+        // Sample only non-tree geometry so shadows actually land on the ground.
+        let ground_triangles: Vec<[[f32; 3]; 3]> = floor
+            .iter()
+            .filter(|t| !look.tree_triangle(**t))
+            .map(|t| t.map(|v| self.mem.floats(vertices + v as u32 * VERTEX_SIZE)))
+            .collect();
+        let shadow = |(index, tree): (usize, &Vec<Trunk>)| {
+            let trunk = tree.first()?;
+            let [x, y] = trunk.middle;
+            let base = trunk.low + TRUNK_END_MARGIN;
+            let radius = ((trunk.radius - TRUNK_MARGIN) * 1.5 + 0.35).clamp(0.5, 3.0);
+            let circle: [[f32; 2]; 8] = std::array::from_fn(|i| {
+                let a = i as f32 * std::f32::consts::TAU / 8.0;
+                [x + radius * a.cos(), y + radius * a.sin()]
+            });
+            // Clip the contact octagon against the actual floor triangles. At a
+            // cliff/border only the supported part survives; never draw into air.
+            let mut clipped = Vec::new();
+            for triangle @ [a, b, c] in &ground_triangles {
+                if triangle.iter().all(|p| p[X] < x - radius)
+                    || triangle.iter().all(|p| p[X] > x + radius)
+                    || triangle.iter().all(|p| p[Y] < y - radius)
+                    || triangle.iter().all(|p| p[Y] > y + radius)
+                {
+                    continue;
+                }
+                let dx = b[X] - a[X];
+                let dy = b[Y] - a[Y];
+                let dz = b[Z] - a[Z];
+                let ex = c[X] - a[X];
+                let ey = c[Y] - a[Y];
+                let ez = c[Z] - a[Z];
+                let det = dx * ey - dy * ex;
+                let nx = dy * ez - dz * ey;
+                let ny = dz * ex - dx * ez;
+                if det.abs() < 0.001 || nx * nx + ny * ny > det * det {
+                    continue;
+                }
+                let mut polygon = triangle.to_vec();
+                for i in 0..8 {
+                    let [ax, ay] = circle[i];
+                    let [bx, by] = circle[(i + 1) % 8];
+                    let side = |p: [f32; 3]| (bx - ax) * (p[Y] - ay) - (by - ay) * (p[X] - ax);
+                    let old = std::mem::take(&mut polygon);
+                    if old.is_empty() {
+                        break;
+                    }
+                    let mut prev = *old.last().unwrap();
+                    let mut sp = side(prev);
+                    for curr in old {
+                        let sc = side(curr);
+                        if (sc >= 0.0) != (sp >= 0.0) {
+                            let t = sp / (sp - sc);
+                            polygon.push(std::array::from_fn(|axis| prev[axis] + t * (curr[axis] - prev[axis])));
+                        }
+                        if sc >= 0.0 {
+                            polygon.push(curr);
+                        }
+                        prev = curr;
+                        sp = sc;
+                    }
+                }
+                if polygon.len() < 3
+                    || polygon.iter().any(|p| (p[Z] - base).abs() > 3.0 || p[Z] < self.room.room_water_level)
+                {
+                    continue;
+                }
+                for p in &mut polygon {
+                    p[Z] += 0.055;
+                }
+                clipped.push(polygon);
+            }
+            (!clipped.is_empty()).then_some((index, clipped))
+        };
+        let shadows = look
+            .trees
+            .trees
+            .iter()
+            .enumerate()
+            .filter(|(index, _)| !look.trees.perimeter[*index])
+            .filter_map(shadow)
+            .collect();
+        self.room.forest.as_mut().unwrap().tree_shadows = shadows;
+    }
+
+    /// Native lightweight ground contact shadows; does not affect characters or terrain volumes.
+    pub(crate) fn forest_draw_tree_shadows(&mut self) {
+        if self.display.fast_and_ugly_active != 0 || !self.display.volumetric_shadows_on {
+            return;
+        }
+        let Some(look) = self.room.forest.as_ref() else {
+            return;
+        };
+        if look.tree_shadows.is_empty() {
+            return;
+        }
+        let camera = self.mem.floats(CAMERA_XYZ);
+        let target = self.mem.floats(TARGET_XYZ);
+        display_texture_off();
+        display_shade_off();
+        display_blend_trans();
+        display_zbuffer_on();
+        display_zbuffer_write_off();
+        display_cull_off();
+        self.mem[COLOR_TEMP] = 0;
+        self.mem[COLOR_TEMP + 1] = 0;
+        self.mem[COLOR_TEMP + 2] = 0;
+        self.mem[COLOR_TEMP + 3] = 88;
+        self.display_color_alpha(COLOR_TEMP);
+        for (index, polygons) in &look.tree_shadows {
+            if look.trees.perimeter[*index] && look.trees.trees[*index].iter().any(|t| t.is_between(camera, target)) {
+                continue;
+            }
+            for points in polygons {
+                display_start_fan();
+                for [x, y, z] in points {
+                    display_vertex_xyz(*x, *y, *z);
+                }
+                display_end();
+            }
+        }
+        display_zbuffer_write_on();
+        display_cull_on();
+        display_texture_on();
+        display_blend_off();
+    }
+
     pub fn forest_draw_gates(&mut self, look: &ForestLook, texture_data: Ptr) {
         if look.leaves.is_empty() {
             return;
@@ -521,11 +949,17 @@ impl Game {
         gl::color3ub(0, 0, 0);
         gl::begin(gl::QUADS);
         for edge in &look.edges {
-            // They count as stones
-            if view.shown(u8::MAX, edge.iter().copied()) == Shown::Nothing {
+            // Vegetation card outlines must disappear with their own hidden tree.
+            if (look.is_city() && edge.iter().all(|&vertex| view.is_hidden(vertex)))
+                || view.shown(u8::MAX, edge.iter().copied()) == Shown::Nothing
+            {
                 continue;
             }
+            let tree = edge.iter().all(|&vertex| look.trees.owners.get(vertex as usize).copied().unwrap_or(0) != 0);
             let edge = edge.map(|vertex| self.mem.floats(vertices + vertex as u32 * VERTEX_SIZE));
+
+            // Cards have delicate silhouettes; the broad terrain contour remains native.
+            let width = if look.is_city() && tree { width * 0.72 } else { width };
             for [x, y, z] in edge_corners(edge, camera, width) {
                 display_vertex_xyz(x, y, z);
             }
@@ -583,8 +1017,13 @@ mod tests {
 
     #[test]
     fn only_what_can_be_seen_is_drawn() {
-        let view =
-            ForestView { is_city: false, outside: vec![0, 1, 1, 3, 2], hidden: vec![false, true, true, true, false] };
+        let view = ForestView {
+            is_city: false,
+            outside: vec![0, 1, 1, 3, 2],
+            hidden: vec![false, true, true, true, false],
+            perimeter_vertices: vec![],
+            visible_groups: vec![],
+        };
         let shown = |texture: u8, strip: &[u16]| view.shown(texture, strip.iter().copied());
         assert_eq!(shown(0, &[1, 2, 3]), Shown::Nothing);
         assert_eq!(shown(0, &[1, 2, 4]), Shown::All);
@@ -640,5 +1079,44 @@ mod tests {
         let arena = room.file("ARENA000", SDF_FILE_IS_SRF);
         room.map_enter_room(arena, walls, -1);
         assert!(room.room.forest.is_none());
+    }
+
+    #[test]
+    fn elf_city_perimeter_only_hides_and_shadows_are_grounded() {
+        let mut room = TestRoom::new();
+        room.display.volumetric_shadows_on = true;
+        let srf = room.file("ELFTWN0", SDF_FILE_IS_SRF);
+        let walls = room.file("WALLSET0", SDF_FILE_IS_RDY);
+        room.map_enter_room(srf, walls, -1);
+        let look = room.room.forest.as_ref().unwrap();
+        assert!(look.uses_contact_shadows());
+        let border = look.trees.perimeter.iter().position(|p| *p).unwrap();
+        let inside = look.trees.perimeter.iter().position(|p| !*p).unwrap();
+        let tree = &look.trees.trees[border][0];
+        let [x, y] = tree.middle;
+        let z = (tree.low + tree.high) * 0.5;
+        let hidden = look.shadow_hidden_vertices([x - 20.0, y, z], [x + 20.0, y, z]);
+        assert!(look
+            .trees
+            .owners
+            .iter()
+            .enumerate()
+            .any(|(i, &o)| o as usize == border + 1 && hidden.get(i) == Some(&true)));
+        let tree = &look.trees.trees[inside][0];
+        let [x, y] = tree.middle;
+        let z = (tree.low + tree.high) * 0.5;
+        let hidden = look.shadow_hidden_vertices([x - 20.0, y, z], [x + 20.0, y, z]);
+        assert!(!look
+            .trees
+            .owners
+            .iter()
+            .enumerate()
+            .any(|(i, &o)| o as usize == inside + 1 && hidden.get(i) == Some(&true)));
+        assert!(!look.tree_shadows.is_empty());
+        assert!(look.tree_shadows.iter().all(|(idx, p)| !look.trees.perimeter[*idx] && !p.is_empty()));
+        let original = room.file("JUNGLE00", SDF_FILE_IS_SRF);
+        room.map_enter_room(original, walls, -1);
+        let look = room.room.forest.as_ref().unwrap();
+        assert!(!look.uses_contact_shadows() && look.tree_shadows.is_empty() && look.pillars().next().is_none());
     }
 }

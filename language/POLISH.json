@@ -480,6 +480,7 @@
     "Usmiechaj sie wiecej!  Usmiechnij sie TERAZ!"
   ],
   "names": {
+    "dwarf_resident": "Krasnolud",
     "audience": "Publiczność",
     "barrel": "Beczka",
     "trapped_barrel": "Beczka-Pułapka",
@@ -811,5 +812,50 @@
     "166 Gandalf found a secret",
     "167 The door is locked",
     "168 The chest is locked"
-  ]
+  ],
+  "castle_town": {
+    "cnkarmor_name": "Płatnerz",
+    "cnkarmor_talk": "Sprawdzam każdą część zbroi, zanim trafi na wystawę.",
+    "cnkeldr_name": "Starszy miasta",
+    "cnkeldr_talk": "Miasto się rozrosło, ale fontanna nadal jest naszym miejscem spotkań.",
+    "cnkelf_name": "Kupiec magii",
+    "cnkelf_talk": "Studiuję nasze dawne zaklęcia. Wejście jest tuż obok.",
+    "cnkfarm_name": "Rolnik",
+    "cnkfarm_talk": "Trzeba zadbać o ogród przed następnym deszczem.",
+    "cnkgrdn_name": "Strażnik miejski",
+    "cnkgrdn_talk": "Brama zamku jest przed tobą. Trzymaj się drogi.",
+    "cnkgrds_name": "Strażnik miejski",
+    "cnkgrds_talk": "Za tymi murami miej broń w pogotowiu.",
+    "cnkmanc_name": "Manekin w kolczudze",
+    "cnkmanl_name": "Manekin w skórzanej zbroi",
+    "cnkmark_name": "Kupiec",
+    "cnkmark_talk": "Porządkuję zapasy. Skorzystaj z przednich drzwi sklepu.",
+    "cnksmth_name": "Kowal",
+    "cnksmth_talk": "Uważaj na iskry! Kuźnia jest otwarta.",
+    "cnktrav_name": "Podróżnik",
+    "cnktrav_talk": "Ciepłe łóżko i spokojna droga. Tylko tego mi trzeba."
+  },
+  "gnome_town": {
+    "names": [
+      "Zaopatrzeniowiec",
+      "Wynalazca",
+      "Płatnerz",
+      "Majsterkowicz",
+      "Mechanik gokartów",
+      "Wytwórca kół zębatych",
+      "Monter rur",
+      "Mechanik maszyn"
+    ],
+    "talk": [
+      "Zrób zapasy przed wyprawą do głębokich jaskiń. Szukaj w mieście szyldu z zaopatrzeniem.",
+      "Sprężyny, drewno i odrobina pomysłowości tworzą wspaniałe wynalazki.",
+      "Dobra zbroja wytrzyma długą podróż przez jaskinie.",
+      "Światło kryształów i sprytne koła zębate. Jedne i drugie mają swoje sekrety.",
+      "Uważaj na skok nad wodą! Nasze gokarty są gotowe do wyścigu.",
+      "Dobre koło zębate wprawia w ruch cały warsztat.",
+      "Stare rury łączą warsztaty i tarasy.",
+      "Każdy budynek ma swój mały wynalazek."
+    ],
+    "armor_display": "Lekka zbroja płytowa na stojaku"
+  }
 }

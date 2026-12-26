@@ -480,6 +480,7 @@
     "¡Sonríe más!  ¡Sonríe AHORA!"
   ],
   "names": {
+    "dwarf_resident": "Enano",
     "audience": "Audience",
     "barrel": "Barrel",
     "trapped_barrel": "Trapped Barrel",
@@ -811,5 +812,50 @@
     "166 Gandalf ha encontrado un secreto",
     "167 La puerta está cerrada",
     "168 El cofre está cerrado"
-  ]
+  ],
+  "castle_town": {
+    "cnkarmor_name": "Armero",
+    "cnkarmor_talk": "Reviso cada pieza de armadura antes de exponerla.",
+    "cnkeldr_name": "Anciano del pueblo",
+    "cnkeldr_talk": "El pueblo ha crecido, pero la fuente sigue siendo nuestro punto de encuentro.",
+    "cnkelf_name": "Mercader de magia",
+    "cnkelf_talk": "Estoy estudiando nuestros antiguos hechizos. La entrada está justo allí.",
+    "cnkfarm_name": "Granjero",
+    "cnkfarm_talk": "Hay que cuidar el jardín antes de la próxima lluvia.",
+    "cnkgrdn_name": "Guardia del pueblo",
+    "cnkgrdn_talk": "La puerta del castillo está delante. Quédate en el camino.",
+    "cnkgrds_name": "Guardia del pueblo",
+    "cnkgrds_talk": "Ten tus armas preparadas más allá de estos muros.",
+    "cnkmanc_name": "Maniquí con cota de malla",
+    "cnkmanl_name": "Maniquí de cuero",
+    "cnkmark_name": "Mercader general",
+    "cnkmark_talk": "Estoy organizando las provisiones. Usa la puerta principal de la tienda.",
+    "cnksmth_name": "Herrero",
+    "cnksmth_talk": "¡Cuidado con las chispas! La forja está abierta.",
+    "cnktrav_name": "Viajero",
+    "cnktrav_talk": "Una cama cálida y un camino tranquilo. Eso es todo lo que necesito."
+  },
+  "gnome_town": {
+    "names": [
+      "Proveedor",
+      "Inventor",
+      "Armero",
+      "Artífice",
+      "Mecánico de karts",
+      "Fabricante de engranajes",
+      "Fontanero",
+      "Maquinista"
+    ],
+    "talk": [
+      "Abastécete para las cuevas profundas. Busca el letrero de suministros en la ciudad.",
+      "Muelles, madera y un poco de ingenio hacen grandes inventos.",
+      "Una buena armadura aguanta un largo viaje por las cavernas.",
+      "Luz de cristal y engranajes ingeniosos. Ambos tienen sus secretos.",
+      "¡Cuidado con el salto sobre el agua! Nuestros karts están listos para la carrera.",
+      "Un buen engranaje mantiene en marcha todo el taller.",
+      "Las viejas tuberías conectan los talleres y las terrazas.",
+      "Cada edificio tiene su propio pequeño invento."
+    ],
+    "armor_display": "Expositor de armadura de placas ligera"
+  }
 }

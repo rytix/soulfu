@@ -44,6 +44,17 @@ int IsForestShop()
 
 //-----------------------------------------------------------------------
 // Some merchants ask for a favor.  Returns the name of the merchant, or 0...
+int IsDoorShop(int kind)
+  int room
+  if(IsForestShop())
+    return TRUE
+  room = SystemGet(SYS_MAPROOM, MAPGEN.GetCurrentRoom(), MAP_ROOM_SRF)
+  if(room == "FILE:TOWN000.SRF")
+    return TRUE
+  if(kind >= SHOP_TYPE_GNOME_GENERAL && kind <= SHOP_TYPE_GNOME_MAGIC)
+    return (room == "FILE:CAVESTN0.SRF")
+  return FALSE
+
 int FavorName(int shop_type)
   if(IsForestShop())
     return 0
@@ -325,7 +336,7 @@ int Event()
   float disx, disy, disz, distance, floorz
 
   self = FindSelf()
-  if(IsForestShop())
+  if(IsDoorShop(self.misc7))
     return FALSE
   if(self.event == EVENT_HIT_CHARACTER || self.event == EVENT_BLOCKED || self.event == EVENT_DEFLECTED)
     target = FindTarget()
@@ -374,7 +385,7 @@ int Event()
                 target.z = target.floorz
 
 //-----------------------------------------------------------------------
-// Opens a shop of the Forest for the local players at its door...
+// Opens a ground-level shop for local players standing at its door...
 ServeAtDoor()
   int self, i, number, customer, window_data
   float disx, disy, disz
@@ -398,7 +409,7 @@ int Refresh()
   int self
   self = FindSelf()
   self.image = NULL
-  if(IsForestShop())
+  if(IsDoorShop(self.misc7))
     self.flags = 0
     ServeAtDoor()
     self.timer = 5
@@ -416,6 +427,8 @@ int Spawn()
   self.length = 18.0
   self.width = 18.0
   self.flags = PART_SPIN_ON | PART_CHAR_COLLISION_ON
+  if(IsDoorShop(self.misc7))
+    self.flags = 0
   self.timer = 1
 
   // Self.misc7 should be set on spawn to the type of shop...

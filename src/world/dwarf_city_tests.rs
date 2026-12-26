@@ -1,0 +1,133 @@
+// SoulFu - 3D Rogue-like dungeon crawler
+// Copyright (C) 2007 Aaron Bishop
+// Free software under the GNU General Public License, version 3 or later.  See main.rs.
+
+//! Checks of the dwarven fortress using the native room builder.
+use super::test_room::TestRoom;
+use crate::prelude::*;
+
+#[test]
+fn dwarf_city_native_paths() {
+    let (mut room, player) = super::forest_tests::new_map();
+    let srf = room.file("MINESTN0", SDF_FILE_IS_SRF);
+    let number = (0..room.map.num_map_room as i32)
+        .find(|&n| room.map_get(n, MAP_ROOM_SRF) == Some(srf as i32))
+        .expect("city in campaign");
+    let neighbors = super::forest_tests::neighbors(&room, number);
+    assert_eq!(neighbors.len(), 2, "both original gates");
+    for from in neighbors {
+        room.call("MAPGEN.SETCURRENTROOM", &[from]);
+        room.call("CDOOR.CHANGEROOM", &[number, 0]);
+        let start = room.place(player);
+        let floor = room.room_heightmap_height(room.common.roombuffer, start[X], start[Y]);
+        println!("from {from}: {start:?}, z={}, floor={floor}", room.mem.get(player.z()));
+        assert!((room.mem.get(player.z()) - floor).abs() < 1.0, "spawn floor");
+        room.run(70);
+        let script = room.file("CDOOR", SDF_FILE_IS_RUN);
+        let gate = (0..MAX_CHARACTER as u32)
+            .map(Character::nth)
+            .filter(|&ch| room.is_alive(ch) && room.object.main_character_script_start[ch.number() as usize] == script)
+            .min_by(|&a, &b| {
+                let d = |ch| {
+                    let [x, y] = room.place(ch);
+                    (x - start[X]).hypot(y - start[Y])
+                };
+                d(a).total_cmp(&d(b))
+            })
+            .unwrap();
+        let direction = [-room.mem.get(gate.front_x()), -room.mem.get(gate.front_y())];
+        let gate_position = room.place(gate);
+        let inside = [gate_position[X] - direction[X] * 18.0, gate_position[Y] - direction[Y] * 18.0];
+        // Sample the terrain along the native entrance. It must not abruptly rise.
+        let mut zlast = floor;
+        for t in 0..72 {
+            let f = t as f32 / 71.0;
+            let pt = [start[X] + (inside[X] - start[X]) * f, start[Y] + (inside[Y] - start[Y]) * f];
+            let z = room.room_heightmap_height(room.common.roombuffer, pt[X], pt[Y]);
+            assert!((z - zlast).abs() < 1.5, "blocked entrance at {pt:?} {zlast} -> {z}");
+            zlast = z;
+        }
+        for _ in 0..200 {
+            let [x, y] = room.place(player);
+            let way = [gate_position[X] + direction[X] * 8.0 - x, gate_position[Y] + direction[Y] * 8.0 - y];
+            room.point(way.map(|i| i / way[X].hypot(way[Y])));
+            room.play(1);
+            if room.map_get(0, MAP_ROOM_CURRENT) != Some(number) {
+                break;
+            }
+        }
+        room.point([0.0; 2]);
+        assert_eq!(room.map_get(0, MAP_ROOM_CURRENT), Some(from), "gate return");
+    }
+}
+
+#[test]
+fn dwarf_city_internal_passages_and_shopfronts() {
+    let mut room = TestRoom::new();
+    let srf = room.file("MINESTN0", SDF_FILE_IS_SRF);
+    let walls = room.file("WALLSET0", SDF_FILE_IS_DDD);
+    room.map_enter_room(srf, walls, -1);
+    let height = |room: &TestRoom, x: f32, y: f32| room.room_heightmap_height(room.common.roombuffer, x, y);
+    for x in [4.0, 5.5, 7.5, 9.0] {
+        for side in [-1.0, 1.0] {
+            for j in 0..100 {
+                let y = side * (22.0 + j as f32 * 0.25);
+                let z = height(&room, x, y);
+                assert!((-14.7..-13.0).contains(&z), "arch at {x},{y}: {z}");
+            }
+        }
+    }
+    let player = room.spawn_player([6., -43.], 0);
+    let window = room.open_status(player);
+    let move_to = |room: &mut TestRoom, target: [f32; 2]| {
+        for _ in 0..240 {
+            let [x, y] = room.place(player);
+            let way = [target[0] - x, target[1] - y];
+            let dist = way[0].hypot(way[1]);
+            if dist < 1.0 {
+                break;
+            }
+            room.point(way.map(|v| v / dist));
+            room.play(1);
+        }
+        room.point([0.; 2]);
+        let [x, y] = room.place(player);
+        assert!(
+            (x - target[0]).hypot(y - target[1]) < 1.5,
+            "blocked moving to {target:?}, ended {x},{y}, z={}",
+            room.mem.get(player.z())
+        );
+    };
+    for side in [-1., 1.] {
+        let start = [6., side * 43.];
+        let floor = height(&room, start[0], start[1]);
+        room.mem.set_floats(player.ptr(), &[start[0], start[1], floor]);
+        room.run(4);
+        move_to(&mut room, [6., side * 22.]);
+        move_to(&mut room, start);
+    }
+    let shops = room.particles("PSHOP");
+    assert_eq!(shops.len(), 4);
+    let mut board = vec![];
+    for shop in shops {
+        let [x, y] = [shop.x(), shop.y()].map(|p| room.mem.get(p));
+        let sign = if x > 0.0 { -1.0 } else { 1.0 };
+        let start = [x + sign * 7., y];
+        let target = [x + sign * 4.3, y];
+        let z = height(&room, start[0], start[1]);
+        println!("shop {x},{y}: start {start:?} floor {z}, near {}", height(&room, target[0], target[1]));
+        assert!(z < -12.0);
+        room.mem.set_floats(player.ptr(), &[start[0], start[1], z]);
+        room.call_as(window.ptr(), "WSTATUS.REFRESH", &[]);
+        room.run(4);
+        move_to(&mut room, target);
+        room.run(35);
+        let kind = room.mem[window.ptr() + 29];
+        let open = room.mem[window.ptr() + 23];
+        println!("shop kind {kind} open {open}");
+        assert_ne!(open, 0, "shop inaccessible");
+        board.push(kind);
+    }
+    board.sort();
+    assert_eq!(board, vec![8, 9, 10, 11]);
+}

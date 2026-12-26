@@ -64,6 +64,10 @@ pub fn active() -> bool {
     cfg!(debug_assertions) && ACTIVE.get()
 }
 
+#[cfg(test)]
+pub(crate) fn stop_recording_for_benchmark() {
+    ACTIVE.set(false);
+}
 fn with<T>(f: impl FnOnce(&mut Playtest) -> T) -> T {
     PLAYTEST.with_borrow_mut(|playtest| f(playtest.as_mut().expect("no playtest")))
 }

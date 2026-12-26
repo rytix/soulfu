@@ -63,7 +63,14 @@ impl Game {
         // Draw the world scene...
         self.display.drawing_world = true;
         self.room_draw(self.common.roombuffer);
-        if self.display.volumetric_shadows_on {
+        if self.display.volumetric_shadows_on && self.room.forest.as_ref().is_some_and(|f| f.uses_contact_shadows()) {
+            // Dense forest rooms use grounded contact shadows rather than creating volume geometry every frame.
+            self.character_shadow_draw_all();
+            self.forest_draw_tree_shadows();
+        } else if self.display.volumetric_shadows_on && self.room.uses_dense_city_shadows() {
+            // Retain rounded, grounded native shadows in dense city meshes.
+            self.character_shadow_draw_all();
+        } else if self.display.volumetric_shadows_on {
             self.volume_shadow_draw_all();
         } else {
             self.character_shadow_draw_all();

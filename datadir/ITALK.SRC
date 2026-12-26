@@ -82,6 +82,9 @@ int Unpressed()
     StringAppend(String(0), ">", 16)
 //    NetworkMessage(self.name, String(0), self.class)
 
+    if(expression == EXPR_ASK)
+      KZNPC.TalkNearest(self)
+
     if (expression != EXPR_ASK)
       pitch = 256
       if(self.class == CLASS_NONE)

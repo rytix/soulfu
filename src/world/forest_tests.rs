@@ -166,3 +166,205 @@ fn its_city_has_shops_at_the_doors() {
     goods.dedup();
     assert_eq!(goods.len(), 4, "{goods:?}");
 }
+
+/// Benchmark all four cities at the same renderer resolution, camera, and
+/// real campaign entry. This is uncapped render throughput, not simulation FPS.
+#[test]
+#[ignore = "explicit local city renderer benchmark"]
+fn city_renderer_benchmark_all_four() {
+    use crate::graphics::{camera::Camera, gl};
+    use std::{path::Path, time::Instant};
+    let mut room = TestRoom::new();
+    let battle = std::env::var_os("CITY_BATTLE_BENCH").is_some();
+    let (width, height): (u16, u16) = std::env::var("CITY_TEST_RESOLUTION")
+        .ok()
+        .and_then(|size| {
+            let (width, height) = size.split_once('x')?;
+            Some((width.parse().ok()?, height.parse().ok()?))
+        })
+        .unwrap_or((1920, 1080));
+    assert!((640..=3840).contains(&width) && (360..=2160).contains(&height));
+    let name = if battle { "city-battle-benchmark" } else { "city-native-benchmark" };
+    let folder = if (width, height) == (1920, 1080) {
+        format!("target/{name}")
+    } else {
+        format!("target/{name}-{width}x{height}")
+    };
+    let output = Path::new(&folder);
+    std::fs::create_dir_all(output).unwrap();
+    let inputs = output.join("inputs.txt");
+    let frames = output.join("frames.txt");
+    std::fs::write(&inputs, "seed 5\n999 end\n").unwrap();
+    crate::playtest::start(inputs.to_str().unwrap(), frames.to_str().unwrap()).unwrap();
+    assert!(crate::playtest::active());
+    assert!(room.display_setup((width, height), false));
+    room.display_load_all_textures();
+    for index in 0..32 {
+        let wave = room.file(&format!("MPWAWA{index:02}"), SDF_FILE_IS_RGB);
+        let shimmer = room.file(&format!("MPSHIM{index:02}"), SDF_FILE_IS_RGB);
+        room.water.texture_water[index] = room.mem.u32(wave + 2);
+        room.water.texture_shimmer[index] = room.mem.u32(shimmer + 2);
+    }
+    crate::playtest::stop_recording_for_benchmark();
+    room.display.line_mode = 3;
+    room.display.volumetric_shadows_on = true;
+    room.call("MAPGEN.SETUP", &[]);
+    let player = room.spawn_player([0.0, 0.0], 0);
+    let mut csv = String::from("room,median_ms,slowest_ms,render_fps,simulation_ms,submit_ms,raster_ms\n");
+    for name in ["TOWN000", "CAVESTN0", "MINESTN0", "ELFTWN0"] {
+        let srf = room.file(name, SDF_FILE_IS_SRF);
+        let city = (0..room.map.num_map_room as i32)
+            .find(|number| room.map_get(*number, MAP_ROOM_SRF) == Some(srf as i32))
+            .unwrap_or_else(|| panic!("{name} absent in seed 5"));
+        let from = neighbors(&room, city)[0];
+        room.call("MAPGEN.SETCURRENTROOM", &[from]);
+        room.call("CDOOR.CHANGEROOM", &[city, 0]);
+        assert_eq!(room.map_get(0, MAP_ROOM_CURRENT), Some(city));
+        // Choose a genuine native waypoint with enough connected, walkable surroundings.
+        // This avoids measuring from an entrance marker outside the heightmap.
+        let room_ptr = room.common.roombuffer;
+        let waypoint_ptr = room_ptr + room.mem.u32(room_ptr + SRF_WAYPOINT_OFFSET);
+        let count = room.mem[waypoint_ptr] as u32;
+        let mut centers = (0..count)
+            .map(|i| {
+                let at = waypoint_ptr + 2 + i * 8;
+                [room.mem.f32(at), room.mem.f32(at + 4)]
+            })
+            .collect::<Vec<_>>();
+        // Some early towns have no waypoints. Sample floor candidates as a fallback.
+        centers.extend((-10..=10).flat_map(|i| (-10..=10).map(move |j| [i as f32 * 4.0, j as f32 * 4.0])));
+        println!("{name}: {count} native waypoints");
+        centers.sort_by(|a, b| a[0].hypot(a[1]).total_cmp(&b[0].hypot(b[1])));
+        let mut selected: Option<([f32; 3], Vec<[f32; 2]>)> = None;
+        for [x, y] in centers {
+            let z = room.room_heightmap_height(room_ptr, x, y);
+            if z.abs() >= 79.9 {
+                continue;
+            }
+            let mut positions: Vec<[f32; 2]> = Vec::new();
+            for radius in [3.5f32, 6.0, 9.0, 13.0, 17.0, 21.0, 25.0, 30.0] {
+                for direction in 0..24 {
+                    let angle = direction as f32 * std::f32::consts::TAU / 24.0;
+                    let [sx, sy] = [x + radius * angle.cos(), y + radius * angle.sin()];
+                    let mut previous = z;
+                    let walkable = (1..=16).all(|step| {
+                        let t = step as f32 / 16.0;
+                        let floor = room.room_heightmap_height(room_ptr, x + (sx - x) * t, y + (sy - y) * t);
+                        let okay = floor.abs() < 79.9 && (floor - previous).abs() < 1.75;
+                        previous = floor;
+                        okay
+                    });
+                    if walkable && positions.iter().all(|[px, py]| (sx - px).hypot(sy - py) > 2.0) {
+                        positions.push([sx, sy]);
+                    }
+                    if positions.len() == 12 {
+                        break;
+                    }
+                }
+                if positions.len() == 12 {
+                    break;
+                }
+            }
+            let full = positions.len() == 12;
+            if selected.as_ref().is_none_or(|(_, best)| positions.len() > best.len()) {
+                selected = Some(([x, y, z], positions));
+            }
+            if full {
+                break;
+            }
+        }
+        let ([x, y, z], positions) =
+            selected.unwrap_or_else(|| panic!("{name} lacks sufficiently open native waypoint"));
+        println!("{name} combat court at {x:.2}, {y:.2}, {z:.2}: {} walkable enemy positions", positions.len());
+        room.mem.set_floats(player.ptr(), &[x, y, z]);
+        room.mem.set(player.floor_z(), z);
+        room.run(2);
+        if battle {
+            assert!(!positions.is_empty(), "{name} has no valid combat spawn");
+            if std::env::var_os("CITY_REQUIRE_12_MONSTERS").is_some() {
+                assert_eq!(positions.len(), 12);
+            }
+            for (i, [sx, sy]) in positions.into_iter().enumerate() {
+                let foe = room.spawn(if i % 3 == 0 { "CWUFF" } else { "CPORC" }, [sx, sy], TEAM_MONSTER, 0);
+                let floor = room.room_heightmap_height(room.common.roombuffer, sx, sy);
+                room.mem.set(foe.z(), floor);
+                room.mem.set(foe.floor_z(), floor);
+            }
+            room.run(12);
+        }
+        room.character_bone_frame_all();
+        let mut times = Vec::new();
+        let mut sim_times = Vec::new();
+        let mut submit_times = Vec::new();
+        let mut raster_times = Vec::new();
+        let (samples, warmup) = if battle { (48u16, 8u16) } else { (24u16, 4u16) };
+        for i in 0..samples {
+            gl::skip(false);
+            let started = Instant::now();
+            if battle {
+                room.run(1);
+            }
+            let updated = Instant::now();
+            room.mem.slice_mut(COLOR_TEMP, 3).copy_from_slice(&[44, 65, 34]);
+            display_zbuffer_write_on();
+            room.display_clear_buffers();
+            let camera = Camera {
+                turn: [i.wrapping_mul(2730).wrapping_add(30000), 8000],
+                turn_add: [0; 2],
+                distance: 35.0,
+                wanted_distance: 35.0,
+                target: [x, y, z + 2.0],
+            };
+            room.display_look_from(&camera);
+            display_texture_off();
+            display_blend_off();
+            display_shade_off();
+            display_zbuffer_on();
+            display_cull_on();
+            room.draw_world();
+            let submitted = Instant::now();
+            gl::show::<()>(|_, _| Ok(())).unwrap();
+            if i >= warmup {
+                let finish = Instant::now();
+                times.push(finish.duration_since(started).as_secs_f64() * 1000.0);
+                sim_times.push(updated.duration_since(started).as_secs_f64() * 1000.0);
+                submit_times.push(submitted.duration_since(updated).as_secs_f64() * 1000.0);
+                raster_times.push(finish.duration_since(submitted).as_secs_f64() * 1000.0);
+            }
+        }
+        times.sort_by(f64::total_cmp);
+        let middle = times.len() / 2;
+        let median = (times[middle - 1] + times[middle]) * 0.5;
+        let slow = *times.last().unwrap();
+        let phase_median = |samples: &mut Vec<f64>| {
+            samples.sort_by(f64::total_cmp);
+            let i = samples.len() / 2;
+            (samples[i - 1] + samples[i]) * 0.5
+        };
+        let sim = phase_median(&mut sim_times);
+        let submit = phase_median(&mut submit_times);
+        let raster = phase_median(&mut raster_times);
+        println!("  simulation {sim:.2}ms; submit {submit:.2}ms; raster {raster:.2}ms");
+        println!("{name}, {median:.2}ms, {slow:.2}ms, {:.1} render FPS", 1000.0 / median);
+        csv.push_str(&format!(
+            "{name},{median:.3},{slow:.3},{:.2},{sim:.3},{submit:.3},{raster:.3}\n",
+            1000.0 / median
+        ));
+        crate::playtest::drawing::save_picture(output.join(format!("{name}.bmp")).to_str().unwrap()).unwrap();
+    }
+    std::fs::write(output.join("all-four.csv"), csv).unwrap();
+}
+
+/// The bridge's stone lintel must not become an eight-foot invisible step.
+/// Check all the way from the city side, not only the spawn beside the gate.
+#[test]
+fn city_gate_is_walkable_from_the_bridge() {
+    let mut room = TestRoom::new();
+    let srf = room.file("ELFTWN0", SDF_FILE_IS_SRF);
+    let walls = room.file("WALLSET0", SDF_FILE_IS_DDD);
+    room.map_enter_room(srf, walls, -1);
+    for y in -51..=-36 {
+        let height = room.room_heightmap_height(room.common.roombuffer, -6.0, y as f32);
+        assert!(height > -0.5 && height < 1.0, "bridge approach at y={y}: floor {height}");
+    }
+}

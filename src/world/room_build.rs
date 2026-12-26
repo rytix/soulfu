@@ -202,7 +202,28 @@ impl Game {
         });
         self.room_build_strips(&mut build);
         self.room_build_textures(&mut build);
+        self.room.dense_city = self.dense_city_cache(
+            plan.srf_file,
+            build.num_triangle,
+            build.vertices,
+            build.tex_vertices,
+            build.triangles,
+        );
+        if self.room.forest.as_ref().is_some_and(|f| f.is_city()) {
+            let rendered = self.room_strip_triangles(&build, ROOM_TEXTURE_FLAG_NODRAW);
+            let count = self.mem.u16(build.vertices - 2) as usize;
+            let strip_locations = self.room_strips(build.triangles);
+            let strip_groups = self.forest_strip_groups(build.vertices, &strip_locations);
+            let look = self.room.forest.as_mut().unwrap();
+            look.set_visible_vertices(&rendered, count);
+            look.strip_locations = strip_locations;
+            look.strip_groups = strip_groups;
+        }
         self.room_build_heightmap(&mut build);
+        if self.room.forest.as_ref().is_some_and(|f| f.is_city()) {
+            let floor = self.room_strip_triangles(&build, ROOM_TEXTURE_FLAG_NODRAW | ROOM_TEXTURE_FLAG_NOHEIGHT);
+            self.forest_build_tree_shadows(build.vertices, &floor);
+        }
         self.room_build_waypoints(&mut build);
         self.room_spawn_all(plan);
         self.room_build_edge_lines(&mut build);
@@ -875,7 +896,22 @@ impl Game {
         let heightmap = build.write;
         self.room_heightmap_clear(heightmap);
         build.write += (ROOM_HEIGHTMAP_SIZE * ROOM_HEIGHTMAP_SIZE * 2) as u32;
+        // A fortress has a covered passage on either side. Its lintels are high
+        // enough to walk beneath, and must not become an invisible floor.
+        let dwarf_city = self.sdf_find_filetype("MINESTN0", SDF_FILE_IS_SRF);
+        let dwarf_city = dwarf_city != NULL && self.sdf_index_get_data(dwarf_city) == build.plan.srf_file;
+        let srf_vertices = self.room_plan_part(build.plan, SRF_VERTEX_OFFSET);
+        let srf_count = self.sdf_read_unsigned_short(srf_vertices);
         for triangle in self.room_strip_triangles(build, ROOM_TEXTURE_FLAG_NOHEIGHT) {
+            if dwarf_city && triangle.iter().all(|&vertex| vertex < srf_count) {
+                let corners = triangle.map(|vertex| self.srf_xyz(srf_vertices + 2 + vertex as u32 * 6));
+                if dwarf_lintel(corners) {
+                    continue;
+                }
+            }
+            if self.room.forest.as_ref().is_some_and(|forest| forest.tree_triangle(triangle)) {
+                continue;
+            }
             let [a, b, c] = triangle.map(|vertex| build.vertices + vertex as u32 * VERTEX_SIZE);
             self.room_heightmap_triangle(heightmap, a, b, c);
         }
@@ -908,7 +944,10 @@ impl Game {
         if !self.display.volumetric_shadows_on {
             return;
         }
-        let triangles = self.room_strip_triangles(build, ROOM_TEXTURE_FLAG_NODRAW | ROOM_TEXTURE_FLAG_NOSHADOW);
+        let mut triangles = self.room_strip_triangles(build, ROOM_TEXTURE_FLAG_NODRAW | ROOM_TEXTURE_FLAG_NOSHADOW);
+        if let Some(look) = self.room.forest.as_ref().filter(|f| f.is_city()) {
+            triangles.retain(|triangle| !look.tree_triangle(*triangle));
+        }
         let lines = edge_lines(&triangles);
         self.mem.set_u16(build.write, lines.len() as u16);
         for (i, line) in (0..).zip(&lines) {
@@ -1118,6 +1157,17 @@ fn edge_lines(triangles: &[[u16; 3]]) -> Vec<[u16; 4]> {
         }
     }
     lines
+}
+
+/// Only the original room's high arch faces over its two railway passages.
+/// Use unrotated coordinates, so the test also works when the campaign turns the room.
+fn dwarf_lintel(corners: [[f32; 3]; 3]) -> bool {
+    let min = |axis: usize| corners.iter().map(|corner| corner[axis]).fold(f32::INFINITY, f32::min);
+    let max = |axis: usize| corners.iter().map(|corner| corner[axis]).fold(f32::NEG_INFINITY, f32::max);
+    min(Z) > -9.5
+        && max(X) >= 0.0
+        && min(X) <= 12.0
+        && ((min(Y) < -28.0 && max(Y) > -38.0) || (min(Y) < 38.0 && max(Y) > 28.0))
 }
 
 #[cfg(test)]

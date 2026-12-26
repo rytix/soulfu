@@ -24,6 +24,8 @@ pub const GRID: i32 = 256;
 const MAX_DEPTH: u32 = (1 << 24) - 1;
 /// More threads than this only get in each other's way.
 const MAX_THREADS: usize = 16;
+/// Width of a post-depth-pass summary tile, in pixels.
+const DEPTH_TILE: usize = 16;
 
 // ---- how things look
 
@@ -138,6 +140,7 @@ pub struct Corner {
 enum Command {
     Clear { color: Option<u32>, depth: bool, stencil: Option<u8> },
     Triangle { paint: u32, corners: [Corner; 3] },
+    SummarizeDepth,
     Line { paint: u32, ends: [Corner; 2] },
 }
 
@@ -168,6 +171,7 @@ struct Band {
     color: Vec<u32>,
     depth: Vec<u32>,
     stencil: Vec<u8>,
+    depth_summary: Vec<u32>,
 }
 
 impl Canvas {
@@ -191,11 +195,21 @@ impl Canvas {
         let bands = (0..h).step_by(BAND_ROWS).map(|top| {
             let pixels = w * BAND_ROWS.min(h - top);
             let (color, depth) = (vec![0xFF000000; pixels], vec![MAX_DEPTH; pixels]);
-            Mutex::new(Band { top, color, depth, stencil: vec![0; pixels] })
+            Mutex::new(Band { top, color, depth, stencil: vec![0; pixels], depth_summary: Vec::new() })
         });
         let bands: Vec<_> = bands.collect();
         let lists = bands.iter().map(|_| vec![]).collect();
         *self.picture() = Picture { w, h, bands, lists, ..Picture::default() };
+    }
+
+    /// Capture the current nearest depth once before drawing expensive opaque colors.
+    pub fn summarize_depth(&mut self) {
+        #[cfg(test)]
+        if std::env::var_os("RASTER_DEPTH_SUMMARY_OFF").is_some() {
+            return;
+        }
+        let picture = self.picture();
+        picture.add(Command::SummarizeDepth, 0..picture.h as i32);
     }
 
     pub fn clear(&mut self, color: Option<u32>, depth: bool, stencil: Option<u8>) {
@@ -354,9 +368,23 @@ impl Picture {
                 }
                 if *depth {
                     band.depth.fill(MAX_DEPTH);
+                    band.depth_summary.clear();
                 }
                 if let Some(stencil) = stencil {
                     band.stencil.fill(*stencil);
+                }
+            }
+            Command::SummarizeDepth => {
+                // Depth-tested writes only lower a depth; the maximum is still
+                // an upper bound until the next depth clear.
+                band.depth_summary.resize(self.w.div_ceil(DEPTH_TILE), 0);
+                band.depth_summary.fill(0);
+                if self.w > 0 {
+                    for row in band.depth.chunks(self.w) {
+                        for (maximum, tile) in band.depth_summary.iter_mut().zip(row.chunks(DEPTH_TILE)) {
+                            *maximum = (*maximum).max(tile.iter().copied().max().unwrap_or(0));
+                        }
+                    }
                 }
             }
             Command::Triangle { paint, corners } => {
@@ -473,6 +501,31 @@ impl<'a> Brush<'a> {
             return;
         }
         let slopes = Slopes::new(corners);
+        if self.paint.depth_test && !self.band.depth_summary.is_empty() {
+            // A rectangle that covers every candidate pixel in this band.
+            // Its affine fixed-point depth reaches its minimum at one corner.
+            let first = (a.x.min(b.x).min(c.x).div_euclid(GRID) - 1).max(left).max(0) as usize;
+            let end = (a.x.max(b.x).max(c.x).div_euclid(GRID) + 2).min(right).max(0) as usize;
+            if first < end {
+                let depth = slopes.depth;
+                let x = if depth.right >= 0 { first } else { end - 1 };
+                let y = if depth.down >= 0 { top } else { bottom - 1 };
+                let near = depth
+                    .right
+                    .checked_mul(x as i64)
+                    .and_then(|x| depth.start.checked_add(x))
+                    .and_then(|start| depth.down.checked_mul(y as i64).and_then(|y| start.checked_add(y)))
+                    .map(|minimum| (minimum >> 24).clamp(0, MAX_DEPTH as i64) as u32);
+                if near.is_some_and(|near| {
+                    self.band
+                        .depth_summary
+                        .get(first / DEPTH_TILE..=(end - 1) / DEPTH_TILE)
+                        .is_some_and(|tiles| tiles.iter().all(|&depth| depth < near))
+                }) {
+                    return;
+                }
+            }
+        }
         let grid = GRID as i64;
         let edges = [(a, b), (b, c), (c, a)].map(|(from, to)| {
             let (x, y) = ((to.x - from.x) as i64, (to.y - from.y) as i64);
@@ -577,7 +630,11 @@ impl Brush<'_> {
 
         // What color is it?
         let colors = (paint.color_write || paint.alpha_above.is_some()).then(|| {
-            let colors = self.colors(row, column, slopes);
+            let colors = if paint.blend.is_some() || paint.alpha_above.is_some() {
+                self.colors::<true>(row, column, slopes, &draw)
+            } else {
+                self.colors::<false>(row, column, slopes, &draw)
+            };
             if let Some(limit) = paint.alpha_above {
                 for (draw, alpha) in draw.iter_mut().zip(colors[3]) {
                     *draw &= alpha > limit * 255.0;
@@ -600,9 +657,19 @@ impl Brush<'_> {
         }
         if let Some(colors) = colors.filter(|_| paint.color_write) {
             let picture = &mut self.band.color[at..at + count];
-            let mut behind = [0; N];
-            behind[..count].copy_from_slice(picture);
-            let new = blend(&colors, &behind, paint.blend);
+            let new = if paint.blend.is_none() {
+                // Opaque colors never depend on what is behind or on alpha.
+                std::array::from_fn(|i| {
+                    0xFF000000
+                        | ((colors[0][i] + 0.5) as i32 as u32)
+                        | (((colors[1][i] + 0.5) as i32 as u32) << 8)
+                        | (((colors[2][i] + 0.5) as i32 as u32) << 16)
+                })
+            } else {
+                let mut behind = [0; N];
+                behind[..count].copy_from_slice(picture);
+                blend(&colors, &behind, paint.blend)
+            };
             for ((draw, new), color) in draw.iter().zip(new).zip(picture) {
                 *color = if *draw { new } else { *color };
             }
@@ -610,34 +677,40 @@ impl Brush<'_> {
     }
 
     /// Gives red, green, blue and alpha, from 0.0 to 255.0.
-    fn colors(&self, row: usize, column: usize, slopes: &Slopes) -> [[f32; N]; 4] {
+    fn colors<const ALPHA: bool>(&self, row: usize, column: usize, slopes: &Slopes, draw: &[bool; N]) -> [[f32; N]; 4] {
         let (x, y) = (column as f32, row as f32);
         let values = |slope: &Slope| -> [f32; N] {
             let start = slope.start + slope.right * x + slope.down * y;
             std::array::from_fn(|i| start + slope.right * i as f32)
         };
         let w = values(&slopes.over_w).map(|over_w| 1.0 / over_w);
-        let mut colors = if slopes.flat {
-            slopes.color.map(|slope| {
+        let channels = if ALPHA { 4 } else { 3 };
+        let mut colors = [[0.0; N]; 4];
+        for (color, slope) in colors[..channels].iter_mut().zip(&slopes.color) {
+            *color = if slopes.flat {
                 let color = (slope.start + slope.right * x + slope.down * y) * w[0];
                 [color.max(0.0).min(1.0); N]
-            })
-        } else {
-            slopes.color.map(|slope| {
-                let values = values(&slope);
+            } else {
+                let values = values(slope);
                 std::array::from_fn(|i| (values[i] * w[i]).max(0.0).min(1.0))
-            })
-        };
+            };
+        }
         match &paint_texture(self.paint) {
-            None => colors.iter_mut().flatten().for_each(|color| *color *= 255.0),
+            None => colors[..channels].iter_mut().flatten().for_each(|color| *color *= 255.0),
             Some(texture) => {
                 let [s, t] = slopes.tex.map(|slope| {
                     let values = values(&slope);
                     std::array::from_fn(|i| values[i] * w[i])
                 });
-                let texels =
-                    texture.look_up(&s, &t, shrinking(slopes, &texture.levels[0], s[N / 2], t[N / 2], w[N / 2]));
-                for (channel, colors) in colors.iter_mut().enumerate() {
+                let shrinking = shrinking(slopes, &texture.levels[0], s[N / 2], t[N / 2], w[N / 2]);
+                // The depth and stencil have already rejected some lanes. The
+                // mipmap derivative still uses the original eight-pixel block.
+                let texels = if *draw != [true; N] {
+                    texture.look_up::<true>(&s, &t, shrinking, draw)
+                } else {
+                    texture.look_up::<false>(&s, &t, shrinking, draw)
+                };
+                for (channel, colors) in colors[..channels].iter_mut().enumerate() {
                     for (color, texel) in colors.iter_mut().zip(texels) {
                         *color *= (texel >> (channel * 8) & 255) as i32 as f32;
                     }
@@ -714,8 +787,8 @@ fn mix(a: u64, b: u64, part: u32) -> u64 {
 
 impl Texture {
     /// Gives the colors at some places.  The whole picture goes from 0.0 to 1.0.
-    fn look_up(&self, s: &[f32; N], t: &[f32; N], shrinking: f32) -> [u32; N] {
-        let look_up = |level: usize, smooth: bool| self.levels[level].look_up(s, t, smooth, self.clamp);
+    fn look_up<const MASK: bool>(&self, s: &[f32; N], t: &[f32; N], shrinking: f32, draw: &[bool; N]) -> [u32; N] {
+        let look_up = |level: usize, smooth: bool| self.levels[level].look_up::<MASK>(s, t, smooth, self.clamp, draw);
         if shrinking <= 0.0 {
             return look_up(0, self.smooth);
         }
@@ -739,7 +812,14 @@ impl Texture {
 }
 
 impl Level {
-    fn look_up(&self, s: &[f32; N], t: &[f32; N], smooth: bool, clamp: [bool; 2]) -> [u32; N] {
+    fn look_up<const MASK: bool>(
+        &self,
+        s: &[f32; N],
+        t: &[f32; N],
+        smooth: bool,
+        clamp: [bool; 2],
+        draw: &[bool; N],
+    ) -> [u32; N] {
         // In steps of 1 / 256 texels.  Smooth textures have their colors at the center of the texels.
         let steps = |places: &[f32; N], size: i32, clamp: bool| -> [i32; N] {
             let scale = size as f32 * 256.0;
@@ -756,6 +836,9 @@ impl Level {
         if clamp == [false; 2] && self.w & mask_x == 0 && self.h & mask_y == 0 {
             // Almost all textures are like this
             return std::array::from_fn(|i| {
+                if MASK && !draw[i] {
+                    return 0;
+                }
                 let (left, top) = (x[i] >> 8 & mask_x, y[i] >> 8 & mask_y);
                 if !smooth {
                     return texel(left, top);
@@ -778,6 +861,9 @@ impl Level {
             _ => 0,
         };
         std::array::from_fn(|i| {
+            if MASK && !draw[i] {
+                return 0;
+            }
             let (left, top) = (x[i] >> 8, y[i] >> 8);
             if !smooth {
                 // The very end still belongs to the last one
@@ -791,5 +877,96 @@ impl Level {
             let below = mix(spread(texel(left, top + 1)), spread(texel(left + 1, top + 1)), part);
             unspread(mix(above, below, y[i] as u32 & 255))
         })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn masked_samples_keep_the_visible_texels() {
+        let s = [-0.25, 0.0, 0.13, 0.43, 0.73, 1.0, 1.28, 1.95];
+        let t = [1.2, 0.68, 0.97, -0.13, 0.0, 1.0, 0.32, 0.51];
+        let draw = [true, false, true, true, false, true, false, true];
+        for (w, h) in [(4, 4), (3, 5)] {
+            let pixels = (0..w * h).map(|i| 0x80402010u32.wrapping_add(i as u32 * 0x05201304)).collect();
+            let levels = vec![Level { w, h, pixels }, Level { w: 1, h: 1, pixels: vec![0xf0f07040] }];
+            for clamp in [[false, false], [true, false], [false, true], [true, true]] {
+                for far in [Far::Rough, Far::Smooth, Far::Mipmaps] {
+                    for smooth in [false, true] {
+                        let texture = Texture { levels: levels.clone(), clamp, far, smooth };
+                        for shrinking in [-1.0, 0.0, 0.35, 1.0, 1.8] {
+                            let full = texture.look_up::<false>(&s, &t, shrinking, &draw);
+                            let masked = texture.look_up::<true>(&s, &t, shrinking, &draw);
+                            for i in 0..N {
+                                assert_eq!(masked[i], if draw[i] { full[i] } else { 0 });
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+    #[test]
+    fn depth_summary_preserves_equal_and_intersecting_pixels() {
+        fn picture(summary: bool) -> Vec<u32> {
+            let mut canvas = Canvas::new(64, 48);
+            canvas.clear(Some(0xff000000), true, None);
+            let corner = |x: i32, y: i32, depth: f32, color: [f32; 4]| Corner {
+                x: x * GRID,
+                y: y * GRID,
+                depth,
+                over_w: 1.0,
+                color,
+                ..Corner::default()
+            };
+            let mut paint = Paint {
+                depth_test: true,
+                depth_write: true,
+                color_write: false,
+                area: [0, 0, 64, 48],
+                ..Paint::default()
+            };
+            canvas.set_paint(paint.clone());
+            let a = corner(0, 0, 0.2, [1., 0., 0., 1.]);
+            let b = corner(64, 0, 0.2, [1., 0., 0., 1.]);
+            let c = corner(64, 48, 0.2, [1., 0., 0., 1.]);
+            let d = corner(0, 48, 0.2, [1., 0., 0., 1.]);
+            canvas.triangle([a, b, c]);
+            canvas.triangle([a, c, d]);
+            if summary {
+                canvas.summarize_depth();
+            }
+            paint.color_write = true;
+            canvas.set_paint(paint.clone());
+            canvas.triangle([a, b, c]);
+            canvas.triangle([a, c, d]);
+            canvas.triangle([
+                corner(1, 1, 0.9, [0., 1., 0., 1.]),
+                corner(63, 5, 0.8, [0., 1., 0., 1.]),
+                corner(29, 47, 0.7, [0., 1., 0., 1.]),
+            ]);
+            canvas.triangle([
+                corner(5, 7, 0.1, [0., 0., 1., 1.]),
+                corner(59, 9, 0.5, [0., 0., 1., 1.]),
+                corner(31, 42, 0.1, [0., 0., 1., 1.]),
+            ]);
+            canvas.clear(None, true, None);
+            canvas.triangle([
+                corner(0, 0, 0.8, [1., 1., 0., 1.]),
+                corner(7, 2, 0.8, [1., 1., 0., 1.]),
+                corner(2, 14, 0.8, [1., 1., 0., 1.]),
+            ]);
+            canvas.finish();
+            let mut result = Vec::new();
+            let show: Result<(), ()> = canvas.show(|_, pixels| {
+                result.extend_from_slice(pixels);
+                Ok(())
+            });
+            show.unwrap();
+            result
+        }
+        assert_eq!(picture(false), picture(true));
     }
 }

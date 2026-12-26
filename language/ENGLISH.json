@@ -480,6 +480,7 @@
     "Smile more!  Smile NOW!"
   ],
   "names": {
+    "dwarf_resident": "Dwarf",
     "audience": "Audience",
     "barrel": "Barrel",
     "trapped_barrel": "Trapped Barrel",
@@ -777,5 +778,50 @@
     "166 Gandalf found a secret",
     "167 The door is locked",
     "168 The chest is locked"
-  ]
+  ],
+  "castle_town": {
+    "cnkarmor_name": "Armorer",
+    "cnkarmor_talk": "I check every piece of armor before it goes on display.",
+    "cnkeldr_name": "Town Elder",
+    "cnkeldr_talk": "The town has grown, but the fountain is still our meeting place.",
+    "cnkelf_name": "Magic Merchant",
+    "cnkelf_talk": "I'm studying our old spells. The entrance is just over there.",
+    "cnkfarm_name": "Farmer",
+    "cnkfarm_talk": "The garden needs tending before the next rain.",
+    "cnkgrdn_name": "Town Guard",
+    "cnkgrdn_talk": "The castle gate stands ahead. Stay on the road.",
+    "cnkgrds_name": "Town Guard",
+    "cnkgrds_talk": "Keep your weapons ready beyond these walls.",
+    "cnkmanc_name": "Chain display",
+    "cnkmanl_name": "Leather display",
+    "cnkmark_name": "General Merchant",
+    "cnkmark_talk": "I'm sorting the supplies. Use the shop's front door.",
+    "cnksmth_name": "Blacksmith",
+    "cnksmth_talk": "Mind the sparks! The forge is open.",
+    "cnktrav_name": "Traveler",
+    "cnktrav_talk": "A warm bed and a quiet road. That is all I need."
+  },
+  "gnome_town": {
+    "names": [
+      "Provisioner",
+      "Inventor",
+      "Armorer",
+      "Artificer",
+      "Pit mechanic",
+      "Gearwright",
+      "Pipe fitter",
+      "Machinist"
+    ],
+    "talk": [
+      "Stock up for the deep caves. Find the supplies sign in town.",
+      "Springs, timber and a little ingenuity make fine inventions.",
+      "Good armor bears a long journey through the caverns.",
+      "Crystal light, clever gears. Both have their secrets.",
+      "Mind the water jump! Our karts are ready to race.",
+      "A good gear keeps the whole workshop moving.",
+      "The old pipes run between the workshops and terraces.",
+      "Every building has its own little invention."
+    ],
+    "armor_display": "Light platemail display"
+  }
 }

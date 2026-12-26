@@ -480,6 +480,7 @@
     "Sorridete di più!  Sorridete ora!"
   ],
   "names": {
+    "dwarf_resident": "Nano",
     "audience": "Audience",
     "barrel": "Barrel",
     "trapped_barrel": "Trapped Barrel",
@@ -811,5 +812,50 @@
     "166 Gandalf ha trovato un segreto",
     "167 La porta è chiusa a chiave",
     "168 Il forziere è chiuso a chiave"
-  ]
+  ],
+  "castle_town": {
+    "cnkarmor_name": "Armaiolo",
+    "cnkarmor_talk": "Controllo ogni pezzo d'armatura prima di esporlo.",
+    "cnkeldr_name": "Anziano della città",
+    "cnkeldr_talk": "La città è cresciuta, ma la fontana resta il nostro punto d'incontro.",
+    "cnkelf_name": "Mercante di magia",
+    "cnkelf_talk": "Sto studiando i nostri antichi incantesimi. L'ingresso è proprio laggiù.",
+    "cnkfarm_name": "Contadino",
+    "cnkfarm_talk": "Il giardino va curato prima della prossima pioggia.",
+    "cnkgrdn_name": "Guardia cittadina",
+    "cnkgrdn_talk": "Il cancello del castello è davanti a te. Resta sulla strada.",
+    "cnkgrds_name": "Guardia cittadina",
+    "cnkgrds_talk": "Tieni pronte le armi oltre queste mura.",
+    "cnkmanc_name": "Manichino in maglia",
+    "cnkmanl_name": "Manichino in cuoio",
+    "cnkmark_name": "Mercante di provviste",
+    "cnkmark_talk": "Sto sistemando le provviste. Usa l'ingresso del negozio.",
+    "cnksmth_name": "Fabbro",
+    "cnksmth_talk": "Attento alle scintille! La fucina è aperta.",
+    "cnktrav_name": "Viaggiatore",
+    "cnktrav_talk": "Un letto caldo e una strada tranquilla. È tutto ciò che mi serve."
+  },
+  "gnome_town": {
+    "names": [
+      "Provveditore",
+      "Inventore",
+      "Armaiolo",
+      "Artefice",
+      "Meccanico dei kart",
+      "Costruttore di ingranaggi",
+      "Tubista",
+      "Macchinista"
+    ],
+    "talk": [
+      "Fai scorta per le caverne profonde. Cerca in città l'insegna delle provviste.",
+      "Molle, legno e un po' di ingegno fanno grandi invenzioni.",
+      "Una buona armatura resiste a un lungo viaggio nelle caverne.",
+      "Luce di cristallo e ingranaggi ingegnosi. Entrambi hanno i loro segreti.",
+      "Attento al salto sull'acqua! I nostri kart sono pronti per la gara.",
+      "Un buon ingranaggio tiene in movimento tutta l'officina.",
+      "I vecchi tubi collegano le officine e le terrazze.",
+      "Ogni edificio ha la sua piccola invenzione."
+    ],
+    "armor_display": "Espositore di armatura a piastre leggera"
+  }
 }

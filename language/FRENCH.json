@@ -480,6 +480,7 @@
     "Souris davantage !  Souriez MAINTENANT !"
   ],
   "names": {
+    "dwarf_resident": "Nain",
     "audience": "Audience",
     "barrel": "Barrel",
     "trapped_barrel": "Trapped Barrel",
@@ -811,5 +812,50 @@
     "166 GANDALFALFA a trouvé un secret!",
     "167 La porte est fermée à clé.",
     "168 Le coffre est fermé à clé."
-  ]
+  ],
+  "castle_town": {
+    "cnkarmor_name": "Armurier",
+    "cnkarmor_talk": "Je vérifie chaque pièce d'armure avant de l'exposer.",
+    "cnkeldr_name": "Ancien de la ville",
+    "cnkeldr_talk": "La ville a grandi, mais la fontaine reste notre lieu de rendez-vous.",
+    "cnkelf_name": "Marchand de magie",
+    "cnkelf_talk": "J'étudie nos anciens sorts. L'entrée est juste là-bas.",
+    "cnkfarm_name": "Fermier",
+    "cnkfarm_talk": "Il faut s'occuper du jardin avant la prochaine pluie.",
+    "cnkgrdn_name": "Garde de la ville",
+    "cnkgrdn_talk": "La porte du château est devant vous. Restez sur la route.",
+    "cnkgrds_name": "Garde de la ville",
+    "cnkgrds_talk": "Gardez vos armes prêtes au-delà de ces murs.",
+    "cnkmanc_name": "Mannequin en mailles",
+    "cnkmanl_name": "Mannequin en cuir",
+    "cnkmark_name": "Marchand généraliste",
+    "cnkmark_talk": "Je trie les provisions. Utilisez la porte d'entrée de la boutique.",
+    "cnksmth_name": "Forgeron",
+    "cnksmth_talk": "Attention aux étincelles ! La forge est ouverte.",
+    "cnktrav_name": "Voyageur",
+    "cnktrav_talk": "Un lit chaud et une route tranquille. Voilà tout ce qu'il me faut."
+  },
+  "gnome_town": {
+    "names": [
+      "Fournisseur",
+      "Inventeur",
+      "Armurier",
+      "Artificier",
+      "Mécanicien des karts",
+      "Fabricant d'engrenages",
+      "Tuyauteur",
+      "Machiniste"
+    ],
+    "talk": [
+      "Fais des provisions pour les grottes profondes. Cherche le panneau des fournitures en ville.",
+      "Ressorts, bois et un peu d'ingéniosité font de belles inventions.",
+      "Une bonne armure résiste aux longs voyages dans les cavernes.",
+      "Lumière des cristaux, engrenages astucieux. Tous ont leurs secrets.",
+      "Attention au saut par-dessus l'eau ! Nos karts sont prêts pour la course.",
+      "Un bon engrenage fait tourner tout l'atelier.",
+      "Les vieux tuyaux relient les ateliers et les terrasses.",
+      "Chaque bâtiment a sa propre petite invention."
+    ],
+    "armor_display": "Présentoir d'armure de plates légère"
+  }
 }

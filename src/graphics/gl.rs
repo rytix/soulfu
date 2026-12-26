@@ -18,7 +18,7 @@ macro_rules! constants {
 }
 
 constants! {
-    LINES = 0x0001; LINE_LOOP = 0x0002; TRIANGLE_STRIP = 0x0005; TRIANGLE_FAN = 0x0006; QUADS = 0x0007;
+    LINES = 0x0001; LINE_LOOP = 0x0002; TRIANGLES = 0x0004; TRIANGLE_STRIP = 0x0005; TRIANGLE_FAN = 0x0006; QUADS = 0x0007;
     LEQUAL = 0x0203; GREATER = 0x0204; NOTEQUAL = 0x0205; ALWAYS = 0x0207;
     ONE = 1; SRC_ALPHA = 0x0302; ONE_MINUS_SRC_ALPHA = 0x0303;
     CW = 0x0900; CCW = 0x0901;
@@ -308,6 +308,50 @@ functions! {
     };
 }
 
+/// Submits a complete textured corner with one renderer-state borrow.
+/// In playtests, retain the original recorded calls and their exact order.
+pub(crate) fn colored_tex_vertex(xyz: [f32; 3], uv: [f32; 2], rgb: [u8; 3]) {
+    if playtest::active() {
+        color3ub(rgb[0], rgb[1], rgb[2]);
+        tex_coord2f(uv[0], uv[1]);
+        vertex3f(xyz[0], xyz[1], xyz[2]);
+        return;
+    }
+    with(|gl| {
+        gl.color = [rgb[0], rgb[1], rgb[2], 255].map(|part| part as f32 / 255.0);
+        gl.tex = uv;
+        gl.vertex(xyz);
+    });
+}
+
+/// Submit already cached native room corners without reborrowing renderer state for each corner.
+/// The caller uses this only outside recorded playtests.
+pub(crate) fn colored_tex_vertices(corners: impl Iterator<Item = ([f32; 3], [f32; 2], [u8; 3])>) {
+    with(|gl| {
+        for (xyz, uv, rgb) in corners {
+            gl.color = [rgb[0], rgb[1], rgb[2], 255].map(|part| part as f32 / 255.0);
+            gl.tex = uv;
+            gl.vertex(xyz);
+        }
+    });
+}
+
+pub(crate) fn vertex_positions(corners: impl Iterator<Item = [f32; 3]>) {
+    with(|gl| {
+        for xyz in corners {
+            gl.vertex(xyz);
+        }
+    });
+}
+
+pub(crate) fn summarize_depth() {
+    with(|gl| {
+        if let Some(canvas) = gl.canvas.as_mut() {
+            canvas.summarize_depth();
+        }
+    });
+}
+
 pub fn load_matrix(matrix: &[f32; 16]) {
     if playtest::active() {
         drawing::call("glLoadMatrixf", &matrix.map(Into::into));
@@ -476,6 +520,11 @@ impl Gl {
         let count = vertices.len();
         match self.shape {
             // If it's flat, then the last corner of each triangle decides about the color
+            TRIANGLES => {
+                for triangle in vertices.as_chunks::<3>().0 {
+                    self.triangle(*triangle, triangle[2].color);
+                }
+            }
             TRIANGLE_STRIP => {
                 for i in 2..count {
                     // Every other one is the other way around
@@ -517,6 +566,11 @@ impl Gl {
         }
         if corners.iter().all(Vertex::is_near) {
             return self.fan(&corners);
+        }
+        // A shared outside plane proves that the whole triangle is invisible.
+        // Avoid allocating and clipping the polygon when no part can be drawn.
+        if (0..SIDES).any(|side| corners.iter().all(|corner| corner.distance(side) < 0.0)) {
+            return;
         }
         // Cut off what can't be drawn.  Each side can add a corner
         let mut polygon = corners.to_vec();

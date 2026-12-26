@@ -83,3 +83,10 @@ pub mod thrown;
 mod weapon_tests;
 #[cfg(test)]
 mod workshop_tests;
+
+#[cfg(test)]
+mod castle_port_tests;
+#[cfg(test)]
+mod dwarf_city_tests;
+#[cfg(test)]
+mod gnome_city_tests;
