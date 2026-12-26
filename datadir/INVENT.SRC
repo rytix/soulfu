@@ -198,7 +198,7 @@ int HatModel(int self)
 // Everything that they make is of the same metals...
 int GearModel(int model, int file, int light)
   ModelAssign(model, file)
-  ModelAssign(model+4, "FILE:DSTEEL.RGB")
+  ModelAssign(model+4, "FILE:GWORK.RGB")
   ModelAssign(model+8, "FILE:GOLD.RGB")
   ModelAssign(model+12, "FILE:DBRONZE.RGB")
   ModelAssign(model+16, light)
