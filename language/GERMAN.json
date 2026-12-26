@@ -99,12 +99,30 @@
     "restart_note_1": "Hinweis: Sie müssen neu starten, damit",
     "restart_note_2": "manche Einstellungen übernommen werden..."
   },
+  "forest": {
+    "core_found": [
+      "Ein Jadekern!  Bring ihn zum Nordaltar des Heiligtums.",
+      "Ein Jadekern!  Bring ihn zum Südwestaltar des Heiligtums.",
+      "Ein Jadekern!  Bring ihn zum Südostaltar des Heiligtums."
+    ],
+    "core_placed": "Der Jadekern ist an seinem Platz.",
+    "cores_missing": "Der Weg ist zu, bis auf jedem der drei Altäre ein Jadekern liegt.",
+    "guardian_wakes": "Alle Jadekerne sind an ihrem Platz.  Der Wächter erwacht!",
+    "boss_first": "Zuerst musst du besiegen, wer diesen Ort bewacht.",
+    "boss_defeated": "Der Wächter dieses Ortes ist besiegt.  Der Weg ist frei.",
+    "sealed": "Die Truhe ist versiegelt, bis der Wächter dieses Ortes besiegt ist.",
+    "pray_here": "Bete hier um den Segen des Mitgefühls."
+  },
   "tests": {
     "_scenarios": "In the order of AreaOf() in datadir/WTEST.SRC",
     "button": "Testspiel",
     "scenarios": [
       "Wald",
       "Stadt im Wald",
+      "Golem des Waldes",
+      "Herrscherjaguar",
+      "Wächter der Wurzeln",
+      "Schrein des Waldes",
       "Stadt",
       "Keller",
       "Kanalisation",
@@ -622,6 +640,25 @@
     "giant_dragonfly": "Riesenlibelle",
     "poison_frog": "Giftfrosch",
     "shadow_jaguar": "Schattenjaguar",
+    "core_golems": [
+      "Wächter der Terrassen",
+      "Wächter des Tempels",
+      "Vergessener Wächter"
+    ],
+    "jade_cores": [
+      "Jadekern der Terrassen",
+      "Jadekern des Tempels",
+      "Vergessener Jadekern"
+    ],
+    "forest_altars": [
+      "Nordaltar",
+      "Südwestaltar",
+      "Südostaltar",
+      "Schrein des Mitgefühls"
+    ],
+    "sovereign_jaguar": "Herrscherjaguar",
+    "guardian_of_the_roots": "Wächter der Wurzeln",
+    "sealed_chest": "Versiegelte Truhe",
     "forest_traps": [
       "Greifende Wurzeln",
       "Sporenhaufen",

@@ -99,12 +99,30 @@
     "restart_note_1": "Note:  Vous devez recommencer après que",
     "restart_note_2": "       vous fassiez des changements..."
   },
+  "forest": {
+    "core_found": [
+      "Un noyau de jade !  Portez-le à l'autel du nord du sanctuaire.",
+      "Un noyau de jade !  Portez-le à l'autel du sud-ouest du sanctuaire.",
+      "Un noyau de jade !  Portez-le à l'autel du sud-est du sanctuaire."
+    ],
+    "core_placed": "Le noyau de jade est à sa place.",
+    "cores_missing": "La voie est fermée tant qu'il n'y a pas un noyau de jade sur chacun des trois autels.",
+    "guardian_wakes": "Tous les noyaux de jade sont en place.  Le gardien se réveille !",
+    "boss_first": "Il faut d'abord vaincre qui garde ce lieu.",
+    "boss_defeated": "Le gardien de ce lieu est vaincu.  La voie est libre.",
+    "sealed": "Le coffre est scellé tant que le gardien de ce lieu n'est pas vaincu.",
+    "pray_here": "Priez ici pour recevoir la bénédiction de la compassion."
+  },
   "tests": {
     "_scenarios": "In the order of AreaOf() in datadir/WTEST.SRC",
     "button": "Partie de test",
     "scenarios": [
       "Forêt",
       "Ville de la forêt",
+      "Golem de la forêt",
+      "Jaguar souverain",
+      "Gardien des racines",
+      "Sanctuaire de la forêt",
       "Ville",
       "Cave",
       "Égouts",
@@ -622,6 +640,25 @@
     "giant_dragonfly": "Libellule Géante",
     "poison_frog": "Grenouille Venimeuse",
     "shadow_jaguar": "Jaguar des Ombres",
+    "core_golems": [
+      "Gardien des terrasses",
+      "Gardien du temple",
+      "Gardien oublié"
+    ],
+    "jade_cores": [
+      "Noyau de jade des terrasses",
+      "Noyau de jade du temple",
+      "Noyau de jade oublié"
+    ],
+    "forest_altars": [
+      "Autel du nord",
+      "Autel du sud-ouest",
+      "Autel du sud-est",
+      "Sanctuaire de la compassion"
+    ],
+    "sovereign_jaguar": "Jaguar souverain",
+    "guardian_of_the_roots": "Gardien des racines",
+    "sealed_chest": "Coffre scellé",
     "forest_traps": [
       "Racines Agrippantes",
       "Amas de Spores",

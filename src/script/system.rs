@@ -256,6 +256,7 @@ pub const SYS_BACKDROP: i32 = 245;
 pub const SYS_VIEW: i32 = 246;
 pub const SYS_SEETHROUGH: i32 = 247;
 pub const SYS_HINTS: i32 = 248;
+pub const SYS_FORESTQUEST: i32 = 249;
 pub const SYS_MODELCHECKHACK: i32 = 255;
 // What to do with SYS_MODELSELECT and SYS_ROOMSELECT...
 pub const SELECT_ALL: i32 = 0;
@@ -438,6 +439,7 @@ impl Game {
             SYS_VIEW => self.view_set(number, value),
             SYS_SEETHROUGH => self.see_through_set(number, value),
             SYS_HINTS => self.hints_set(number, sub_number, value),
+            SYS_FORESTQUEST => return self.map.forest_quest.set_stage(number, value),
             SYS_PULLGOODIES => self.pull_goodies(number),
             SYS_KEEPITEM => self.script.global_keep_item = value,
             SYS_ITEMDEFENSERATING => self.item_run_function(value as u16, FAST_FUNCTION_DEFENSERATING),
@@ -711,6 +713,7 @@ impl Game {
             SYS_MENU => self.menu_get(number, sub_number),
             SYS_VIEW => self.view_get(number),
             SYS_HINTS => self.hints_get(number, sub_number),
+            SYS_FORESTQUEST => self.map.forest_quest.stage(number),
             SYS_ITEMINFO => self.item_info_get(number, sub_number),
             SYS_ITEMREGISTRYNAME => {
                 // Runs the GetName() function for the given item type...

@@ -99,12 +99,30 @@
     "restart_note_1": "Note:  You'll need to restart for",
     "restart_note_2": "       some changes to work..."
   },
+  "forest": {
+    "core_found": [
+      "A Jade Core!  Bring it to the north altar of the sanctuary.",
+      "A Jade Core!  Bring it to the southwest altar of the sanctuary.",
+      "A Jade Core!  Bring it to the southeast altar of the sanctuary."
+    ],
+    "core_placed": "The Jade Core is in its place.",
+    "cores_missing": "The way on is closed until there's a Jade Core on each of the three altars.",
+    "guardian_wakes": "All Jade Cores are in their places.  The guardian wakes up!",
+    "boss_first": "First you have to defeat who guards this place.",
+    "boss_defeated": "The guardian of this place is defeated.  The way is open.",
+    "sealed": "The chest is sealed until the guardian of this place is defeated.",
+    "pray_here": "Pray here for the blessing of Compassion."
+  },
   "tests": {
     "_scenarios": "In the order of AreaOf() in datadir/WTEST.SRC",
     "button": "Test Game",
     "scenarios": [
       "Forest",
       "City of the Forest",
+      "Golem of the Forest",
+      "Sovereign Jaguar",
+      "Guardian of the Roots",
+      "Shrine of the Forest",
       "Town",
       "Cellar",
       "Sewers",
@@ -622,6 +640,25 @@
     "giant_dragonfly": "Giant Dragonfly",
     "poison_frog": "Poison Frog",
     "shadow_jaguar": "Shadow Jaguar",
+    "core_golems": [
+      "Terrace Guardian",
+      "Temple Guardian",
+      "Forgotten Guardian"
+    ],
+    "jade_cores": [
+      "Jade Core of the Terraces",
+      "Jade Core of the Temple",
+      "Forgotten Jade Core"
+    ],
+    "forest_altars": [
+      "North Altar",
+      "Southwest Altar",
+      "Southeast Altar",
+      "Shrine of Compassion"
+    ],
+    "sovereign_jaguar": "Sovereign Jaguar",
+    "guardian_of_the_roots": "Guardian of the Roots",
+    "sealed_chest": "Sealed Chest",
     "forest_traps": [
       "Grasping Roots",
       "Spore Cluster",

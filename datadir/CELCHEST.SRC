@@ -1,12 +1,56 @@
 // Chests of the Forest.
 // They only look different, and everything else is in CCHEST.SRC.  Other
 // scripts can't tell them apart (see src/world/script_family.rs)...
+//
+// The best ones in the room of a boss are sealed until its defeat (see FORESTQ.SRC).
+// Those of the jaguar can't even be seen, and the guardian sits on all of its own.
+#define SEALED 255
+#define seal self.eqcol23
+
+//-----------------------------------------------------------------------
+int IsSealed()
+  int self, room
+  self = FindSelf()
+  room = MAPGEN.GetCurrentRoom()
+  if(!FORESTQ.IsGuarded(room))
+    return FALSE
+  if(FORESTQ.BossOf(room) == FOREST_GUARDIAN)
+    return TRUE
+  return ((self.eqcol01 >> 6) == 3)
+
+//-----------------------------------------------------------------------
+int KeepSealed()
+  int self
+  self = FindSelf()
+  seal = SEALED
+  self.hits = self.hitsmax
+  self.intimer = 65535
+  self.aitimer = 0  // Mimics stay asleep
+  self.timer = 12
+  if(FORESTQ.BossOf(MAPGEN.GetCurrentRoom()) == FOREST_JAGUAR)
+    self.alpha = 0
+    self.nctimer = 65535
+
+//-----------------------------------------------------------------------
+int BreakSeal()
+  int self
+  self = FindSelf()
+  seal = 0
+  self.intimer = 0
+  self.nctimer = 0
+  self.aitimer = 1
+  self.timer = 1
+  if(self.alpha == 0)
+    PFLASH.FocusEffect(self.x, self.y, self.z+1.0, 3.0, "FILE:LITESPRK.RGB", 18)
+  self.alpha = 255
 
 //-----------------------------------------------------------------------
 int ModelSetup()
   int self, subtype
   self = FindSelf()
   CCHEST.ModelSetup()
+  if(IsSealed())
+    KeepSealed()
   if(self.eqcol01 & 32)
     // Broken
     CELBARR.Dress("FILE:ELCHSTBK.RDY")
@@ -31,6 +75,11 @@ int Spawn()
 int Event()
   int self, broken, answer
   self = FindSelf()
+  if(seal == SEALED)
+    self.hits = self.hitsmax
+    if(self.event == EVENT_HIT_CHARACTER)
+      FORESTQ.Hint(self, SystemGet(SYS_COLLISIONCHAR, 0, 0), TEXT_FOREST_SEALED)
+    return TRUE
   broken = self.eqcol01 & 32
   answer = CCHEST.Event()
   if((self.eqcol01 & 32) != broken)
@@ -48,10 +97,24 @@ int ButtonEvent()
 
 //-----------------------------------------------------------------------
 int Refresh()
+  int self
+  self = FindSelf()
+  if(seal == SEALED)
+    if(IsSealed())
+      KeepSealed()
+      return TRUE
+    BreakSeal()
   return CCHEST.Refresh()
 
 //-----------------------------------------------------------------------
 int GetName()
+  int self
+  self = FindSelf()
+  if(seal == SEALED)
+    StringClear(NAME_STRING)
+    if(self.alpha > 0)
+      StringAppend(NAME_STRING, StringLanguage(TEXT_NAMES_SEALED_CHEST), 256)
+    return TRUE
   return CCHEST.GetName()
 
 //-----------------------------------------------------------------------

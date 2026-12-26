@@ -1,0 +1,76 @@
+// Nobody sees this one...  It waits at the edge of the arena, and brings the Sovereign
+// Jaguar as soon as a player comes there or into the middle.  When everybody leaves or
+// dies, the jaguar is gone, and the next time it waits again.
+#define has_come self.aistate
+
+#define ARENA_RADIUS 10.0
+#define JAGUAR_PART  0.92  // How far from the middle it comes, compared to this one
+#define LANDING_PART 0.31
+
+//-----------------------------------------------------------------------
+int ModelSetup()
+  int self
+  self = FindSelf()
+  ModelAssign(self+MODEL_BASE_FILE, "FILE:JCORE.RDY")
+
+//-----------------------------------------------------------------------
+int GetName()
+  StringClear(NAME_STRING)
+
+//-----------------------------------------------------------------------
+int ButtonEvent()
+  ButtonHandled()
+
+//-----------------------------------------------------------------------
+int Event()
+  int self
+  self = FindSelf()
+  self.hits = self.hitsmax
+
+//-----------------------------------------------------------------------
+int Bring(int hero)
+  int self, jaguar
+  float side, x, y
+  self = FindSelf()
+  // It comes from the side where the player isn't...
+  side = -1.0
+  if(hero.x*self.x + hero.y*self.y < 0.0)
+    side = 1.0
+  x = self.x*side
+  y = self.y*side
+  SetSpawnTeam(TEAM_MONSTER)
+  SystemSet(SYS_GLOBALSPAWN, 0, GLOBAL_SPAWN_SUBTYPE, 0)
+  SystemSet(SYS_GLOBALSPAWN, 0, GLOBAL_SPAWN_OWNER, 65535)
+  jaguar = Spawn(CHARACTER, x*JAGUAR_PART, y*JAGUAR_PART, RoomHeightXY(x*JAGUAR_PART, y*JAGUAR_PART), "FILE:CSOVJAG.RUN")
+  if(!jaguar)
+    return FALSE
+  jaguar.spin = self.spin
+  if(side < 0.0)
+    jaguar.spin = self.spin+32768
+  CSOVJAG.Appear(jaguar, x*LANDING_PART, y*LANDING_PART)
+  PlaySound("FILE:JAGROAR.RAW", 256, 160)
+  return TRUE
+
+//-----------------------------------------------------------------------
+int Refresh()
+  int self, hero
+  self = FindSelf()
+  self.timer = 6
+  self.intimer = 65535
+  self.nctimer = 65535
+  if(has_come || SystemGet(SYS_FORESTQUEST, FOREST_JAGUAR, 0) == FOREST_BOSS_DEFEATED)
+    return TRUE
+  hero = FORESTQ.PlayerNear(self.x, self.y, self.z, 2.5)
+  if(!hero)
+    hero = FORESTQ.PlayerNear(0.0, 0.0, RoomHeightXY(0.0, 0.0), ARENA_RADIUS)
+  if(hero)
+    has_come = Bring(hero)
+
+//-----------------------------------------------------------------------
+int Spawn()
+  int self
+  self = FindSelf()
+  FORESTQ.SetupThing()
+  has_come = FALSE
+  self.alpha = 0
+  ModelSetup()

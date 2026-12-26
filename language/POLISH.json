@@ -99,12 +99,30 @@
     "restart_note_1": "Uwaga: Zrestartuj grę, żeby ustawienia",
     "restart_note_2": "       weszły w życie..."
   },
+  "forest": {
+    "core_found": [
+      "Jadeitowy rdzeń!  Zanieś go na północny ołtarz sanktuarium.",
+      "Jadeitowy rdzeń!  Zanieś go na południowo-zachodni ołtarz sanktuarium.",
+      "Jadeitowy rdzeń!  Zanieś go na południowo-wschodni ołtarz sanktuarium."
+    ],
+    "core_placed": "Jadeitowy rdzeń jest na swoim miejscu.",
+    "cores_missing": "Droga jest zamknięta, dopóki na każdym z trzech ołtarzy nie ma jadeitowego rdzenia.",
+    "guardian_wakes": "Wszystkie jadeitowe rdzenie są na miejscu.  Strażnik się budzi!",
+    "boss_first": "Najpierw pokonaj tego, kto strzeże tego miejsca.",
+    "boss_defeated": "Strażnik tego miejsca został pokonany.  Droga jest wolna.",
+    "sealed": "Skrzynia jest zapieczętowana, dopóki strażnik tego miejsca nie zostanie pokonany.",
+    "pray_here": "Módl się tutaj o błogosławieństwo współczucia."
+  },
   "tests": {
     "_scenarios": "In the order of AreaOf() in datadir/WTEST.SRC",
     "button": "Gra testowa",
     "scenarios": [
       "Las",
       "Miasto w lesie",
+      "Golem z lasu",
+      "Władczy jaguar",
+      "Strażnik korzeni",
+      "Kapliczka w lesie",
       "Miasto",
       "Piwnica",
       "Kanały",
@@ -622,6 +640,25 @@
     "giant_dragonfly": "Wielka Ważka",
     "poison_frog": "Trująca Żaba",
     "shadow_jaguar": "Cienisty Jaguar",
+    "core_golems": [
+      "Strażnik tarasów",
+      "Strażnik świątyni",
+      "Zapomniany strażnik"
+    ],
+    "jade_cores": [
+      "Jadeitowy rdzeń tarasów",
+      "Jadeitowy rdzeń świątyni",
+      "Zapomniany jadeitowy rdzeń"
+    ],
+    "forest_altars": [
+      "Ołtarz północny",
+      "Ołtarz południowo-zachodni",
+      "Ołtarz południowo-wschodni",
+      "Kapliczka współczucia"
+    ],
+    "sovereign_jaguar": "Władczy jaguar",
+    "guardian_of_the_roots": "Strażnik korzeni",
+    "sealed_chest": "Zapieczętowana skrzynia",
     "forest_traps": [
       "Chwytające Korzenie",
       "Skupisko Zarodników",

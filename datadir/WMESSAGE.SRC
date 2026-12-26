@@ -9,10 +9,13 @@
 #define chat_player   self.stat03l
 #define chat_shown    self.stat03h
 #define timer         self.stat04w
+#define show_timer    self.stat05w  // The window came down by itself, see Show()
 #define chat_message  self.bigtext
 
 
 #define RESTOCK_DELAY 1000
+#define SHOW_TIME     420  // Frames, with the way back
+#define SHOW_SPEED    3.0
 
 
 #define KEYB      5
@@ -47,9 +50,39 @@ Spawn()
   chat_shown = FALSE
   gem = FALSE
   timer = 0
+  show_timer = 0
 
   StringClear(chat_message)
 
+
+//-----------------------------------------------------------------------
+// For messages that nobody should miss...  The window comes down for a few seconds, so that
+// the last lines can be read, and goes back to where it was.
+int Show()
+  int target
+  target = FindWindow(65535, "FILE:WMESSAGE.RUN")
+  if(target)
+    target.stat05w = SHOW_TIME
+
+//-----------------------------------------------------------------------
+Slide(float height)
+  int self
+  float open
+  self = FindSelf()
+  if(show_timer > 0)
+    open = height*-3.8
+    show_timer = show_timer - SystemGet(SYS_MAINFRAMESKIP, 0, 0)
+    if(show_timer > 60000)
+      show_timer = 0
+    if(show_timer > 60)
+      if(self.y < open)
+        self.y = self.y + SHOW_SPEED
+        if(self.y > open)
+          self.y = open
+    else
+      // Whoever pulled it down further wants to have it there...
+      if(self.y <= open)
+        self.y = self.y - SHOW_SPEED
 
 //-----------------------------------------------------------------------
 Refresh()
@@ -351,6 +384,7 @@ Refresh()
 
 
   // Limit position...
+  Slide(max)
   self.x = offx
   if(self.y > max)
     self.y = max

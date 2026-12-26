@@ -1,0 +1,297 @@
+// The Guardian of the Roots...  Only a pile of stones until all Jade Cores are on their
+// altars, and again after its defeat.  It has three attacks, one after the other, and
+// circles on the floor show where they're going to hurt.
+#define mode        self.aistate
+#define last_attack self.aimode
+
+#define ASLEEP 0
+#define WAKING 1
+#define AWAKE  2
+
+#define SLAM   1  // Both fists, in front of it
+#define SWEEP  2  // Half a circle
+#define STOMP  3  // All around, but who jumps isn't hurt
+
+#define SLAM_FRONT   5.0
+#define SLAM_SIDE    3.0
+#define SLAM_RADIUS  3.5
+#define SWEEP_RADIUS 8.7
+#define SWEEP_MARK   1.5  // The circles along the edge
+#define STOMP_RADIUS 8.2
+#define COURT_RADIUS 10.5  // It never leaves the middle of the room
+#define STONE_COLOR  10060364
+
+//-----------------------------------------------------------------------
+int ModelSetup()
+  CFOREST.ModelSetup("FILE:JROOTBOS.RDY", "FILE:JROOTCOL.RGB")
+
+//-----------------------------------------------------------------------
+int GetName()
+  int self
+  self = FindSelf()
+  StringClear(NAME_STRING)
+  if(mode != ASLEEP)
+    CFOREST.GetName(TEXT_NAMES_GUARDIAN_OF_THE_ROOTS)
+
+//-----------------------------------------------------------------------
+int ButtonEvent()
+  ButtonHandled()
+
+//-----------------------------------------------------------------------
+// ---- its attacks
+
+int Covers(int attack, int target)
+  int self
+  float x, y
+  self = FindSelf()
+  if(attack == SLAM)
+    x = self.x + self.frontx*SLAM_FRONT
+    y = self.y + self.fronty*SLAM_FRONT
+    if(CFOREST.InArea(target, x + self.sidex*SLAM_SIDE, y + self.sidey*SLAM_SIDE, SLAM_RADIUS, 0.0, FALSE))
+      return TRUE
+    return CFOREST.InArea(target, x - self.sidex*SLAM_SIDE, y - self.sidey*SLAM_SIDE, SLAM_RADIUS, 0.0, FALSE)
+  if(attack == SWEEP)
+    return CFOREST.InArea(target, self.x, self.y, SWEEP_RADIUS-1.0, 0.5, FALSE)
+  return CFOREST.InArea(target, self.x, self.y, STOMP_RADIUS-1.0, -1.0, TRUE)
+
+//-----------------------------------------------------------------------
+int ShowArea(int attack, int is_impact)
+  int self, i
+  float x, y, angle
+  self = FindSelf()
+  if(attack == SLAM)
+    x = self.x + self.frontx*SLAM_FRONT
+    y = self.y + self.fronty*SLAM_FRONT
+    PJWARN.Ring(x + self.sidex*SLAM_SIDE, y + self.sidey*SLAM_SIDE, SLAM_RADIUS, is_impact)
+    PJWARN.Ring(x - self.sidex*SLAM_SIDE, y - self.sidey*SLAM_SIDE, SLAM_RADIUS, is_impact)
+  if(attack == SWEEP)
+    i = 0
+    while(i < 7)
+      angle = i*30.0 - 90.0
+      x = self.x + (SWEEP_RADIUS-SWEEP_MARK)*(self.frontx*sin(angle+90.0) + self.sidex*sin(angle))
+      y = self.y + (SWEEP_RADIUS-SWEEP_MARK)*(self.fronty*sin(angle+90.0) + self.sidey*sin(angle))
+      PJWARN.Ring(x, y, SWEEP_MARK, is_impact)
+      i++
+  if(attack == STOMP)
+    PJWARN.Ring(self.x, self.y, STOMP_RADIUS, is_impact)
+
+//-----------------------------------------------------------------------
+int Start(int attack)
+  int self
+  self = FindSelf()
+  last_attack = attack
+  if(attack == SLAM)
+    CFOREST.Attack(ACTION_BASH_LEFT, 122)
+  if(attack == SWEEP)
+    CFOREST.Attack(ACTION_BASH_RIGHT, 105)
+  if(attack == STOMP)
+    CFOREST.Attack(ACTION_SLASH_RIGHT, 114)
+  ShowArea(attack, FALSE)
+
+//-----------------------------------------------------------------------
+int SlamContact()
+  int self
+  float x, y
+  self = FindSelf()
+  x = self.x + self.frontx*SLAM_FRONT
+  y = self.y + self.fronty*SLAM_FRONT
+  PlaySound("FILE:GOLSLAM.RAW", 256, 235)
+  PDUST.FullEffect(x, y, self.z+0.08, 0.045, 1.8, 0.17, 12, STONE_COLOR, 36, 115, 0, FALSE, 0)
+  SystemSet(SYS_SCREENSHAKE, 0, 2, 13)
+  CFOREST.StrikeArea(x + self.sidex*SLAM_SIDE, y + self.sidey*SLAM_SIDE, SLAM_RADIUS, 0.0, FALSE, DAMAGE_BASH, 8)
+  CFOREST.StrikeArea(x - self.sidex*SLAM_SIDE, y - self.sidey*SLAM_SIDE, SLAM_RADIUS, 0.0, FALSE, DAMAGE_BASH, 8)
+
+//-----------------------------------------------------------------------
+int SweepContact()
+  int self
+  self = FindSelf()
+  PlaySound("FILE:GOLSWEEP.RAW", 256, 205)
+  PDUST.FullEffect(self.x+self.frontx*5.0, self.y+self.fronty*5.0, self.z+1.0, 0.025, 1.0, 0.15, 7, STONE_COLOR, 25, 100, 0, FALSE, 0)
+  CFOREST.StrikeArea(self.x, self.y, SWEEP_RADIUS, 0.0, FALSE, DAMAGE_BASH, 6)
+
+//-----------------------------------------------------------------------
+int StompContact()
+  int self
+  self = FindSelf()
+  PlaySound("FILE:GOLSTOMP.RAW", 256, 230)
+  PDUST.FullEffect(self.x, self.y, self.z+0.08, 0.035, 1.2, 0.3, 18, STONE_COLOR, 34, 105, 0, FALSE, 0)
+  SystemSet(SYS_SCREENSHAKE, 0, 2, 9)
+  CFOREST.StrikeArea(self.x, self.y, STOMP_RADIUS, -1.0, TRUE, DAMAGE_BASH, 5)
+
+//-----------------------------------------------------------------------
+int FrameEvent()
+  int self
+  self = FindSelf()
+  if(self.event & 8)
+    if(CFOREST.Contact(ACTION_BASH_LEFT))
+      ShowArea(SLAM, TRUE)
+      SlamContact()
+    if(CFOREST.Contact(ACTION_BASH_RIGHT))
+      ShowArea(SWEEP, TRUE)
+      SweepContact()
+    if(CFOREST.Contact(ACTION_SLASH_RIGHT))
+      ShowArea(STOMP, TRUE)
+      StompContact()
+
+//-----------------------------------------------------------------------
+int GoNear(int target)
+  int self
+  float x, y, distance
+  self = FindSelf()
+  x = target.x
+  y = target.y
+  distance = sqrt(x*x + y*y)
+  if(distance > COURT_RADIUS)
+    x = x*COURT_RADIUS/distance
+    y = y*COURT_RADIUS/distance
+  self.gotox = x
+  self.gotoy = y
+  if(FindPath())
+    if(CFOREST.CanGo(0.7))
+      return TRUE
+  CFOREST.Stop()
+  return FALSE
+
+//-----------------------------------------------------------------------
+int AIScript()
+  int self, target, attack, i
+  self = FindSelf()
+  self.aitimer = 5
+  if(mode != AWAKE)
+    return FALSE
+  if(!CFOREST.CanThink())
+    return FALSE
+  target = CFOREST.FindPrey(44.0)
+  if(!target)
+    CFOREST.Stop()
+    return FALSE
+
+  if(self.setimer == 0)
+    // The next one, or the first one after it that reaches the target...
+    attack = last_attack
+    i = 0
+    while(i < 3)
+      attack++
+      if(attack > STOMP)
+        attack = SLAM
+      if(Covers(attack, target))
+        Start(attack)
+        return TRUE
+      i++
+  if(CFOREST.IsAhead(target, 5.0, -1.0))
+    STANDARD.AITurnTo(target.x, target.y)
+    return FALSE
+  return GoNear(target)
+
+//-----------------------------------------------------------------------
+// ---- its life
+
+int Sleep()
+  int self
+  self = FindSelf()
+  mode = ASLEEP
+  FORESTQ.SetupThing()
+  self.charge = 0
+  self.action = ACTION_KNOCK_OUT
+  self.daction = ACTION_KNOCK_OUT
+  self.frame = SystemGet(SYS_MODELACTIONSTART, NULL, ACTION_KNOCK_OUT)
+
+//-----------------------------------------------------------------------
+int Fight()
+  int self
+  self = FindSelf()
+  mode = AWAKE
+  self.team = TEAM_MONSTER
+  CFOREST.Setup(3.1, 11, 55, 90, 1.0, ITEM_NONE)
+  CFOREST.BossHits(55, 15)
+  self.flags = CHAR_GRAVITY_ON | CHAR_NO_BACKSTAB | CHAR_FINISH_ACTION
+  self.sflags = SCRIPT_NO_POISON | SCRIPT_NO_PETRIFY | SCRIPT_NO_KNOCK_OUT
+  self.str = 16
+  self.dex = 6
+  self.int = 8
+  self.defedge = 1
+  self.defacid = 1
+  self.vspin = 420
+  self.intimer = 0
+  self.nctimer = 0
+  self.setimer = 40
+
+//-----------------------------------------------------------------------
+int Wake()
+  int self
+  self = FindSelf()
+  mode = WAKING
+  SystemSet(SYS_FORESTQUEST, FOREST_GUARDIAN, 0, FOREST_BOSS_AWAKE)
+  self.height = 11
+  self.action = ACTION_EXTRA
+  self.daction = ACTION_STAND
+  self.frame = SystemGet(SYS_MODELACTIONSTART, NULL, ACTION_EXTRA)
+  PlaySound("FILE:GOLWAKE.RAW", 256, 195)
+  SystemSet(SYS_SCREENSHAKE, 0, 2, 40)
+  FORESTQ.Tell(TEXT_FOREST_GUARDIAN_WAKES)
+
+//-----------------------------------------------------------------------
+int Defeated()
+  int self
+  self = FindSelf()
+  STANDARD.GiveExperience()
+  SystemSet(SYS_FORESTQUEST, FOREST_GUARDIAN, 0, FOREST_BOSS_DEFEATED)
+  FORESTQ.Tell(TEXT_FOREST_BOSS_DEFEATED)
+  Sleep()
+
+//-----------------------------------------------------------------------
+int Event()
+  int self
+  self = FindSelf()
+  if(CFOREST.IsDying())
+    return TRUE
+  if(mode != AWAKE)
+    self.hits = self.hitsmax
+    return TRUE
+  if(self.event == EVENT_FELL_IN_PIT)
+    // Nobody wins that way...
+    self.x = 0.0
+    self.y = 0.0
+    self.z = RoomHeightXY(0.0, 0.0)
+    self.vz = 0.0
+    CFOREST.Stop()
+    return TRUE
+  if(CFOREST.IsFatal())
+    CFOREST.Collapse("FILE:GOLCRUMB.RAW", 1)
+    return TRUE
+  if(self.event == EVENT_DAMAGED)
+    CFOREST.Endure(220)
+
+//-----------------------------------------------------------------------
+int Refresh()
+  int self
+  self = FindSelf()
+  self.timer = 1
+  if(CFOREST.IsDying())
+    if(self.action == ACTION_KNOCK_OUT)
+      Defeated()
+    return TRUE
+  if(mode == AWAKE)
+    return TRUE
+
+  // Nothing happens to it yet...
+  self.intimer = 65535
+  self.nctimer = 65535
+  if(mode == WAKING)
+    if(self.action == ACTION_STAND)
+      Fight()
+    return TRUE
+  if(SystemGet(SYS_FORESTQUEST, FOREST_GUARDIAN, 0) == FOREST_BOSS_ASLEEP)
+    if(FORESTQ.AreCoresPlaced())
+      Wake()
+
+//-----------------------------------------------------------------------
+int Spawn()
+  int self
+  self = FindSelf()
+  self.z = RoomHeightXY(self.x, self.y)
+  ModelSetup()
+  if(SystemGet(SYS_FORESTQUEST, FOREST_GUARDIAN, 0) == FOREST_BOSS_AWAKE)
+    Fight()
+  else
+    Sleep()

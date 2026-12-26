@@ -99,12 +99,30 @@
     "restart_note_1": "Nota: è necessario riavviare per far funzionare",
     "restart_note_2": "       alcune modifiche..."
   },
+  "forest": {
+    "core_found": [
+      "Un nucleo di giada!  Portalo all'altare nord del santuario.",
+      "Un nucleo di giada!  Portalo all'altare sud-ovest del santuario.",
+      "Un nucleo di giada!  Portalo all'altare sud-est del santuario."
+    ],
+    "core_placed": "Il nucleo di giada è al suo posto.",
+    "cores_missing": "La via è chiusa finché non c'è un nucleo di giada su ognuno dei tre altari.",
+    "guardian_wakes": "Tutti i nuclei di giada sono al loro posto.  Il guardiano si sveglia!",
+    "boss_first": "Prima devi sconfiggere chi custodisce questo luogo.",
+    "boss_defeated": "Il guardiano di questo luogo è sconfitto.  La via è aperta.",
+    "sealed": "Il forziere è sigillato finché il guardiano di questo luogo non è sconfitto.",
+    "pray_here": "Prega qui per la benedizione della compassione."
+  },
   "tests": {
     "_scenarios": "In the order of AreaOf() in datadir/WTEST.SRC",
     "button": "Partita di prova",
     "scenarios": [
       "Foresta",
       "Città della foresta",
+      "Golem della foresta",
+      "Giaguaro sovrano",
+      "Guardiano delle radici",
+      "Santuario della foresta",
       "Città",
       "Cantina",
       "Fogne",
@@ -622,6 +640,25 @@
     "giant_dragonfly": "Libellula Gigante",
     "poison_frog": "Rana Velenosa",
     "shadow_jaguar": "Giaguaro d'Ombra",
+    "core_golems": [
+      "Guardiano delle terrazze",
+      "Guardiano del tempio",
+      "Guardiano dimenticato"
+    ],
+    "jade_cores": [
+      "Nucleo di giada delle terrazze",
+      "Nucleo di giada del tempio",
+      "Nucleo di giada dimenticato"
+    ],
+    "forest_altars": [
+      "Altare nord",
+      "Altare sud-ovest",
+      "Altare sud-est",
+      "Santuario della compassione"
+    ],
+    "sovereign_jaguar": "Giaguaro sovrano",
+    "guardian_of_the_roots": "Guardiano delle radici",
+    "sealed_chest": "Forziere sigillato",
     "forest_traps": [
       "Radici Avvinghianti",
       "Grappolo di Spore",

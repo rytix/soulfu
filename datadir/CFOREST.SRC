@@ -1,6 +1,6 @@
 // What the creatures of the Forest have in common...  Nobody spawns this one, the
 // scripts of the creatures call it:  CJPFROG, CJPJAG, CJPMONK, CJPTATU, CJPCENT,
-// CJPDRAG and CJPPLANT.
+// CJPDRAG, CJPPLANT, CJPGOLEM, and the bosses CSOVJAG and CJROOTBS.
 //
 // An attack starts with Attack(), and hurts when Contact() says so...  That's only once
 // for each attack, and never after the creature was hurt.  self.charge remembers it.
@@ -49,6 +49,17 @@ int Setup(float boxsize, int height, int hits, int experience, float treasure, i
 
   STANDARD.TreasureSetup(treasure, experience, 0.0, ITEM_NONE, loot)
   self.expgive = experience
+
+//-----------------------------------------------------------------------
+// Bosses get more than the others for each player...
+int BossHits(int hits, int more_hits)
+  int self, players
+  self = FindSelf()
+  players = NumLocalPlayer()
+  if(players < 1)
+    players = 1
+  self.hitsmax = hits + (players-1)*more_hits
+  self.hits = self.hitsmax
 
 //-----------------------------------------------------------------------
 // ---- moving
@@ -238,14 +249,12 @@ int Contact(int action)
   return TRUE
 
 //-----------------------------------------------------------------------
-// Only hurts who it wanted to hurt, and who is still there...  Shields help.
-int Strike(float reach, float aim, int damage_type, int damage)
+// Hurts self.target, if nothing protects it...  Shields help.
+int Hit(int damage_type, int damage)
   int self, target
   float x, y
   self = FindSelf()
   target = FindTarget()
-  if(!InReach(target, reach, aim))
-    return FALSE
   if(target.intimer > 0)
     return FALSE
   if(target.daction == ACTION_BLOCK && target.pttimer == 0)
@@ -259,6 +268,52 @@ int Strike(float reach, float aim, int damage_type, int damage)
   PSPARK.Effect((self.x + target.x)*0.5, (self.y + target.y)*0.5, self.z + self.height*0.4, 8, 0)
   DamageTarget(damage_type, damage, 0)
   return TRUE
+
+//-----------------------------------------------------------------------
+// Only hurts who it wanted to hurt, and who is still there...
+int Strike(float reach, float aim, int damage_type, int damage)
+  if(!InReach(FindTarget(), reach, aim))
+    return FALSE
+  return Hit(damage_type, damage)
+
+//-----------------------------------------------------------------------
+// Is it an enemy in a circle on the floor?  Aim is for how far in front of self it has to
+// be, and -1.0 for anywhere...  Who jumps isn't on the ground.
+int InArea(int target, float x, float y, float radius, float aim, int only_on_ground)
+  int self
+  self = FindSelf()
+  if(!target)
+    return FALSE
+  if(target.hits == 0 || target.daction == ACTION_KNOCK_OUT)
+    return FALSE
+  if(target.team == self.team || target.team == TEAM_NEUTRAL)
+    return FALSE
+  if(target.z < self.z - 1.1 || target.z > self.z + 3.4)
+    return FALSE
+  if(only_on_ground && !(target.flags & CHAR_ON_GROUND))
+    return FALSE
+  x = target.x - x
+  y = target.y - y
+  if(sqrt(x*x + y*y) > radius + target.boxsize*0.5)
+    return FALSE
+  if(aim > -1.0)
+    if(!IsAhead(target, 100.0, aim))
+      return FALSE
+  return Sees(target)
+
+//-----------------------------------------------------------------------
+// Hurts everybody there...
+int StrikeArea(float x, float y, float radius, float aim, int only_on_ground, int damage_type, int damage)
+  int self, i, old_target
+  self = FindSelf()
+  old_target = self.target
+  i = 0
+  while(i < MAX_CHARACTER)
+    if(InArea(FindByIndex(i), x, y, radius, aim, only_on_ground))
+      self.target = i
+      Hit(damage_type, damage)
+    i++
+  self.target = old_target
 
 //-----------------------------------------------------------------------
 // ---- sounds
@@ -305,21 +360,13 @@ int IsDying()
   return (self.charge == DYING)
 
 //-----------------------------------------------------------------------
-// For the ones who fall down where they are, instead of flying away...  Refresh() has to
-// call FinishDeath() for them, after some frames.
-int EventInPlace(int hurt, int death, int frames)
+// Falls down where it is, instead of flying away...  Refresh() is called after some frames.
+int Collapse(int death, int frames)
   int self
   self = FindSelf()
-  if(IsDying())
-    return TRUE
-  if(self.event != EVENT_DAMAGED || self.hits > 0 || self.pttimer > 0)
-    Event(hurt, death)
-    return FALSE
-
-  HurtSound(hurt, death)
+  PlaySound(death, 256, 200)
   PlaySound("FILE:HIT.RAW", 225 + RollDice(1, 50), 255)
   self.lasthit = SystemGet(SYS_GLOBALATTACKER, 0, 0)
-  MapObjectDefeated()
   self.charge = DYING
   self.action = ACTION_KNOCK_OUT_BEGIN
   self.daction = ACTION_KNOCK_OUT
@@ -329,6 +376,45 @@ int EventInPlace(int hurt, int death, int frames)
   self.aitimer = 0
   self.evtimer = 0
   self.timer = frames
+  Stop()
+
+//-----------------------------------------------------------------------
+int IsFatal()
+  int self
+  self = FindSelf()
+  return (self.event == EVENT_DAMAGED && self.hits == 0 && self.pttimer == 0)
+
+//-----------------------------------------------------------------------
+// For the ones who collapse...  Refresh() has to call FinishDeath() for them.
+int EventInPlace(int hurt, int death, int frames)
+  if(IsDying())
+    return TRUE
+  if(!IsFatal())
+    Event(hurt, death)
+    return FALSE
+  MapObjectDefeated()
+  Collapse(death, frames)
+  return TRUE
+
+//-----------------------------------------------------------------------
+// Bosses go on when something hits them, but an attack that hasn't hurt anybody yet may
+// stop because of that...  Then it takes a while until that's possible again.
+int Endure(int pause)
+  int self
+  self = FindSelf()
+  if(SystemGet(SYS_DAMAGEAMOUNT, 0, 0) <= 0)
+    return FALSE
+  PlaySound("FILE:HIT.RAW", 225 + RollDice(1, 50), 255)
+  self.lasthit = SystemGet(SYS_GLOBALATTACKER, 0, 0)
+  self.dmtimer = 20
+  if(self.eaction == 0)
+    self.eaction = 1
+  if(self.charge != ARMED || self.rltimer > 0)
+    return FALSE
+  self.rltimer = pause
+  self.charge = CALM
+  self.action = ACTION_STUN_BEGIN
+  self.daction = ACTION_STAND
   Stop()
   return TRUE
 

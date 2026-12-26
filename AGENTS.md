@@ -43,6 +43,7 @@ This is an independent fork. It won't be merged into the repository that it came
 + Barrels, crates and chests that only look different have scripts of their own, which call the usual ones. `src/world/script_family.rs` lets other scripts take them for the usual ones.
 + `JNGOCCnn.DAT` and `JNGEDGnn.DAT` have the trees and the edges of the rooms of the Forest, with the numbers of their vertices (`src/world/forest_look.rs`). Who changes one of those rooms has to change its files too.
 + The creatures of the Forest (`CJP*.SRC`) share `CFOREST.SRC`, with the values of `self.charge` that say what they're doing. `src/world/centipede.rs` bends the centipedes along the way that they walked, because their model is only a straight one.
++ The quest of the Forest (`src/world/forest_quest.rs`) has one number for each of the three Jade Cores and the two bosses, and scripts use `SYS_FORESTQUEST`. `FORESTQ.SRC` says which doors and chests that keeps closed. A golem becomes its own core, and the rubble in the ruins is the Guardian of the Roots, before and after its fight.
 + Characters with an alpha of 0 aren't drawn at all, not even their outlines. Hidden traps need that.
 
 ## Style
@@ -58,6 +59,7 @@ This is an independent fork. It won't be merged into the repository that it came
 + Texts that the player sees go in `language/*.json`, and scripts use their names. Don't write them in scripts or in Rust, even if a few old ones are still there.
 + Every window has to work without a mouse. What `ButtonImage`, `WindowImage` and the others draw gets the focus of keyboards and gamepads by itself (`src/ui/menu.rs`), so usually a window only has to close with `ACT_BACK`, and in a game to say with `SYS_MENU` who can use it.
 + The corner shows what the buttons do (`src/ui/hints.rs`), until F1 hides it. A window whose script asks for an `ACT_...` with `MENU_TAKE` gets that line by itself. A new kind of line needs its name in all languages.
++ The window with the messages is usually closed. `WMESSAGE.Show()` opens it for some seconds, for what nobody should miss.
 + On a split screen (`src/graphics/split.rs`) the game still goes on only once, and only the drawing happens for each player. A window of one player calls `WSTATUS.BeginView` first, which puts it in the part of that player. Other windows are on the whole screen.
 + The test game (`datadir/WTEST.SRC`) shows one place after the other with F2 and F3, to try things by hand. Five clicks on the title of the settings show its button. A new place needs a number there, in `AreaOf` and in `KindOf`, and a name in all languages. While its window exists, nothing is saved.
 + After changing `datadir` or `language`, run `cargo run --release -- --pack`. It compiles all scripts and stops at errors, which are in `LOGFILE.TXT`.

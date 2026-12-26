@@ -30,18 +30,18 @@ const HITS: u8 = 200;
 const BLOCK: u8 = 18;
 
 impl TestRoom {
-    fn creature(&mut self, script: &str, place: [f32; 2]) -> Character {
+    pub(super) fn creature(&mut self, script: &str, place: [f32; 2]) -> Character {
         self.spawn(script, place, TEAM_MONSTER, 0)
     }
 
     /// A player who doesn't do anything, and doesn't die soon.
-    fn victim(&mut self, place: [f32; 2]) -> Character {
+    pub(super) fn victim(&mut self, place: [f32; 2]) -> Character {
         let ch = self.spawn_player(place, SOLDIER);
         self.make_strong(ch);
         ch
     }
 
-    fn make_strong(&mut self, ch: Character) {
+    pub(super) fn make_strong(&mut self, ch: Character) {
         self.mem[ch.hits_max()] = HITS;
         self.mem[ch.hits()] = HITS;
         self.mem[ch.level()] = 1;
@@ -50,32 +50,32 @@ impl TestRoom {
         }
     }
 
-    fn hits_lost(&self, ch: Character) -> u8 {
+    pub(super) fn hits_lost(&self, ch: Character) -> u8 {
         HITS - self.mem[ch.hits()]
     }
 
     /// How many frames it takes until this is true.
-    fn frames_until(&mut self, most: u32, is_done: impl Fn(&TestRoom) -> bool) -> Option<u32> {
+    pub(super) fn frames_until(&mut self, most: u32, is_done: impl Fn(&TestRoom) -> bool) -> Option<u32> {
         (0..most).find(|_| {
             self.run(1);
             is_done(self)
         })
     }
 
-    fn hurt(&mut self, target: Character, attacker: Character, amount: u16) {
+    pub(super) fn hurt(&mut self, target: Character, attacker: Character, amount: u16) {
         self.script.current_object_data = attacker.ptr();
         self.mem.set(target.invincible_timer(), 0);
         self.mem.set(attacker.target(), target.number());
         self.damage_target(0, amount, 0);
     }
 
-    fn name(&mut self, ch: Character) -> String {
+    pub(super) fn name(&mut self, ch: Character) -> String {
         self.run_function(ch, FAST_FUNCTION_GETNAME);
         let letters = (0..).map(|i| self.mem[NAME_STRING + i]).take_while(|letter| *letter != 0);
         letters.map(|letter| letter as char).collect()
     }
 
-    fn distance(&self, a: Character, b: Character) -> f32 {
+    pub(super) fn distance(&self, a: Character, b: Character) -> f32 {
         let [a, b] = [self.place(a), self.place(b)];
         (a[X] - b[X]).hypot(a[Y] - b[Y])
     }

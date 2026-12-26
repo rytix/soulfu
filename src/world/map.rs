@@ -3,6 +3,7 @@
 // Free software under the GNU General Public License, version 3 or later.  See main.rs.
 
 use crate::prelude::*;
+use crate::world::forest_quest::ForestQuest;
 use crate::world::room_build::RoomPlan;
 
 pub const MAP_ROOM_FLAG_FOUND: u8 = 128;
@@ -70,6 +71,7 @@ pub struct MapState {
     pub automap_prime_level: u8,
     /// For telling players their new spin on room change...
     pub map_room_door_spin: u16,
+    pub forest_quest: ForestQuest,
 }
 
 impl Default for MapState {
@@ -97,6 +99,7 @@ impl Default for MapState {
             map_add_multi_connect: 0,
             automap_prime_level: 0,
             map_room_door_spin: 0,
+            forest_quest: ForestQuest::default(),
         }
     }
 }
@@ -105,6 +108,7 @@ impl Game {
     /// This function clears the map...
     pub fn map_clear(&mut self) {
         self.map.num_map_room = 0;
+        self.map.forest_quest = ForestQuest::default();
     }
 
     /// This function returns TRUE if the hallway between room_a and room_b intersects

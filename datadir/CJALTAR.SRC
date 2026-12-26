@@ -1,0 +1,73 @@
+// The altars of the sanctuary, where the three Jade Cores belong, and the shrine behind it.
+// The rooms have what they look like...  This is only the core on top of it, and nobody can
+// see it before it's there.  The subtype is the number of the core.
+#define THE_SHRINE 3
+#define has_hinted self.aistate
+
+//-----------------------------------------------------------------------
+int IsFilled(int number)
+  if(number == THE_SHRINE)
+    return TRUE
+  return (SystemGet(SYS_FORESTQUEST, number, 0) == FOREST_CORE_PLACED)
+
+//-----------------------------------------------------------------------
+int ModelSetup()
+  FORESTQ.DressCore()
+
+//-----------------------------------------------------------------------
+int GetName()
+  int self
+  self = FindSelf()
+  StringClear(NAME_STRING)
+  StringAppend(NAME_STRING, StringLanguage(TEXT_NAMES_FOREST_ALTARS + (self.eqcol01>>6)), 256)
+
+//-----------------------------------------------------------------------
+int ButtonEvent()
+  ButtonHandled()
+
+//-----------------------------------------------------------------------
+int Event()
+  int self
+  self = FindSelf()
+  self.hits = self.hitsmax
+
+//-----------------------------------------------------------------------
+int Place(int number)
+  int self
+  self = FindSelf()
+  SystemSet(SYS_FORESTQUEST, number, 0, FOREST_CORE_PLACED)
+  PlaySound("FILE:-STATU01.RAW", 200, 200)
+  PFLASH.FocusEffect(self.x, self.y, self.z+0.45, 2.0, "FILE:LITESPRK.RGB", 18)
+  FORESTQ.Tell(TEXT_FOREST_CORE_PLACED)
+
+//-----------------------------------------------------------------------
+int Refresh()
+  int self, number, hero
+  self = FindSelf()
+  self.timer = 1
+  self.intimer = 65535
+  self.nctimer = 65535
+  number = self.eqcol01>>6
+
+  hero = FORESTQ.PlayerNear(self.x, self.y, self.z, 4.65)
+  if(hero)
+    if(number == THE_SHRINE)
+      if(!has_hinted && hero.vircomp != 255)
+        has_hinted = TRUE
+        FORESTQ.Tell(TEXT_FOREST_PRAY_HERE)
+    else
+      if(SystemGet(SYS_FORESTQUEST, number, 0) == FOREST_CORE_FOUND)
+        Place(number)
+
+  self.alpha = 0
+  if(IsFilled(number))
+    self.alpha = 255
+    self.spin = self.spin + 200
+
+//-----------------------------------------------------------------------
+int Spawn()
+  int self
+  self = FindSelf()
+  FORESTQ.SetupThing()
+  self.alpha = 0
+  ModelSetup()

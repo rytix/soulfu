@@ -1,0 +1,138 @@
+// Core Golem...  There are three, and the subtype tells which one it is.  What's left of it
+// is its Jade Core, which stays there until a player takes it (see FORESTQ.SRC).
+#define REACH 3.8
+#define is_core self.aistate
+
+//-----------------------------------------------------------------------
+int ModelSetup()
+  int self
+  self = FindSelf()
+  if(is_core)
+    FORESTQ.DressCore()
+  else
+    CFOREST.ModelSetup("FILE:JGGOLEM.RDY", "FILE:JGGOLEMT.RGB")
+
+//-----------------------------------------------------------------------
+int GetName()
+  int self
+  self = FindSelf()
+  if(is_core)
+    StringClear(NAME_STRING)
+    StringAppend(NAME_STRING, StringLanguage(TEXT_NAMES_JADE_CORES + (self.eqcol01>>6)), 256)
+  else
+    CFOREST.GetName(TEXT_NAMES_CORE_GOLEMS + (self.eqcol01>>6))
+
+//-----------------------------------------------------------------------
+int ButtonEvent()
+  ButtonHandled()
+
+//-----------------------------------------------------------------------
+int AIScript()
+  int self, target
+  self = FindSelf()
+  self.aitimer = 10
+  if(!CFOREST.CanThink())
+    return FALSE
+  target = CFOREST.FindPrey(45.0)
+  if(target)
+    if(CFOREST.InReach(target, REACH, 0.87))
+      return CFOREST.Attack(ACTION_BASH_RIGHT, 100)
+    if(CFOREST.IsAhead(target, REACH, -1.0))
+      STANDARD.AITurnTo(target.x, target.y)
+      return FALSE
+    return CFOREST.GoTo(target, 0.8)
+  CFOREST.Stop()
+  return FALSE
+
+//-----------------------------------------------------------------------
+int FrameEvent()
+  int self
+  self = FindSelf()
+  if(self.event & 8)
+    if(CFOREST.Contact(ACTION_BASH_RIGHT))
+      PlaySound("FILE:GLMATK.RAW", 256, 205)
+      CFOREST.Strike(REACH, 0.7, DAMAGE_BASH, 5)
+
+//-----------------------------------------------------------------------
+int BecomeCore()
+  int self
+  self = FindSelf()
+  is_core = TRUE
+  FORESTQ.SetupThing()
+  ModelSetup()
+  self.frame = 1
+
+//-----------------------------------------------------------------------
+int Event()
+  int self
+  self = FindSelf()
+  if(is_core)
+    self.hits = self.hitsmax
+    return TRUE
+  if(CFOREST.IsDying())
+    return TRUE
+  if(CFOREST.IsFatal() || self.event == EVENT_FELL_IN_PIT)
+    self.hits = 0
+    SystemSet(SYS_FORESTQUEST, self.eqcol01>>6, 0, FOREST_CORE_DROPPED)
+    CFOREST.Collapse("FILE:GLMDEAD.RAW", 44)
+    return TRUE
+  CFOREST.Event("FILE:GLMHURT.RAW", NULL)
+
+//-----------------------------------------------------------------------
+int RefreshCore()
+  int self, number
+  float floor
+  self = FindSelf()
+  number = self.eqcol01>>6
+  self.timer = 1
+  self.intimer = 65535
+  self.nctimer = 65535
+  self.spin = self.spin + 500
+  floor = RoomHeightXY(self.x, self.y)
+  if(floor < RoomWaterLevel())
+    floor = RoomWaterLevel()
+  self.z = floor + 0.18 + 0.08*sin((SystemGet(SYS_MAINGAMEFRAME, 0, 0) % 120)*3.0)
+  if(FORESTQ.PlayerNear(self.x, self.y, self.z, 2.2))
+    SystemSet(SYS_FORESTQUEST, number, 0, FOREST_CORE_FOUND)
+    PlaySound("FILE:BAD5.RAW", 225 + RollDice(1, 50), 255)
+    PFLASH.FocusEffect(self.x, self.y, self.z+0.45, 2.0, "FILE:LITESPRK.RGB", 18)
+    FORESTQ.Tell(TEXT_FOREST_CORE_FOUND + number)
+    GoPoof(POOF_SELF)
+
+//-----------------------------------------------------------------------
+int Refresh()
+  int self
+  self = FindSelf()
+  if(is_core)
+    RefreshCore()
+    return TRUE
+  if(CFOREST.IsDying())
+    PDUST.Effect(20)
+    BecomeCore()
+    return TRUE
+  self.timer = 1
+  if(self.flags & CHAR_ON_GROUND)
+    CFOREST.Walk(0.085)
+    CFOREST.WalkSound("FILE:GLMSTEP.RAW", 32, 140)
+
+//-----------------------------------------------------------------------
+int Spawn()
+  int self
+  self = FindSelf()
+  if(SystemGet(SYS_FORESTQUEST, self.eqcol01>>6, 0) != FOREST_CORE_GUARDED)
+    // Nobody took it the last time...
+    BecomeCore()
+    return TRUE
+
+  self.team = TEAM_MONSTER
+  CFOREST.Setup(2.25, 7, 20, 0, 1.0, ITEM_NONE)
+  self.flags = CHAR_GRAVITY_ON | CHAR_FINISH_ACTION | CHAR_NO_BACKSTAB
+  self.sflags = SCRIPT_NO_POISON | SCRIPT_NO_PETRIFY | SCRIPT_NO_KNOCK_OUT
+  self.oflags = OTHER_FLAG_NO_MORPH | OTHER_FLAG_NO_HEARTS
+  self.str = 12
+  self.dex = 6
+  self.int = 3
+  self.defedge = 1
+  self.defacid = 1
+  self.vspin = 650
+  ModelSetup()

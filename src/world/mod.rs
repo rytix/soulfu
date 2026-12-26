@@ -30,6 +30,9 @@ mod forest_creature_tests;
 pub mod forest_look;
 /// The map of the Forest
 pub mod forest_map;
+pub mod forest_quest;
+#[cfg(test)]
+mod forest_quest_tests;
 #[cfg(test)]
 mod forest_tests;
 /// Items

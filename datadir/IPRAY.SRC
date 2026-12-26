@@ -1,5 +1,6 @@
 #define HOLY_COLOR   16760960
 #define SMOKE_COLOR  8404992
+#define SHRINE_OF_THE_FOREST 5  // The kind of its PVIRTUE
 
 //-----------------------------------------------------------------------
 int GetName()
@@ -99,6 +100,9 @@ int Effect(int self)
 
           if(found)
             old_vflags = self.vflags
+            if(type == SHRINE_OF_THE_FOREST && self.vircomp < 100)
+              // Whoever gets there has earned it...
+              self.vircomp = 100
             if(effect_ready && self.vircomp==100) // && type==0)
               self.vircomp = 255
               self.vflags = self.vflags | VIRTUE_FLAG_HITS

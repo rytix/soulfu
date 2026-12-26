@@ -1,0 +1,207 @@
+// The Sovereign Jaguar...  CJAGGAT brings it when somebody comes.  It bites who is near,
+// and jumps at who isn't.  A circle on the floor shows where it's going to land.
+#define mode self.aistate
+
+#define HUNTING   0
+#define CROUCHING 1
+#define LEAPING   2
+#define ROARING   3  // When it comes, see Appear()
+
+#define REACH       3.5
+#define LEAP_FROM   5.0
+#define LEAP_TO     10.0
+#define LAND_RADIUS 4.0
+
+//-----------------------------------------------------------------------
+int ModelSetup()
+  int self
+  self = FindSelf()
+  CFOREST.ModelSetup("FILE:JSOVJAG.RDY", "FILE:JSOVJAT.RGB")
+  ModelAssign(self+MODEL_BASE_TEX2, "FILE:WHITE.RGB")
+  ModelAssign(self+MODEL_BASE_TEX3, "FILE:WHITE.RGB")
+
+//-----------------------------------------------------------------------
+int GetName()
+  CFOREST.GetName(TEXT_NAMES_SOVEREIGN_JAGUAR)
+
+//-----------------------------------------------------------------------
+int ButtonEvent()
+  ButtonHandled()
+
+//-----------------------------------------------------------------------
+int Crouch(float x, float y, int frames)
+  int self
+  self = FindSelf()
+  mode = CROUCHING
+  self.action = ACTION_BLOCK_BEGIN
+  self.daction = ACTION_BLOCK
+  self.tetimer = frames
+  self.gotox = x
+  self.gotoy = y
+
+//-----------------------------------------------------------------------
+int Leap()
+  int self
+  self = FindSelf()
+  mode = LEAPING
+  self.vx = (self.gotox - self.x)*0.08
+  self.vy = (self.gotoy - self.y)*0.08
+  self.vz = 0.4
+  self.action = ACTION_BASH_LEFT
+  self.daction = ACTION_STAND
+  self.tetimer = 60
+  self.rrtimer = 5
+
+//-----------------------------------------------------------------------
+int Land()
+  int self
+  self = FindSelf()
+  mode = HUNTING
+  CFOREST.Stop()
+  PlaySound("FILE:JAGLEAP.RAW", 256, 235)
+  PDUST.Effect(20)
+  if(CFOREST.Contact(self.action))
+    PJWARN.Ring(self.x, self.y, LAND_RADIUS, TRUE)
+    CFOREST.StrikeArea(self.x, self.y, LAND_RADIUS, -1.0, TRUE, DAMAGE_BASH, 7)
+
+//-----------------------------------------------------------------------
+// Its gate calls this...  The first jump doesn't hurt anybody.
+int Appear(int jaguar, float x, float y)
+  jaguar.aistate = ROARING
+  jaguar.gotox = x
+  jaguar.gotoy = y
+  jaguar.action = ACTION_EXTRA
+  jaguar.daction = ACTION_STAND
+  jaguar.tetimer = 60
+  jaguar.setimer = 150
+  jaguar.intimer = 150
+
+//-----------------------------------------------------------------------
+int StartLeap(int target)
+  int self
+  float x, y, distance, part
+  self = FindSelf()
+  x = target.x - self.x
+  y = target.y - self.y
+  distance = sqrt(x*x + y*y)
+  // Lands in front of the target, because their bodies would stop it earlier...
+  part = (distance-2.3)/distance
+  x = self.x + x*part
+  y = self.y + y*part
+  if(!CFOREST.Attack(ACTION_BLOCK_BEGIN, 150))
+    return FALSE
+  Crouch(x, y, 36)
+  PJWARN.Ring(x, y, LAND_RADIUS, FALSE)
+  return TRUE
+
+//-----------------------------------------------------------------------
+int AIScript()
+  int self, target
+  self = FindSelf()
+  self.aitimer = 4
+  if(mode != HUNTING || (self.sflags & SCRIPT_BOSS_DEFEAT))
+    return FALSE
+  if(!CFOREST.CanThink())
+    return FALSE
+  target = CFOREST.FindPrey(26.0)
+  if(!target || self.setimer > 0)
+    // It rests after an attack...
+    CFOREST.Stop()
+    return FALSE
+
+  if(CFOREST.InReach(target, REACH, 0.9))
+    self.tetimer = 14
+    return CFOREST.Attack(ACTION_SLASH_LEFT, 56)
+  if(CFOREST.IsAhead(target, REACH, -1.0))
+    STANDARD.AITurnTo(target.x, target.y)
+    return FALSE
+  if(!CFOREST.IsAhead(target, LEAP_FROM, -1.0) && CFOREST.IsAhead(target, LEAP_TO, 0.92))
+    if(CFOREST.Sees(target) && target.z < self.z+2.5 && target.z > self.z-1.5)
+      return StartLeap(target)
+  return CFOREST.GoTo(target, 1.5)
+
+//-----------------------------------------------------------------------
+int Event()
+  int self
+  self = FindSelf()
+  if(self.sflags & SCRIPT_BOSS_DEFEAT)
+    return TRUE
+
+  if(self.event == EVENT_THIRDIARY_TIMER)
+    if(mode == ROARING)
+      Crouch(self.gotox, self.gotoy, 24)
+      return TRUE
+    if(mode == CROUCHING)
+      Leap()
+      return TRUE
+    if(mode == LEAPING)
+      // It never came down...
+      mode = HUNTING
+      return TRUE
+    if(CFOREST.Contact(ACTION_SLASH_LEFT))
+      PlaySound("FILE:JAGBITE.RAW", 256, 225)
+      CFOREST.Strike(REACH, 0.65, DAMAGE_EDGE, 5)
+    return TRUE
+
+  if(self.event == EVENT_FELL_IN_PIT)
+    self.x = 0.0
+    self.y = 0.0
+    self.z = RoomHeightXY(0.0, 0.0)
+    self.vz = 0.0
+    CFOREST.Stop()
+    return TRUE
+
+  if(CFOREST.IsFatal())
+    self.lasthit = SystemGet(SYS_GLOBALATTACKER, 0, 0)
+    self.charge = 0
+    STANDARD.BossDefeatStart()
+    self.action = ACTION_KNOCK_OUT_BEGIN
+    self.daction = ACTION_KNOCK_OUT
+    self.intimer = 65535
+    PlaySound("FILE:JAGDEATH.RAW", 256, 170)
+    CFOREST.Stop()
+    return TRUE
+
+  if(self.event == EVENT_DAMAGED)
+    if(CFOREST.Endure(220))
+      mode = HUNTING
+      self.setimer = 66
+    return TRUE
+  STANDARD.Event()
+
+//-----------------------------------------------------------------------
+int Refresh()
+  int self
+  self = FindSelf()
+  self.timer = 1
+  if(self.sflags & SCRIPT_BOSS_DEFEAT)
+    if(self.nctimer < 1)
+      SystemSet(SYS_FORESTQUEST, FOREST_JAGUAR, 0, FOREST_BOSS_DEFEATED)
+      FORESTQ.Tell(TEXT_FOREST_BOSS_DEFEATED)
+    STANDARD.BossDefeatRefresh()
+    return TRUE
+  if(mode == LEAPING && self.rrtimer == 0 && (self.flags & CHAR_ON_GROUND))
+    Land()
+
+//-----------------------------------------------------------------------
+int Spawn()
+  int self
+  self = FindSelf()
+  self.team = TEAM_MONSTER
+  CFOREST.Setup(2.3, 3, 52, 75, 1.0, ITEM_NONE)
+  CFOREST.BossHits(52, 14)
+  mode = HUNTING
+  self.keys = 0
+  self.money = 0
+  self.flags = CHAR_GRAVITY_ON
+  self.mflags = MORE_FLAG_FAST_TURN
+  self.sflags = SCRIPT_NO_KNOCK_OUT | SCRIPT_NO_PETRIFY
+  self.oflags = OTHER_FLAG_NO_MORPH
+  self.str = 28
+  self.dex = 17
+  self.int = 8
+  self.defedge = 2
+  self.defbash = 1
+  self.defacid = 1
+  self.vspin = 1400
+  ModelSetup()

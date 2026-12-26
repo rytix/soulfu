@@ -99,12 +99,30 @@
     "restart_note_1": "Nota: Tendrá que reiniciar para que",
     "restart_note_2": "       algunos cambios funcionen..."
   },
+  "forest": {
+    "core_found": [
+      "¡Un núcleo de jade!  Llévalo al altar del norte del santuario.",
+      "¡Un núcleo de jade!  Llévalo al altar del suroeste del santuario.",
+      "¡Un núcleo de jade!  Llévalo al altar del sureste del santuario."
+    ],
+    "core_placed": "El núcleo de jade está en su lugar.",
+    "cores_missing": "El camino está cerrado hasta que haya un núcleo de jade en cada uno de los tres altares.",
+    "guardian_wakes": "Todos los núcleos de jade están en su lugar.  ¡El guardián despierta!",
+    "boss_first": "Primero tienes que derrotar a quien guarda este lugar.",
+    "boss_defeated": "El guardián de este lugar está derrotado.  El camino está libre.",
+    "sealed": "El cofre está sellado hasta que el guardián de este lugar sea derrotado.",
+    "pray_here": "Reza aquí para recibir la bendición de la compasión."
+  },
   "tests": {
     "_scenarios": "In the order of AreaOf() in datadir/WTEST.SRC",
     "button": "Partida de prueba",
     "scenarios": [
       "Bosque",
       "Ciudad del bosque",
+      "Gólem del bosque",
+      "Jaguar soberano",
+      "Guardián de las raíces",
+      "Santuario del bosque",
       "Ciudad",
       "Sótano",
       "Alcantarillas",
@@ -622,6 +640,25 @@
     "giant_dragonfly": "Libélula Gigante",
     "poison_frog": "Rana Venenosa",
     "shadow_jaguar": "Jaguar de las Sombras",
+    "core_golems": [
+      "Guardián de las terrazas",
+      "Guardián del templo",
+      "Guardián olvidado"
+    ],
+    "jade_cores": [
+      "Núcleo de jade de las terrazas",
+      "Núcleo de jade del templo",
+      "Núcleo de jade olvidado"
+    ],
+    "forest_altars": [
+      "Altar del norte",
+      "Altar del suroeste",
+      "Altar del sureste",
+      "Santuario de la compasión"
+    ],
+    "sovereign_jaguar": "Jaguar soberano",
+    "guardian_of_the_roots": "Guardián de las raíces",
+    "sealed_chest": "Cofre sellado",
     "forest_traps": [
       "Raíces Atrapantes",
       "Racimo de Esporas",

@@ -1,0 +1,117 @@
+// The quest of the Forest...  Nobody spawns this one, other scripts call it.
+//
+// Three golems (CJPGOLEM) guard a Jade Core each.  The cores belong on the altars (CJALTAR)
+// of the sanctuary, and then the Guardian of the Roots (CJROOTBS) wakes up.  Before that,
+// the Sovereign Jaguar (CSOVJAG) waits in another room.  SYS_FORESTQUEST remembers it all.
+#define NOBODY 255
+
+//-----------------------------------------------------------------------
+int BossOf(int room)
+  int file
+  file = SystemGet(SYS_MAPROOM, room, MAP_ROOM_SRF)
+  if(file == "FILE:JUNGBOS0.SRF")
+    return FOREST_JAGUAR
+  if(file == "FILE:JUNGBOS1.SRF")
+    return FOREST_GUARDIAN
+  return NOBODY
+
+//-----------------------------------------------------------------------
+// Is there still a boss to defeat?
+int IsGuarded(int room)
+  int boss
+  boss = BossOf(room)
+  if(boss == NOBODY)
+    return FALSE
+  return (SystemGet(SYS_FORESTQUEST, boss, 0) != FOREST_BOSS_DEFEATED)
+
+//-----------------------------------------------------------------------
+// The way on is closed until then, but everybody can go back...
+int IsClosed(int room, int next_room)
+  if(next_room <= room)
+    return FALSE
+  return IsGuarded(room)
+
+//-----------------------------------------------------------------------
+int AreCoresPlaced()
+  int i
+  i = 0
+  while(i < 3)
+    if(SystemGet(SYS_FORESTQUEST, i, 0) != FOREST_CORE_PLACED)
+      return FALSE
+    i++
+  return TRUE
+
+//-----------------------------------------------------------------------
+// Without a name, because there is only space for short ones...
+int Tell(int text)
+  LocalMessage(NULL, StringLanguage(text))
+  WMESSAGE.Show()
+
+//-----------------------------------------------------------------------
+// For things that somebody touches, but not all the time...
+int Hint(int thing, int toucher, int text)
+  if(thing.rrtimer == 0 && IndexIsLocalPlayer(toucher))
+    Tell(text)
+    thing.rrtimer = 240
+
+//-----------------------------------------------------------------------
+int WhyClosed(int room)
+  if(BossOf(room) == FOREST_GUARDIAN && !AreCoresPlaced())
+    return TEXT_FOREST_CORES_MISSING
+  return TEXT_FOREST_BOSS_FIRST
+
+//-----------------------------------------------------------------------
+// Any of the players here who is close enough, or NULL...
+int PlayerNear(float x, float y, float z, float reach)
+  int i, hero
+  float dx, dy, dz
+  i = 0
+  while(i < 4)
+    hero = FindByIndex(SystemGet(SYS_LOCALPLAYER, i, 0))
+    if(hero)
+      if(hero.hits > 0)
+        dx = hero.x - x
+        dy = hero.y - y
+        dz = hero.z - z
+        if(dx*dx + dy*dy <= reach*reach && dz > -8.0 && dz < 4.0)
+          return hero
+    i++
+  return NULL
+
+//-----------------------------------------------------------------------
+// Things of the quest that nobody can hurt or push...
+int SetupThing()
+  int self
+  self = FindSelf()
+  self.team = TEAM_NEUTRAL
+  self.flags = CHAR_NO_COLLISION | CHAR_NO_BACKSTAB | CHAR_NO_STUCK_PARTS
+  self.sflags = SCRIPT_NO_POISON | SCRIPT_NO_PETRIFY
+  self.oflags = OTHER_FLAG_NO_MORPH | OTHER_FLAG_NO_HEARTS
+  self.boxsize = 0.1
+  self.height = 2
+  self.hitsmax = 1
+  self.hits = 1
+  self.intimer = 65535
+  self.nctimer = 65535
+  self.aitimer = 0
+  self.vspin = 0
+  self.gotox = self.x
+  self.gotoy = self.y
+  self.vx = 0.0
+  self.vy = 0.0
+  self.vz = 0.0
+  self.action = ACTION_STAND
+  self.daction = ACTION_STAND
+  self.timer = 1
+
+//-----------------------------------------------------------------------
+int DressCore()
+  int self
+  self = FindSelf()
+  ModelClear()
+  ModelAssign(self+MODEL_BASE_FILE, "FILE:JCORE.RDY")
+  ModelAssign(self+MODEL_BASE_TEX0, "FILE:JGGOLEMT.RGB")
+  ModelAssign(self+MODEL_BASE_TEX1, "FILE:WHITE.RGB")
+  ModelAssign(self+MODEL_BASE_TEX2, "FILE:WHITE.RGB")
+  ModelAssign(self+MODEL_BASE_TEX3, "FILE:WHITE.RGB")
+  ModelAssign(self+MODEL_BASE_COLOR, WHITE)

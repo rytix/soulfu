@@ -169,6 +169,12 @@ int UnlockEffect(int self, int target, int cost_key)
 
 
 
+  if(CharacterScriptFile(FindIndex(self)) == "FILE:CELCHEST.RUN" && self.eqcol23 == 255)
+    // Magic doesn't open the sealed ones either...
+    FORESTQ.Hint(self, FindIndex(target), TEXT_FOREST_SEALED)
+    return FALSE
+
+
   subtype = self.eqcol01 >> 6
   if(cost_key && target.keys == 0 && target.team == TEAM_GOOD && target.aitimer == 0)
     ChestHint(self, target, TEXT_HINTS_LOCKED)

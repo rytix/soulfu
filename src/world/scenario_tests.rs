@@ -7,9 +7,9 @@
 use super::test_room::TestRoom;
 use crate::prelude::*;
 
-const SCENARIOS: i32 = 11;
-const TOWNS: [i32; 2] = [1, 2];
-const DRAGONS: i32 = 10;
+const SCENARIOS: i32 = 15;
+/// Towns, the rooms of the bosses, and the shrine
+const WITHOUT_MONSTERS: [i32; 6] = [1, 3, 4, 5, 6, 14];
 const CLASSES: usize = 9;
 
 /// Where the high scores end in CONFIG.DAT
@@ -88,7 +88,7 @@ fn the_keys_go_through_all_scenarios() {
         let hero = room.hero();
         assert!(room.is_alive(hero), "{scenario}");
         assert_ne!(room.mem[hero.class()], last_class, "{scenario}");
-        if !TOWNS.contains(&scenario) && scenario != DRAGONS {
+        if !WITHOUT_MONSTERS.contains(&scenario) {
             assert!(room.monsters() > 2, "{scenario}: {}", room.monsters());
         }
     }

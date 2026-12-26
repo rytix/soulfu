@@ -9,7 +9,7 @@ use crate::prelude::*;
 
 const AREA_FOREST: i32 = 11;
 
-fn neighbors(room: &TestRoom, number: i32) -> Vec<i32> {
+pub(super) fn neighbors(room: &TestRoom, number: i32) -> Vec<i32> {
     let data = MAP_ROOM_DATA + number as u32 * 40;
     let next = (0..5).map(|door| room.mem.u16(data + 14 + door * 2) as i32);
     next.filter(|other| *other < room.map.num_map_room as i32).collect()
@@ -50,6 +50,9 @@ fn remove_monsters(room: &mut TestRoom) {
 #[test]
 fn every_gate_can_be_used() {
     let (mut room, player) = new_map();
+    // The gates behind the bosses open after their defeat
+    room.map.forest_quest.set_stage(3, 2);
+    room.map.forest_quest.set_stage(4, 2);
     let rooms = forest_rooms(&mut room);
     assert_eq!(rooms.len(), 18);
     for number in rooms {
@@ -97,7 +100,7 @@ fn base_model(room: &TestRoom, ch: Character) -> Ptr {
     room.model_slot_get_ptr(ch.base_model().ptr())
 }
 
-fn damage(room: &mut TestRoom, target: Character) {
+pub(super) fn damage(room: &mut TestRoom, target: Character) {
     room.damage_character(target.number(), 0, 32000, 0, TEAM_GOOD);
 }
 

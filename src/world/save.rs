@@ -7,14 +7,20 @@
 //! What was done also goes to "SAVELOG.TXT".
 //!
 //! Items had numbers of one byte in the first games that were saved.  The other bytes are at the end of
-//! the file, so older games can still be loaded: they just end before that.
+//! the file, so older games can still be loaded: they just end before that.  The quest of the Forest comes
+//! after them, for the same reason.
 
 use crate::prelude::*;
+use crate::world::forest_quest::ForestQuest;
 
 /// What's before the high bytes of the item numbers.
 const HIGH_BYTES_TAG: &[u8; 4] = b"ITEM";
 /// How many of them each character has.  The others are only for windows.
 const HIGH_BYTES: u32 = 25;
+const SAVED_HIGH_BYTES: i32 = HIGH_BYTES_TAG.len() as i32 + MAX_CHARACTER as i32 * HIGH_BYTES as i32;
+
+/// What's before the quest of the Forest.
+const QUEST_TAG: &[u8; 4] = b"WOOD";
 
 // How many bytes are before that: for each room, and for everything else.  The characters and particles
 // also have the names of their scripts and images, and whether they're there.
@@ -78,6 +84,7 @@ impl Game {
         self.fwrite(CAMERA_ROTATION_XY, 2, 1, file);
         note!(self, log, "\nCamera Spin: {}\n", self.mem.u16(CAMERA_ROTATION_XY));
         self.save_item_high_bytes(file);
+        self.save_quest(file);
 
         // The End
         self.files.close(file);
@@ -98,9 +105,11 @@ impl Game {
         note!(self, log, "\n\n------------\n***LOADING***\n------------\nSLOT: {slot}\n\n");
 
         // The characters choose their models as soon as they're loaded, and that depends on their items
+        // and on the quest
         if !self.load_item_high_bytes(file) {
             log!("INFO:   SAVE{slot}.DAT is from before there were more than 256 items");
         }
+        self.load_quest(file);
         self.load_map(file, log);
         self.load_characters(file, log);
         self.load_particles(file, log);
@@ -260,7 +269,7 @@ impl Game {
         for i in 0..MAX_CHARACTER as u32 {
             self.fwrite(Character::nth(i).item_high_bytes().ptr(), 1, HIGH_BYTES, file);
         }
-        self.script.saved_bytes += HIGH_BYTES_TAG.len() as i32 + (MAX_CHARACTER as u32 * HIGH_BYTES) as i32;
+        self.script.saved_bytes += SAVED_HIGH_BYTES;
     }
 
     /// Reads them before the rest of the file, and goes back to its start.  Returns false if the file
@@ -278,6 +287,24 @@ impl Game {
         }
         self.files.seek(file, 0, SEEK_SET);
         has_them
+    }
+
+    fn save_quest(&mut self, file: u32) {
+        let bytes = self.map.forest_quest.saved();
+        QUEST_TAG.iter().chain(&bytes).for_each(|byte| self.files.put(*byte, file));
+        self.script.saved_bytes += (QUEST_TAG.len() + bytes.len()) as i32;
+    }
+
+    /// Reads it before the rest of the file, and goes back to its start.  Older games haven't started it.
+    fn load_quest(&mut self, file: u32) {
+        let rooms = self.files.get(file).max(0);
+        self.files.seek(file, rooms * SAVED_ROOM + SAVED_REST + SAVED_HIGH_BYTES, SEEK_SET);
+        let has_it = QUEST_TAG.iter().all(|letter| self.files.get(file) == *letter as i32);
+        self.map.forest_quest = match has_it {
+            true => ForestQuest::from_saved(std::array::from_fn(|_| self.files.get(file).max(0) as u8)),
+            false => ForestQuest::default(),
+        };
+        self.files.seek(file, 0, SEEK_SET);
     }
 
     /// Writes in the log what a particle is.
@@ -400,6 +427,35 @@ mod tests {
         assert!(has_them);
         let loaded = items.map(|(slot, _)| game.mem.item(slot));
         assert_eq!(loaded, [0x0300 | 200, 0x0f05, 0x0f04]);
+    }
+
+    #[test]
+    fn the_quest_of_the_forest_is_loaded() {
+        let path = std::env::temp_dir().join(format!("soulfu_{}_quest", std::process::id()));
+        let mut old = old_file(3);
+        old.extend(HIGH_BYTES_TAG);
+        old.resize(old.len() + MAX_CHARACTER as usize * HIGH_BYTES as usize, 0);
+        let mut game = Box::<Game>::default();
+        game.map.forest_quest.set_stage(1, 2);
+        let name = path.to_str().unwrap();
+
+        let file = game.fopen(name, "wb");
+        old.iter().for_each(|byte| game.files.put(*byte, file));
+        game.save_quest(file);
+        game.files.close(file);
+        let quest = game.map.forest_quest;
+        for (bytes, expected) in [(None, quest), (Some(&old), ForestQuest::default())] {
+            if let Some(bytes) = bytes {
+                std::fs::write(&path, bytes).unwrap();
+            }
+            game.map.forest_quest.set_stage(3, 1);
+            let file = game.fopen(name, "rb");
+            game.load_quest(file);
+            assert_eq!(game.files.tell(file), 0, "the rest is read from the start");
+            game.files.close(file);
+            assert_eq!(game.map.forest_quest, expected);
+        }
+        std::fs::remove_file(path).unwrap();
     }
 
     #[test]

@@ -204,6 +204,19 @@ int UnlockEffect(int self, int target, int cost_key)
 
 
 //-----------------------------------------------------------------------
+// Doors without a door are always open, except for the way behind a boss of the Forest...
+int KeepOpen()
+  int self, door, room
+  self = FindSelf()
+  self.action = ACTION_KNOCK_OUT
+  self.daction = ACTION_KNOCK_OUT
+  door = self.eqcol01 & 15
+  if(door < 5)
+    room = MAPGEN.GetCurrentRoom()
+    if(FORESTQ.IsClosed(room, MAPGEN.GetRoomDoorDestination(room, door)))
+      self.daction = ACTION_STAND
+
+//-----------------------------------------------------------------------
 // Open door when unlock'd with a key...
 int Event()
   int self, target, target_index, subtype, rider, next_room, current_room, door
@@ -233,8 +246,9 @@ int Event()
 
 
   if(subtype == OPEN_DOOR)
-    self.action = ACTION_KNOCK_OUT
-    self.daction = ACTION_KNOCK_OUT
+    if(self.event == EVENT_HIT_CHARACTER && self.daction != ACTION_KNOCK_OUT)
+      FORESTQ.Hint(self, SystemGet(SYS_COLLISIONCHAR, 0, 0), FORESTQ.WhyClosed(MAPGEN.GetCurrentRoom()))
+    KeepOpen()
     self.hits = self.hitsmax
     self.hitstap = 0
     self.combo = 0
@@ -366,6 +380,8 @@ int Refresh()
   self = FindSelf()
   SystemSet(SYS_SEETHROUGH, FindIndex(self), 0, 64)
   self.timer = 1
+  if((self.eqcol01>>6) == OPEN_DOOR)
+    KeepOpen()
 
 //-----------------------------------------------------------------------
 int Spawn()
@@ -402,8 +418,7 @@ int Spawn()
   self.hitsmax = 255
   self.hits = self.hitsmax
   if(subtype == OPEN_DOOR)
-    self.action = ACTION_KNOCK_OUT
-    self.daction = ACTION_KNOCK_OUT
+    KeepOpen()
 
 
 

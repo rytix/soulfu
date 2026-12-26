@@ -617,7 +617,19 @@
 #define   HINT_NAMES                  0 // SystemSet(SYS_HINTS, HINT_NAMES, 0, number of the first text)
 #define   HINT_BUTTON                 1 // SystemGet is a key that needs a name, or 256 and a button of a gamepad, or 0...  SystemSet(SYS_HINTS, HINT_BUTTON, 0, text) gives it
 #define   HINT_PANELS                 2 // SystemGet(SYS_HINTS, HINT_PANELS, player) is TRUE if the corner has the buttons for the inventory...  SystemSet(SYS_HINTS, HINT_PANELS, player, number of a text) tells what picking does there in the next frame
+#define SYS_FORESTQUEST             249 // How far the players are with the quest of the Forest, see FORESTQ.SRC and src/world/forest_quest.rs...  Needs one of these, or the number of a core (0 to 2)...
+#define   FOREST_GUARDIAN             3
+#define   FOREST_JAGUAR               4
 #define SYS_MODELCHECKHACK          255
+// Stages of a core...
+#define FOREST_CORE_GUARDED         0
+#define FOREST_CORE_DROPPED         1
+#define FOREST_CORE_FOUND           2
+#define FOREST_CORE_PLACED          3
+// Stages of a boss...  The jaguar is never awake, because it hides again when everybody leaves
+#define FOREST_BOSS_ASLEEP          0
+#define FOREST_BOSS_AWAKE           1
+#define FOREST_BOSS_DEFEATED        2
 
 
 

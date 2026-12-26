@@ -11,7 +11,12 @@
 #define KEY_BACK      59  // F2
 #define KEY_FORWARD   60  // F3
 
-#define SCENARIOS     11  // As many as TEXT_TESTS_SCENARIOS has
+#define SCENARIOS     15  // As many as TEXT_TESTS_SCENARIOS has
+#define GOLEM_PLACE   2
+#define JAGUAR_PLACE  3
+#define ROOTS_PLACE   4
+#define SHRINE_PLACE  5
+#define DRAGON_PLACE  14
 #define CLASSES_TO_BE 9
 #define TOP_LEVEL     10
 
@@ -26,38 +31,68 @@ int IsOn()
 
 //-----------------------------------------------------------------------
 int AreaOf(int number)
-  if(number == 0 || number == 1)
+  if(number <= SHRINE_PLACE)
     return AREA_FOREST
-  if(number == 2)
-    return AREA_SUMMON
-  if(number == 3)
-    return AREA_CELLAR
-  if(number == 4)
-    return AREA_SEWERS
-  if(number == 5)
-    return AREA_CAVES
   if(number == 6)
-    return AREA_UPPER
+    return AREA_SUMMON
   if(number == 7)
-    return AREA_LOWER
+    return AREA_CELLAR
   if(number == 8)
+    return AREA_SEWERS
+  if(number == 9)
+    return AREA_CAVES
+  if(number == 10)
+    return AREA_UPPER
+  if(number == 11)
+    return AREA_LOWER
+  if(number == 12)
     return AREA_MINES
   return AREA_ABYSS_1
 
 //-----------------------------------------------------------------------
 int KindOf(int number)
-  if(number == 1 || number == 2)
+  if(number == 1 || number == 6)
     return MAP_ROOM_FLAG_TOWN
-  if(number == 10)
+  if(number == JAGUAR_PLACE || number == ROOTS_PLACE || number == DRAGON_PLACE)
     return MAP_ROOM_FLAG_BOSS
+  if(number == SHRINE_PLACE)
+    return MAP_ROOM_FLAG_VIRTUE
   return ANY_ROOM
+
+//-----------------------------------------------------------------------
+// Some places are only in one of the rooms that look the same on the map...
+int HasFile(int room, int number)
+  int file
+  file = SystemGet(SYS_MAPROOM, room, MAP_ROOM_SRF)
+  if(number == GOLEM_PLACE)
+    return (file == "FILE:JUNGLE01.SRF" || file == "FILE:JUNGLE03.SRF" || file == "FILE:JUNGLE10.SRF")
+  if(number == JAGUAR_PLACE)
+    return (FORESTQ.BossOf(room) == FOREST_JAGUAR)
+  if(number == ROOTS_PLACE)
+    return (FORESTQ.BossOf(room) == FOREST_GUARDIAN)
+  return TRUE
+
+//-----------------------------------------------------------------------
+// What the players would have done before they get there...
+PrepareQuest(int number)
+  int i
+  if(number == ROOTS_PLACE || number == SHRINE_PLACE)
+    i = 0
+    while(i < 3)
+      SystemSet(SYS_FORESTQUEST, i, 0, FOREST_CORE_FOUND)
+      i++
+    SystemSet(SYS_FORESTQUEST, FOREST_JAGUAR, 0, FOREST_BOSS_DEFEATED)
+  if(number == SHRINE_PLACE)
+    SystemSet(SYS_FORESTQUEST, FOREST_GUARDIAN, 0, FOREST_BOSS_DEFEATED)
 
 
 //-----------------------------------------------------------------------
 int IsFitting(int room, int number)
   if(MAPGEN.GetRoomArea(room) != AreaOf(number))
     return FALSE
-  return ((MAPGEN.GetRoomFlags(room) & SPECIAL_ROOM) == KindOf(number))
+  if((MAPGEN.GetRoomFlags(room) & SPECIAL_ROOM) != KindOf(number))
+    return FALSE
+  return HasFile(room, number)
 
 //-----------------------------------------------------------------------
 // Any of the rooms that fit, or 65535...
@@ -310,6 +345,7 @@ int Go(int number)
   is_over = FALSE
   RemoveEverybody()
   MAPGEN.Setup()
+  PrepareQuest(number)
   i = 0
   while(i < 4)
     if(SystemGet(SYS_PLAYERDEVICE, i, PLAYER_DEVICE_TYPE) != PLAYER_DEVICE_NONE)
@@ -325,7 +361,7 @@ int Go(int number)
       return FALSE
     Enter(room)
     attempt++
-    if(KindOf(number) == MAP_ROOM_FLAG_TOWN || CountMonsters() > 2)
+    if((KindOf(number) != ANY_ROOM && number != DRAGON_PLACE) || CountMonsters() > 2)
       attempt = 8
   SystemSet(SYS_CAMERARESET, 0, 0, 0)
   WFADER.FadeIn()
