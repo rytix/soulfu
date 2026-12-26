@@ -99,6 +99,23 @@
     "restart_note_1": "Note:  Vous devez recommencer après que",
     "restart_note_2": "       vous fassiez des changements..."
   },
+  "tests": {
+    "_scenarios": "In the order of AreaOf() in datadir/WTEST.SRC",
+    "button": "Partie de test",
+    "scenarios": [
+      "Forêt",
+      "Ville de la forêt",
+      "Ville",
+      "Cave",
+      "Égouts",
+      "Cavernes",
+      "Donjon supérieur",
+      "Donjon inférieur",
+      "Mines",
+      "Abîme",
+      "Dragons"
+    ]
+  },
   "video_test": {
     "testing": "Test",
     "question": "Comment se passe la vidéo ?",

@@ -97,6 +97,8 @@ InsertEntry(int target, int score, int entry)
 AddCharacter(int target_index)
   int target, i, target_score, score, scorefile, class, target_class
 
+  if(WTEST.IsOn())
+    return FALSE
   target = FindByIndex(target_index)
   if(target && IndexIsLocalPlayer(target_index))
     scorefile = OpenScores()

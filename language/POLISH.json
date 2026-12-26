@@ -99,6 +99,23 @@
     "restart_note_1": "Uwaga: Zrestartuj grę, żeby ustawienia",
     "restart_note_2": "       weszły w życie..."
   },
+  "tests": {
+    "_scenarios": "In the order of AreaOf() in datadir/WTEST.SRC",
+    "button": "Gra testowa",
+    "scenarios": [
+      "Las",
+      "Miasto w lesie",
+      "Miasto",
+      "Piwnica",
+      "Kanały",
+      "Jaskinie",
+      "Górne lochy",
+      "Dolne lochy",
+      "Kopalnie",
+      "Otchłań",
+      "Smoki"
+    ]
+  },
   "video_test": {
     "testing": "Testowanie",
     "question": "Jak obraz?",

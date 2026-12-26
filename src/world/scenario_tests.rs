@@ -1,0 +1,202 @@
+// SoulFu - 3D Rogue-like dungeon crawler
+// Copyright (C) 2007 Aaron Bishop
+// Free software under the GNU General Public License, version 3 or later.  See main.rs.
+
+//! The test game of `datadir/WTEST.SRC`, which shows one place after the other.
+
+use super::test_room::TestRoom;
+use crate::prelude::*;
+
+const SCENARIOS: i32 = 11;
+const TOWNS: [i32; 2] = [1, 2];
+const DRAGONS: i32 = 10;
+const CLASSES: usize = 9;
+
+/// Where the high scores end in CONFIG.DAT
+const SCORES_END: u32 = 384 + 100 * 20;
+
+const F2: usize = 59;
+const F3: usize = 60;
+
+/// How many points the levels up to the last one give
+const POINTS: i32 = 45;
+const STATS: usize = 5;
+
+impl TestRoom {
+    fn window(&mut self, name: &str) -> Window {
+        let script = self.file(name, SDF_FILE_IS_RUN);
+        Window::from_ptr(self.obj_spawn(WINDOW, 0.0, 0.0, 1.0, script, 65535)).unwrap()
+    }
+
+    fn draw(&mut self, window: Window, name: &str) {
+        let script = self.file(name, SDF_FILE_IS_RUN);
+        self.fast_run_script(script, FAST_FUNCTION_REFRESH, window.ptr());
+    }
+
+    fn press_key(&mut self, window: Window, key: usize) {
+        self.input.window_key_pressed[key] = true;
+        self.draw(window, "WTEST");
+        self.input.window_key_pressed[key] = false;
+    }
+
+    fn hero(&self) -> Character {
+        Character::nth(self.mem.u16(LOCAL_PLAYER_CHARACTER) as u32)
+    }
+
+    fn monsters(&self) -> usize {
+        let is_monster = |ch: &Character| self.is_alive(*ch) && self.mem[ch.team()] == TEAM_MONSTER;
+        (0..MAX_CHARACTER as u32).map(Character::nth).filter(is_monster).count()
+    }
+
+    fn all_stats(&self, ch: Character) -> [i32; STATS] {
+        [ch.hits_max(), ch.mana_max(), ch.strength(), ch.dexterity(), ch.intelligence()]
+            .map(|stat| self.mem[stat] as i32)
+    }
+}
+
+/// A test game that has just begun.
+fn new_game() -> (TestRoom, Window) {
+    let mut room = TestRoom::new();
+    room.input.player_device_type = [PLAYER_DEVICE_KEYBOARD, 0, 0, 0];
+    let window = room.window("WTEST");
+    room.draw(window, "WTEST");
+    (room, window)
+}
+
+/// Whether the current room is one of this scenario.
+fn is_there(room: &mut TestRoom, scenario: i32) -> bool {
+    let number = room.call("MAPGEN.GETCURRENTROOM", &[]);
+    room.call("WTEST.ISFITTING", &[number, scenario]) != 0
+}
+
+#[test]
+fn it_begins_in_the_forest_with_creatures() {
+    let (mut room, _) = new_game();
+    assert!(is_there(&mut room, 0));
+    assert!(room.map.map_current_room > 0 && room.monsters() > 2, "{}", room.monsters());
+    assert!(room.engine.play_game_active);
+}
+
+#[test]
+fn the_keys_go_through_all_scenarios() {
+    let (mut room, window) = new_game();
+    for scenario in (1..SCENARIOS).chain([0]) {
+        let last = room.hero();
+        let last_class = room.mem[last.class()];
+        room.press_key(window, F3);
+        assert!(is_there(&mut room, scenario), "{scenario}");
+        let hero = room.hero();
+        assert!(room.is_alive(hero), "{scenario}");
+        assert_ne!(room.mem[hero.class()], last_class, "{scenario}");
+        if !TOWNS.contains(&scenario) && scenario != DRAGONS {
+            assert!(room.monsters() > 2, "{scenario}: {}", room.monsters());
+        }
+    }
+    for scenario in [SCENARIOS - 1, SCENARIOS - 2] {
+        room.press_key(window, F2);
+        assert!(is_there(&mut room, scenario), "{scenario}");
+    }
+}
+
+#[test]
+fn every_scenario_has_a_name() {
+    let source = std::fs::read_to_string(concat!(env!("CARGO_MANIFEST_DIR"), "/datadir/WTEST.SRC")).unwrap();
+    assert!(source.contains(&format!("#define SCENARIOS     {SCENARIOS} ")));
+    for language in ["ENGLISH", "FRENCH", "GERMAN", "ITALIAN", "POLISH", "SPANISH"] {
+        let path = format!("{}/language/{language}.json", env!("CARGO_MANIFEST_DIR"));
+        let text = std::fs::read_to_string(path).unwrap();
+        let names = text.split_once("\"scenarios\": [").unwrap().1.split_once(']').unwrap().0;
+        assert_eq!(names.lines().filter(|line| line.contains('"')).count(), SCENARIOS as usize, "{language}");
+    }
+}
+
+#[test]
+fn heroes_can_use_what_they_have() {
+    let (mut room, window) = new_game();
+    let mut seen = [false; CLASSES];
+    for _ in 0..200 {
+        let hero = Character::from_ptr(room.call_as(window.ptr(), "WTEST.NEWHERO", &[0]) as u32).unwrap();
+        let class = room.mem[hero.class()];
+        seen[class as usize] = true;
+        assert_eq!((room.mem[hero.level()], room.mem.get(hero.experience())), (10, 10000), "{class}");
+        assert_eq!(room.mem[hero.hits()], room.mem[hero.hits_max()], "{class}");
+        assert_eq!(room.mem[hero.mana()], room.mem[hero.mana_max()], "{class}");
+        assert_eq!(room.mem[hero.stat_points()], 0, "{class}");
+        let bag: Vec<_> = (0..16).map(|i| hero.item(i)).collect();
+        let hands = [hero.weapon(0), hero.weapon(1)];
+        for slot in bag.into_iter().chain(hands) {
+            let item = room.mem.item(slot);
+            let needs = room.item.types.get(item as i32).unwrap().clone();
+            let [_, mana, strength, dexterity, intelligence] = room.all_stats(hero);
+            assert!(strength >= needs.strength as i32, "{class}: {item}");
+            assert!(dexterity >= needs.dexterity as i32, "{class}: {item}");
+            assert!(intelligence >= needs.intelligence as i32, "{class}: {item}");
+            assert!(mana >= needs.mana as i32, "{class}: {item}");
+            assert_ne!(room.call("CLASSES.CANUSE", &[hero.ptr() as i32, item as i32]), 0, "{class}: {item}");
+        }
+        room.object.main_character_on[hero.number() as usize] = 0;
+        if seen == [true; CLASSES] {
+            return;
+        }
+    }
+    panic!("{seen:?}");
+}
+
+#[test]
+fn heroes_have_the_points_of_their_level() {
+    let (mut room, _) = new_game();
+    for class in 0..CLASSES as u8 {
+        let hero = room.spawn_player([0.0, 0.0], class);
+        let before = room.all_stats(hero);
+        room.call("WTEST.LEARN", &[hero.ptr() as i32]);
+        let after = room.all_stats(hero);
+        let spent: i32 = after.iter().zip(before).map(|(after, before)| after - before).sum();
+        assert_eq!(spent, POINTS, "{class}");
+        assert!(after.iter().all(|stat| *stat <= 50), "{class}: {after:?}");
+        room.object.main_character_on[hero.number() as usize] = 0;
+    }
+}
+
+#[test]
+fn everybody_with_a_device_plays() {
+    let mut room = TestRoom::new();
+    room.input.player_device_type = [PLAYER_DEVICE_KEYBOARD, 0, 2, 3];
+    let window = room.window("WTEST");
+    room.draw(window, "WTEST");
+    let who: Vec<_> = (0..4).map(|i| room.mem.u16(LOCAL_PLAYER_CHARACTER + i * 2) != 65535).collect();
+    assert_eq!(who, [true, false, true, true]);
+}
+
+#[test]
+fn the_same_scenario_starts_again_when_all_have_died() {
+    let (mut room, window) = new_game();
+    room.press_key(window, F3);
+    room.press_key(window, F2);
+    let dead = room.hero();
+    room.object.main_character_on[dead.number() as usize] = 0;
+    room.draw(window, "WTEST");
+    assert!(!room.is_alive(room.hero()), "it waits for the end of the music");
+    room.call("WTEST.AGAIN", &[]);
+    room.draw(window, "WTEST");
+    assert!(room.is_alive(room.hero()) && is_there(&mut room, 0));
+}
+
+#[test]
+fn nothing_of_it_is_kept() {
+    let (mut room, window) = new_game();
+    room.press_key(window, F3);
+    let config = room.sdf_index_get_data(room.sdf_find_index("CONFIG.DAT"));
+    let size = SCORES_END;
+    let before = room.mem.slice(config, size).to_vec();
+    assert_eq!(room.call("WPAUSE.CANSAVE", &[]), 0, "not even in a town");
+    let hero = room.hero();
+    room.call("WHISCORE.ADDCHARACTER", &[hero.number() as i32]);
+    assert!(room.mem.slice(config, size) == before);
+
+    // Without the window it's a usual game again
+    let pause = room.window("WPAUSE");
+    room.call_as(pause.ptr(), "WPAUSE.LEAVE", &[]);
+    assert_ne!(room.call("WPAUSE.CANSAVE", &[]), 0);
+    room.call("WHISCORE.ADDCHARACTER", &[hero.number() as i32]);
+    assert!(room.mem.slice(config, size) != before);
+}

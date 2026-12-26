@@ -78,6 +78,7 @@ This checks the parts of the engine and what some of the creatures do, how playe
 + `cargo test --test playtest -- four_players` only plays the games with that in their name.
 + If you change how the game works on purpose, or something in `datadir`, the recorded games won't match anymore. Check that the differences are what you wanted, and then `cargo test --test playtest -- --record` makes them the right ones (do it with `--features devtool` too).
 + To add a game, put its keys and clicks in a new `.txt` file in `tests/playtest`, and use `--record`. The format is explained in `src/playtest/mod.rs`.
++ To try things yourself, click five times on the title of the settings. That shows a button for a test game, where F3 goes on to the next place and F2 goes back, each time with a new character of the last level. Nothing of it is saved.
 
 They don't test real gamepads, how it sounds, or somebody playing in the real window.
 

@@ -10,6 +10,16 @@ Spawn()
 
 
 //-----------------------------------------------------------------------
+// Begins to show a new place, and then its music...
+FadeIn()
+  int target
+  target = FindWindow(65535, "FILE:WFADER.RUN")
+  if(target)
+    target.stat00l = 3  // mode
+    target.stat01w = 0  // timer
+
+
+//-----------------------------------------------------------------------
 DrawBlack(int alpha)
   WindowMegaImage(-44.0,-17.0,  44.0,-17.0,  44.0,17.0,  -44.0,17.0,  0.01,0.0,  1.0,1.0,  BLACK, ALPHA_TRANS | alpha, NULL)
 
@@ -88,7 +98,10 @@ Refresh()
         alpha = 255
         timer = 0
         mode++
-        CDOOR.ChangeRoom(SystemGet(SYS_MAPROOM, 0, MAP_ROOM_LAST_TOWN), TRUE)
+        if(WTEST.IsOn())
+          WTEST.Again()
+        else
+          CDOOR.ChangeRoom(SystemGet(SYS_MAPROOM, 0, MAP_ROOM_LAST_TOWN), TRUE)
       else
         timer = timer + skip
       DrawBlack(alpha)

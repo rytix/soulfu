@@ -99,6 +99,23 @@
     "restart_note_1": "Hinweis: Sie müssen neu starten, damit",
     "restart_note_2": "manche Einstellungen übernommen werden..."
   },
+  "tests": {
+    "_scenarios": "In the order of AreaOf() in datadir/WTEST.SRC",
+    "button": "Testspiel",
+    "scenarios": [
+      "Wald",
+      "Stadt im Wald",
+      "Stadt",
+      "Keller",
+      "Kanalisation",
+      "Höhlen",
+      "Oberer Kerker",
+      "Unterer Kerker",
+      "Minen",
+      "Abgrund",
+      "Drachen"
+    ]
+  },
   "video_test": {
     "testing": "Testen",
     "question": "Wie ist das Video?",

@@ -1,0 +1,413 @@
+// The test game...  Shows one place of the game after the other, each with new players of the last level.
+// The settings open it, with a button that only comes after five clicks on their title.
+//   F2  goes back to the last place         F3  goes on to the next one
+// While this window is there, nothing is saved, and nobody gets a high score.
+
+#define scenario      self.stat00l
+#define is_started    self.stat00h
+#define is_over       self.stat01l  // Everybody died, so it starts again
+#define last_class    self.stat01h
+
+#define KEY_BACK      59  // F2
+#define KEY_FORWARD   60  // F3
+
+#define SCENARIOS     11  // As many as TEXT_TESTS_SCENARIOS has
+#define CLASSES_TO_BE 9
+#define TOP_LEVEL     10
+
+// These flags make a room special...
+#define SPECIAL_ROOM  (MAP_ROOM_FLAG_TOWN | MAP_ROOM_FLAG_BOSS | MAP_ROOM_FLAG_VIRTUE | MAP_ROOM_FLAG_DUAL_LEVEL)
+#define ANY_ROOM      0
+
+//-----------------------------------------------------------------------
+int IsOn()
+  return (FindWindow(65535, "FILE:WTEST.RUN") != 0)
+
+
+//-----------------------------------------------------------------------
+int AreaOf(int number)
+  if(number == 0 || number == 1)
+    return AREA_FOREST
+  if(number == 2)
+    return AREA_SUMMON
+  if(number == 3)
+    return AREA_CELLAR
+  if(number == 4)
+    return AREA_SEWERS
+  if(number == 5)
+    return AREA_CAVES
+  if(number == 6)
+    return AREA_UPPER
+  if(number == 7)
+    return AREA_LOWER
+  if(number == 8)
+    return AREA_MINES
+  return AREA_ABYSS_1
+
+//-----------------------------------------------------------------------
+int KindOf(int number)
+  if(number == 1 || number == 2)
+    return MAP_ROOM_FLAG_TOWN
+  if(number == 10)
+    return MAP_ROOM_FLAG_BOSS
+  return ANY_ROOM
+
+
+//-----------------------------------------------------------------------
+int IsFitting(int room, int number)
+  if(MAPGEN.GetRoomArea(room) != AreaOf(number))
+    return FALSE
+  return ((MAPGEN.GetRoomFlags(room) & SPECIAL_ROOM) == KindOf(number))
+
+//-----------------------------------------------------------------------
+// Any of the rooms that fit, or 65535...
+int PickRoom(int number)
+  int room, count, rooms
+  rooms = MAPGEN.GetNumberOfRooms()
+  count = 0
+  room = 0
+  while(room < rooms)
+    if(IsFitting(room, number))
+      count++
+    room++
+  if(count == 0)
+    return 65535
+  count = RollDice(1, count)
+  room = 0
+  while(room < rooms)
+    if(IsFitting(room, number))
+      count--
+      if(count == 0)
+        return room
+    room++
+  return 65535
+
+//-----------------------------------------------------------------------
+int NeighborOf(int room)
+  int door, other
+  door = 0
+  while(door < 5)
+    other = MAPGEN.GetRoomDoorDestination(room, door)
+    if(other < MAPGEN.GetNumberOfRooms())
+      return other
+    door++
+  return 0
+
+
+//-----------------------------------------------------------------------
+int CountMonsters()
+  int i, count, target
+  count = 0
+  i = 0
+  while(i < MAX_CHARACTER)
+    target = FindByIndex(i)
+    if(target)
+      if(target.team == TEAM_MONSTER)
+        count++
+    i++
+  return count
+
+
+//-----------------------------------------------------------------------
+// Which one of five things fits, that need more and more of something...
+int TierOf(int amount)
+  if(amount >= 30)
+    return 4
+  if(amount >= 25)
+    return 3
+  if(amount >= 20)
+    return 2
+  if(amount >= 15)
+    return 1
+  return 0
+
+//-----------------------------------------------------------------------
+int SwordFor(int hero)
+  if(hero.dex < 10)
+    return ITEM_DAGGER|WEAPON_VARIANT_MAGIC
+  return (ITEM_SHORT_SWORD+(TierOf(hero.dex)<<3))|WEAPON_VARIANT_MAGIC
+
+//-----------------------------------------------------------------------
+int HammerFor(int hero)
+  if(hero.str < 10)
+    return ITEM_HAMMER|WEAPON_VARIANT_MAGIC
+  return (ITEM_PICK_AXE+(TierOf(hero.str)<<3))|WEAPON_VARIANT_MAGIC
+
+//-----------------------------------------------------------------------
+int ShieldFor(int hero)
+  if(hero.str >= 30)
+    return ITEM_MIRROR_SHIELD
+  if(hero.str >= 10)
+    return ITEM_SHIELD
+  return ITEM_NONE
+
+
+//-----------------------------------------------------------------------
+// As if the points of all levels were spent...
+Spend(int hero, int more_hits, int more_mana, int more_str, int more_dex, int more_int)
+  hero.hitsmax = hero.hitsmax + more_hits
+  hero.manamax = hero.manamax + more_mana
+  hero.str = hero.str + more_str
+  hero.dex = hero.dex + more_dex
+  hero.int = hero.int + more_int
+
+
+//-----------------------------------------------------------------------
+Learn(int hero)
+  // There are 45 points...
+  if(hero.class == CLASS_SOLDIER)
+    Spend(hero, 15,  0, 15, 15,  0)
+  if(hero.class == CLASS_WIZARD)
+    Spend(hero, 10, 12,  0,  0, 23)
+  if(hero.class == CLASS_PRIEST)
+    Spend(hero, 10, 10, 10,  0, 15)
+  if(hero.class == CLASS_GNOME)
+    Spend(hero, 12,  0,  8,  0, 25)
+  if(hero.class == CLASS_ELF)
+    Spend(hero, 12,  0,  0, 28,  5)
+  if(hero.class == CLASS_MYSTIC)
+    Spend(hero, 10, 10,  0, 10, 15)
+  if(hero.class == CLASS_DWARF)
+    Spend(hero, 15,  0, 25,  5,  0)
+  if(hero.class == CLASS_HUBBIN)
+    Spend(hero, 15,  0,  5, 25,  0)
+  if(hero.class == CLASS_DRUID)
+    Spend(hero, 15,  0, 20, 10,  0)
+  hero.hits = hero.hitsmax
+  hero.mana = hero.manamax
+  hero.level = TOP_LEVEL
+  hero.exp = ExperienceFunction(FindIndex(hero), EXPERIENCE_GET_LEVEL_BASE, 0, FALSE)
+  hero.statpts = 0
+
+
+//-----------------------------------------------------------------------
+Equip(int hero)
+  int armor
+  // The first items came with the class...  These are what somebody of this level has
+  hero.item01 = ITEM_SUPER_HEAL
+  hero.item02 = ITEM_SUPER_HEAL
+  hero.item03 = ITEM_SUPER_HEAL
+  hero.item04 = ITEM_FOOD
+  hero.item05 = ITEM_NONE
+  hero.item06 = ITEM_NONE
+  hero.item07 = ITEM_NONE
+  hero.eqleft = ShieldFor(hero)
+  hero.eqright = SwordFor(hero)
+
+  // Clothes need strength
+  armor = TierOf(hero.str)<<2
+  if(hero.sflags & SCRIPT_ALLOW_BODY)
+    hero.eqbody = ITEM_BODY_1+armor
+  if(hero.sflags & SCRIPT_ALLOW_HELM)
+    hero.eqhelm = ITEM_HELM_1+armor
+  if(hero.sflags & SCRIPT_ALLOW_LEGS)
+    hero.eqlegs = ITEM_LEGS_1+armor
+
+  if(hero.class == CLASS_WIZARD)
+    hero.eqleft = ITEM_SPELL_FIREBALL
+    hero.item05 = ITEM_SPELL_ICEBALL
+    hero.item06 = ITEM_SPELL_LIGHTNING_BOLT
+    hero.item07 = ITEM_SPELL_FLAME_WALL
+    hero.item08 = ITEM_SPELL_TELEPORT
+    hero.item09 = ITEM_SUPER_MANA
+    hero.item10 = ITEM_SUPER_MANA
+  if(hero.class == CLASS_PRIEST)
+    hero.eqright = HammerFor(hero)
+    hero.item05 = ITEM_SUPER_MANA
+    hero.item06 = ITEM_SUPER_MANA
+  if(hero.class == CLASS_GNOME)
+    hero.eqleft = HammerFor(hero)
+    hero.eqright = ITEM_SNIPER
+    INVENT.SetShots(hero, ITEM_SNIPER, INVENT.MaxShots(ITEM_SNIPER))
+    hero.eqspec2 = ITEM_TINKER
+    hero.item05 = ITEM_GONNE
+    hero.item06 = ITEM_AMMO_10
+    hero.item07 = ITEM_AMMO_10
+    hero.item08 = ITEM_GRONNADE
+    hero.item09 = ITEM_GRONNADE
+    hero.item10 = ITEM_EXPLOSIVES
+  if(hero.class == CLASS_ELF)
+    hero.eqleft = ITEM_LONG_BOW|ARMOR_VARIANT_MAGIC
+    if(hero.dex >= 40)
+      hero.eqleft = ITEM_WILDWOOD_BOW
+    hero.item05 = ITEM_QUIVER_10
+    hero.item06 = ITEM_QUIVER_10
+    hero.item07 = ITEM_QUIVER_10
+  if(hero.class == CLASS_MYSTIC)
+    hero.eqleft = ITEM_SPELL_LIGHTNING_BOLT
+    hero.item05 = ITEM_SPELL_KNOCK
+    hero.item06 = ITEM_SPELL_DISENCHANT
+    hero.item07 = ITEM_SUPER_MANA
+    hero.item08 = ITEM_SUPER_MANA
+  if(hero.class == CLASS_DWARF)
+    hero.eqright = HammerFor(hero)
+  if(hero.class == CLASS_HUBBIN)
+    hero.eqright = (hero.eqright & 65528)|WEAPON_VARIANT_POISON
+    hero.eqleft = ITEM_HIDE
+  if(hero.class == CLASS_DRUID)
+    hero.eqleft = ITEM_NONE
+  hero.keys = 5
+  hero.money = 1000
+
+
+//-----------------------------------------------------------------------
+int NewClass()
+  // Never the same one again...
+  int self, class
+  self = FindSelf()
+  class = last_class+RollDice(1, CLASSES_TO_BE-1)
+  if(class >= CLASSES_TO_BE)
+    class = class-CLASSES_TO_BE
+  last_class = class
+  return class
+
+//-----------------------------------------------------------------------
+int NewHero(int number)
+  int hero, looks
+  looks = RollDice(1, 256)-1
+  if(RollDice(1, 100) < 50)
+    looks = looks & 127
+  SystemSet(SYS_GLOBALSPAWN, 0, GLOBAL_SPAWN_CLASS, NewClass())
+  SystemSet(SYS_GLOBALSPAWN, 0, GLOBAL_SPAWN_TEAM, TEAM_GOOD)
+  SystemSet(SYS_GLOBALSPAWN, 0, GLOBAL_SPAWN_SUBTYPE, looks)
+  hero = Spawn(CHARACTER, 0.0, 0.0, 0.0, "FILE:CPLAYER.RUN")
+  if(hero)
+    hero.eqcol23 = RollDice(1, 256)-1
+    StringClear(hero.name)
+    WSPAWN.ClassRandomName(hero.name, hero.class)
+    SystemSet(SYS_LOCALPLAYER, number, 0, FindIndex(hero))
+    Learn(hero)
+    Equip(hero)
+  return hero
+
+
+//-----------------------------------------------------------------------
+RemoveEverybody()
+  int i
+  GoPoof(POOF_ALL_CHARACTERS)
+  GoPoof(POOF_ALL_PARTICLES)
+  i = 0
+  while(i < 4)
+    // Who doesn't play has this number...
+    SystemSet(SYS_LOCALPLAYER, i, 0, 65535)
+    i++
+
+
+//-----------------------------------------------------------------------
+// Comes in from the next room, like everybody does...
+Enter(int room)
+  int other
+  other = NeighborOf(room)
+  MAPGEN.SetCurrentRoom(other)
+  CDOOR.ChangeRoom(room, FALSE)
+
+
+//-----------------------------------------------------------------------
+int Go(int number)
+  int self, i, room, attempt
+  self = FindSelf()
+  scenario = number
+  is_over = FALSE
+  RemoveEverybody()
+  MAPGEN.Setup()
+  i = 0
+  while(i < 4)
+    if(SystemGet(SYS_PLAYERDEVICE, i, PLAYER_DEVICE_TYPE) != PLAYER_DEVICE_NONE)
+      NewHero(i)
+      SystemSet(SYS_LOCALPLAYERINPUT, i, 0, TRUE)
+    i++
+
+  // Not all rooms have somebody to fight with...
+  attempt = 0
+  while(attempt < 8)
+    room = PickRoom(number)
+    if(room == 65535)
+      return FALSE
+    Enter(room)
+    attempt++
+    if(KindOf(number) == MAP_ROOM_FLAG_TOWN || CountMonsters() > 2)
+      attempt = 8
+  SystemSet(SYS_CAMERARESET, 0, 0, 0)
+  WFADER.FadeIn()
+  return TRUE
+
+
+//-----------------------------------------------------------------------
+// For when everybody died...  Tries the same place again in the next frame
+Again()
+  int target
+  target = FindWindow(65535, "FILE:WTEST.RUN")
+  if(target)
+    target.stat01l = TRUE  // is_over
+
+
+//-----------------------------------------------------------------------
+Start()
+  int self
+  float middle
+  self = FindSelf()
+  is_started = TRUE
+  middle = SystemGet(SYS_SCREENPARAMS, 0, 2)
+  middle = middle / 2
+  GoPoof(POOF_ALL_OTHER_WINDOWS)
+  SystemSet(SYS_STARTGAME, 0, 0, 0)
+  SystemSet(SYS_MESSAGERESET, 0, 0, 0)
+  SystemSet(SYS_LUCK, 0, 0, 0)
+  Go(0)
+  Spawn(WINDOW, middle, 150.0, 1.0, "FILE:WMESSAGE.RUN")
+  WLEAVE.OpenStatus()
+  Spawn(WINDOW, middle, 150.0, 1.0, "FILE:WFADER.RUN")
+
+
+//-----------------------------------------------------------------------
+Spawn()
+  int self
+  self = FindSelf()
+  scenario = 0
+  is_started = FALSE
+  is_over = FALSE
+  last_class = RollDice(1, CLASSES_TO_BE)-1
+
+
+//-----------------------------------------------------------------------
+DrawPlace()
+  int self, text, length
+  self = FindSelf()
+  text = String(0)
+  StringClear(text)
+  StringAppend(text, "F2 < ", 64)
+  StringAppend(text, StringLanguage(TEXT_TESTS_SCENARIOS+scenario), 64)
+  StringAppend(text, " ", 64)
+  StringAppendNumber(text, scenario+1, 64)
+  StringAppend(text, "/", 64)
+  StringAppendNumber(text, SCENARIOS, 64)
+  StringAppend(text, " > F3", 64)
+  length = StringLength(text)
+  WindowBorder(FALSE, 0.0, 0.0, length, 1, BORDER_FULL)
+  WindowString(WHITE, 0.0, 0.0, text)
+
+
+//-----------------------------------------------------------------------
+Refresh()
+  int self
+  self = FindSelf()
+  if(!is_started)
+    Start()
+    return 0
+  if(!SystemGet(SYS_PAUSE, 0, 0))
+    if(is_over)
+      Go(scenario)
+    if(SystemGet(SYS_KEYPRESSED, KEY_FORWARD, 0))
+      if(scenario+1 < SCENARIOS)
+        Go(scenario+1)
+      else
+        Go(0)
+    if(SystemGet(SYS_KEYPRESSED, KEY_BACK, 0))
+      if(scenario > 0)
+        Go(scenario-1)
+      else
+        Go(SCENARIOS-1)
+  DrawPlace()
+
+
+//-----------------------------------------------------------------------

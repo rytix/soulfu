@@ -60,6 +60,8 @@ pub mod room_build;
 pub mod room_light;
 /// Saved games
 pub mod save;
+#[cfg(test)]
+mod scenario_tests;
 /// Characters that behave like others
 pub mod script_family;
 /// Doors and trees that are between the camera and the players

@@ -99,6 +99,23 @@
     "restart_note_1": "Nota: è necessario riavviare per far funzionare",
     "restart_note_2": "       alcune modifiche..."
   },
+  "tests": {
+    "_scenarios": "In the order of AreaOf() in datadir/WTEST.SRC",
+    "button": "Partita di prova",
+    "scenarios": [
+      "Foresta",
+      "Città della foresta",
+      "Città",
+      "Cantina",
+      "Fogne",
+      "Caverne",
+      "Segrete superiori",
+      "Segrete inferiori",
+      "Miniere",
+      "Abisso",
+      "Draghi"
+    ]
+  },
   "video_test": {
     "testing": "Test",
     "question": "Com'è il video?",

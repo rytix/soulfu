@@ -15,6 +15,11 @@
 #define flip_pan_on       self.stat09h
 #define skip_intro_on     self.stat10l
 #define split_on          self.stat10h
+#define title_clicks      self.stat11l
+#define button_tests      self.stat11h
+
+// So many clicks on the title show the button for the test game...  See WTEST.SRC
+#define SECRET_CLICKS     5
 
 //-----------------------------------------------------------------------
 LoadSettings()
@@ -41,7 +46,11 @@ LoadSettings()
 
 //-----------------------------------------------------------------------
 Spawn()
+  int self
+  self = FindSelf()
   LoadSettings()
+  title_clicks = 0
+  button_tests = 0
 
 //-----------------------------------------------------------------------
 Cancel()
@@ -64,9 +73,46 @@ Cancel()
     UpdateFiles(UPDATE_RELOADALLTEXTURES)
 
 //-----------------------------------------------------------------------
+int HasTests()
+  int self
+  self = FindSelf()
+  return (title_clicks >= SECRET_CLICKS)
+
+//-----------------------------------------------------------------------
+// The title can be clicked, but nobody should find it with the keyboard...
+WatchTitle()
+  int self, title
+  float width
+  self = FindSelf()
+  if(HasTests())
+    return 0
+  title = StringLanguage(TEXT_MENU_SETTINGS)
+  width = StringLength(title)
+  SystemSet(SYS_MENU, MENU_USER, 0, MENU_NOBODY)
+  if(WindowImage(10.0-(width*0.5), -1.7, width, 1.0, NULL, NULL, 0) == 255)
+    title_clicks++
+    if(HasTests())
+      ButtonSound()
+  SystemSet(SYS_MENU, MENU_USER, 0, MENU_EVERYBODY)
+
+//-----------------------------------------------------------------------
+int StartTests()
+  float middle
+  if(WMAIN.NumberOfLocalPlayers() == 0)
+    BuzzerSound()
+    return FALSE
+  ButtonSound()
+  Cancel()
+  middle = SystemGet(SYS_SCREENPARAMS, 0, 2)
+  middle = middle / 2
+  Spawn(WINDOW, 6.0, 48.0, 1.0, "FILE:WTEST.RUN")
+  GoPoof(POOF_SELF)
+  return TRUE
+
+//-----------------------------------------------------------------------
 Refresh()
   int    self, file
-  int    i
+  int    i, more
   float screenx
 
   screenx = SystemGet(SYS_SCREENPARAMS, 0, 2)
@@ -119,6 +165,9 @@ Refresh()
     Spawn(WINDOW, screenx / 2, 150.0, 1.0, "FILE:WMAIN.RUN")
     GoPoof(POOF_SELF)
     return 0
+  if(button_tests == 250)
+    if(StartTests())
+      return 0
 
 
 
@@ -130,19 +179,24 @@ Refresh()
 
 
   // Note window
+  more = 0
+  if(HasTests())
+    more = 2
   i = StringLength(StringLanguage(TEXT_SETTINGS_RESTART_NOTE_1))
-  WindowBorder(FALSE, -0.5*i, 12.85, i, 2, BORDER_FULL)
+  WindowBorder(FALSE, -0.5*i, 12.85+more, i, 2, BORDER_FULL)
   WindowString(WHITE, 0.0, 0.0, StringLanguage(TEXT_SETTINGS_RESTART_NOTE_1))
   WindowString(WHITE, 0.0, 1.0, StringLanguage(TEXT_SETTINGS_RESTART_NOTE_2))
 
 
   // Main window
-  WindowBorder(FALSE, -10.0, -9.5, 20, 20, BORDER_FULL)
+  WindowBorder(FALSE, -10.0, -9.5, 20, 20+more, BORDER_FULL)
 
 
   // Button images
   button_one = ButtonImage(button_one, 0.0, 16.0, 20.0, 2.0, StringLanguage(TEXT_BUTTONS_SAVE_CHANGES))
   button_two = ButtonImage(button_two, 0.0, 18.0, 20.0, 2.0, StringLanguage(TEXT_BUTTONS_CANCEL))
+  if(more)
+    button_tests = ButtonImage(button_tests, 0.0, 20.0, 20.0, 2.0, StringLanguage(TEXT_TESTS_BUTTON))
 
 
   // A part of the screen for each player
@@ -230,6 +284,8 @@ Refresh()
 
   WindowString(WHITE, 0.0, 0.0, StringLanguage(TEXT_SETTINGS_SCREEN))
   screen = WindowMiniList(8.0, 0.0, 12, 11, screen, "320x200,320x240,640x400,640x480,800x600,1024x768,1280x720,1280x1024,1366x768,1600x1200,1920x1080")
+
+  WatchTitle()
 
 
 //-----------------------------------------------------------------------

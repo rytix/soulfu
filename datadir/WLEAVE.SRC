@@ -12,11 +12,41 @@ Spawn()
 
 
 //-----------------------------------------------------------------------
+// Makes a status window for each player character...
+OpenStatus()
+  int self, player, binding, num_player
+  float ypos, xpos, xadd
+  self = FindSelf()
+
+  // Count local players...
+  num_player = 0
+  player = 0
+  while(player < 4)
+    self.binding = SystemGet(SYS_LOCALPLAYER, player, 0)
+    binding = FindBinding()
+    if(binding)
+      num_player++
+    player++
+
+  if(num_player > 0)
+    ypos = 300.0 - (3.0 * ((SystemGet(SYS_WINDOWSCALE, 0, 0) / 600.0) + 6.0))
+    xadd = SystemGet(SYS_SCREENPARAMS, 0, 2)
+    xadd = xadd / num_player
+    xpos = xadd*0.5
+    player = 0
+    while(player < 4)
+      self.binding = SystemGet(SYS_LOCALPLAYER, player, 0)
+      binding = FindBinding()
+      if(binding)
+        Spawn(WINDOW, xpos, ypos, player, "FILE:WSTATUS.RUN")
+        xpos = xpos + xadd
+      player++
+
+
+//-----------------------------------------------------------------------
 Refresh()
   int self
-  int player, binding, child, i, type, num_player, target
-  int x, y, z
-  float ypos, xpos, xadd
+  int player, i, target
   float screenx
 
   screenx = SystemGet(SYS_SCREENPARAMS, 0, 2)
@@ -60,30 +90,7 @@ Refresh()
     Spawn(WINDOW, screenx / 2, 150.0, 1.0, "FILE:WMESSAGE.RUN")
 
 
-    // Count local players...
-    num_player = 0
-    player = 0
-    while(player < 4)
-      self.binding = SystemGet(SYS_LOCALPLAYER, player, 0)
-      binding = FindBinding()
-      if(binding)
-        num_player++
-      player++
-
-
-    // Make a status window for each player character...
-    if(num_player > 0)
-      ypos = 300.0 - (3.0 * ((SystemGet(SYS_WINDOWSCALE, 0, 0) / 600.0) + 6.0))
-      xadd = screenx / num_player
-      xpos = xadd*0.5
-      player = 0
-      while(player < 4)
-        self.binding = SystemGet(SYS_LOCALPLAYER, player, 0)
-        binding = FindBinding()
-        if(binding)
-          child = Spawn(WINDOW, xpos, ypos, player, "FILE:WSTATUS.RUN")
-          xpos = xpos + xadd
-        player++
+    OpenStatus()
 
 
     // Poof each player, so they start out with a "Respawn Ready"

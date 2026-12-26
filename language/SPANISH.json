@@ -99,6 +99,23 @@
     "restart_note_1": "Nota: Tendrá que reiniciar para que",
     "restart_note_2": "       algunos cambios funcionen..."
   },
+  "tests": {
+    "_scenarios": "In the order of AreaOf() in datadir/WTEST.SRC",
+    "button": "Partida de prueba",
+    "scenarios": [
+      "Bosque",
+      "Ciudad del bosque",
+      "Ciudad",
+      "Sótano",
+      "Alcantarillas",
+      "Cuevas",
+      "Mazmorra superior",
+      "Mazmorra inferior",
+      "Minas",
+      "Abismo",
+      "Dragones"
+    ]
+  },
   "video_test": {
     "testing": "Probando",
     "question": "¿Cómo va el vídeo?",

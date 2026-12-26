@@ -1,0 +1,27 @@
+# title: Jogo de teste
+# The button that five clicks on the title of the settings show, and the first place of WTEST.SRC
+seed 31
+782 move 513 384
+788 button 0 1
+792 button 0 0
+860 move 513 173
+870 button 0 1
+874 button 0 0
+884 button 0 1
+888 button 0 0
+898 button 0 1
+902 button 0 0
+912 button 0 1
+916 button 0 0
+920 picture
+926 button 0 1
+930 button 0 0
+946 picture
+948 move 513 610
+954 button 0 1
+958 button 0 0
+1100 picture
+1200 key 41 1 0
+1204 key 41 0 0
+1240 picture
+1260 end

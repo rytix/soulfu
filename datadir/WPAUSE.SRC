@@ -52,8 +52,10 @@ ChangeView()
 
 //-----------------------------------------------------------------------
 int CanSave()
-  // Only in town...
+  // Only in town, and test games never...
   int room
+  if(WTEST.IsOn())
+    return FALSE
   room = MAPGEN.GetCurrentRoom()
   return (MAPGEN.GetRoomFlags(room) & MAP_ROOM_FLAG_TOWN)
 

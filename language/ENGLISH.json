@@ -99,6 +99,23 @@
     "restart_note_1": "Note:  You'll need to restart for",
     "restart_note_2": "       some changes to work..."
   },
+  "tests": {
+    "_scenarios": "In the order of AreaOf() in datadir/WTEST.SRC",
+    "button": "Test Game",
+    "scenarios": [
+      "Forest",
+      "City of the Forest",
+      "Town",
+      "Cellar",
+      "Sewers",
+      "Caves",
+      "Upper Dungeon",
+      "Lower Dungeon",
+      "Mines",
+      "Abyss",
+      "Dragons"
+    ]
+  },
   "video_test": {
     "testing": "Testing",
     "question": "How's the video?",
