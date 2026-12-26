@@ -543,7 +543,11 @@ impl Game {
                 log!("ERROR:    Room_walls():  Invalid vertex ({} or {}) (num vertex is {})", to, from, num_vertex);
                 continue;
             }
-            if length < MINIMUM_WALL_LENGTH || build.forest == Some(CITY) && CITY_GATES.contains(&number) {
+            // The castle already has a finished arch and approach here.
+            let castle_gate = self.is_castle_town(plan.srf_file)
+                && self.mem[read + 4 + number as u32 * 3] & 15 >= ROOM_WALL_FLAG_LOW_DOOR;
+            if length < MINIMUM_WALL_LENGTH || build.forest == Some(CITY) && CITY_GATES.contains(&number) || castle_gate
+            {
                 continue;
             }
             let number_of_model = self.room_wall_model(plan, number, self.mem[read + 4 + number as u32 * 3]);

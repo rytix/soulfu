@@ -5,6 +5,10 @@ int Spawn()
   int self, role
   self = FindSelf()
   role = self.eqcol01 >> 5
+  FileWriteByte(self, 223, role)
+  self.aimode = 0
+  self.aistate = 0
+  self.charge = 0
   self.team = TEAM_NEUTRAL
   self.flags = CHAR_GRAVITY_ON | CHAR_NO_COLLISION | CHAR_NO_BACKSTAB
   self.sflags = SCRIPT_NO_KNOCK_OUT | SCRIPT_NO_PETRIFY | SCRIPT_NO_POISON
@@ -24,7 +28,9 @@ int Spawn()
   self.keys = 0
   self.owner = 65535
   self.target = 65535
-  self.vspin = 0
+  self.vspin = 768
+  if(role == 0)
+    self.vspin = 0
   self.aitimer = 1
   self.timer = 1
   self.height = 4
@@ -72,12 +78,68 @@ int Spawn()
   return TRUE
 
 int AIScript()
-  int self
+  int self, role, step
+  float front1, right1, front2, right2
   self = FindSelf()
-  self.gotox = self.x
-  self.gotoy = self.y
-  self.daction = ACTION_STAND
-  self.aitimer = 20
+  role = FileReadByte(self, 223)
+  // Gate sentries are fixed in their guard positions for the fortress.
+  if(role == 0)
+    self.gotox = self.x
+    self.gotoy = self.y
+    self.daction = ACTION_STAND
+    self.aitimer = 20
+    return TRUE
+
+  // The other residents work near their posts. Walk small local circuits
+  // with different pauses; no attack animations without a real work object.
+  // Home uses the native rotation of the room. Walk checks the floor ahead.
+  KZNPC.Home(self)
+  step = self.aistate
+  front1 = 0.5
+  right1 = 1.5
+  front2 = -0.8
+  right2 = -1.0
+  if(role == 2)
+    // Miner near the parked mine cart: stay on its open side.
+    front1 = -1.8
+    right1 = 0.8
+    front2 = 0.0
+    right2 = 1.5
+  if(role == 3 || role == 4)
+    // Merchants by the work tables look between the counter and walkway.
+    front1 = -0.8
+    right1 = 1.4
+    front2 = -0.5
+    right2 = -1.4
+  if(role == 5)
+    front1 = 0.6
+    right1 = -1.6
+    front2 = -0.6
+    right2 = 1.2
+  if(role == 6)
+    front1 = 1.2
+    right1 = 1.5
+    front2 = -1.2
+    right2 = -1.5
+
+  if(step == 0)
+    KZNPC.Wait(self, 20+role*9, 1)
+  if(step == 1)
+    KZNPC.Walk(self, front1, right1, 60, 2)
+  if(step == 2)
+    KZNPC.Turn(self, 0, 3)
+  if(step == 3)
+    KZNPC.Wait(self, 42+role*11, 4)
+  if(step == 4)
+    KZNPC.Walk(self, front2, right2, 70, 5)
+  if(step == 5)
+    KZNPC.Turn(self, 32, 6)
+  if(step == 6)
+    KZNPC.Wait(self, 55+role*13, 7)
+  if(step == 7)
+    KZNPC.Walk(self, 0.0, 0.0, 70, 8)
+  if(step == 8)
+    KZNPC.Turn(self, 0, 0)
   return TRUE
 
 int Refresh()

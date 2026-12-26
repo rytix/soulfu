@@ -65,9 +65,33 @@ pub struct Platform {
     gpu_worker: Option<crate::graphics::raster::gpu_glium::GpuWorker>,
     #[cfg(feature = "gpu-renderer")]
     gpu_disabled: bool,
+    #[cfg(all(test, feature = "gpu-renderer"))]
+    test_gpu_renderer: bool,
 }
 
 impl Platform {
+    /// Whether a working GPU renderer will present the next frame.
+    pub(crate) fn uses_gpu_renderer(&self) -> bool {
+        #[cfg(feature = "gpu-renderer")]
+        {
+            #[cfg(test)]
+            if self.test_gpu_renderer {
+                return true;
+            }
+            self.gpu_worker.is_some()
+        }
+        #[cfg(not(feature = "gpu-renderer"))]
+        {
+            false
+        }
+    }
+
+    /// Headless GPU tests own a renderer separately instead of opening a game window.
+    #[cfg(all(test, feature = "gpu-renderer"))]
+    pub(crate) fn set_test_gpu_renderer(&mut self, active: bool) {
+        self.test_gpu_renderer = active;
+    }
+
     /// Size of the main monitor in pixels.
     pub fn desktop_size(&self) -> (u32, u32) {
         if playtest::active() {

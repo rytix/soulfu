@@ -380,63 +380,145 @@ int Spawn()
   ModelSetup()
   return TRUE
 
+// Pick a route across the same terrace and check both sides of the body.
+// This is only done when choosing a destination, not on every frame.
+int RouteClear(int self, float tx, float ty)
+  int i
+  float dx, dy, distance, along, x, y, h, startz, angle
+  dx = tx-self.x
+  dy = ty-self.y
+  distance = sqrt(dx*dx+dy*dy)
+  if(distance < 0.05)
+    return TRUE
+  dx = dx/distance
+  dy = dy/distance
+  startz = RoomHeightXY(self.x, self.y)
+  along = 0.0
+  while(along < distance)
+    along = along+0.5
+    if(along > distance)
+      along = distance
+    x = self.x+dx*along
+    y = self.y+dy*along
+    h = RoomHeightXY(x,y)
+    if(h > startz+0.38 || h < startz-0.38 || h < RoomWaterLevel())
+      return FALSE
+    // Leave more space than the collision circle to keep feet off trim.
+    i = 0
+    while(i < 8)
+      angle = i*45.0
+      h = RoomHeightXY(x+sin(angle)*0.95,y+sin(angle+90.0)*0.95)
+      if(h > startz+0.38 || h < startz-0.6 || h < RoomWaterLevel())
+        return FALSE
+      i = i+1
+  return TRUE
+
+int Idle(int self)
+  // Don't return to a post. Stay where the trip ended, then look around.
+  KZNPC.Next(self, 2)
+  self.vx = 0.0
+  self.vy = 0.0
+  self.charge = RollDice(1, 255)
+  self.aitimer = 30+RollDice(1, 90)
+  return TRUE
+
+// Leave a little space at the end of the walk, including around parked karts.
+int PlaceFree(int self, float tx, float ty)
+  int i, actor
+  float dx, dy, dz
+  i = 0
+  while(i < MAX_CHARACTER)
+    actor = FindByIndex(i)
+    if(actor)
+      if(actor != self && actor.hits)
+        dx = tx-actor.x
+        dy = ty-actor.y
+        dz = self.z-actor.z
+        if(dx*dx+dy*dy < 3.6 && dz > -2.0 && dz < 2.0)
+          return FALSE
+    i = i+1
+  return TRUE
+
+int ChooseRoute(int self, int role)
+  int attempt, turn, reach, sweep
+  float length, angle, tx, ty, dx, dy, radius
+  // Tool-bearing workers spend more time around their own workshop.
+  // Residents with no station explore a larger area of their district.
+  radius = 15.0
+  if(role == 1 || role == 4 || role == 5)
+    radius = 11.0
+  sweep = RollDice(1, 255)
+  attempt = 0
+  while(attempt < 24)
+    // Later attempts search all directions with shorter trips.
+    reach = 6+RollDice(1, 14)
+    turn = RollDice(1, 255)
+    if(attempt >= 8)
+      reach = 4+RollDice(1, 4)
+      turn = (sweep+16*(attempt-8))&255
+    length = reach*0.5
+    angle = (FileReadByte(self, 222)+turn)*1.40625
+    tx = self.x+sin(angle+90.0)*length
+    ty = self.y+sin(angle)*length
+    dx = tx-KZNPC.HomeX(self)
+    dy = ty-KZNPC.HomeY(self)
+    if(dx*dx+dy*dy < radius*radius)
+      if(RouteClear(self, tx, ty))
+        if(PlaceFree(self, tx, ty))
+          // Turn before walking, rather than arc around while turning.
+          // The state encodes the half-foot travel distance for this turn.
+          KZNPC.Next(self, 3+reach)
+          self.charge = turn
+          return TRUE
+    attempt = attempt+1
+  Idle(self)
+  return TRUE
+
 int AIScript()
-  int self, role, step
+  int self, role, reach
+  float dx, dy, distance, angle, tx, ty
   self = FindSelf()
   role = FileReadByte(self, 223)
-  // First AI tick: the room has now assigned our persistent SRF record.
-  // Only appearance is refreshed; all original routine steps stay unchanged.
   if(!self.aimode)
     ModelSetup()
-  KZNPC.Home(self)
-  step = self.aistate
-  // Gearwrights, the inventor, the high pipe fitter, and the pit mechanic inspect their machine from a fixed post.
-  // Turning lets him inspect it without stepping onto a raised mechanism.
-  if(FileReadByte(self, 249) == 9 || FileReadByte(self, 249) == 10 || FileReadByte(self, 249) == 13 || FileReadByte(self, 249) == 16 || FileReadByte(self, 249) == 19)
-    if(step == 0)
-      KZNPC.Turn(self, 0, 1)
-    if(step == 1)
-      KZNPC.Wait(self, 96, 2)
-    if(step == 2)
-      KZNPC.Turn(self, 16, 3)
-    if(step == 3)
-      KZNPC.Wait(self, 78, 0)
+    KZNPC.Home(self)
+    // Residents don't all begin walking together when the room loads.
+    self.aitimer = 15+RollDice(1, 80)
     return TRUE
-  // Mechanics inspect their equipment, approach a bench and step aside.
-  // Others walk a short circuit within the assigned district.  Every
-  // segment is bounded by KZNPC.Walk and checks native floor height.
-  if(role == 1 || role == 4 || role == 5)
-    if(step == 0)
-      KZNPC.Walk(self, 0.40, 0.0, 20, 1)
-    if(step == 1)
-      KZNPC.Turn(self, 0, 2)
-    if(step == 2)
-      KZNPC.Wait(self, 80+RollDice(1, 60), 3)
-    if(step == 3)
-      KZNPC.Walk(self, 0.0, 1.05, 30, 4)
-    if(step == 4)
-      KZNPC.Turn(self, 224, 5)
-    if(step == 5)
-      KZNPC.Wait(self, 65+RollDice(1, 70), 6)
-    if(step == 6)
-      KZNPC.Walk(self, 0.0, 0.0, 30, 0)
+  if(self.aistate == 0)
+    return ChooseRoute(self, role)
+  if(self.aistate >= 3)
+    reach = self.aistate-3
+    if(KZNPC.Turn(self, self.charge, 1))
+      angle = self.spin*0.005493164
+      tx = self.x+sin(angle+90.0)*reach*0.5
+      ty = self.y+sin(angle)*reach*0.5
+      if(!RouteClear(self, tx, ty))
+        return Idle(self)
+      if(!PlaceFree(self, tx, ty))
+        return Idle(self)
+      self.gotox = tx
+      self.gotoy = ty
+      self.aitimer = 4
     return TRUE
-  if(step == 0)
-    KZNPC.Walk(self, 0.0, 1.7, 40, 1)
-  if(step == 1)
-    KZNPC.Wait(self, 35+RollDice(1, 60), 2)
-  if(step == 2)
-    KZNPC.Walk(self, 0.60, -1.5, 45, 3)
-  if(step == 3)
-    KZNPC.Turn(self, 64, 4)
-  if(step == 4)
-    KZNPC.Wait(self, 45+RollDice(1, 65), 5)
-  if(step == 5)
-    KZNPC.Walk(self, 0.0, 0.0, 40, 6)
-  if(step == 6)
-    KZNPC.Turn(self, 0, 7)
-  if(step == 7)
-    KZNPC.Wait(self, 30+RollDice(1, 80), 0)
+  if(self.aistate == 1)
+    dx = self.gotox-self.x
+    dy = self.gotoy-self.y
+    distance = sqrt(dx*dx+dy*dy)
+    self.charge = self.charge+1
+    if(distance < 1.05 || self.charge >= 140)
+      return Idle(self)
+    if(distance > 1.5)
+      distance = 1.5/distance
+      if(!RouteClear(self, self.x+dx*distance, self.y+dy*distance))
+        return Idle(self)
+    self.aitimer = 4
+    return TRUE
+  if(self.aistate == 2)
+    if(KZNPC.Turn(self, self.charge, 0))
+      self.aitimer = 30+RollDice(1, 100)
+      if(role == 1 || role == 4 || role == 5)
+        self.aitimer = self.aitimer+50
   return TRUE
 
 int Refresh()
@@ -452,6 +534,8 @@ int Event()
   self = FindSelf()
   if(self.event == EVENT_DAMAGED)
     KZNPC.Shrug(self)
+  if(self.event == EVENT_HIT_WALL && self.aistate == 1)
+    Idle(self)
   return TRUE
 
 int ButtonEvent()

@@ -131,3 +131,59 @@ fn dwarf_city_internal_passages_and_shopfronts() {
     board.sort();
     assert_eq!(board, vec![8, 9, 10, 11]);
 }
+
+#[test]
+fn dwarf_residents_walk_but_gate_sentries_stay_at_their_posts() {
+    let mut room = TestRoom::new();
+    let _player = room.spawn_player([0.0, 0.0], 0);
+    room.call("MAPGEN.SETUP", &[]);
+    let city = room.file("MINESTN0", SDF_FILE_IS_SRF);
+    let city = (0..room.map.num_map_room as i32)
+        .find(|&number| room.map_get(number, MAP_ROOM_SRF) == Some(city as i32))
+        .unwrap();
+    room.call("MAPGEN.SETCURRENTROOM", &[city]);
+    let resident = room.file("CDWFTOWN", SDF_FILE_IS_RUN);
+    let residents = (0..MAX_CHARACTER as u32)
+        .map(Character::nth)
+        .filter(|ch| room.is_alive(*ch) && room.object.main_character_script_start[ch.number() as usize] == resident)
+        .collect::<Vec<_>>();
+    assert_eq!(residents.len(), 10);
+    room.run(5);
+    let posts = residents.iter().map(|&ch| room.place(ch)).collect::<Vec<_>>();
+    let headings = residents.iter().map(|ch| room.mem.get(ch.spin())).collect::<Vec<_>>();
+    let guards = residents.iter().map(|ch| room.mem[ch.equip_colors(0)] == 35).collect::<Vec<_>>();
+    assert_eq!(guards.iter().filter(|&&guard| guard).count(), 4);
+    let mut farthest = vec![0.0f32; residents.len()];
+    for tick in 0..120 {
+        room.run(10);
+        for (i, &ch) in residents.iter().enumerate() {
+            assert!(room.is_alive(ch));
+            assert_eq!(room.mem[ch.team()], TEAM_NEUTRAL);
+            assert_eq!(room.mem[ch.hits()], 255);
+            let [x, y] = room.place(ch);
+            let [px, py] = posts[i];
+            let distance = (x - px).hypot(y - py);
+            farthest[i] = farthest[i].max(distance);
+            assert!(distance < 3.6, "resident wandered from the courtyard post: {distance}");
+            let floor = room.room_heightmap_height(room.common.roombuffer, x, y);
+            let own_floor = room.mem.get(ch.floor_z());
+            let object = room.mem[ch.room_object()];
+            assert!(
+                (floor - own_floor).abs() < 0.7,
+                "resident {object} at {x:.2},{y:.2} climbed a prop in tick {tick}: {floor} / {own_floor}"
+            );
+            assert!((room.mem.get(ch.z()) - own_floor).abs() < 1.0, "resident floating above floor");
+            if guards[i] {
+                assert!(distance < 0.15, "sentry left the gate");
+                assert_eq!(room.mem.get(ch.spin()), headings[i], "sentry turned from the gate");
+            }
+        }
+    }
+    for (i, &ch) in residents.iter().enumerate() {
+        let object = room.mem[ch.room_object()];
+        println!("dwarf {object} walked at most {:.2} feet", farthest[i]);
+        if !guards[i] {
+            assert!(farthest[i] > 0.7, "resident {object} never walked");
+        }
+    }
+}

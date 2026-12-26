@@ -482,6 +482,7 @@ fn native_glium_renderer() {
     assert_ne!(window.is_visible(), Some(true));
     println!("GPU: {}", display.get_opengl_renderer_string());
     let mut gpu = GpuRenderer::new(&display, WIDTH, HEIGHT).unwrap();
+    room.platform.set_test_gpu_renderer(true);
 
     room.display.line_mode = 3;
     room.display.volumetric_shadows_on = true;
@@ -713,6 +714,7 @@ fn native_glium_worker() {
     use nadir_core::{IRect, IVec2, UVec2};
     use nadir_gfx::{BlendMode, Device, PipelineDesc, Sampler, ShaderSource, TextureDesc, TextureFormat, Topology};
     let mut worker = GpuWorker::new().unwrap();
+    room.platform.set_test_gpu_renderer(true);
     let mut device = Device::new_headless().unwrap();
     let size = UVec2::new(WIDTH as u32, HEIGHT as u32);
     let picture = device
@@ -869,4 +871,212 @@ fn native_glium_worker() {
         csv.push_str(&format!("{name},{fps:.3}\n"));
     }
     std::fs::write(output.join("comparison.csv"), csv).unwrap();
+}
+
+#[cfg(test)]
+#[test]
+#[ignore = "explicit hardware-only castle gate capture"]
+fn native_castle_gate_camera() {
+    use crate::graphics::{camera::Camera, gl};
+    use crate::prelude::*;
+    use crate::world::test_room::TestRoom;
+    use std::path::Path;
+
+    let mut room = TestRoom::new();
+    let output = Path::new("target/castle-gates");
+    std::fs::create_dir_all(output).unwrap();
+    let inputs = output.join("inputs.txt");
+    let frames = output.join("frames.txt");
+    std::fs::write(&inputs, "seed 5\n999 end\n").unwrap();
+    crate::playtest::start(inputs.to_str().unwrap(), frames.to_str().unwrap()).unwrap();
+    assert!(crate::playtest::active());
+    const WIDTH: usize = 1920;
+    const HEIGHT: usize = 1080;
+    assert!(room.display_setup((WIDTH as u16, HEIGHT as u16), false));
+    room.display_load_all_textures();
+    for index in 0..32 {
+        let wave = room.file(&format!("MPWAWA{index:02}"), SDF_FILE_IS_RGB);
+        let shimmer = room.file(&format!("MPSHIM{index:02}"), SDF_FILE_IS_RGB);
+        room.water.texture_water[index] = room.mem.u32(wave + 2);
+        room.water.texture_shimmer[index] = room.mem.u32(shimmer + 2);
+    }
+    crate::playtest::stop_recording_for_benchmark();
+    let mut worker = GpuWorker::new().unwrap();
+    room.display.line_mode = 3;
+    room.display.volumetric_shadows_on = true;
+    room.call("MAPGEN.SETUP", &[]);
+    let player = room.spawn_player([0., 0.], 2);
+    let city_file = room.file("TOWN000", SDF_FILE_IS_SRF);
+    let city =
+        (0..room.map.num_map_room as i32).find(|n| room.map_get(*n, MAP_ROOM_SRF) == Some(city_file as i32)).unwrap();
+    let map = MAP_ROOM_DATA + city as u32 * 40;
+    let neighbors = (0..5)
+        .map(|i| room.mem.u16(map + 14 + i * 2) as i32)
+        .filter(|n| *n < room.map.num_map_room as i32)
+        .collect::<Vec<_>>();
+    assert_eq!(neighbors.len(), 2);
+    for from in neighbors {
+        room.call("MAPGEN.SETCURRENTROOM", &[from]);
+        room.call("CDOOR.CHANGEROOM", &[city, 0]);
+        room.run(75);
+        let [x, y] = room.place(player);
+        let z = room.mem.get(player.z());
+        println!("gate {from}: arrival {x:.2},{y:.2},{z:.2}");
+        for frame in 0..64u16 {
+            gl::skip(false);
+            room.mem.slice_mut(COLOR_TEMP, 3).copy_from_slice(&[44, 65, 34]);
+            display_zbuffer_write_on();
+            room.display_clear_buffers();
+            let distance = [18.0, 25.0, 35.0, 60.0][frame as usize % 4];
+            room.display_look_from(&Camera {
+                turn: [frame.wrapping_mul(4051), [6000, 8000, 11000, 2000][(frame / 4) as usize % 4]],
+                turn_add: [0; 2],
+                distance,
+                wanted_distance: distance,
+                target: [x, y, z + 2.0],
+            });
+            display_texture_off();
+            display_blend_off();
+            display_shade_off();
+            display_zbuffer_on();
+            display_cull_on();
+            room.draw_world();
+            worker.submit(gl::gpu_frame().unwrap()).unwrap();
+            let image = worker.receive().unwrap();
+            if [2u16, 10, 18, 26, 34, 42, 50, 58].contains(&frame) {
+                save_bmp(&output.join(format!("gate-{from}-{frame:02}.bmp")), WIDTH, HEIGHT, &image.pixels).unwrap();
+            }
+        }
+    }
+    println!("128 native GPU gate views at different angles and zoom levels without renderer failure");
+}
+
+#[cfg(test)]
+#[test]
+#[ignore = "explicit hardware-only Gnome depth policy image comparison"]
+fn native_gnome_depth_policy() {
+    use crate::graphics::{camera::Camera, gl};
+    use crate::prelude::*;
+    use crate::world::test_room::TestRoom;
+    use std::path::Path;
+
+    let mut room = TestRoom::new();
+    let output = Path::new("target/gnome-depth-policy");
+    std::fs::create_dir_all(output).unwrap();
+    let inputs = output.join("inputs.txt");
+    let frames = output.join("frames.txt");
+    std::fs::write(&inputs, "seed 5\n999 end\n").unwrap();
+    crate::playtest::start(inputs.to_str().unwrap(), frames.to_str().unwrap()).unwrap();
+    assert!(crate::playtest::active());
+    assert!(std::env::var_os("DENSE_NO_DEPTH_PASS").is_none(), "comparison needs both depth policies");
+    const WIDTH: usize = 1920;
+    const HEIGHT: usize = 1080;
+    assert!(room.display_setup((WIDTH as u16, HEIGHT as u16), false));
+    room.display_load_all_textures();
+    for index in 0..32 {
+        let wave = room.file(&format!("MPWAWA{index:02}"), SDF_FILE_IS_RGB);
+        let shimmer = room.file(&format!("MPSHIM{index:02}"), SDF_FILE_IS_RGB);
+        room.water.texture_water[index] = room.mem.u32(wave + 2);
+        room.water.texture_shimmer[index] = room.mem.u32(shimmer + 2);
+    }
+    crate::playtest::stop_recording_for_benchmark();
+    let (_events, _window, display) = hidden_display();
+    let mut gpu = GpuRenderer::new(&display, WIDTH, HEIGHT).unwrap();
+
+    room.display.line_mode = 3;
+    room.display.volumetric_shadows_on = true;
+    room.call("MAPGEN.SETUP", &[]);
+    let player = room.spawn_player([0.0, 0.0], 0);
+    let srf = room.file("CAVESTN0", SDF_FILE_IS_SRF);
+    let city = (0..room.map.num_map_room as i32)
+        .find(|number| room.map_get(*number, MAP_ROOM_SRF) == Some(srf as i32))
+        .unwrap();
+    let map = MAP_ROOM_DATA + city as u32 * 40;
+    let from = (0..5)
+        .map(|i| room.mem.u16(map + 14 + i * 2) as i32)
+        .find(|number| *number < room.map.num_map_room as i32)
+        .unwrap();
+    room.call("MAPGEN.SETCURRENTROOM", &[from]);
+    room.call("CDOOR.CHANGEROOM", &[city, 0]);
+    assert_eq!(room.map_get(0, MAP_ROOM_CURRENT), Some(city));
+    let z = room.room_heightmap_height(room.common.roombuffer, 0.0, 0.0);
+    room.mem.set_floats(player.ptr(), &[0.0, 0.0, z]);
+    room.mem.set(player.floor_z(), z);
+    room.run(15);
+    let markers = room.particles("PSHOP");
+    assert_eq!(markers.len(), 4);
+    let shop = markers[0];
+    let shop_target = [room.mem.get(shop.x()), room.mem.get(shop.y())];
+    for (view, target) in [[0.0, 0.0], shop_target].into_iter().enumerate() {
+        let floor = room.room_heightmap_height(room.common.roombuffer, target[0], target[1]);
+        for direction in 0..4 {
+            let camera = Camera {
+                turn: [(direction * 16384) as u16, 8000],
+                turn_add: [0; 2],
+                distance: 35.0,
+                wanted_distance: 35.0,
+                target: [target[0], target[1], floor + 2.0],
+            };
+            // The same frozen scene is drawn under the old software policy and the new GPU policy.
+            let mut draw = |active| {
+                room.platform.set_test_gpu_renderer(active);
+                gl::skip(false);
+                room.mem.slice_mut(COLOR_TEMP, 3).copy_from_slice(&[44, 65, 34]);
+                display_zbuffer_write_on();
+                room.display_clear_buffers();
+                room.display_look_from(&camera);
+                display_texture_off();
+                display_blend_off();
+                display_shade_off();
+                display_zbuffer_on();
+                display_cull_on();
+                room.draw_world();
+                let (vertices, _) = gl::draw_gpu_glium(&display, &mut gpu).unwrap();
+                let pixels = gpu.read();
+                let mut cpu = vec![0u8; WIDTH * HEIGHT * 4];
+                gl::show::<()>(|top, colors| {
+                    for (byte, color) in cpu[top * WIDTH * 4..].as_chunks_mut::<4>().0.iter_mut().zip(colors) {
+                        byte.copy_from_slice(&color.to_le_bytes());
+                    }
+                    Ok(())
+                })
+                .unwrap();
+                (vertices, pixels, cpu)
+            };
+            // Let the first draw settle frame-dependent display state before comparing.
+            let _ = draw(false);
+            let before = draw(false);
+            let after = draw(true);
+            let fallback = draw(false);
+            assert!(before.0 > after.0, "GPU policy must omit the depth mesh");
+            assert_eq!(before.0, fallback.0, "software fallback must restore prepass");
+            let rgb_difference = |a: &[u8], b: &[u8]| {
+                let mut sum = 0u64;
+                let mut changed = 0;
+                for (a, b) in a.as_chunks::<4>().0.iter().zip(b.as_chunks::<4>().0) {
+                    let diff = (0..3).map(|i| a[i].abs_diff(b[i])).max().unwrap();
+                    if diff != 0 {
+                        changed += 1;
+                    }
+                    sum += (0..3).map(|i| u64::from(a[i].abs_diff(b[i]))).sum::<u64>();
+                }
+                (sum as f64 / (WIDTH * HEIGHT * 3) as f64, changed)
+            };
+            let gpu_diff = rgb_difference(&before.1, &after.1);
+            let cpu_diff = rgb_difference(&before.2, &after.2);
+            let fallback_diff = rgb_difference(&before.2, &fallback.2);
+            println!(
+                "Gnome view {view}/{direction}: GPU vertices {} -> {}; GPU RGB MAE {:.6}, {} changed pixels; software MAE {:.6}, {} changed pixels; fallback MAE {:.6}, {} changed pixels",
+                before.0, after.0, gpu_diff.0, gpu_diff.1, cpu_diff.0, cpu_diff.1, fallback_diff.0, fallback_diff.1
+            );
+            if direction == 0 || gpu_diff.1 > 0 || cpu_diff.1 > 0 {
+                save_bmp(&output.join(format!("{view}-{direction}-with-depth.bmp")), WIDTH, HEIGHT, &before.1).unwrap();
+                save_bmp(&output.join(format!("{view}-{direction}-without-depth.bmp")), WIDTH, HEIGHT, &after.1)
+                    .unwrap();
+            }
+            assert_eq!(gpu_diff.1, 0, "GPU depth policy changed image");
+            assert_eq!(cpu_diff.1, 0, "depth policy changed software reference");
+            assert_eq!(fallback_diff.1, 0, "software fallback changed image");
+        }
+    }
 }

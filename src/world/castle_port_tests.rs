@@ -90,3 +90,136 @@ fn castle_town_native_markers_residents_and_shop_doors() {
         assert_eq!(room.mem[actor.team()], TEAM_NEUTRAL);
     }
 }
+
+#[test]
+fn castle_gate_passage_on_foot_and_on_vehicles() {
+    for vehicle in [None, Some("CKART"), Some("CCOPTER")] {
+        let (mut room, player) = super::forest_tests::new_map();
+        let city_file = room.file("TOWN000", SDF_FILE_IS_SRF);
+        let city = (0..room.map.num_map_room as i32)
+            .find(|n| room.map_get(*n, MAP_ROOM_SRF) == Some(city_file as i32))
+            .unwrap();
+        let neighbors = super::forest_tests::neighbors(&room, city);
+        assert_eq!(neighbors.len(), 2);
+        for from in neighbors {
+            room.call("MAPGEN.SETCURRENTROOM", &[from]);
+            let carrier = if let Some(script) = vehicle {
+                room.object.global_spawn_owner = player.number();
+                let mount = room.spawn(script, room.place(player), TEAM_GOOD, 0);
+                room.mem.set(mount.owner(), player.number());
+                room.mount(player, mount);
+                // A test mount establishes the links; use the same saddle and riding
+                // action that a player jumping on this vehicle acquires in collision.
+                let model = room.model_slot_get_ptr(mount.base_model().ptr());
+                room.render_fill_temp_character_bone_number(model);
+                let saddle = room.character.temp_character_bone_number[SADDLE_BONE];
+                assert_ne!(saddle, 255);
+                room.mem[player.bone()] = saddle;
+                room.mem[player.action()] = ACTION_RIDE;
+                room.mem[player.default_action()] = ACTION_RIDE;
+                mount
+            } else {
+                player
+            };
+            room.call("CDOOR.CHANGEROOM", &[city, 0]);
+            let start = room.place(carrier);
+            let floor = |room: &TestRoom, [x, y]: [f32; 2]| room.room_heightmap_height(room.common.roombuffer, x, y);
+            println!(
+                "{vehicle:?} gate {from}: {start:?}, z={}, floor={}",
+                room.mem.get(carrier.z()),
+                floor(&room, start)
+            );
+            assert!((room.mem.get(carrier.z()) - floor(&room, start)).abs() < 1.5, "arrival on wrong level");
+            room.run(75);
+            assert_eq!(room.map_get(0, MAP_ROOM_CURRENT), Some(city));
+            assert!(room.is_alive(carrier));
+            if vehicle.is_some() {
+                assert_eq!(room.mem.get(player.mount()), carrier.number());
+                assert_eq!(room.mem.get(carrier.rider()), player.number());
+            }
+            let gate_script = room.file("CDOOR", SDF_FILE_IS_RUN);
+            let gate = (0..MAX_CHARACTER as u32)
+                .map(Character::nth)
+                .filter(|ch| {
+                    room.is_alive(*ch) && room.object.main_character_script_start[ch.number() as usize] == gate_script
+                })
+                .min_by(|a, b| {
+                    let dist = |ch: Character| {
+                        let [x, y] = room.place(ch);
+                        (x - start[0]).hypot(y - start[1])
+                    };
+                    dist(*a).total_cmp(&dist(*b))
+                })
+                .unwrap();
+            let gate_position = room.place(gate);
+            let inward = [room.mem.get(gate.front_x()), room.mem.get(gate.front_y())];
+            let goal = [gate_position[0] + inward[0] * 24.0, gate_position[1] + inward[1] * 24.0];
+            let outward = [gate_position[0] - inward[0] * 5.0, gate_position[1] - inward[1] * 5.0];
+            let mut last = floor(&room, start);
+            for j in 0..120 {
+                let t = j as f32 / 119.0;
+                let point = [goal[0] + t * (outward[0] - goal[0]), goal[1] + t * (outward[1] - goal[1])];
+                let z = floor(&room, point);
+                if j > 0 {
+                    assert!((last - z).abs() < 1.0, "blocked approach at {point:?}: {last} -> {z}");
+                }
+                assert!((-3.0..5.0).contains(&z), "approach has invalid floor at {point:?}: {z}");
+                last = z;
+            }
+            for _ in 0..360 {
+                let pos = room.place(carrier);
+                let way = [goal[0] - pos[0], goal[1] - pos[1]];
+                let distance = way[0].hypot(way[1]);
+                if distance < 2.0 {
+                    break;
+                }
+                if vehicle == Some("CKART") {
+                    room.input.player_device_controls_active[0] = 1;
+                    room.display.map_side_xy = [-inward[1], inward[0]];
+                    room.point([0.0, -1.0]);
+                    room.character_local_player_control();
+                    room.run(1);
+                } else {
+                    room.point(way.map(|v| v / distance));
+                    room.play(1);
+                }
+            }
+            let pos = room.place(carrier);
+            println!("{vehicle:?} reached {pos:?}, goal {goal:?}");
+            assert!((goal[0] - pos[0]).hypot(goal[1] - pos[1]) < 3.0, "can't enter town");
+            room.point([0.0; 2]);
+            room.run(35);
+            if vehicle == Some("CKART") {
+                let back = room.mem.get(gate.spin()).wrapping_add(32768);
+                room.mem.set(carrier.spin(), back);
+                room.mem.set(carrier.velocity_x(), 0.0);
+                room.mem.set(carrier.velocity_y(), 0.0);
+            }
+            for _ in 0..500 {
+                let pos = room.place(carrier);
+                let way = [outward[0] - pos[0], outward[1] - pos[1]];
+                let distance = way[0].hypot(way[1]);
+                if vehicle == Some("CKART") {
+                    room.input.player_device_controls_active[0] = 1;
+                    room.display.map_side_xy = [inward[1], -inward[0]];
+                    room.point([0.0, -1.0]);
+                    room.character_local_player_control();
+                    room.run(1);
+                } else {
+                    room.point(way.map(|v| v / distance.max(0.001)));
+                    room.play(1);
+                }
+                if room.map_get(0, MAP_ROOM_CURRENT) != Some(city) {
+                    break;
+                }
+            }
+            room.point([0.0; 2]);
+            assert_eq!(room.map_get(0, MAP_ROOM_CURRENT), Some(from), "can't return through gate");
+            if vehicle.is_some() {
+                assert!(room.is_alive(carrier));
+                room.dismount_from(carrier);
+                room.object.main_character_on[carrier.number() as usize] = 0;
+            }
+        }
+    }
+}

@@ -561,6 +561,9 @@ impl Gl {
     }
 
     fn triangle(&mut self, mut corners: [Vertex; 3], color: [f32; 4]) {
+        if corners.iter().any(|vertex| !vertex.place.iter().all(|part| part.is_finite())) {
+            return;
+        }
         if !self.smooth {
             corners.iter_mut().for_each(|corner| corner.color = color);
         }
@@ -595,6 +598,10 @@ impl Gl {
 
     /// Draws a polygon that can be seen, if it's turned the right way.
     fn fan(&mut self, polygon: &[Vertex]) {
+        // Clipped polygons must have a finite, positive projective divisor.
+        if polygon.iter().any(|vertex| !vertex.projectable()) {
+            return;
+        }
         let first = self.corner(&polygon[0]);
         let mut before = self.corner(&polygon[1]);
         for vertex in &polygon[2..] {
@@ -611,6 +618,9 @@ impl Gl {
     }
 
     fn line(&mut self, mut ends: [Vertex; 2]) {
+        if ends.iter().any(|vertex| !vertex.place.iter().all(|part| part.is_finite())) {
+            return;
+        }
         if !self.smooth {
             ends[0].color = ends[1].color;
         }
@@ -621,6 +631,9 @@ impl Gl {
                 [false, true] => ends[1] = ends[0].cut(&ends[1], side),
                 [false, false] => {}
             }
+        }
+        if ends.iter().any(|vertex| !vertex.projectable()) {
+            return;
         }
         let ends = ends.map(|end| self.corner(&end));
         self.canvas.as_mut().unwrap().line(ends);
@@ -649,14 +662,20 @@ impl Gl {
 /// room, because everything outside of the picture is left out anyway.
 const SIDES: usize = 7;
 const ROOM: f32 = 4.0;
+const MIN_PROJECTIVE_W: f32 = 1.0e-6;
 
 impl Vertex {
+    /// The projected coordinates must have a finite positive divisor.
+    fn projectable(&self) -> bool {
+        let w = self.place[3];
+        w > 0.0 && w.recip().is_finite() && self.place.iter().all(|part| part.is_finite())
+    }
     /// How far inside of a side it is.  Negative if it's outside.
     fn distance(&self, side: usize) -> f32 {
         let [x, y, z, w] = self.place;
         match side {
             // Nothing can be divided by zero
-            0 => w - 1.0e-6,
+            0 => w - MIN_PROJECTIVE_W,
             1 => w + z,
             2 => w - z,
             3 => w * ROOM + x,
@@ -678,8 +697,14 @@ impl Vertex {
         let (a, b) = (inside.distance(side), outside.distance(side));
         let part = a / (a - b);
         let between = |a: f32, b: f32| a + (b - a) * part;
+        let mut place = std::array::from_fn(|i| between(inside.place[i], outside.place[i]));
+        // Interpolating large, opposite-sign distances can round the positive
+        // camera-plane boundary down to zero. The intersection is on that plane.
+        if side == 0 {
+            place[3] = MIN_PROJECTIVE_W;
+        }
         Vertex {
-            place: std::array::from_fn(|i| between(inside.place[i], outside.place[i])),
+            place,
             tex: std::array::from_fn(|i| between(inside.tex[i], outside.tex[i])),
             color: std::array::from_fn(|i| between(inside.color[i], outside.color[i])),
         }
@@ -707,6 +732,16 @@ mod tests {
     use super::*;
 
     const SIZE: i32 = 100;
+
+    #[test]
+    fn camera_plane_keeps_a_positive_projective_divisor() {
+        let a = Vertex { place: [0.0, 0.0, 0.0, 32768.0], tex: [0.0; 2], color: [1.0; 4] };
+        let b = Vertex { place: [0.0, 0.0, 0.0, -32768.0], tex: [0.0; 2], color: [1.0; 4] };
+        let cut = a.cut(&b, 0);
+        assert_eq!(cut.place[3], MIN_PROJECTIVE_W);
+        assert!(cut.place[3].recip().is_finite());
+        assert_eq!(b.cut(&a, 0).place, cut.place);
+    }
 
     /// Starts with a black picture that goes from 0 to 100, with y up.
     fn start() {

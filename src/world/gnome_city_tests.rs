@@ -52,7 +52,7 @@ fn gnome_city_native_shops_residents_and_karts() {
         assert_eq!(room.mem[worker.team()], TEAM_NEUTRAL);
         assert_eq!(room.mem[worker.hits()], 255);
         let [x, y] = room.place(*worker);
-        assert!((x - place[0]).hypot(y - place[1]) < 8.0, "worker drifted {place:?} -> {x},{y}");
+        assert!((x - place[0]).hypot(y - place[1]) < 16.0, "worker drifted {place:?} -> {x},{y}");
         let floor = room.room_heightmap_height(room.common.roombuffer, x, y);
         let z = room.mem.get(worker.z());
         let own_floor = room.mem.get(worker.floor_z());
@@ -141,5 +141,64 @@ fn gnome_city_native_entry_and_return() {
         }
         room.point([0., 0.]);
         assert_eq!(room.map_get(0, MAP_ROOM_CURRENT), Some(from), "cannot return through Gnome city gate");
+    }
+}
+
+#[test]
+fn residents_choose_varied_routes_without_leaving_their_districts() {
+    let mut room = TestRoom::new();
+    room.spawn_player([0.0, 0.0], 0);
+    room.call("MAPGEN.SETUP", &[]);
+    let file = room.file("CAVESTN0", SDF_FILE_IS_SRF);
+    let city = (0..room.map.num_map_room as i32).find(|n| room.map_get(*n, MAP_ROOM_SRF) == Some(file as i32)).unwrap();
+    room.call("MAPGEN.SETCURRENTROOM", &[city]);
+    let script = room.file("CGNWORK", SDF_FILE_IS_RUN);
+    let workers = (0..MAX_CHARACTER as u32)
+        .map(Character::nth)
+        .filter(|ch| room.is_alive(*ch) && room.object.main_character_script_start[ch.number() as usize] == script)
+        .collect::<Vec<_>>();
+    assert_eq!(workers.len(), 11);
+    let starts = workers.iter().map(|ch| room.place(*ch)).collect::<Vec<_>>();
+    let mut visits = vec![std::collections::HashSet::new(); workers.len()];
+    let mut max_dist = vec![0.0_f32; workers.len()];
+    let mut destinations = vec![std::collections::HashSet::new(); workers.len()];
+    let mut bad_floor = vec![0; workers.len()];
+    for _ in 0..180 {
+        room.run(20);
+        for (i, worker) in workers.iter().enumerate() {
+            let [x, y] = room.place(*worker);
+            let distance = (x - starts[i][0]).hypot(y - starts[i][1]);
+            max_dist[i] = max_dist[i].max(distance);
+            visits[i].insert(((x / 2.0).floor() as i32, (y / 2.0).floor() as i32));
+            let [dx, dy] = room.steps(*worker);
+            if dx.hypot(dy) > 1.5 {
+                destinations[i].insert((((x + dx) / 2.0).floor() as i32, ((y + dy) / 2.0).floor() as i32));
+            }
+            let z = room.mem.get(worker.z());
+            let floor = room.room_heightmap_height(room.common.roombuffer, x, y);
+            if (z - floor).abs() > 0.75 {
+                bad_floor[i] += 1;
+            }
+            assert!(z >= room.room.room_water_level, "resident walked into the river");
+            assert!(room.is_alive(*worker));
+            assert_eq!(room.mem[worker.team()], TEAM_NEUTRAL);
+        }
+    }
+    for (i, worker) in workers.iter().enumerate() {
+        println!(
+            "resident {} at {:?}: {} distinct destinations, {} visited cells, {:.2}ft maximum displacement, {} floor samples",
+            room.mem[worker.room_object()],
+            starts[i], destinations[i].len(), visits[i].len(), max_dist[i], bad_floor[i]
+        );
+    }
+    for i in 0..workers.len() {
+        assert!(
+            destinations[i].len() >= 3,
+            "resident {} still follows a fixed route",
+            room.mem[workers[i].room_object()]
+        );
+        assert!(visits[i].len() >= 4, "resident did not walk enough");
+        assert!(max_dist[i] < 16.0, "resident left its district");
+        assert_eq!(bad_floor[i], 0, "resident climbed onto decoration or fell");
     }
 }

@@ -93,6 +93,7 @@ pub(super) struct DenseCityLook {
     groups: Vec<Vec<StripGroup>>,
     corners: std::collections::HashMap<Ptr, Vec<DenseCorner>>,
     depth_prepass: bool,
+    is_gnome_town: bool,
 }
 
 /// One immutable corner from the assembled room, with the same UV and lighting
@@ -117,6 +118,12 @@ impl DenseCorner {
 }
 
 impl DenseCityLook {
+    /// GPU drawing in the Gnome town is faster without submitting the opaque mesh twice.
+    /// The software renderer still benefits from the depth summary, including GPU fallback.
+    fn uses_depth_prepass(&self, gpu_active: bool) -> bool {
+        self.depth_prepass && !(self.is_gnome_town && gpu_active)
+    }
+
     // All six native world axes are bounded by the unit vertex normals; the
     // expanded silhouette can extend by at most line_size on each dimension.
     // Extra epsilon also protects exact clip-plane contacts.
@@ -751,7 +758,7 @@ impl Game {
                     self.mem.set_f32(center_xyz, self.mem.f32(center_xyz) - side_xy[Y] * aside);
                     self.mem.set_f32(center_xyz + 4, self.mem.f32(center_xyz + 4) + side_xy[X] * aside);
                 }
-                if forest.is_some() {
+                if forest.is_some() || self.is_castle_town(data) {
                     // The gates are at the edge of the room, and the way is inside of it
                     normal_add = -normal_add;
                 }
@@ -913,6 +920,12 @@ impl Game {
         }
     }
 
+    /// The rebuilt castle has its own arches over the two exterior gates.
+    pub(super) fn is_castle_town(&self, srf_file: Ptr) -> bool {
+        let castle = self.sdf_find_filetype("TOWN000", SDF_FILE_IS_SRF);
+        castle != NULL && self.sdf_index_get_data(castle) == srf_file
+    }
+
     // The redesigns have many thousands of static triangles. Cache only these
     // three actual SRF IDs; ordinary campaign rooms never enter this path.
     pub(super) fn dense_city_cache(
@@ -966,7 +979,9 @@ impl Game {
         }
         let castle = self.sdf_find_filetype("TOWN000", SDF_FILE_IS_SRF);
         let depth_prepass = castle == NULL || self.sdf_index_get_data(castle) != srf_file;
-        Some(DenseCityLook { strips, groups, corners, depth_prepass })
+        let gnome = self.sdf_find_filetype("CAVESTN0", SDF_FILE_IS_SRF);
+        let is_gnome_town = gnome != NULL && self.sdf_index_get_data(gnome) == srf_file;
+        Some(DenseCityLook { strips, groups, corners, depth_prepass, is_gnome_town })
     }
 
     /// This function draws an uncompressed room...  Last two textures are used for water...  Drawn later...
@@ -1005,7 +1020,9 @@ impl Game {
         }
         // Depth-only pass for dense city scenery. This does not change the
         // later texture order, equal-depth ties, or any transparent material.
-        if drawing.dense_mesh.is_some_and(|mesh| mesh.depth_prepass) && !crate::playtest::active() {
+        if drawing.dense_mesh.is_some_and(|mesh| mesh.uses_depth_prepass(self.platform.uses_gpu_renderer()))
+            && !crate::playtest::active()
+        {
             #[cfg(test)]
             let depth_pass = std::env::var_os("DENSE_NO_DEPTH_PASS").is_none();
             #[cfg(not(test))]
@@ -1426,4 +1443,36 @@ impl Game {
             self.room.room_editor_texture[texture as usize] = image;
         }
     }
+}
+
+#[cfg(test)]
+#[test]
+fn dense_city_depth_policy() {
+    let mesh = |depth_prepass, is_gnome_town| DenseCityLook {
+        strips: Vec::new(),
+        groups: Vec::new(),
+        corners: std::collections::HashMap::new(),
+        depth_prepass,
+        is_gnome_town,
+    };
+    let castle = mesh(false, false);
+    let gnome = mesh(true, true);
+    let dwarf = mesh(true, false);
+    // Castle and Dwarf keep their measured policies in both backends.
+    assert!(!castle.uses_depth_prepass(false));
+    assert!(!castle.uses_depth_prepass(true));
+    assert!(dwarf.uses_depth_prepass(false));
+    assert!(dwarf.uses_depth_prepass(true));
+    // On GPU failure the platform reports software again, restoring the pass.
+    let platform = crate::platform::Platform::default();
+    assert!(gnome.uses_depth_prepass(platform.uses_gpu_renderer()));
+    #[cfg(feature = "gpu-renderer")]
+    {
+        let mut platform = platform;
+        platform.set_test_gpu_renderer(true);
+        assert!(!gnome.uses_depth_prepass(platform.uses_gpu_renderer()));
+        platform.set_test_gpu_renderer(false);
+        assert!(gnome.uses_depth_prepass(platform.uses_gpu_renderer()));
+    }
+    assert!(!gnome.uses_depth_prepass(true));
 }
