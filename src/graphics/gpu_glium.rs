@@ -5,7 +5,7 @@
 //! Native draw commands replayed through Glium's safe OpenGL interface.
 //! No changes to the existing platform or software renderer are required.
 
-use super::{Blend, Canvas, Command, Corner, Far, Paint, Texture, GRID};
+use super::{Blend, Canvas, Command, Corner, Far, Paint, ResidentState, ResidentVertex, Texture, GRID};
 use glium::backend::glutin::Display;
 use glium::draw_parameters::{BlendingFunction, LinearBlendingFactor, Stencil, StencilOperation, StencilTest};
 use glium::framebuffer::{DepthStencilRenderBuffer, SimpleFrameBuffer};
@@ -30,6 +30,49 @@ void main() {
     vertex_color=color;
     alpha_cutoff=cutoff;
 }";
+const RESIDENT_VERTEX: &str = "#version 330 core
+in vec3 xyz;
+in vec3 normal;
+in vec2 uv;
+in vec4 color;
+in uint owner;
+uniform mat4 transform;
+uniform vec4 viewport;
+uniform vec2 image_size;
+uniform float window_height;
+uniform float grid_factor;
+uniform float grid;
+uniform float cutoff;
+uniform float line_size;
+uniform bool outline;
+uniform uvec4 hidden0;
+uniform uvec4 hidden1;
+out vec2 vertex_uv;
+out vec4 vertex_color;
+flat out float alpha_cutoff;
+void main() {
+    uint mask=owner<128u?hidden0[owner>>5u]:hidden1[(owner-128u)>>5u];
+    vertex_uv=uv;
+    vec4 shade=outline?vec4(0.0,0.0,0.0,1.0):color;
+    vertex_color=shade;
+    alpha_cutoff=cutoff;
+    if((mask & (1u << (owner & 31u)))!=0u) {
+        gl_Position=vec4(2.0,2.0,2.0,1.0);
+        return;
+    }
+    vec4 clip=transform*vec4(outline?xyz+normal*line_size:xyz,1.0);
+    if(clip.w<=0.000001 || abs(clip.z)>clip.w) {
+        gl_Position=clip;
+        return;
+    }
+    float over_w=1.0/clip.w;
+    float x=floor((viewport.x+(clip.x*over_w+1.0)*0.5*viewport.z)*grid_factor+0.5)/grid;
+    float y=floor((window_height-viewport.y-(clip.y*over_w+1.0)*0.5*viewport.w)*grid_factor+0.5)/grid;
+    float w=1.0/over_w;
+    gl_Position=vec4((2.0*x/image_size.x-1.0)*w,(1.0-2.0*y/image_size.y)*w,(clip.z*over_w)*w,w);
+    vertex_uv=(uv*over_w)*w;
+    vertex_color=(shade*over_w)*w;
+}";
 const FRAGMENT: &str = "#version 330 core
 uniform sampler2D image;
 in vec2 vertex_uv;
@@ -50,20 +93,28 @@ struct Vertex {
     cutoff: f32,
 }
 implement_vertex!(Vertex, clip, uv, color, cutoff);
+implement_vertex!(ResidentVertex, xyz, normal, uv, color, owner);
 
 enum Draw {
     Clear { color: Option<u32>, depth: bool, stencil: Option<u8> },
     Batch { paint: u32, line: bool, vertices: Range<usize> },
+    Resident { paint: u32, state: ResidentState, key: usize },
 }
 
 pub(crate) struct GpuRenderer {
     color: Texture2d,
     depth: DepthStencilRenderBuffer,
     program: Program,
+    resident_program: Program,
+    resident_buffers: HashMap<usize, (Arc<Vec<ResidentVertex>>, VertexBuffer<ResidentVertex>)>,
     white: Texture2d,
     textures: HashMap<usize, (Arc<Texture>, Texture2d)>,
     buffer: Option<VertexBuffer<Vertex>>,
     resolution: (usize, usize),
+    readback: Option<glium::texture::pixel_buffer::PixelBuffer<(u8, u8, u8, u8)>>,
+    reuse_gpu_scratch: bool,
+    scratch_vertices: Vec<Vertex>,
+    scratch_draws: Vec<Draw>,
 }
 
 impl GpuRenderer {
@@ -87,6 +138,8 @@ impl GpuRenderer {
             Some(0),
         );
         let program = Program::from_source(display, VERTEX, FRAGMENT, None).map_err(|e| e.to_string())?;
+        let resident_program =
+            Program::from_source(display, RESIDENT_VERTEX, FRAGMENT, None).map_err(|e| e.to_string())?;
         let white = Texture2d::with_format(
             display,
             RawImage2d::from_raw_rgba(vec![255u8; 4], (1, 1)),
@@ -94,7 +147,23 @@ impl GpuRenderer {
             MipmapsOption::NoMipmap,
         )
         .map_err(|e| e.to_string())?;
-        Ok(Self { color, depth, program, white, textures: HashMap::new(), buffer: None, resolution: (w, h) })
+        let reuse_gpu_scratch = true;
+        let readback = reuse_gpu_scratch.then(|| glium::texture::pixel_buffer::PixelBuffer::new_empty(display, w * h));
+        Ok(Self {
+            color,
+            depth,
+            program,
+            resident_program,
+            resident_buffers: HashMap::new(),
+            white,
+            textures: HashMap::new(),
+            buffer: None,
+            resolution: (w, h),
+            readback,
+            reuse_gpu_scratch,
+            scratch_vertices: vec![],
+            scratch_draws: vec![],
+        })
     }
 
     fn prepare_textures(&mut self, display: &Display<WindowSurface>, paints: &[Paint]) -> Result<(), String> {
@@ -133,13 +202,27 @@ impl GpuRenderer {
             return Err("GPU target size changed".into());
         }
         self.prepare_textures(display, &picture.paints)?;
-        let mut vertices = Vec::<Vertex>::new();
-        let mut draws = Vec::<Draw>::new();
+        self.resident_buffers.retain(|_, (source, _)| Arc::strong_count(source) > 1);
+        for command in &picture.commands {
+            if let Command::ResidentMesh { vertices, .. } = command {
+                let key = Arc::as_ptr(vertices) as usize;
+                if let std::collections::hash_map::Entry::Vacant(entry) = self.resident_buffers.entry(key) {
+                    let buffer = VertexBuffer::immutable(display, vertices.as_slice()).map_err(|e| e.to_string())?;
+                    entry.insert((vertices.clone(), buffer));
+                }
+            }
+        }
+        let mut vertices = std::mem::take(&mut self.scratch_vertices);
+        let mut draws = std::mem::take(&mut self.scratch_draws);
         for command in &picture.commands {
             let (paint, line, corners): (u32, bool, &[Corner]) = match command {
                 Command::SummarizeDepth => continue,
                 Command::Clear { color, depth, stencil } => {
                     draws.push(Draw::Clear { color: *color, depth: *depth, stencil: *stencil });
+                    continue;
+                }
+                Command::ResidentMesh { paint, state, vertices: resident } => {
+                    draws.push(Draw::Resident { paint: *paint, state: *state, key: Arc::as_ptr(resident) as usize });
                     continue;
                 }
                 Command::Triangle { paint, corners } => (*paint, false, corners),
@@ -173,7 +256,7 @@ impl GpuRenderer {
         let mut target = SimpleFrameBuffer::with_depth_stencil_buffer(display, &self.color, &self.depth)
             .map_err(|e| e.to_string())?;
         let mut batches = 0;
-        for draw in draws {
+        for draw in draws.drain(..) {
             match draw {
                 Draw::Clear { color, depth, stencil } => {
                     let color = color.map(|c| {
@@ -181,6 +264,44 @@ impl GpuRenderer {
                         (r, g, b, a)
                     });
                     target.clear(None, color, false, depth.then_some(1.0), stencil.map(i32::from));
+                }
+                Draw::Resident { paint, state, key } => {
+                    let paint = &picture.paints[paint as usize];
+                    let [left, top, right, bottom] = paint.area;
+                    let (left, right) = (left.clamp(0, w as i32), right.clamp(0, w as i32));
+                    let (top, bottom) = (top.clamp(0, h as i32), bottom.clamp(0, h as i32));
+                    if left >= right || top >= bottom {
+                        continue;
+                    }
+                    let mut params = draw_parameters(
+                        paint,
+                        Rect {
+                            left: left as u32,
+                            bottom: h as u32 - bottom as u32,
+                            width: (right - left) as u32,
+                            height: (bottom - top) as u32,
+                        },
+                    );
+                    let r = state.raster;
+                    params.depth.range = (r.depth_range[0].clamp(0.0, 1.0), r.depth_range[1].clamp(0.0, 1.0));
+                    if r.cull_on {
+                        params.backface_culling = if r.clockwise {
+                            glium::BackfaceCullingMode::CullCounterClockwise
+                        } else {
+                            glium::BackfaceCullingMode::CullClockwise
+                        };
+                    }
+                    let transform: [[f32; 4]; 4] =
+                        std::array::from_fn(|i| std::array::from_fn(|j| state.matrix[i * 4 + j]));
+                    let hidden0: [u32; 4] = state.hidden[..4].try_into().unwrap();
+                    let hidden1: [u32; 4] = state.hidden[4..].try_into().unwrap();
+                    let sampler = self.sampler(paint);
+                    let buffer = &self.resident_buffers[&key].1;
+                    target.draw(buffer,NoIndices(PrimitiveType::TrianglesList),&self.resident_program,
+                        &uniform! {image:sampler,transform:transform,viewport:r.viewport,image_size:[w as f32,h as f32],
+                            window_height:r.window_height,grid_factor:(GRID/r.zoom) as f32,grid:GRID as f32,
+                            hidden0:hidden0,hidden1:hidden1,line_size:state.line_size,outline:state.outline,cutoff:paint.alpha_above.unwrap_or(-1.0)},&params).map_err(|e|e.to_string())?;
+                    batches += 1;
                 }
                 Draw::Batch { paint, line, vertices } => {
                     let paint = &picture.paints[paint as usize];
@@ -210,7 +331,13 @@ impl GpuRenderer {
                 }
             }
         }
-        Ok((vertices.len(), batches))
+        let count = vertices.len();
+        if self.reuse_gpu_scratch {
+            vertices.clear();
+            self.scratch_vertices = vertices;
+            self.scratch_draws = draws;
+        }
+        Ok((count, batches))
     }
 
     fn sampler(&self, paint: &Paint) -> Sampler<'_, Texture2d> {
@@ -239,7 +366,18 @@ impl GpuRenderer {
         )
     }
 
-    fn read(&self) -> Vec<u8> {
+    fn read(&mut self) -> Vec<u8> {
+        if let Some(buffer) = &mut self.readback {
+            let (w, h) = self.resolution;
+            self.color
+                .main_level()
+                .first_layer()
+                .into_image(None)
+                .unwrap()
+                .raw_read_to_pixel_buffer(&Rect { left: 0, bottom: 0, width: w as u32, height: h as u32 }, buffer);
+            let pixels = buffer.map();
+            return reversed_rgba(&pixels, w);
+        }
         let data = self.color.read_to_pixel_buffer().read().expect("GPU pixel buffer");
         let mut output = Vec::with_capacity(data.len() * 4);
         for row in data.chunks_exact(self.resolution.0).rev() {
@@ -249,6 +387,16 @@ impl GpuRenderer {
         }
         output
     }
+}
+
+fn reversed_rgba(data: &[(u8, u8, u8, u8)], w: usize) -> Vec<u8> {
+    let mut output = vec![0; data.len() * 4];
+    for (dest, source) in output.chunks_exact_mut(w * 4).zip(data.chunks_exact(w).rev()) {
+        for (p, &(r, g, b, a)) in dest.as_chunks_mut::<4>().0.iter_mut().zip(source) {
+            *p = [r, g, b, a];
+        }
+    }
+    output
 }
 
 fn draw_parameters(paint: &Paint, scissor: Rect) -> DrawParameters<'static> {
@@ -440,6 +588,81 @@ fn hidden_display() -> (glium::winit::event_loop::EventLoop<()>, glium::winit::w
         .build(&events);
     assert_ne!(window.is_visible(), Some(true));
     (events, window, display)
+}
+
+#[cfg(test)]
+#[test]
+#[ignore = "explicit hardware-only resident buffer and software fallback regression"]
+fn resident_buffer_lifetime_and_fallback() {
+    use crate::graphics::gl;
+    const SIZE: usize = 128;
+    let (_events, _window, display) = hidden_display();
+    let mut renderer = GpuRenderer::new(&display, SIZE, SIZE).unwrap();
+    gl::resize(SIZE as u32, SIZE as u32);
+    let mesh = |offset: f32| {
+        Arc::new(
+            [[10., 10., 0.], [50., 10., 0.], [30., 55., 0.], [70., 10., 0.], [110., 10., 0.], [90., 55., 0.]]
+                .into_iter()
+                .enumerate()
+                .map(|(i, xyz)| ResidentVertex {
+                    xyz: [xyz[0] + offset, xyz[1], xyz[2]],
+                    normal: [0.; 3],
+                    uv: [0.; 2],
+                    color: if i < 3 { [1., 0., 0., 1.] } else { [0., 1., 0., 1.] },
+                    owner: if i < 3 { 1 } else { 2 },
+                })
+                .collect::<Vec<_>>(),
+        )
+    };
+    let draw = |mesh: Arc<Vec<ResidentVertex>>, hidden| {
+        gl::skip(false);
+        gl::viewport(0, 0, SIZE as i32, SIZE as i32);
+        gl::matrix_mode(gl::PROJECTION);
+        gl::load_identity();
+        gl::ortho(0., SIZE as f64, 0., SIZE as f64, -1., 1.);
+        gl::matrix_mode(gl::MODELVIEW);
+        gl::load_identity();
+        gl::clear_color(0., 0., 0., 1.);
+        gl::clear(gl::COLOR_BUFFER_BIT | gl::DEPTH_BUFFER_BIT);
+        gl::disable(gl::TEXTURE_2D);
+        gl::disable(gl::BLEND);
+        gl::disable(gl::CULL_FACE);
+        gl::enable(gl::DEPTH_TEST);
+        gl::depth_mask(true);
+        gl::depth_range(0.5005, 1.0);
+        gl::shade_model(gl::SMOOTH);
+        gl::resident_triangles(mesh, hidden, 0., false, false);
+        gl::gpu_frame().unwrap()
+    };
+    let first = mesh(0.);
+    let key = Arc::as_ptr(&first) as usize;
+    for hidden in [[0; 8], [2, 0, 0, 0, 0, 0, 0, 0]] {
+        let frame = draw(first.clone(), hidden);
+        renderer.render(&display, &frame).unwrap();
+        assert_eq!(renderer.resident_buffers.len(), 1);
+        assert!(renderer.resident_buffers.contains_key(&key));
+        let pixels = renderer.read();
+        let mut software = Vec::new();
+        gl::show::<()>(|_, colors| {
+            software.extend(colors.iter().flat_map(|color| color.to_le_bytes()));
+            Ok(())
+        })
+        .unwrap();
+        for (x, y) in [(30, 100), (90, 100), (64, 64)] {
+            let at = (y * SIZE + x) * 4;
+            assert_eq!(pixels[at..at + 4], software[at..at + 4], "pixel {x},{y}");
+        }
+        let red = (100 * SIZE + 30) * 4;
+        assert_eq!(&pixels[red..red + 3], if hidden[0] == 0 { &[255, 0, 0] } else { &[0, 0, 0] });
+    }
+    gl::skip(false);
+    drop(first);
+    let second = mesh(1.);
+    let frame = draw(second.clone(), [0; 8]);
+    renderer.render(&display, &frame).unwrap();
+    assert_eq!(renderer.resident_buffers.len(), 1);
+    assert!(!renderer.resident_buffers.contains_key(&key));
+    assert!(renderer.resident_buffers.contains_key(&(Arc::as_ptr(&second) as usize)));
 }
 
 #[cfg(test)]
@@ -657,7 +880,9 @@ fn native_glium_renderer() {
             median(&mut renders),
             median(&mut reads)
         );
-        println!("{name}: Glium GPU incl. readback with 12 enemies: {fps:.1} FPS (19 frames, final synchronization included)");
+        println!(
+            "{name}: Glium GPU incl. readback with 12 enemies: {fps:.1} FPS (19 frames, final synchronization included)"
+        );
         csv = csv.replace("{SUBMIT},{CPU},{GPU}", &format!("{fps:.3}"));
     }
     std::fs::write(output.join("comparison.csv"), csv).unwrap();

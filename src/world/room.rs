@@ -80,6 +80,8 @@ pub struct RoomState {
     /// If the room belongs to the Forest
     pub forest: Option<ForestLook>,
     pub(super) dense_city: Option<DenseCityLook>,
+    pub(super) forest_mesh: Option<ForestMesh>,
+    pub(crate) resident_volume: Option<([f32; 4], std::sync::Arc<Vec<crate::graphics::raster::ResidentVertex>>)>,
 }
 
 impl RoomState {
@@ -94,6 +96,23 @@ pub(super) struct DenseCityLook {
     corners: std::collections::HashMap<Ptr, Vec<DenseCorner>>,
     depth_prepass: bool,
     is_gnome_town: bool,
+}
+
+/// Immutable native strips, retaining the original vertex IDs for forest visibility.
+pub(super) struct ForestStripCache {
+    ids: Vec<u16>,
+    triangles: Vec<(u16, DenseCorner)>,
+    owners: Vec<u8>,
+}
+pub(super) struct ForestMesh {
+    strips: Vec<Vec<ForestStripCache>>,
+    resident: Vec<std::cell::RefCell<Option<ResidentTexture>>>,
+    uniform_owners: Vec<bool>,
+}
+struct ResidentTexture {
+    light: RoomLight,
+    vertices: std::sync::Arc<Vec<crate::graphics::raster::ResidentVertex>>,
+    representatives: Vec<(u8, u16)>,
 }
 
 /// One immutable corner from the assembled room, with the same UV and lighting
@@ -177,6 +196,7 @@ struct RoomDrawing<'a> {
     forest: Option<ForestView>,
     dense_city: Option<Vec<Vec<(Ptr, u16)>>>,
     dense_mesh: Option<&'a DenseCityLook>,
+    forest_mesh: Option<&'a ForestMesh>,
     line_size: f32,
     line_xyz: Ptr,
 }
@@ -249,6 +269,8 @@ impl Default for RoomState {
             room_water_level: -2.0,
             forest: None,
             dense_city: None,
+            forest_mesh: None,
+            resident_volume: None,
         }
     }
 }
@@ -984,12 +1006,34 @@ impl Game {
         Some(DenseCityLook { strips, groups, corners, depth_prepass, is_gnome_town })
     }
 
+    /// The optimized path is limited to dense forest rooms on a working GPU.
+    /// Shared-screen play is supported; split-screen and recorded tests keep the original path.
+    pub(crate) fn uses_resident_forest(&self) -> bool {
+        #[cfg(test)]
+        if std::env::var_os("FOREST_PRODUCTION_BASELINE").is_some() {
+            return false;
+        }
+        self.platform.uses_gpu_renderer()
+            && !self.split.is_on()
+            && !crate::playtest::active()
+            && self.room.forest.as_ref().is_some_and(ForestLook::uses_resident_mesh)
+    }
+
     /// This function draws an uncompressed room...  Last two textures are used for water...  Drawn later...
     pub fn room_draw(&mut self, data: Ptr) {
         let stack = self.mem.enter();
         let vertices = data + self.mem.u32(data + SRF_VERTEX_OFFSET) + 2;
+        let resident = self.uses_resident_forest();
+        if resident && self.room.forest_mesh.is_none() {
+            self.room.forest_mesh = Some(self.forest_mesh_cache(
+                vertices,
+                data + self.mem.u32(data + SRF_TEX_VERTEX_OFFSET) + 2,
+                data + self.mem.u32(data + SRF_TRIANGLE_OFFSET),
+            ));
+        }
         let forest = self.room.forest.take();
         let dense_city = self.room.dense_city.take();
+        let forest_mesh = self.room.forest_mesh.take();
         let line_size = (self.display.camera_distance + 60.0) * ROOM_LINE_SIZE;
         let mut drawing = RoomDrawing {
             vertices,
@@ -1000,6 +1044,7 @@ impl Game {
             forest: forest.as_ref().map(|look| self.forest_view(look, vertices, self.mem.u16(vertices - 2))),
             dense_city: dense_city.as_ref().map(|look| look.visible(line_size)),
             dense_mesh: dense_city.as_ref(),
+            forest_mesh: forest_mesh.as_ref().filter(|_| resident),
             line_size,
             line_xyz: self.mem.alloca(12), // [f32; 3]
         };
@@ -1057,6 +1102,7 @@ impl Game {
         display_shade_off();
         self.room.forest = forest;
         self.room.dense_city = dense_city;
+        self.room.forest_mesh = forest_mesh;
         self.mem.leave(stack);
     }
 
@@ -1099,8 +1145,197 @@ impl Game {
         display_shade_on();
     }
 
+    /// Cache original strips in their original order, including their provoking corners.
+    pub(super) fn forest_mesh_cache(&self, vertices: Ptr, tex_vertices: Ptr, triangles: Ptr) -> ForestMesh {
+        let strips: Vec<Vec<ForestStripCache>> = self
+            .room_strips(triangles)
+            .iter()
+            .map(|&(_, mut read)| {
+                let count = self.mem.u16(read);
+                read += 2;
+                let mut strips = Vec::with_capacity(count as usize);
+                for _ in 0..count {
+                    let num = self.mem.u16(read) as u32;
+                    read += 2;
+                    let ids = (0..num).map(|i| self.mem.u16(read + i * 4)).collect();
+                    let mut corners = Vec::with_capacity(num.saturating_sub(2) as usize * 3);
+                    for i in 2..num {
+                        for k in [i - 2 + i % 2, i - 1 - i % 2, i] {
+                            let pair = read + k * 4;
+                            let id = self.mem.u16(pair);
+                            let vertex = vertices + id as u32 * 26;
+                            let tex = tex_vertices + self.mem.u16(pair + 2) as u32 * 22;
+                            let smooth_light = self.mem[vertex + 25];
+                            corners.push((
+                                id,
+                                DenseCorner {
+                                    xyz: self.mem.floats(vertex),
+                                    normal: self.mem.floats(vertex + 12),
+                                    uv: self.mem.floats(tex),
+                                    smooth_light,
+                                    flat_light: ((smooth_light as u16 * self.mem[tex + 21] as u16) >> 8) as u8,
+                                },
+                            ));
+                        }
+                    }
+                    read += num * 4;
+                    let owners = corners
+                        .iter()
+                        .map(|(id, _)| self.room.forest.as_ref().map_or(0, |look| look.vertex_owner(*id)))
+                        .collect();
+                    strips.push(ForestStripCache { ids, triangles: corners, owners });
+                }
+                strips
+            })
+            .collect();
+        let resident = (0..strips.len()).map(|_| std::cell::RefCell::new(None)).collect();
+        let uniform_owners = strips
+            .iter()
+            .map(|material| {
+                material.iter().all(|strip| {
+                    strip.owners.as_chunks::<3>().0.iter().all(|owners| owners.iter().all(|owner| *owner == owners[0]))
+                })
+            })
+            .collect();
+        ForestMesh { strips, resident, uniform_owners }
+    }
+
+    fn draw_resident_forest(
+        &mut self,
+        drawing: &RoomDrawing<'_>,
+        layer: RoomLayer,
+        texture: u8,
+        flags: u8,
+        mesh: &ForestMesh,
+        view: &ForestView,
+    ) {
+        use crate::graphics::raster::ResidentVertex;
+        let mut cached = mesh.resident[texture as usize].borrow_mut();
+        if cached.as_ref().is_none_or(|c| c.light != drawing.light) {
+            let mut vertices = Vec::new();
+            let mut representatives = [None; 256];
+            for strip in &mesh.strips[texture as usize] {
+                for (tri, owners) in strip.triangles.as_chunks::<3>().0.iter().zip(strip.owners.as_chunks::<3>().0) {
+                    let owner =
+                        if view.is_tree(texture) && owners.iter().all(|&v| v == owners[0]) { owners[0] } else { 0 };
+                    if owner != 0 {
+                        representatives[owner as usize] = Some(tri[0].0);
+                    }
+                    for (_, corner) in tri {
+                        let rgb = view.material_tint(texture, corner.color(RoomLayer::Solid, flags, drawing.light));
+                        vertices.push(ResidentVertex {
+                            xyz: corner.xyz,
+                            normal: corner.normal,
+                            uv: view.material_uv(texture, corner.uv),
+                            color: [rgb[0], rgb[1], rgb[2], 255].map(|v| v as f32 / 255.0),
+                            owner: owner as u32,
+                        });
+                    }
+                }
+            }
+            let representatives =
+                representatives.into_iter().enumerate().filter_map(|(i, id)| id.map(|id| (i as u8, id))).collect();
+            *cached = Some(ResidentTexture {
+                light: drawing.light,
+                vertices: std::sync::Arc::new(vertices),
+                representatives,
+            });
+        }
+        let cached = cached.as_ref().unwrap();
+        let mut hidden = [0u32; 8];
+        for &(owner, id) in &cached.representatives {
+            if view.is_hidden(id) {
+                hidden[owner as usize / 32] |= 1u32 << (owner % 32);
+            }
+        }
+        if let Some(last) = cached
+            .vertices
+            .iter()
+            .rev()
+            .find(|v| layer != RoomLayer::Outline && hidden[v.owner as usize / 32] & (1 << (v.owner % 32)) == 0)
+        {
+            self.mem
+                .slice_mut(COLOR_TEMP, 3)
+                .copy_from_slice(&last.color[..3].iter().map(|v| (v * 255.0).round() as u8).collect::<Vec<_>>());
+        }
+        gl::resident_triangles(cached.vertices.clone(), hidden, drawing.line_size, layer == RoomLayer::Outline, false);
+    }
+
+    fn draw_cached_forest_layer(
+        &mut self,
+        drawing: &RoomDrawing<'_>,
+        layer: RoomLayer,
+        texture: u8,
+        flags: u8,
+        strips: &[ForestStripCache],
+        view: &ForestView,
+        projection: &mut Option<gl::MeshProjection>,
+    ) {
+        let mut visible = Vec::new();
+        for strip in strips {
+            if layer == RoomLayer::Outline && !view.has_outline(strip.ids.iter().copied()) {
+                continue;
+            }
+            match view.shown(texture, strip.ids.iter().copied()) {
+                Shown::Nothing => continue,
+                Shown::All => visible.extend(strip.triangles.iter()),
+                Shown::Some => {
+                    for tri in strip.triangles.as_chunks::<3>().0 {
+                        if !tri.iter().all(|(id, _)| view.is_hidden(*id)) {
+                            visible.extend(tri.iter());
+                        }
+                    }
+                }
+            }
+        }
+        if visible.is_empty() {
+            return;
+        }
+        let color = |corner: &DenseCorner| view.material_tint(texture, corner.color(layer, flags, drawing.light));
+        if let Some(projection) = projection {
+            gl::projected_triangles(
+                projection,
+                visible.as_chunks::<3>().0.iter().map(|tri| {
+                    tri.map(|(id, corner)| {
+                        let outline = layer == RoomLayer::Outline;
+                        gl::MeshCorner {
+                            id: *id,
+                            xyz: if outline {
+                                std::array::from_fn(|i| corner.xyz[i] + corner.normal[i] * drawing.line_size)
+                            } else {
+                                corner.xyz
+                            },
+                            uv: view.material_uv(texture, corner.uv),
+                            rgb: (!outline).then(|| color(corner)),
+                        }
+                    })
+                }),
+            );
+            if layer != RoomLayer::Outline {
+                self.mem.slice_mut(COLOR_TEMP, 3).copy_from_slice(&color(&visible.last().unwrap().1));
+            }
+            return;
+        }
+        gl::begin(gl::TRIANGLES);
+        if layer == RoomLayer::Outline {
+            gl::vertex_positions(
+                visible
+                    .iter()
+                    .map(|(_, corner)| std::array::from_fn(|i| corner.xyz[i] + corner.normal[i] * drawing.line_size)),
+            );
+        } else {
+            gl::colored_tex_vertices(
+                visible.iter().map(|(_, corner)| (corner.xyz, view.material_uv(texture, corner.uv), color(corner))),
+            );
+            self.mem.slice_mut(COLOR_TEMP, 3).copy_from_slice(&color(&visible.last().unwrap().1));
+        }
+        display_end();
+    }
+
     /// Draws the triangle strips of all textures that belong to a layer.
     fn room_draw_layer(&mut self, drawing: &RoomDrawing<'_>, layer: RoomLayer, strips: &[(u8, Ptr)]) {
+        let mut projection =
+            drawing.forest_mesh.is_some().then(|| gl::MeshProjection::new(self.mem.u16(drawing.vertices - 2) as usize));
         for &(texture, mut read) in strips {
             let num_strip = self.mem.u16(read);
             read += 2;
@@ -1137,7 +1372,25 @@ impl Game {
                     drawing.dense_city.as_ref().and_then(|groups| groups.get(texture as usize).map(Vec::as_slice))
                 })
                 .unwrap_or(&original);
-            if let Some(mesh) = drawing.dense_mesh.filter(|_| !crate::playtest::active()) {
+            if let (Some(mesh), Some(view)) =
+                (drawing.forest_mesh.filter(|_| !crate::playtest::active()), drawing.forest.as_ref())
+            {
+                let resident = matches!(layer, RoomLayer::Solid | RoomLayer::Outline)
+                    && (!view.is_tree(texture) || mesh.uniform_owners[texture as usize]);
+                if resident {
+                    self.draw_resident_forest(drawing, layer, texture, flags, mesh, view);
+                } else {
+                    self.draw_cached_forest_layer(
+                        drawing,
+                        layer,
+                        texture,
+                        flags,
+                        &mesh.strips[texture as usize],
+                        view,
+                        &mut projection,
+                    );
+                }
+            } else if let Some(mesh) = drawing.dense_mesh.filter(|_| !crate::playtest::active()) {
                 // Cache preserves the exact strip winding, including the provoking last corner.
                 // Submit each texture in a single stream and keep vertex access contiguous.
                 gl::begin(gl::TRIANGLES);

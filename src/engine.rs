@@ -72,6 +72,9 @@ impl Game {
             self.character_shadow_draw_all();
         } else if self.display.volumetric_shadows_on {
             self.volume_shadow_draw_all();
+            if self.uses_resident_forest() {
+                self.character_shadow_draw_all();
+            }
         } else {
             self.character_shadow_draw_all();
         }

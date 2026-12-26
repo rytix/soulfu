@@ -506,6 +506,24 @@ mod tests {
         (room, players)
     }
 
+    #[cfg(feature = "gpu-renderer")]
+    #[test]
+    fn dense_forest_uses_safe_fallback_for_split_and_lost_gpu() {
+        for number in [1, 2, 4] {
+            let (mut room, _) = split_room(number);
+            let [forest, walls] = [room.file("JUNGLE09", SDF_FILE_IS_SRF), room.file("WALLSET0", SDF_FILE_IS_DDD)];
+            room.map_enter_room(forest, walls, -1);
+            room.platform.set_test_gpu_renderer(true);
+            room.split_update();
+            assert_eq!(room.uses_resident_forest(), number == 1);
+            room.view_set(VIEW_WANTED, 0);
+            room.split_update();
+            assert!(room.uses_resident_forest());
+            room.platform.set_test_gpu_renderer(false);
+            assert!(!room.uses_resident_forest());
+        }
+    }
+
     #[test]
     fn only_those_who_play_get_a_part() {
         let (mut room, _) = split_room(3);

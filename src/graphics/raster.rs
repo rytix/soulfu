@@ -141,12 +141,68 @@ pub struct Corner {
     pub color: [f32; 4],
 }
 
+/// A raw, fully projectable mesh batch. The CPU fallback can recreate the original corners.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(super) struct RawMeshState {
+    pub(super) viewport: [f32; 4],
+    pub(super) depth_range: [f32; 2],
+    pub(super) window_height: f32,
+    pub(super) zoom: i32,
+    pub(super) cull_on: bool,
+    pub(super) clockwise: bool,
+}
+
+#[derive(Clone, Copy)]
+pub(super) struct RawMeshVertex {
+    pub(super) clip: [f32; 4],
+    pub(super) uv: [f32; 2],
+    pub(super) color: [f32; 4],
+}
+
+impl RawMeshState {
+    pub(super) fn corner(self, vertex: RawMeshVertex) -> Corner {
+        let [x, y, z, w] = vertex.clip;
+        let over_w = 1.0 / w;
+        let [left, bottom, width, height] = self.viewport;
+        let grid = |pixels: f32| (pixels * (GRID / self.zoom) as f32 + 0.5).floor() as i32;
+        let [near, far] = self.depth_range;
+        Corner {
+            x: grid(left + (x * over_w + 1.0) * 0.5 * width),
+            y: grid(self.window_height - bottom - (y * over_w + 1.0) * 0.5 * height),
+            depth: near + (z * over_w + 1.0) * 0.5 * (far - near),
+            over_w,
+            tex: vertex.uv.map(|v| v * over_w),
+            color: vertex.color.map(|v| v * over_w),
+        }
+    }
+}
+
+/// Immutable vertices of a room material; the GPU keeps a resident vertex buffer.
+#[derive(Clone, Copy)]
+pub(crate) struct ResidentVertex {
+    pub(crate) xyz: [f32; 3],
+    pub(crate) normal: [f32; 3],
+    pub(crate) uv: [f32; 2],
+    pub(crate) color: [f32; 4],
+    pub(crate) owner: u32,
+}
+
+#[derive(Clone, Copy, Debug)]
+pub(super) struct ResidentState {
+    pub(super) raster: RawMeshState,
+    pub(super) matrix: [f32; 16],
+    pub(super) hidden: [u32; 8],
+    pub(super) line_size: f32,
+    pub(super) outline: bool,
+}
+
 #[derive(Clone)]
 enum Command {
     Clear { color: Option<u32>, depth: bool, stencil: Option<u8> },
     Triangle { paint: u32, corners: [Corner; 3] },
     SummarizeDepth,
     Line { paint: u32, ends: [Corner; 2] },
+    ResidentMesh { paint: u32, state: ResidentState, vertices: Arc<Vec<ResidentVertex>> },
 }
 
 // ---- the picture
@@ -168,6 +224,7 @@ struct Picture {
     lists: Vec<Vec<u32>>,
     /// The next band that nobody works on yet
     next: AtomicUsize,
+    deferred_lists: bool,
 }
 
 struct Band {
@@ -247,6 +304,18 @@ impl Canvas {
         picture.add(Command::Triangle { paint, corners }, rows);
     }
 
+    pub(super) fn resident_mesh(&mut self, state: ResidentState, vertices: Arc<Vec<ResidentVertex>>) {
+        if vertices.is_empty() {
+            return;
+        }
+        let picture = self.picture();
+        let paint = picture.paints.len() as u32 - 1;
+        let height = picture.h as i32;
+        picture.deferred_lists = true;
+        picture.lists.iter_mut().for_each(Vec::clear);
+        picture.add(Command::ResidentMesh { paint, state, vertices }, 0..height);
+    }
+
     pub fn line(&mut self, ends: [Corner; 2]) {
         let picture = self.picture();
         let paint = picture.paints.len() as u32 - 1;
@@ -256,12 +325,20 @@ impl Canvas {
 
     /// Draws everything that was asked for.
     pub fn finish(&mut self) {
+        let resident_mesh = self.picture.commands.iter().any(|c| matches!(c, Command::ResidentMesh { .. }));
+        if resident_mesh {
+            self.picture().expand_resident_meshes();
+        }
+        if resident_mesh || self.picture.deferred_lists {
+            self.picture().index_commands();
+        }
         self.crew.work(&self.picture);
         let picture = self.picture();
         picture.next = AtomicUsize::new(0);
         picture.commands.clear();
         picture.paints.clear();
         picture.lists.iter_mut().for_each(Vec::clear);
+        picture.deferred_lists = false;
     }
 
     /// Forgets about everything that wasn't drawn yet.
@@ -270,6 +347,7 @@ impl Canvas {
         picture.commands.clear();
         picture.paints.clear();
         picture.lists.iter_mut().for_each(Vec::clear);
+        picture.deferred_lists = false;
     }
 
     /// Gives the width and height of the picture.
@@ -348,10 +426,62 @@ impl Picture {
         if first >= last {
             return;
         }
-        for list in &mut self.lists[first / BAND_ROWS..=(last - 1) / BAND_ROWS] {
-            list.push(self.commands.len() as u32);
+        if !self.deferred_lists {
+            for list in &mut self.lists[first / BAND_ROWS..=(last - 1) / BAND_ROWS] {
+                list.push(self.commands.len() as u32);
+            }
         }
         self.commands.push(command);
+    }
+
+    /// Convert only on software fallback. GPU submission retains the compact mesh batches.
+    fn expand_resident_meshes(&mut self) {
+        let original = std::mem::take(&mut self.commands);
+        for command in original {
+            match command {
+                Command::ResidentMesh { paint, state, vertices } => {
+                    for mut corners in super::gl::resident_fallback(state, &vertices) {
+                        let size = double_size(&corners);
+                        if size == 0 || state.raster.cull_on && (size > 0) != state.raster.clockwise {
+                            continue;
+                        }
+                        if size < 0 {
+                            corners.swap(1, 2);
+                        }
+                        let [a, b, c] = corners.map(|v| v.y);
+                        let rows = first_center(a.min(b).min(c))..first_center(a.max(b).max(c));
+                        if rows.start.max(0) < rows.end.clamp(0, self.h as i32) {
+                            self.commands.push(Command::Triangle { paint, corners });
+                        }
+                    }
+                }
+                other => self.commands.push(other),
+            }
+        }
+        self.lists.iter_mut().for_each(Vec::clear);
+    }
+
+    /// Software band indices are only needed when software draws the frame.
+    fn index_commands(&mut self) {
+        for (index, command) in self.commands.iter().enumerate() {
+            let rows = match command {
+                Command::Triangle { corners, .. } => {
+                    let [a, b, c] = corners.map(|corner| corner.y);
+                    first_center(a.min(b).min(c))..first_center(a.max(b).max(c))
+                }
+                Command::Line { ends, .. } => {
+                    let [a, b] = ends.map(|corner| corner.y.div_euclid(GRID));
+                    a.min(b)..a.max(b) + 1
+                }
+                _ => 0..self.h as i32,
+            };
+            let (first, last) = (rows.start.max(0) as usize, rows.end.clamp(0, self.h as i32) as usize);
+            if first < last {
+                for list in &mut self.lists[first / BAND_ROWS..=(last - 1) / BAND_ROWS] {
+                    list.push(index as u32);
+                }
+            }
+        }
     }
 
     /// Draws bands until there are none left.
@@ -398,6 +528,7 @@ impl Picture {
             Command::Line { paint, ends } => {
                 Brush::new(self.w, band, &self.paints[*paint as usize]).line(ends);
             }
+            Command::ResidentMesh { .. } => unreachable!("mesh expanded before CPU drawing"),
         }
     }
 }

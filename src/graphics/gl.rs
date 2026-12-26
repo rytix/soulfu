@@ -324,6 +324,196 @@ pub(crate) fn colored_tex_vertex(xyz: [f32; 3], uv: [f32; 2], rgb: [u8; 3]) {
     });
 }
 
+/// Cached screen positions are only shared within one camera, layer and viewport.
+/// Clipped triangles keep the existing polygon path, including its positive w guard.
+pub(crate) struct MeshProjection(Vec<Option<([f32; 4], Option<Corner>)>>);
+
+impl MeshProjection {
+    pub(crate) fn new(vertices: usize) -> Self {
+        Self(vec![None; vertices])
+    }
+}
+
+#[derive(Clone, Copy)]
+pub(crate) struct MeshCorner {
+    pub(crate) id: u16,
+    pub(crate) xyz: [f32; 3],
+    pub(crate) uv: [f32; 2],
+    /// None for outlines, whose current state is left untouched.
+    pub(crate) rgb: Option<[u8; 3]>,
+}
+
+pub(crate) fn projected_triangles(cache: &mut MeshProjection, triangles: impl Iterator<Item = [MeshCorner; 3]>) {
+    with(|gl| {
+        if !gl.visible {
+            return;
+        }
+        let Some(canvas) = gl.canvas.as_ref() else { return };
+        let paint = gl.paint(canvas.size().1 as i32 * gl.zoom);
+        gl.canvas.as_mut().unwrap().set_paint(paint);
+        let matrix = *gl.combined.get_or_insert_with(|| {
+            let [model_view, projection, _] = &gl.stacks;
+            multiplied(projection.last().unwrap(), model_view.last().unwrap())
+        });
+        for triangle in triangles {
+            let mut vertices = [Vertex::default(); 3];
+            let mut mapped = [None; 3];
+            for (i, corner) in triangle.into_iter().enumerate() {
+                if let Some(rgb) = corner.rgb {
+                    gl.color = [rgb[0], rgb[1], rgb[2], 255].map(|v| v as f32 / 255.0);
+                    gl.tex = corner.uv;
+                }
+                let (place, screen) = if let Some(entry) = cache.0[corner.id as usize] {
+                    entry
+                } else {
+                    let [x, y, z] = corner.xyz;
+                    let place =
+                        std::array::from_fn(|i| matrix[i] * x + matrix[i + 4] * y + matrix[i + 8] * z + matrix[i + 12]);
+                    let vertex = Vertex { place, tex: [0.0; 2], color: [0.0; 4] };
+                    let mapped = (vertex.projectable() && vertex.is_near()).then(|| gl.corner(&vertex));
+                    let entry = (place, mapped);
+                    cache.0[corner.id as usize] = Some(entry);
+                    entry
+                };
+                vertices[i] = Vertex { place, tex: gl.tex, color: gl.color };
+                mapped[i] = screen;
+            }
+            if let [Some(a), Some(b), Some(c)] = mapped {
+                let color = vertices[2].color;
+                let screens = [a, b, c];
+                let corners = std::array::from_fn(|i| {
+                    let mut corner = screens[i];
+                    let vertex = vertices[i];
+                    corner.tex = vertex.tex.map(|v| v * corner.over_w);
+                    let rgb = if gl.smooth { vertex.color } else { color };
+                    corner.color = rgb.map(|v| v * corner.over_w);
+                    corner
+                });
+                let size = double_size(&corners);
+                if size != 0 && (!gl.cull_on || (size > 0) == gl.clockwise) {
+                    gl.canvas.as_mut().unwrap().triangle(corners);
+                }
+            } else {
+                gl.triangle(vertices, vertices[2].color);
+            }
+        }
+    });
+}
+
+/// Queue the static resident room geometry; only camera and visibility change per frame.
+pub(crate) fn resident_triangles(
+    vertices: Arc<Vec<super::raster::ResidentVertex>>,
+    hidden: [u32; 8],
+    line_size: f32,
+    outline: bool,
+    preserve_state: bool,
+) {
+    use super::raster::{RawMeshState, ResidentState};
+    with(|gl| {
+        if !gl.visible {
+            return;
+        }
+        let Some(canvas) = gl.canvas.as_ref() else { return };
+        let height = canvas.size().1 as i32 * gl.zoom;
+        let paint = gl.paint(height);
+        gl.canvas.as_mut().unwrap().set_paint(paint);
+        let matrix = *gl.combined.get_or_insert_with(|| {
+            let [model_view, projection, _] = &gl.stacks;
+            multiplied(projection.last().unwrap(), model_view.last().unwrap())
+        });
+        let raster = RawMeshState {
+            viewport: gl.viewport.map(|v| v as f32),
+            depth_range: gl.depth_range,
+            window_height: height as f32,
+            zoom: gl.zoom,
+            cull_on: gl.cull_on,
+            clockwise: gl.clockwise,
+        };
+        if let Some(last) = vertices
+            .iter()
+            .rev()
+            .find(|v| !outline && !preserve_state && hidden[v.owner as usize / 32] & (1 << (v.owner % 32)) == 0)
+        {
+            gl.color = last.color;
+            gl.tex = last.uv;
+        }
+        gl.canvas
+            .as_mut()
+            .unwrap()
+            .resident_mesh(ResidentState { raster, matrix, hidden, line_size, outline }, vertices);
+    });
+}
+
+/// CPU fallback uses the exact original clipping rules on resident geometry.
+pub(super) fn resident_fallback(
+    state: super::raster::ResidentState,
+    vertices: &[super::raster::ResidentVertex],
+) -> Vec<[Corner; 3]> {
+    use super::raster::RawMeshVertex;
+    let mut output = Vec::new();
+    let mut polygon = Vec::with_capacity(12);
+    let mut inside = Vec::with_capacity(12);
+    for triangle in vertices.as_chunks::<3>().0 {
+        let owner = triangle[0].owner as usize;
+        if state.hidden[owner / 32] & (1u32 << (owner % 32)) != 0 {
+            continue;
+        }
+        let m = state.matrix;
+        let corners = triangle.map(|p| {
+            let [x, y, z] =
+                if state.outline { std::array::from_fn(|i| p.xyz[i] + p.normal[i] * state.line_size) } else { p.xyz };
+            Vertex {
+                place: std::array::from_fn(|i| m[i] * x + m[i + 4] * y + m[i + 8] * z + m[i + 12]),
+                tex: p.uv,
+                color: if state.outline { [0., 0., 0., 1.] } else { p.color },
+            }
+        });
+        if corners.iter().any(|v| !v.place.iter().all(|x| x.is_finite())) {
+            continue;
+        }
+        if (0..SIDES).any(|side| corners.iter().all(|v| v.distance(side) < 0.0)) {
+            continue;
+        }
+        polygon.clear();
+        polygon.extend(corners);
+        for side in 0..SIDES {
+            if polygon.iter().all(|v| v.distance(side) >= 0.0) {
+                continue;
+            }
+            inside.clear();
+            let mut previous = polygon.last().unwrap();
+            let mut outside = previous.distance(side) < 0.0;
+            for v in &polygon {
+                let distance = v.distance(side);
+                if outside != (distance < 0.0) {
+                    inside.push(previous.cut(v, side));
+                }
+                if distance >= 0.0 {
+                    inside.push(*v);
+                }
+                previous = v;
+                outside = distance < 0.0;
+            }
+            std::mem::swap(&mut polygon, &mut inside);
+            if polygon.len() < 3 {
+                break;
+            }
+        }
+        if polygon.len() < 3 || polygon.iter().any(|v| !v.projectable()) {
+            continue;
+        }
+        let corner = |v: &Vertex| state.raster.corner(RawMeshVertex { clip: v.place, uv: v.tex, color: v.color });
+        let first = corner(&polygon[0]);
+        let mut before = corner(&polygon[1]);
+        for v in &polygon[2..] {
+            let next = corner(v);
+            output.push([first, before, next]);
+            before = next;
+        }
+    }
+    output
+}
+
 /// Submit already cached native room corners without reborrowing renderer state for each corner.
 /// The caller uses this only outside recorded playtests.
 pub(crate) fn colored_tex_vertices(corners: impl Iterator<Item = ([f32; 3], [f32; 2], [u8; 3])>) {
@@ -575,20 +765,33 @@ impl Gl {
         if (0..SIDES).any(|side| corners.iter().all(|corner| corner.distance(side) < 0.0)) {
             return;
         }
-        // Cut off what can't be drawn.  Each side can add a corner
-        let mut polygon = corners.to_vec();
+        self.clip_reusing_buffers(corners);
+    }
+
+    fn clip_reusing_buffers(&mut self, corners: [Vertex; 3]) {
+        let mut polygon = Vec::with_capacity(12);
+        polygon.extend(corners);
+        let mut inside = Vec::with_capacity(12);
         for side in 0..SIDES {
-            let mut inside = Vec::with_capacity(polygon.len() + 1);
-            for (i, corner) in polygon.iter().enumerate() {
-                let before = &polygon[(i + polygon.len() - 1) % polygon.len()];
-                if (before.distance(side) < 0.0) != (corner.distance(side) < 0.0) {
+            if polygon.iter().all(|corner| corner.distance(side) >= 0.0) {
+                continue;
+            }
+            inside.clear();
+            let mut before = polygon.last().unwrap();
+            let mut before_outside = before.distance(side) < 0.0;
+            for corner in &polygon {
+                let distance = corner.distance(side);
+                let outside = distance < 0.0;
+                if before_outside != outside {
                     inside.push(before.cut(corner, side));
                 }
-                if corner.distance(side) >= 0.0 {
+                if distance >= 0.0 {
                     inside.push(*corner);
                 }
+                before = corner;
+                before_outside = outside;
             }
-            polygon = inside;
+            std::mem::swap(&mut polygon, &mut inside);
             if polygon.len() < 3 {
                 return;
             }
@@ -732,6 +935,81 @@ mod tests {
     use super::*;
 
     const SIZE: i32 = 100;
+
+    #[test]
+    fn resident_mesh_keeps_clipping_winding_and_depth() {
+        let points = [
+            [-0.8, -0.8, -2.0],
+            [0.8, -0.8, -2.0],
+            [0.0, 0.8, -2.0],
+            [0.4, 0.4, -0.4],
+            [100.0, 0.0, -2.0],
+            [-100.0, 0.0, -2.0],
+        ];
+        let mesh = || {
+            let ids = [[0, 1, 2], [1, 3, 2], [0, 4, 2], [5, 0, 2]];
+            (0..800)
+                .flat_map(|_| ids)
+                .map(|face| {
+                    face.map(|id| MeshCorner {
+                        id: id as u16,
+                        xyz: points[id],
+                        uv: [id as f32 / 6.0, 0.0],
+                        rgb: Some([40 + id as u8 * 25, id as u8 * 20, 200]),
+                    })
+                })
+                .collect::<Vec<_>>()
+        };
+        for smooth in [true, false] {
+            let draw = |mode| {
+                start();
+                disable(BLEND);
+                disable(TEXTURE_2D);
+                enable(DEPTH_TEST);
+                depth_mask(true);
+                disable(CULL_FACE);
+                shade_model(if smooth { SMOOTH } else { FLAT });
+                matrix_mode(PROJECTION);
+                load_identity();
+                frustum(-1.0, 1.0, -1.0, 1.0, 1.0, 100.0);
+                let triangles = mesh();
+                if mode == 1 {
+                    let vertices = triangles
+                        .into_iter()
+                        .flatten()
+                        .map(|corner| {
+                            let rgb = corner.rgb.unwrap();
+                            super::super::raster::ResidentVertex {
+                                xyz: corner.xyz,
+                                normal: [0.; 3],
+                                uv: corner.uv,
+                                color: [rgb[0], rgb[1], rgb[2], 255].map(|v| v as f32 / 255.0),
+                                owner: 0,
+                            }
+                        })
+                        .collect::<Vec<_>>();
+                    resident_triangles(Arc::new(vertices), [0; 8], 0., false, false);
+                } else {
+                    begin(TRIANGLES);
+                    for corner in triangles.into_iter().flatten() {
+                        colored_tex_vertex(corner.xyz, corner.uv, corner.rgb.unwrap());
+                    }
+                    end();
+                }
+                let mut pixels = Vec::new();
+                show::<()>(|_, colors| {
+                    pixels.extend_from_slice(colors);
+                    Ok(())
+                })
+                .unwrap();
+                pixels
+            };
+            let baseline = draw(0);
+            if smooth {
+                assert_eq!(baseline, draw(1));
+            }
+        }
+    }
 
     #[test]
     fn camera_plane_keeps_a_positive_projective_divisor() {

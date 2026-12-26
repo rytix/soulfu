@@ -199,6 +199,36 @@ impl Game {
     /// This function draws all of the terrain shadows.  Should be called
     /// twice...
     pub fn volume_draw_room_shadows(&mut self, data: Ptr) {
+        if self.uses_resident_forest() {
+            use crate::graphics::raster::ResidentVertex;
+            let light = self.mem.floats(GLOBAL_VOLUMETRIC_SHADOW_VECTOR_XYZZ);
+            if self.room.resident_volume.as_ref().is_none_or(|(old, _)| *old != light) {
+                let quads = self.forest_volume_cache(data);
+                let vertices = quads
+                    .as_chunks::<4>()
+                    .0
+                    .iter()
+                    .flat_map(|q| {
+                        [0, 1, 2, 0, 2, 3].map(|i| ResidentVertex {
+                            xyz: q[i],
+                            normal: [0.; 3],
+                            uv: [0.; 2],
+                            color: [0.; 4],
+                            owner: 0,
+                        })
+                    })
+                    .collect();
+                self.room.resident_volume = Some((light, std::sync::Arc::new(vertices)));
+            }
+            crate::graphics::gl::resident_triangles(
+                self.room.resident_volume.as_ref().unwrap().1.clone(),
+                [0; 8],
+                0.,
+                false,
+                true,
+            );
+            return;
+        }
         let stack = self.mem.enter();
         let a_xyz = self.mem.alloca(12); // [f32; 3]
         let b_xyz = self.mem.alloca(12); // [f32; 3]
@@ -285,8 +315,43 @@ impl Game {
         self.mem.leave(stack);
     }
 
+    /// The room's light direction and projected floor are fixed while it is loaded.
+    /// This produces the same quads in the same order as the original shadow path.
+    fn forest_volume_cache(&self, data: Ptr) -> Vec<[f32; 3]> {
+        let sub = |a: [f32; 3], b: [f32; 3]| std::array::from_fn(|i| a[i] - b[i]);
+        let cross = |a: [f32; 3], b: [f32; 3]| {
+            [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]]
+        };
+        let dot = |a: [f32; 3], b: [f32; 3]| a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
+        let [lx, ly, lz, z] = self.mem.floats(GLOBAL_VOLUMETRIC_SHADOW_VECTOR_XYZZ);
+        let light = [lx, ly, lz];
+        let project = |a: [f32; 3]| [a[0] + lx * (a[2] - z), a[1] + ly * (a[2] - z), z];
+        let vertex = data + self.mem.u32(data + SRF_VERTEX_OFFSET) + 2;
+        let edges = data + self.mem.u32(data + SRF_EDGE_LINE_OFFSET);
+        let mut output = vec![];
+        for i in 0..self.mem.u16(edges) as u32 {
+            let at = edges + 2 + i * 8;
+            let ids = [0, 2, 4, 6].map(|j| self.mem.u16(at + j));
+            if ids[2] == ids[3] {
+                continue;
+            }
+            let [a, b, c, d] = ids.map(|id| self.mem.floats(vertex + id as u32 * 26));
+            let edge = sub(b, a);
+            let plane = cross(edge, light);
+            let back = dot(sub(d, a), plane);
+            let front = dot(sub(c, a), plane);
+            if (front > 0.0) != (back > 0.0) {
+                continue;
+            }
+            let (a, b) = if dot(cross(edge, sub(c, a)), light) > 0.0 { (a, b) } else { (b, a) };
+            output.extend([a, b, project(b), project(a)]);
+        }
+        output
+    }
+
     /// This function draws all of the character's shadows (volumetric)...
     pub fn volume_shadow_draw_all(&mut self) {
+        let skip_dynamic = self.uses_resident_forest();
         let stack = self.mem.enter();
         let screen_corner_xyz = self.mem.alloca(48); // [[f32; 3]; 4]
 
@@ -312,7 +377,7 @@ impl Game {
         // For each character...
         for i in 0..MAX_CHARACTER {
             // Is character on?
-            if self.object.main_character_on[i as usize] != 0 {
+            if self.object.main_character_on[i as usize] != 0 && !skip_dynamic {
                 // Check character's alpha
                 let ch = Character::nth(i as u32);
                 if self.mem[ch.alpha()] > 128 && self.mem[ch.more_flags()] & MORE_FLAG_NOSHADOW == 0 {
@@ -424,7 +489,7 @@ impl Game {
         // For each character...
         for i in 0..MAX_CHARACTER {
             // Is character on?
-            if self.object.main_character_on[i as usize] != 0 {
+            if self.object.main_character_on[i as usize] != 0 && !skip_dynamic {
                 // Check character's alpha
                 let ch = Character::nth(i as u32);
                 if self.mem[ch.alpha()] > 128 && self.mem[ch.more_flags()] & MORE_FLAG_NOSHADOW == 0 {

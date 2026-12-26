@@ -372,7 +372,7 @@ impl ForestView {
     pub(super) fn is_elf_city(&self) -> bool {
         self.is_city
     }
-    fn is_tree(&self, texture: u8) -> bool {
+    pub(super) fn is_tree(&self, texture: u8) -> bool {
         match self.is_city {
             true => matches!(texture, 8..=13 | 23),
             false => matches!(texture, 11..=17),
@@ -492,6 +492,15 @@ impl ForestLook {
             }
         }
         best
+    }
+
+    pub(super) fn vertex_owner(&self, id: u16) -> u8 {
+        self.trees.owners.get(id as usize).copied().unwrap_or(0)
+    }
+
+    /// Only the dense forest rooms require static GPU meshes.
+    pub(crate) fn uses_resident_mesh(&self) -> bool {
+        matches!(self.number, 1..=13 | 15)
     }
 
     /// Same per-camera occlusion used by visible tree triangles, for the room shadow pass.

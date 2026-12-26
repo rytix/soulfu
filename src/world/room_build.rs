@@ -219,6 +219,8 @@ impl Game {
             look.strip_locations = strip_locations;
             look.strip_groups = strip_groups;
         }
+        self.room.forest_mesh = None;
+        self.room.resident_volume = None;
         self.room_build_heightmap(&mut build);
         if self.room.forest.as_ref().is_some_and(|f| f.is_city()) {
             let floor = self.room_strip_triangles(&build, ROOM_TEXTURE_FLAG_NODRAW | ROOM_TEXTURE_FLAG_NOHEIGHT);
