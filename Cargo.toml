@@ -7,14 +7,18 @@ license = "GPL-3.0-or-later"
 default-run = "soulfu"
 
 [features]
+default = ["gpu-renderer"]
 # In-game development tools (script editor, modeler, room editor, profiling keys).
 devtool = []
+# Optional OpenGL renderer using an explicitly approved safe graphics library.
+gpu-renderer = ["dep:glium"]
 
 [[test]]
 name = "playtest"
 harness = false
 
 [dependencies]
+glium = { version = "=0.36.0", optional = true }
 lewton = "0.10.2"
 zune-jpeg = "0.5.19"
 # Window, input, sound and showing the picture.  None of them has a build script.

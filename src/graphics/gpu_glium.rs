@@ -1,0 +1,872 @@
+// SoulFu - 3D Rogue-like dungeon crawler
+// Copyright (C) 2007 Aaron Bishop
+// Free software under the GNU General Public License, version 3 or later.  See main.rs.
+
+//! Native draw commands replayed through Glium's safe OpenGL interface.
+//! No changes to the existing platform or software renderer are required.
+
+use super::{Blend, Canvas, Command, Corner, Far, Paint, Texture, GRID};
+use glium::backend::glutin::Display;
+use glium::draw_parameters::{BlendingFunction, LinearBlendingFactor, Stencil, StencilOperation, StencilTest};
+use glium::framebuffer::{DepthStencilRenderBuffer, SimpleFrameBuffer};
+use glium::glutin::surface::WindowSurface;
+use glium::index::{NoIndices, PrimitiveType};
+use glium::texture::{DepthStencilFormat, MipmapsOption, RawImage2d, Texture2d, UncompressedFloatFormat};
+use glium::uniforms::{MagnifySamplerFilter, MinifySamplerFilter, Sampler, SamplerBehavior, SamplerWrapFunction};
+use glium::{implement_vertex, uniform, Depth, DepthTest, DrawParameters, Program, Rect, Surface, VertexBuffer};
+use std::{collections::HashMap, ops::Range, sync::Arc};
+
+const VERTEX: &str = "#version 330 core
+in vec4 clip;
+in vec2 uv;
+in vec4 color;
+in float cutoff;
+out vec2 vertex_uv;
+out vec4 vertex_color;
+flat out float alpha_cutoff;
+void main() {
+    gl_Position=clip;
+    vertex_uv=uv;
+    vertex_color=color;
+    alpha_cutoff=cutoff;
+}";
+const FRAGMENT: &str = "#version 330 core
+uniform sampler2D image;
+in vec2 vertex_uv;
+in vec4 vertex_color;
+flat in float alpha_cutoff;
+out vec4 pixel;
+void main(){
+    vec4 color=texture(image,vertex_uv)*clamp(vertex_color,0.0,1.0);
+    if(color.a<=alpha_cutoff) discard;
+    pixel=color;
+}";
+
+#[derive(Clone, Copy)]
+struct Vertex {
+    clip: [f32; 4],
+    uv: [f32; 2],
+    color: [f32; 4],
+    cutoff: f32,
+}
+implement_vertex!(Vertex, clip, uv, color, cutoff);
+
+enum Draw {
+    Clear { color: Option<u32>, depth: bool, stencil: Option<u8> },
+    Batch { paint: u32, line: bool, vertices: Range<usize> },
+}
+
+pub(crate) struct GpuRenderer {
+    color: Texture2d,
+    depth: DepthStencilRenderBuffer,
+    program: Program,
+    white: Texture2d,
+    textures: HashMap<usize, (Arc<Texture>, Texture2d)>,
+    buffer: Option<VertexBuffer<Vertex>>,
+    resolution: (usize, usize),
+}
+
+impl GpuRenderer {
+    fn new(display: &Display<WindowSurface>, w: usize, h: usize) -> Result<Self, String> {
+        let color = Texture2d::empty_with_format(
+            display,
+            UncompressedFloatFormat::U8U8U8U8,
+            MipmapsOption::NoMipmap,
+            w as u32,
+            h as u32,
+        )
+        .map_err(|e| e.to_string())?;
+        let depth = DepthStencilRenderBuffer::new(display, DepthStencilFormat::I24I8, w as u32, h as u32)
+            .map_err(|e| e.to_string())?;
+        // Fresh targets have unspecified contents, even for a loading screen.
+        SimpleFrameBuffer::with_depth_stencil_buffer(display, &color, &depth).map_err(|e| e.to_string())?.clear(
+            None,
+            Some((0.0, 0.0, 0.0, 1.0)),
+            false,
+            Some(1.0),
+            Some(0),
+        );
+        let program = Program::from_source(display, VERTEX, FRAGMENT, None).map_err(|e| e.to_string())?;
+        let white = Texture2d::with_format(
+            display,
+            RawImage2d::from_raw_rgba(vec![255u8; 4], (1, 1)),
+            UncompressedFloatFormat::U8U8U8U8,
+            MipmapsOption::NoMipmap,
+        )
+        .map_err(|e| e.to_string())?;
+        Ok(Self { color, depth, program, white, textures: HashMap::new(), buffer: None, resolution: (w, h) })
+    }
+
+    fn prepare_textures(&mut self, display: &Display<WindowSurface>, paints: &[Paint]) -> Result<(), String> {
+        self.textures.retain(|_, (source, _)| Arc::strong_count(source) > 1);
+        for source in paints
+            .iter()
+            .filter_map(|p| p.texture.as_ref())
+            .filter(|t| t.levels.first().is_some_and(|l| !l.pixels.is_empty()))
+        {
+            let key = Arc::as_ptr(source) as usize;
+            if self.textures.contains_key(&key) {
+                continue;
+            }
+            let level = &source.levels[0];
+            let pixels = level.pixels.iter().flat_map(|p| p.to_le_bytes()).collect::<Vec<u8>>();
+            let texture = Texture2d::with_format(
+                display,
+                RawImage2d::from_raw_rgba(pixels, (level.w as u32, level.h as u32)),
+                UncompressedFloatFormat::U8U8U8U8,
+                MipmapsOption::NoMipmap,
+            )
+            .map_err(|e| e.to_string())?;
+            self.textures.insert(key, (source.clone(), texture));
+        }
+        Ok(())
+    }
+
+    pub(crate) fn render(
+        &mut self,
+        display: &Display<WindowSurface>,
+        frame: &GpuFrame,
+    ) -> Result<(usize, usize), String> {
+        let picture = frame;
+        let (w, h) = self.resolution;
+        if (picture.width, picture.height) != (w, h) {
+            return Err("GPU target size changed".into());
+        }
+        self.prepare_textures(display, &picture.paints)?;
+        let mut vertices = Vec::<Vertex>::new();
+        let mut draws = Vec::<Draw>::new();
+        for command in &picture.commands {
+            let (paint, line, corners): (u32, bool, &[Corner]) = match command {
+                Command::SummarizeDepth => continue,
+                Command::Clear { color, depth, stencil } => {
+                    draws.push(Draw::Clear { color: *color, depth: *depth, stencil: *stencil });
+                    continue;
+                }
+                Command::Triangle { paint, corners } => (*paint, false, corners),
+                Command::Line { paint, ends } => (*paint, true, ends),
+            };
+            let first = vertices.len();
+            let cutoff = picture.paints[paint as usize].alpha_above.unwrap_or(-1.0);
+            for corner in corners {
+                vertices.push(to_vertex(*corner, w, h, cutoff)?);
+            }
+            let last = vertices.len();
+            match draws.last_mut() {
+                Some(Draw::Batch { paint: previous, line: was_line, vertices: range })
+                    if *previous == paint && *was_line == line =>
+                {
+                    range.end = last
+                }
+                _ => draws.push(Draw::Batch { paint, line, vertices: first..last }),
+            }
+        }
+        if self.buffer.as_ref().is_none_or(|b| b.len() < vertices.len()) {
+            self.buffer = Some(
+                VertexBuffer::empty_dynamic(display, vertices.len().max(1).next_power_of_two())
+                    .map_err(|e| e.to_string())?,
+            );
+        }
+        let vertex_buffer = self.buffer.as_ref().expect("vertex buffer allocated");
+        if !vertices.is_empty() {
+            vertex_buffer.slice(..vertices.len()).ok_or("invalid vertex range")?.write(&vertices);
+        }
+        let mut target = SimpleFrameBuffer::with_depth_stencil_buffer(display, &self.color, &self.depth)
+            .map_err(|e| e.to_string())?;
+        let mut batches = 0;
+        for draw in draws {
+            match draw {
+                Draw::Clear { color, depth, stencil } => {
+                    let color = color.map(|c| {
+                        let [r, g, b, a] = c.to_le_bytes().map(|v| f32::from(v) / 255.0);
+                        (r, g, b, a)
+                    });
+                    target.clear(None, color, false, depth.then_some(1.0), stencil.map(i32::from));
+                }
+                Draw::Batch { paint, line, vertices } => {
+                    let paint = &picture.paints[paint as usize];
+                    let [left, top, right, bottom] = paint.area;
+                    let (left, right) = (left.clamp(0, w as i32), right.clamp(0, w as i32));
+                    let (top, bottom) = (top.clamp(0, h as i32), bottom.clamp(0, h as i32));
+                    if left >= right || top >= bottom {
+                        continue;
+                    }
+                    let params = draw_parameters(
+                        paint,
+                        Rect {
+                            left: left as u32,
+                            bottom: h as u32 - bottom as u32,
+                            width: (right - left) as u32,
+                            height: (bottom - top) as u32,
+                        },
+                    );
+                    let sampler = self.sampler(paint);
+                    let range = vertex_buffer.slice(vertices).ok_or("invalid batch range")?;
+                    let primitive =
+                        NoIndices(if line { PrimitiveType::LinesList } else { PrimitiveType::TrianglesList });
+                    target
+                        .draw(range, primitive, &self.program, &uniform! {image:sampler}, &params)
+                        .map_err(|e| e.to_string())?;
+                    batches += 1;
+                }
+            }
+        }
+        Ok((vertices.len(), batches))
+    }
+
+    fn sampler(&self, paint: &Paint) -> Sampler<'_, Texture2d> {
+        let Some(source) = paint.texture.as_ref().filter(|t| t.levels.first().is_some_and(|l| !l.pixels.is_empty()))
+        else {
+            return Sampler(&self.white, SamplerBehavior::default());
+        };
+        let texture = &self.textures[&(Arc::as_ptr(source) as usize)].1;
+        let wrap = |clamp| if clamp { SamplerWrapFunction::Clamp } else { SamplerWrapFunction::Repeat };
+        Sampler(
+            texture,
+            SamplerBehavior {
+                wrap_function: (wrap(source.clamp[0]), wrap(source.clamp[1]), SamplerWrapFunction::Clamp),
+                minify_filter: if source.far == Far::Rough {
+                    MinifySamplerFilter::Nearest
+                } else {
+                    MinifySamplerFilter::Linear
+                },
+                magnify_filter: if source.smooth {
+                    MagnifySamplerFilter::Linear
+                } else {
+                    MagnifySamplerFilter::Nearest
+                },
+                ..Default::default()
+            },
+        )
+    }
+
+    fn read(&self) -> Vec<u8> {
+        let data = self.color.read_to_pixel_buffer().read().expect("GPU pixel buffer");
+        let mut output = Vec::with_capacity(data.len() * 4);
+        for row in data.chunks_exact(self.resolution.0).rev() {
+            for &(r, g, b, a) in row {
+                output.extend_from_slice(&[r, g, b, a]);
+            }
+        }
+        output
+    }
+}
+
+fn draw_parameters(paint: &Paint, scissor: Rect) -> DrawParameters<'static> {
+    let stencil = if let Some(s) = paint.stencil {
+        let test = if s.skip.is_some() { StencilTest::IfNotEqual { mask: 255 } } else { StencilTest::AlwaysPass };
+        let op = if s.add > 0 {
+            StencilOperation::Increment
+        } else if s.add < 0 {
+            StencilOperation::Decrement
+        } else {
+            StencilOperation::Keep
+        };
+        Stencil {
+            test_clockwise: test,
+            test_counter_clockwise: test,
+            reference_value_clockwise: s.skip.unwrap_or(0) as i32,
+            reference_value_counter_clockwise: s.skip.unwrap_or(0) as i32,
+            depth_pass_operation_clockwise: op,
+            depth_pass_operation_counter_clockwise: op,
+            ..Default::default()
+        }
+    } else {
+        Stencil::default()
+    };
+    let blend = match paint.blend {
+        None => glium::Blend::default(),
+        Some(Blend::Mix) => glium::Blend::alpha_blending(),
+        Some(Blend::Add) => glium::Blend {
+            color: BlendingFunction::Addition {
+                source: LinearBlendingFactor::SourceAlpha,
+                destination: LinearBlendingFactor::One,
+            },
+            ..Default::default()
+        },
+    };
+    DrawParameters {
+        depth: Depth {
+            test: if paint.depth_test { DepthTest::IfLessOrEqual } else { DepthTest::Overwrite },
+            write: paint.depth_test && paint.depth_write,
+            ..Default::default()
+        },
+        stencil,
+        blend,
+        scissor: Some(scissor),
+        color_mask: (paint.color_write, paint.color_write, paint.color_write, paint.color_write),
+        ..Default::default()
+    }
+}
+
+fn to_vertex(c: Corner, width: usize, height: usize, cutoff: f32) -> Result<Vertex, String> {
+    if c.over_w <= 0.0 || !c.over_w.is_finite() {
+        return Err("invalid projective corner".into());
+    }
+    let w = 1.0 / c.over_w;
+    let x = c.x as f32 / GRID as f32;
+    let y = c.y as f32 / GRID as f32;
+    Ok(Vertex {
+        clip: [(2.0 * x / width as f32 - 1.0) * w, (1.0 - 2.0 * y / height as f32) * w, (2.0 * c.depth - 1.0) * w, w],
+        uv: c.tex.map(|v| v * w),
+        color: c.color.map(|v| v * w),
+        cutoff,
+    })
+}
+
+pub(crate) struct GpuFrame {
+    width: usize,
+    height: usize,
+    commands: Vec<Command>,
+    paints: Vec<Paint>,
+}
+
+impl GpuFrame {
+    pub(crate) fn from_canvas(canvas: &Canvas) -> Self {
+        Self {
+            width: canvas.picture.w,
+            height: canvas.picture.h,
+            commands: canvas.picture.commands.clone(),
+            paints: canvas.picture.paints.clone(),
+        }
+    }
+    pub(crate) fn size(&self) -> (usize, usize) {
+        (self.width, self.height)
+    }
+}
+
+pub(crate) struct GpuImage {
+    pub(crate) size: (usize, usize),
+    pub(crate) pixels: Vec<u8>,
+}
+
+enum Work {
+    Frame(GpuFrame),
+    Stop,
+}
+
+/// The offscreen graphics context lives on its own thread. The game's original
+/// window and input system remain independent of it.
+pub(crate) struct GpuWorker {
+    send: std::sync::mpsc::SyncSender<Work>,
+    receive: std::sync::mpsc::Receiver<Result<GpuImage, String>>,
+    join: Option<std::thread::JoinHandle<()>>,
+    pending: bool,
+}
+
+impl GpuWorker {
+    pub(crate) fn new() -> Result<Self, String> {
+        use std::sync::mpsc::{channel, sync_channel};
+        let (send, jobs) = sync_channel(1);
+        let (results, receive) = channel();
+        let (ready_tx, ready_rx) = sync_channel(1);
+        let join = std::thread::Builder::new()
+            .name("SoulFu GPU".into())
+            .spawn(move || {
+                let result = std::panic::catch_unwind(|| {
+                    let (_events, _window, display) = hidden_display();
+                    let renderer = display.get_opengl_renderer_string().to_owned();
+                    if ready_tx.send(renderer).is_err() {
+                        return;
+                    }
+                    let mut gpu: Option<GpuRenderer> = None;
+                    while let Ok(work) = jobs.recv() {
+                        match work {
+                            Work::Stop => break,
+                            Work::Frame(frame) => {
+                                let size = frame.size();
+                                let result = (|| {
+                                    if gpu.as_ref().is_none_or(|g| g.resolution != size) {
+                                        gpu = Some(GpuRenderer::new(&display, size.0, size.1)?);
+                                    }
+                                    let gpu = gpu.as_mut().expect("GPU initialized");
+                                    gpu.render(&display, &frame)?;
+                                    Ok(GpuImage { size, pixels: gpu.read() })
+                                })();
+                                let failed = result.is_err();
+                                if results.send(result).is_err() || failed {
+                                    break;
+                                }
+                            }
+                        }
+                    }
+                });
+                if result.is_err() {
+                    let _ = results.send(Err("GPU worker stopped".into()));
+                }
+            })
+            .map_err(|e| e.to_string())?;
+        let renderer = ready_rx
+            .recv_timeout(std::time::Duration::from_secs(10))
+            .map_err(|e| format!("GPU initialization: {e}"))?;
+        crate::log!("GPU renderer: {renderer}");
+        Ok(Self { send, receive, join: Some(join), pending: false })
+    }
+
+    pub(crate) fn pending(&self) -> bool {
+        self.pending
+    }
+    pub(crate) fn submit(&mut self, frame: GpuFrame) -> Result<(), String> {
+        if self.pending {
+            return Err("GPU frame is already queued".into());
+        }
+        self.send.send(Work::Frame(frame)).map_err(|e| e.to_string())?;
+        self.pending = true;
+        Ok(())
+    }
+    pub(crate) fn receive(&mut self) -> Result<GpuImage, String> {
+        if !self.pending {
+            return Err("no GPU frame is queued".into());
+        }
+        self.pending = false;
+        self.receive.recv_timeout(std::time::Duration::from_secs(3)).map_err(|e| e.to_string())?
+    }
+}
+
+impl Drop for GpuWorker {
+    fn drop(&mut self) {
+        let _ = self.send.try_send(Work::Stop);
+        if self.join.as_ref().is_some_and(|thread| thread.is_finished()) {
+            let _ = self.join.take().unwrap().join();
+        }
+    }
+}
+
+fn hidden_display() -> (glium::winit::event_loop::EventLoop<()>, glium::winit::window::Window, Display<WindowSurface>) {
+    use glium::winit::{event_loop::EventLoop, platform::windows::EventLoopBuilderExtWindows, window::Window};
+    let events = EventLoop::builder().with_any_thread(true).build().expect("GPU event loop");
+    let (window, display) = glium::backend::glutin::SimpleWindowBuilder::new()
+        .set_window_builder(Window::default_attributes().with_visible(false).with_title("Offscreen SoulFu graphics"))
+        .with_inner_size(16, 16)
+        .build(&events);
+    assert_ne!(window.is_visible(), Some(true));
+    (events, window, display)
+}
+
+#[cfg(test)]
+/// Compare the hardware backend to the same queued geometry in software.
+/// No game window, no changed saves, and no simulation state is published.
+#[test]
+#[ignore = "explicit hardware-only native room benchmark"]
+fn native_glium_renderer() {
+    use crate::graphics::{camera::Camera, gl};
+    use crate::prelude::*;
+    use crate::world::test_room::TestRoom;
+    use std::{path::Path, time::Instant};
+
+    let mut room = TestRoom::new();
+    let output = Path::new("target/glium-native-preview");
+    std::fs::create_dir_all(output).unwrap();
+    let inputs = output.join("inputs.txt");
+    let frames = output.join("frames.txt");
+    std::fs::write(&inputs, "seed 5\n999 end\n").unwrap();
+    crate::playtest::start(inputs.to_str().unwrap(), frames.to_str().unwrap()).unwrap();
+    assert!(crate::playtest::active(), "GPU scene probe must run with debug assertions and headless playtest");
+    const WIDTH: usize = 1920;
+    const HEIGHT: usize = 1080;
+    assert!(room.display_setup((WIDTH as u16, HEIGHT as u16), false));
+    room.display_load_all_textures();
+    for index in 0..32 {
+        let wave = room.file(&format!("MPWAWA{index:02}"), SDF_FILE_IS_RGB);
+        let shimmer = room.file(&format!("MPSHIM{index:02}"), SDF_FILE_IS_RGB);
+        room.water.texture_water[index] = room.mem.u32(wave + 2);
+        room.water.texture_shimmer[index] = room.mem.u32(shimmer + 2);
+    }
+    crate::playtest::stop_recording_for_benchmark();
+    assert_eq!(gl::size(), (WIDTH, HEIGHT));
+    use glium::winit::{event_loop::EventLoop, platform::windows::EventLoopBuilderExtWindows, window::Window};
+    let event_loop = EventLoop::builder().with_any_thread(true).build().unwrap();
+    let (window, display) = glium::backend::glutin::SimpleWindowBuilder::new()
+        .set_window_builder(Window::default_attributes().with_visible(false).with_title("Offscreen GPU test"))
+        .with_inner_size(16, 16)
+        .build(&event_loop);
+    assert_ne!(window.is_visible(), Some(true));
+    println!("GPU: {}", display.get_opengl_renderer_string());
+    let mut gpu = GpuRenderer::new(&display, WIDTH, HEIGHT).unwrap();
+
+    room.display.line_mode = 3;
+    room.display.volumetric_shadows_on = true;
+    room.call("MAPGEN.SETUP", &[]);
+    let player = room.spawn_player([0.0, 0.0], 0);
+    let mut csv = String::from("room,direct_fps,mae_rgb,pixels_diff_gt16\n");
+    let battle = true;
+    for name in ["TOWN000", "CAVESTN0", "MINESTN0", "ELFTWN0"] {
+        let srf = room.file(name, SDF_FILE_IS_SRF);
+        let city = (0..room.map.num_map_room as i32)
+            .find(|number| room.map_get(*number, MAP_ROOM_SRF) == Some(srf as i32))
+            .unwrap();
+        let map = MAP_ROOM_DATA + city as u32 * 40;
+        let from =
+            (0..5).map(|i| room.mem.u16(map + 14 + i * 2) as i32).find(|n| *n < room.map.num_map_room as i32).unwrap();
+        room.call("MAPGEN.SETCURRENTROOM", &[from]);
+        room.call("CDOOR.CHANGEROOM", &[city, 0]);
+        assert_eq!(room.map_get(0, MAP_ROOM_CURRENT), Some(city));
+        // Choose a genuine native waypoint with enough connected, walkable surroundings.
+        // This avoids measuring from an entrance marker outside the heightmap.
+        let room_ptr = room.common.roombuffer;
+        let waypoint_ptr = room_ptr + room.mem.u32(room_ptr + SRF_WAYPOINT_OFFSET);
+        let count = room.mem[waypoint_ptr] as u32;
+        let mut centers = (0..count)
+            .map(|i| {
+                let at = waypoint_ptr + 2 + i * 8;
+                [room.mem.f32(at), room.mem.f32(at + 4)]
+            })
+            .collect::<Vec<_>>();
+        // Some early towns have no waypoints. Sample floor candidates as a fallback.
+        centers.extend((-10..=10).flat_map(|i| (-10..=10).map(move |j| [i as f32 * 4.0, j as f32 * 4.0])));
+        println!("{name}: {count} native waypoints");
+        centers.sort_by(|a, b| a[0].hypot(a[1]).total_cmp(&b[0].hypot(b[1])));
+        let mut selected: Option<([f32; 3], Vec<[f32; 2]>)> = None;
+        for [x, y] in centers {
+            let z = room.room_heightmap_height(room_ptr, x, y);
+            if z.abs() >= 79.9 {
+                continue;
+            }
+            let mut positions: Vec<[f32; 2]> = Vec::new();
+            for radius in [3.5f32, 6.0, 9.0, 13.0, 17.0, 21.0, 25.0, 30.0] {
+                for direction in 0..24 {
+                    let angle = direction as f32 * std::f32::consts::TAU / 24.0;
+                    let [sx, sy] = [x + radius * angle.cos(), y + radius * angle.sin()];
+                    let mut previous = z;
+                    let walkable = (1..=16).all(|step| {
+                        let t = step as f32 / 16.0;
+                        let floor = room.room_heightmap_height(room_ptr, x + (sx - x) * t, y + (sy - y) * t);
+                        let okay = floor.abs() < 79.9 && (floor - previous).abs() < 1.75;
+                        previous = floor;
+                        okay
+                    });
+                    if walkable && positions.iter().all(|[px, py]| (sx - px).hypot(sy - py) > 2.0) {
+                        positions.push([sx, sy]);
+                    }
+                    if positions.len() == 12 {
+                        break;
+                    }
+                }
+                if positions.len() == 12 {
+                    break;
+                }
+            }
+            let full = positions.len() == 12;
+            if selected.as_ref().is_none_or(|(_, best)| positions.len() > best.len()) {
+                selected = Some(([x, y, z], positions));
+            }
+            if full {
+                break;
+            }
+        }
+        let ([x, y, z], positions) =
+            selected.unwrap_or_else(|| panic!("{name} lacks sufficiently open native waypoint"));
+        println!("{name} combat court at {x:.2}, {y:.2}, {z:.2}: {} walkable enemy positions", positions.len());
+        room.mem.set_floats(player.ptr(), &[x, y, z]);
+        room.mem.set(player.floor_z(), z);
+        room.run(2);
+        if battle {
+            assert!(!positions.is_empty(), "{name} has no valid combat spawn");
+            assert_eq!(positions.len(), 12);
+            for (i, [sx, sy]) in positions.into_iter().enumerate() {
+                let foe = room.spawn(if i % 3 == 0 { "CWUFF" } else { "CPORC" }, [sx, sy], TEAM_MONSTER, 0);
+                let floor = room.room_heightmap_height(room.common.roombuffer, sx, sy);
+                room.mem.set(foe.z(), floor);
+                room.mem.set(foe.floor_z(), floor);
+            }
+            room.run(12);
+        }
+        room.character_bone_frame_all();
+        let mut elapsed = 0.0f64;
+        let mut submissions = Vec::new();
+        let mut renders = Vec::new();
+        let mut reads = Vec::new();
+
+        for frame in 0..24u16 {
+            gl::skip(false);
+            let started = Instant::now();
+            room.run(1);
+            room.mem.slice_mut(COLOR_TEMP, 3).copy_from_slice(&[44, 65, 34]);
+            display_zbuffer_write_on();
+            room.display_clear_buffers();
+            room.display_look_from(&Camera {
+                turn: [frame.wrapping_mul(2730).wrapping_add(30000), 8000],
+                turn_add: [0; 2],
+                distance: 35.0,
+                wanted_distance: 35.0,
+                target: [x, y, z + 2.0],
+            });
+            display_texture_off();
+            display_blend_off();
+            display_shade_off();
+            display_zbuffer_on();
+            display_cull_on();
+            room.draw_world();
+
+            let submit_ms = started.elapsed().as_secs_f64() * 1000.0;
+            let gpu_started = Instant::now();
+            let result = gl::draw_gpu_glium(&display, &mut gpu).expect("GPU native frame");
+
+            let render_ms = gpu_started.elapsed().as_secs_f64() * 1000.0;
+            let read_started = Instant::now();
+            let gpu_pixels = gpu.read();
+            if frame >= 4 && frame != 12 {
+                submissions.push(submit_ms);
+                renders.push(render_ms);
+                reads.push(read_started.elapsed().as_secs_f64() * 1000.0);
+            }
+            if frame >= 4 && frame != 12 {
+                elapsed += started.elapsed().as_secs_f64();
+            }
+            if frame == 12 {
+                let mut cpu = vec![0u8; WIDTH * HEIGHT * 4];
+                gl::show::<()>(|top, colors| {
+                    for (byte, color) in cpu[top * WIDTH * 4..].as_chunks_mut::<4>().0.iter_mut().zip(colors) {
+                        byte.copy_from_slice(&color.to_le_bytes());
+                    }
+                    Ok(())
+                })
+                .unwrap();
+                let mut sum = 0u64;
+                let mut changed = 0usize;
+                for (a, b) in cpu.as_chunks::<4>().0.iter().zip(gpu_pixels.as_chunks::<4>().0.iter()) {
+                    let max = (0..3).map(|i| a[i].abs_diff(b[i])).max().unwrap();
+                    if max > 16 {
+                        changed += 1;
+                    }
+                    sum += (0..3).map(|i| u64::from(a[i].abs_diff(b[i]))).sum::<u64>();
+                }
+                let mae = sum as f64 / (WIDTH * HEIGHT * 3) as f64;
+                let percent = changed as f64 * 100.0 / (WIDTH * HEIGHT) as f64;
+                println!(
+                    "{name}: vertices {}, batches {}, MAE RGB {mae:.3}/255, >16 diff {percent:.2}%",
+                    result.0, result.1
+                );
+                save_bmp(&output.join(format!("{name}-cpu.bmp")), WIDTH, HEIGHT, &cpu).unwrap();
+                save_bmp(&output.join(format!("{name}-gpu.bmp")), WIDTH, HEIGHT, &gpu_pixels).unwrap();
+                assert!(mae < 1.0 && percent < 1.0, "{name}: GPU image differs excessively, must investigate");
+                csv.push_str(&format!("{name},{{SUBMIT}},{{CPU}},{{GPU}},{mae:.4},{percent:.3}\n"));
+            }
+        }
+        let sync = Instant::now();
+        let _ = gpu.read();
+        elapsed += sync.elapsed().as_secs_f64();
+        let fps = 19.0 / elapsed;
+        let median = |v: &mut Vec<f64>| {
+            v.sort_by(f64::total_cmp);
+            v[v.len() / 2]
+        };
+        println!(
+            "{name}: submit {:.2} ms, render {:.2} ms, read {:.2} ms",
+            median(&mut submissions),
+            median(&mut renders),
+            median(&mut reads)
+        );
+        println!("{name}: Glium GPU incl. readback with 12 enemies: {fps:.1} FPS (19 frames, final synchronization included)");
+        csv = csv.replace("{SUBMIT},{CPU},{GPU}", &format!("{fps:.3}"));
+    }
+    std::fs::write(output.join("comparison.csv"), csv).unwrap();
+}
+
+#[cfg(test)]
+fn save_bmp(path: &std::path::Path, width: usize, height: usize, pixels: &[u8]) -> std::io::Result<()> {
+    use std::io::{BufWriter, Write};
+    let mut file = BufWriter::new(std::fs::File::create(path)?);
+    let size = (width * height * 4) as u32;
+    file.write_all(b"BM")?;
+    for number in
+        [54 + size, 0, 54, 40, width as u32, (height as i32).wrapping_neg() as u32, 32 << 16 | 1, 0, size, 0, 0, 0, 0]
+    {
+        file.write_all(&number.to_le_bytes())?;
+    }
+    for pixel in pixels.as_chunks::<4>().0.iter() {
+        file.write_all(&[pixel[2], pixel[1], pixel[0], 255])?;
+    }
+    Ok(())
+}
+
+#[cfg(test)]
+/// Compare the hardware backend to the same queued geometry in software.
+/// No game window, no changed saves, and no simulation state is published.
+#[test]
+#[ignore = "explicit hardware-only native room benchmark"]
+fn native_glium_worker() {
+    use crate::graphics::{camera::Camera, gl};
+    use crate::prelude::*;
+    use crate::world::test_room::TestRoom;
+    use std::{path::Path, time::Instant};
+
+    let mut room = TestRoom::new();
+    let output = Path::new("target/glium-worker-preview");
+    std::fs::create_dir_all(output).unwrap();
+    let inputs = output.join("inputs.txt");
+    let frames = output.join("frames.txt");
+    std::fs::write(&inputs, "seed 5\n999 end\n").unwrap();
+    crate::playtest::start(inputs.to_str().unwrap(), frames.to_str().unwrap()).unwrap();
+    assert!(crate::playtest::active(), "GPU scene probe must run with debug assertions and headless playtest");
+    const WIDTH: usize = 1920;
+    const HEIGHT: usize = 1080;
+    assert!(room.display_setup((WIDTH as u16, HEIGHT as u16), false));
+    room.display_load_all_textures();
+    for index in 0..32 {
+        let wave = room.file(&format!("MPWAWA{index:02}"), SDF_FILE_IS_RGB);
+        let shimmer = room.file(&format!("MPSHIM{index:02}"), SDF_FILE_IS_RGB);
+        room.water.texture_water[index] = room.mem.u32(wave + 2);
+        room.water.texture_shimmer[index] = room.mem.u32(shimmer + 2);
+    }
+    crate::playtest::stop_recording_for_benchmark();
+    assert_eq!(gl::size(), (WIDTH, HEIGHT));
+    use nadir_core::{IRect, IVec2, UVec2};
+    use nadir_gfx::{BlendMode, Device, PipelineDesc, Sampler, ShaderSource, TextureDesc, TextureFormat, Topology};
+    let mut worker = GpuWorker::new().unwrap();
+    let mut device = Device::new_headless().unwrap();
+    let size = UVec2::new(WIDTH as u32, HEIGHT as u32);
+    let picture = device
+        .create_texture(&TextureDesc { label: "GPU worker picture", size, format: TextureFormat::Rgba8Srgb }, None)
+        .unwrap();
+    let output_target = device.create_render_target(size, TextureFormat::Rgba8Srgb).unwrap();
+    let pipeline=device.create_pipeline(&PipelineDesc{label:"Show GPU worker frame",shader:ShaderSource{glsl_vs:"#version 330 core\nout vec2 uv;void main(){vec2 corner=vec2(gl_VertexID==1?2.0:0.0,gl_VertexID==2?2.0:0.0);uv=vec2(corner.x,1.0-corner.y);gl_Position=vec4(corner*2.0-1.0,0,1);}",glsl_fs:"#version 330 core\nuniform sampler2D image;in vec2 uv;out vec4 color;void main(){color=vec4(texture(image,uv).rgb,1);}",msl:""},vertex_layouts:&[],uniform_blocks:&[],textures:&["image"],blend:BlendMode::Opaque,topology:Topology::Triangles,target_format:TextureFormat::Rgba8Srgb}).unwrap();
+    room.display.line_mode = 3;
+    room.display.volumetric_shadows_on = true;
+    room.call("MAPGEN.SETUP", &[]);
+    let player = room.spawn_player([0.0, 0.0], 0);
+    let mut csv = String::from("room,worker_fps\n");
+    let battle = true;
+    for name in ["TOWN000", "CAVESTN0", "MINESTN0", "ELFTWN0"] {
+        let srf = room.file(name, SDF_FILE_IS_SRF);
+        let city = (0..room.map.num_map_room as i32)
+            .find(|number| room.map_get(*number, MAP_ROOM_SRF) == Some(srf as i32))
+            .unwrap();
+        let map = MAP_ROOM_DATA + city as u32 * 40;
+        let from =
+            (0..5).map(|i| room.mem.u16(map + 14 + i * 2) as i32).find(|n| *n < room.map.num_map_room as i32).unwrap();
+        room.call("MAPGEN.SETCURRENTROOM", &[from]);
+        room.call("CDOOR.CHANGEROOM", &[city, 0]);
+        assert_eq!(room.map_get(0, MAP_ROOM_CURRENT), Some(city));
+        // Choose a genuine native waypoint with enough connected, walkable surroundings.
+        // This avoids measuring from an entrance marker outside the heightmap.
+        let room_ptr = room.common.roombuffer;
+        let waypoint_ptr = room_ptr + room.mem.u32(room_ptr + SRF_WAYPOINT_OFFSET);
+        let count = room.mem[waypoint_ptr] as u32;
+        let mut centers = (0..count)
+            .map(|i| {
+                let at = waypoint_ptr + 2 + i * 8;
+                [room.mem.f32(at), room.mem.f32(at + 4)]
+            })
+            .collect::<Vec<_>>();
+        // Some early towns have no waypoints. Sample floor candidates as a fallback.
+        centers.extend((-10..=10).flat_map(|i| (-10..=10).map(move |j| [i as f32 * 4.0, j as f32 * 4.0])));
+        println!("{name}: {count} native waypoints");
+        centers.sort_by(|a, b| a[0].hypot(a[1]).total_cmp(&b[0].hypot(b[1])));
+        let mut selected: Option<([f32; 3], Vec<[f32; 2]>)> = None;
+        for [x, y] in centers {
+            let z = room.room_heightmap_height(room_ptr, x, y);
+            if z.abs() >= 79.9 {
+                continue;
+            }
+            let mut positions: Vec<[f32; 2]> = Vec::new();
+            for radius in [3.5f32, 6.0, 9.0, 13.0, 17.0, 21.0, 25.0, 30.0] {
+                for direction in 0..24 {
+                    let angle = direction as f32 * std::f32::consts::TAU / 24.0;
+                    let [sx, sy] = [x + radius * angle.cos(), y + radius * angle.sin()];
+                    let mut previous = z;
+                    let walkable = (1..=16).all(|step| {
+                        let t = step as f32 / 16.0;
+                        let floor = room.room_heightmap_height(room_ptr, x + (sx - x) * t, y + (sy - y) * t);
+                        let okay = floor.abs() < 79.9 && (floor - previous).abs() < 1.75;
+                        previous = floor;
+                        okay
+                    });
+                    if walkable && positions.iter().all(|[px, py]| (sx - px).hypot(sy - py) > 2.0) {
+                        positions.push([sx, sy]);
+                    }
+                    if positions.len() == 12 {
+                        break;
+                    }
+                }
+                if positions.len() == 12 {
+                    break;
+                }
+            }
+            let full = positions.len() == 12;
+            if selected.as_ref().is_none_or(|(_, best)| positions.len() > best.len()) {
+                selected = Some(([x, y, z], positions));
+            }
+            if full {
+                break;
+            }
+        }
+        let ([x, y, z], positions) =
+            selected.unwrap_or_else(|| panic!("{name} lacks sufficiently open native waypoint"));
+        println!("{name} combat court at {x:.2}, {y:.2}, {z:.2}: {} walkable enemy positions", positions.len());
+        room.mem.set_floats(player.ptr(), &[x, y, z]);
+        room.mem.set(player.floor_z(), z);
+        room.run(2);
+        if battle {
+            assert!(!positions.is_empty(), "{name} has no valid combat spawn");
+            assert_eq!(positions.len(), 12);
+            for (i, [sx, sy]) in positions.into_iter().enumerate() {
+                let foe = room.spawn(if i % 3 == 0 { "CWUFF" } else { "CPORC" }, [sx, sy], TEAM_MONSTER, 0);
+                let floor = room.room_heightmap_height(room.common.roombuffer, sx, sy);
+                room.mem.set(foe.z(), floor);
+                room.mem.set(foe.floor_z(), floor);
+            }
+            room.run(12);
+        }
+        room.character_bone_frame_all();
+        if worker.pending() {
+            let _ = worker.receive().unwrap();
+        }
+        let mut elapsed = 0.0f64;
+        let mut presented = 0usize;
+        for frame in 0..48u16 {
+            gl::skip(false);
+            let started = Instant::now();
+            room.run(1);
+            room.mem.slice_mut(COLOR_TEMP, 3).copy_from_slice(&[44, 65, 34]);
+            display_zbuffer_write_on();
+            room.display_clear_buffers();
+            room.display_look_from(&Camera {
+                turn: [frame.wrapping_mul(2730).wrapping_add(30000), 8000],
+                turn_add: [0; 2],
+                distance: 35.0,
+                wanted_distance: 35.0,
+                target: [x, y, z + 2.0],
+            });
+            display_texture_off();
+            display_blend_off();
+            display_shade_off();
+            display_zbuffer_on();
+            display_cull_on();
+            room.draw_world();
+
+            let previous = worker.pending().then(|| worker.receive().unwrap());
+            worker.submit(gl::gpu_frame().unwrap()).unwrap();
+            if let Some(image) = previous {
+                assert_eq!(image.size, (WIDTH, HEIGHT));
+                device
+                    .update_texture(
+                        picture,
+                        IRect::from_min_size(IVec2::new(0, 0), IVec2::new(WIDTH as i32, HEIGHT as i32)),
+                        &image.pixels,
+                    )
+                    .unwrap();
+                device.begin_offscreen_frame().unwrap();
+                {
+                    let mut pass = device.begin_pass(output_target.into(), None).unwrap();
+                    pass.set_pipeline(pipeline).unwrap();
+                    pass.set_texture(0, picture, Sampler::NearestClamp).unwrap();
+                    pass.draw(0..3, 0..1).unwrap();
+                }
+                device.end_offscreen_frame().unwrap();
+                if frame >= 8 {
+                    elapsed += started.elapsed().as_secs_f64();
+                    presented += 1;
+                }
+            }
+        }
+        let sync = Instant::now();
+        let last = worker.receive().unwrap();
+        let presented_pixels = device.read_pixels(output_target).unwrap();
+        assert_eq!(presented_pixels.len(), last.pixels.len());
+        elapsed += sync.elapsed().as_secs_f64();
+        let fps = presented as f64 / elapsed;
+        println!("{name}: worker GPU with all transfers and 12 enemies: {fps:.1} FPS ({presented} frames)");
+        csv.push_str(&format!("{name},{fps:.3}\n"));
+    }
+    std::fs::write(output.join("comparison.csv"), csv).unwrap();
+}

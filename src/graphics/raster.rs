@@ -27,6 +27,10 @@ const MAX_THREADS: usize = 16;
 /// Width of a post-depth-pass summary tile, in pixels.
 const DEPTH_TILE: usize = 16;
 
+#[cfg(feature = "gpu-renderer")]
+#[path = "gpu_glium.rs"]
+pub(crate) mod gpu_glium;
+
 // ---- how things look
 
 /// A picture that can be put on triangles.
@@ -137,6 +141,7 @@ pub struct Corner {
     pub color: [f32; 4],
 }
 
+#[derive(Clone)]
 enum Command {
     Clear { color: Option<u32>, depth: bool, stencil: Option<u8> },
     Triangle { paint: u32, corners: [Corner; 3] },

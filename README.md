@@ -29,6 +29,9 @@ Having said that, I need to say that any help is really appreciated. Programmers
 > [!CAUTION]
 > **Non-compliance** to the rule above may lead to **REJECTION of the pull request**!
 
+## Hardware renderer
+
+The Windows build uses Glium's safe OpenGL API to draw the native scene on a separate thread. The existing window, input and audio remain unchanged. The GPU path has a one-frame queue, with CPU rendering as a fallback on initialization or drawing errors. Set `SOULFU_CPU=1` before launching the game, or build with `--no-default-features`, to use the original software renderer. Glium and its transitive build dependencies are the explicitly approved graphics exception to the general dependency rule; no explicit unsafe code or new build script is used in this project. The original Nadir dependencies do not change.
 ## Building the game
 The game is written in Rust and runs on Windows. The original C version, with the ports to Linux and Android, is in the history of this repository, up to commit `ac68403`.
 

@@ -61,6 +61,10 @@ pub struct Platform {
     queue: Queue,
     gamepads: Gamepads,
     audio: Option<AudioStream>,
+    #[cfg(feature = "gpu-renderer")]
+    gpu_worker: Option<crate::graphics::raster::gpu_glium::GpuWorker>,
+    #[cfg(feature = "gpu-renderer")]
+    gpu_disabled: bool,
 }
 
 impl Platform {
@@ -83,14 +87,42 @@ impl Platform {
         let window = Window::open(options)?;
         let size = window.system.window_size();
         self.window = Some(window);
+        #[cfg(feature = "gpu-renderer")]
+        if !self.gpu_disabled && self.gpu_worker.is_none() && std::env::var_os("SOULFU_CPU").is_none() {
+            match crate::graphics::raster::gpu_glium::GpuWorker::new() {
+                Ok(worker) => self.gpu_worker = Some(worker),
+                Err(error) => {
+                    crate::log!("GPU renderer unavailable: {error}; using software");
+                    self.gpu_disabled = true;
+                }
+            }
+        }
         Ok((size.x.max(1), size.y.max(1)))
     }
 
     /// Shows the finished frame.
     pub fn swap_buffers(&mut self) {
         if let Some(window) = &mut self.window {
-            if let Err(e) = window.show_picture() {
-                panic!("the picture can't be shown: {e}");
+            #[cfg(feature = "gpu-renderer")]
+            let gpu_shown = if let Some(worker) = &mut self.gpu_worker {
+                match window.show_worker_picture(worker) {
+                    Ok(()) => true,
+                    Err(error) => {
+                        crate::log!("GPU renderer stopped: {error}; using software");
+                        self.gpu_worker = None;
+                        self.gpu_disabled = true;
+                        false
+                    }
+                }
+            } else {
+                false
+            };
+            #[cfg(not(feature = "gpu-renderer"))]
+            let gpu_shown = false;
+            if !gpu_shown {
+                if let Err(e) = window.show_picture() {
+                    panic!("the picture can't be shown: {e}");
+                }
             }
         }
         // Keeps the window alive while the game is loading
@@ -277,6 +309,55 @@ impl Window {
             pass.draw(0..3, 0..1)?;
         }
         self.device.end_frame(self.system.gpu_surface())
+    }
+
+    /// Uses the previous completed hardware picture while the next one is drawn.
+    /// A failed worker leaves the current software commands available for fallback.
+    #[cfg(feature = "gpu-renderer")]
+    fn show_worker_picture(
+        &mut self,
+        worker: &mut crate::graphics::raster::gpu_glium::GpuWorker,
+    ) -> Result<(), String> {
+        let Some(frame) = gl::gpu_frame() else { return Ok(()) };
+        let (w, h) = frame.size();
+        if w == 0 || h == 0 {
+            return Ok(());
+        }
+        let size = UVec2::new(w as u32, h as u32);
+        let previous = if worker.pending() { Some(worker.receive()?) } else { None };
+        let previous = previous.filter(|image| image.size == (w, h));
+        let already_shown = self.picture.is_some_and(|(_, old_size)| old_size == size);
+        let texture = match self.picture {
+            Some((texture, old_size)) if old_size == size => texture,
+            _ => {
+                if let Some((old, _)) = self.picture.take() {
+                    self.device.destroy(old);
+                }
+                let desc = TextureDesc { label: "GPU picture", size, format: TextureFormat::Rgba8Srgb };
+                let texture = self.device.create_texture(&desc, None).map_err(|e| e.to_string())?;
+                self.picture = Some((texture, size));
+                texture
+            }
+        };
+        worker.submit(frame)?;
+        // On startup and resize, don't display an uninitialized texture.
+        let image = if previous.is_none() && !already_shown { Some(worker.receive()?) } else { previous };
+        self.device.begin_frame(self.system.gpu_surface()).map_err(|e| e.to_string())?;
+        let result = (|| {
+            if let Some(image) = image {
+                let area = IRect::from_min_size(IVec2::new(0, 0), IVec2::new(w as i32, h as i32));
+                self.device.update_texture(texture, area, &image.pixels)?;
+            }
+            let sampler = if size == self.system.window_size() { Sampler::NearestClamp } else { Sampler::LinearClamp };
+            let mut pass = self.device.begin_pass(PassTarget::Surface, None)?;
+            pass.set_pipeline(self.pipeline)?;
+            pass.set_texture(0, texture, sampler)?;
+            pass.draw(0..3, 0..1)
+        })();
+        let ended = self.device.end_frame(self.system.gpu_surface());
+        result.and(ended).map_err(|e| e.to_string())?;
+        gl::skip(false);
+        Ok(())
     }
 
     /// The game draws its own pointer, but only inside of the window.

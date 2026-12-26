@@ -686,6 +686,22 @@ impl Vertex {
     }
 }
 
+#[cfg(all(test, feature = "gpu-renderer"))]
+pub(crate) fn draw_gpu_glium(
+    display: &glium::backend::glutin::Display<glium::glutin::surface::WindowSurface>,
+    renderer: &mut super::raster::gpu_glium::GpuRenderer,
+) -> Result<(usize, usize), String> {
+    with(|gl| {
+        renderer.render(
+            display,
+            &super::raster::gpu_glium::GpuFrame::from_canvas(gl.canvas.as_ref().expect("display must be initialized")),
+        )
+    })
+}
+#[cfg(feature = "gpu-renderer")]
+pub(crate) fn gpu_frame() -> Option<super::raster::gpu_glium::GpuFrame> {
+    with(|gl| gl.canvas.as_ref().map(super::raster::gpu_glium::GpuFrame::from_canvas))
+}
 #[cfg(test)]
 mod tests {
     use super::*;
