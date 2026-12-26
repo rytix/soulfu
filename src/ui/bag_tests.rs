@@ -162,3 +162,450 @@ fn nobody_throws_away_what_cannot_be_sold() {
     room.bag(window, "DO", &[ptr, DISCARD]);
     assert_eq!(item(&room, player, FIRST), SHORT_SWORD, "there's a question first");
 }
+
+// The new flow uses the same native swap as the action list. Both controller
+// confirmation and a mouse click without dragging enter SelectSlot.
+#[test]
+fn direct_pick_equips_either_hand_and_returns_the_old_item() {
+    let (mut room, player, window) = player_with(SHORT_SWORD);
+    let ptr = player.ptr() as i32;
+    assert!(room.bag(window, "SELECTSLOT", &[FIRST, 1]));
+    assert_eq!(item(&room, player, FIRST), SHORT_SWORD, "selection does not move the item");
+    assert!(room.bag(window, "CANPLACE", &[ptr, LEFT]));
+    assert!(room.bag(window, "CANPLACE", &[ptr, RIGHT]));
+    assert!(!room.bag(window, "CANPLACE", &[ptr, HEAD]));
+    assert!(room.bag(window, "SELECTSLOT", &[LEFT, 1]));
+    assert_eq!((item(&room, player, FIRST), item(&room, player, LEFT)), (0, SHORT_SWORD));
+
+    put(&mut room, player, FIRST, 184); // hammer
+    assert!(room.bag(window, "SELECTSLOT", &[FIRST, 1]));
+    assert!(room.bag(window, "SELECTSLOT", &[LEFT, 1]));
+    assert_eq!((item(&room, player, FIRST), item(&room, player, LEFT)), (SHORT_SWORD, 184));
+    assert!(room.bag(window, "SELECTSLOT", &[FIRST, 1]));
+    assert!(room.bag(window, "SELECTSLOT", &[RIGHT, 1]));
+    assert_eq!(item(&room, player, RIGHT), SHORT_SWORD);
+    assert!(room.bag(window, "SELECTSLOT", &[RIGHT, 1]));
+    assert!(room.bag(window, "SELECTSLOT", &[FIRST, 1]));
+    assert_eq!((item(&room, player, FIRST), item(&room, player, RIGHT)), (SHORT_SWORD, 0));
+}
+
+#[test]
+fn direct_pick_refuses_invalid_slots_and_cancels_without_loss() {
+    let (mut room, player, window) = player_with(SHORT_SWORD);
+    let ptr = player.ptr() as i32;
+    assert!(room.bag(window, "SELECTSLOT", &[FIRST, 1]));
+    assert!(!room.bag(window, "SELECTSLOT", &[HEAD, 1]));
+    assert_eq!(item(&room, player, FIRST), SHORT_SWORD);
+    room.mem[player.strength()] = 0;
+    room.mem[player.dexterity()] = 0;
+    assert!(!room.bag(window, "CANPLACE", &[ptr, RIGHT]));
+    assert!(!room.bag(window, "SELECTSLOT", &[RIGHT, 1]));
+    assert!(room.bag(window, "GOBACK", &[]));
+    assert_eq!((item(&room, player, FIRST), item(&room, player, RIGHT)), (SHORT_SWORD, 0));
+    assert!(!room.bag(window, "GOBACK", &[]));
+}
+
+#[test]
+fn quick_pick_does_not_replace_two_occupied_hands_or_special_items() {
+    let (mut room, player, window) = player_with(SHORT_SWORD);
+    put(&mut room, player, LEFT, 48); // shield, left only
+    assert!(room.bag(window, "QUICK", &[FIRST, 1]));
+    assert_eq!(item(&room, player, FIRST), SHORT_SWORD, "even an empty hand requires a choice");
+    assert_eq!(item(&room, player, RIGHT), 0);
+    assert!(room.bag(window, "SELECTSLOT", &[RIGHT, 1]));
+    assert_eq!(item(&room, player, RIGHT), SHORT_SWORD);
+    assert_eq!(item(&room, player, LEFT), 48);
+    put(&mut room, player, FIRST, 184);
+    assert!(room.bag(window, "QUICK", &[FIRST, 1]));
+    assert_eq!(item(&room, player, FIRST), 184, "requires an explicit occupied hand");
+    assert_eq!(item(&room, player, RIGHT), SHORT_SWORD);
+    assert_eq!(item(&room, player, LEFT), 48);
+    assert!(room.bag(window, "SELECTSLOT", &[RIGHT, 1]));
+    assert_eq!((item(&room, player, FIRST), item(&room, player, RIGHT)), (SHORT_SWORD, 184));
+
+    // Same quick action on a piece of armor goes to its sole compatible slot.
+    put(&mut room, player, FIRST, 64);
+    assert!(room.bag(window, "QUICK", &[FIRST, 1]));
+    assert_eq!(item(&room, player, HEAD), 64);
+    assert!(room.bag(window, "QUICK", &[HEAD, 1]));
+    assert_eq!(item(&room, player, FIRST), 64);
+    // A shield or bow is restricted to the left hand, as before.
+    put(&mut room, player, FIRST, 56);
+    assert!(room.bag(window, "QUICK", &[FIRST, 1]));
+    assert_eq!(item(&room, player, FIRST), 56, "even a bow asks for its left slot");
+    assert!(!room.bag(window, "CANPLACE", &[player.ptr() as i32, RIGHT]));
+    assert!(room.bag(window, "CANPLACE", &[player.ptr() as i32, LEFT]));
+    assert!(room.bag(window, "SELECTSLOT", &[LEFT, 1]));
+    assert_eq!((item(&room, player, LEFT), item(&room, player, RIGHT)), (56, 184));
+}
+
+#[test]
+fn quick_takeoff_refuses_full_bag_and_quick_use_drinks_potions() {
+    let (mut room, player, window) = player_with(HEAL);
+    for i in 0..16 {
+        put(&mut room, player, FIRST + i, HEAL);
+    }
+    put(&mut room, player, RIGHT, SHORT_SWORD);
+    assert!(!room.bag(window, "QUICK", &[RIGHT, 1]));
+    assert_eq!(item(&room, player, RIGHT), SHORT_SWORD);
+    room.mem[player.hits_max()] = 20;
+    room.mem[player.hits()] = 5;
+    assert!(room.bag(window, "QUICK", &[FIRST, 1]));
+    assert!(room.mem[player.hits()] > 5);
+    assert!(room.bag(window, "QUICK", &[RIGHT, 1]));
+    assert_eq!((item(&room, player, FIRST), item(&room, player, RIGHT)), (SHORT_SWORD, 0));
+}
+
+#[test]
+fn direct_context_retains_giving_and_compact_panel_fallback() {
+    let (mut room, player, window) = player_with(SHORT_SWORD);
+    let helper = room.spawn("CSQUIRE", [6.0, 0.0], TEAM_GOOD, 0);
+    room.mem.set(helper.owner(), player.number());
+    room.mem[helper.hits()] = 10;
+    for i in 0..6 {
+        put(&mut room, helper, FIRST + i, 0);
+    }
+    assert!(room.bag(window, "SELECTSLOT", &[FIRST, 1]));
+    assert!(room.bag(window, "CONTEXT", &[RIGHT]));
+    assert!(room.bag(window, "ISALLOWED", &[player.ptr() as i32, GIVE]));
+    assert!(room.bag(window, "GOBACK", &[]));
+    assert!(room.bag(window, "SELECTSLOT", &[FIRST, 0]), "compact view still opens actions");
+    assert!(room.bag(window, "GIVETO", &[player.ptr() as i32, helper.ptr() as i32]));
+    assert_eq!((item(&room, player, FIRST), item(&room, helper, FIRST)), (0, SHORT_SWORD));
+}
+
+#[test]
+fn direct_selection_is_private_to_each_local_status_window() {
+    let (mut room, player, first_window) = player_with(SHORT_SWORD);
+    let second = room.spawn("CPLAYER", [5.0, 0.0], TEAM_GOOD, 0);
+    room.mem.set_u16(LOCAL_PLAYER_CHARACTER + 2, second.number());
+    room.input.player_device_type[1] = PLAYER_DEVICE_JOYSTICK_1;
+    for stat in [second.strength(), second.dexterity(), second.intelligence(), second.mana(), second.mana_max()] {
+        room.mem[stat] = 50;
+    }
+    put(&mut room, second, FIRST, 184);
+    put(&mut room, second, RIGHT, 0);
+    let script = room.file("WSTATUS", SDF_FILE_IS_RUN);
+    let second_window = Window::from_ptr(room.obj_spawn(WINDOW, 0.0, 0.0, 1.0, script, 65535)).unwrap();
+    assert!(room.bag(first_window, "SELECTSLOT", &[FIRST, 1]));
+    assert!(room.bag(second_window, "SELECTSLOT", &[FIRST, 1]));
+    assert!(room.bag(second_window, "SELECTSLOT", &[RIGHT, 1]));
+    assert_eq!(item(&room, second, RIGHT), 184);
+    assert_eq!(item(&room, player, FIRST), SHORT_SWORD);
+    assert!(room.bag(first_window, "SELECTSLOT", &[LEFT, 1]));
+    assert_eq!(item(&room, player, LEFT), SHORT_SWORD);
+}
+
+/// The real mouse hit-test in RowIcon, with a fixed headless window transform.
+fn mouse_icon(room: &mut TestRoom, window: Window, slot: i32, x: f32, button: Option<usize>) {
+    room.script.script_window_x = 10.0;
+    room.script.script_window_y = 10.0;
+    room.script.script_window_scale = 8.0;
+    room.script.current_object_item = 100;
+    room.input.mouse_x = 10.0 + (x + 1.0) * 8.0;
+    room.input.mouse_y = 18.0;
+    room.input.mouse_last_object = window.ptr();
+    room.input.mouse_last_item = 100;
+    room.input.mouse_is_elsewhere = false;
+    room.input.mouse_pressed = [false; 4];
+    room.input.mouse_down = [0; 4];
+    if let Some(button) = button {
+        room.input.mouse_pressed[button] = true;
+        room.input.mouse_down[button] = 1;
+    }
+    // The interpreter keeps integer and float parameters in separate arrays.
+    let function = crate::script::compiler::function_place(&**room, b"WSTATUS", b"ROWICON").unwrap();
+    let run = room.file("WSTATUS", SDF_FILE_IS_RUN);
+    room.script.current_object_data = window.ptr();
+    room.menu_set(0, 255);
+    let stack = room.mem.enter();
+    let ints = room.mem.alloca(4);
+    let floats = room.mem.alloca(8);
+    room.mem.set_i32(ints, slot);
+    room.mem.set_f32(floats, x);
+    room.mem.set_f32(floats + 4, 0.0);
+    room.run_script(run + function as u32, run, 1, ints, 2, floats);
+    room.mem.leave(stack);
+    println!(
+        "mouse icon {slot} returned {}, item {} current {} last {} cur obj {} last obj {} expected {}, stat3={}",
+        room.script.return_int,
+        room.script.current_object_item,
+        room.input.mouse_current_item,
+        room.input.mouse_last_item,
+        room.input.mouse_current_object,
+        room.input.mouse_last_object,
+        window.ptr(),
+        room.mem.get(window.stat(3))
+    );
+}
+
+#[test]
+fn mouse_click_then_click_equips_and_right_click_takes_off() {
+    let (mut room, player, window) = player_with(SHORT_SWORD);
+    room.mem.set(window.stat(1), 0x0101);
+    mouse_icon(&mut room, window, FIRST, 0.0, Some(0));
+    assert_eq!(room.mem.get(window.stat(3)) >> 8, FIRST as u16, "left press starts classic drag");
+    room.input.mouse_down[0] = 0;
+    room.input.mouse_pressed[0] = false;
+    room.call_as(window.ptr(), "WSTATUS.SPECIALDRAGDROPSTUFF", &[]);
+    mouse_icon(&mut room, window, FIRST, 0.0, None);
+    assert_eq!(room.mem.get(window.stat(15)) & 255, 6, "click without drag selects");
+    mouse_icon(&mut room, window, RIGHT, 4.0, Some(0));
+    assert_eq!(item(&room, player, RIGHT), SHORT_SWORD);
+    mouse_icon(&mut room, window, RIGHT, 4.0, Some(1));
+    assert_eq!((item(&room, player, FIRST), item(&room, player, RIGHT)), (SHORT_SWORD, 0));
+}
+
+#[test]
+fn controller_menu_confirm_selects_and_configured_action_equips() {
+    let (mut room, player, window) = player_with(SHORT_SWORD);
+    room.input.player_device_type[0] = PLAYER_DEVICE_JOYSTICK_1;
+    room.engine.play_game_active = true;
+    // A native offscreen display (the playtest backend never opens a window).
+    let output = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("target").join("inventory-native");
+    std::fs::create_dir_all(&output).unwrap();
+    let inputs = output.join("input.txt");
+    let frames = output.join("frames.txt");
+    std::fs::write(&inputs, "seed 5\n999 end\n").unwrap();
+    playtest::start(inputs.to_str().unwrap(), frames.to_str().unwrap()).unwrap();
+    assert!(playtest::active());
+    assert!(room.display_setup((1440, 900), false));
+    room.display_load_all_textures();
+    playtest::stop_recording_for_benchmark();
+    room.menu = Default::default();
+    room.engine.play_game_active = true;
+    room.input.mouse_is_elsewhere = true;
+    room.input.mouse_x = 450.0;
+    room.input.mouse_last_x = 450.0;
+    room.input.mouse_y = 270.0;
+    room.input.mouse_last_y = 270.0;
+    room.input.mouse_current_object = 0;
+    room.input.mouse_last_object = 0;
+    room.call_as(window.ptr(), "WSTATUS.OPENPANELS", &[window.ptr() as i32, player.ptr() as i32]);
+    println!(
+        "opened panels; gem2={}, is_open={}",
+        room.mem.get(window.stat(1)) >> 8,
+        room.mem.get(window.stat(15)) >> 8
+    );
+    assert_eq!(room.mem.get(window.stat(1)) >> 8, 1, "the headless HD view fits both panels");
+    room.mem.set(window.x(), 100.0);
+    room.mem.set(window.y(), 20.0);
+    put(&mut room, player, LEFT, 48); // shield remains on the left
+    room.input.player_device_button[0][0] = 3;
+    room.input.player_device_button[0][1] = 2;
+    room.input.player_device_button[0][2] = 1;
+    room.input.player_device_button[0][3] = 4;
+    let picture = |room: &mut TestRoom, name: &str| {
+        gl::skip(false);
+        room.mem.slice_mut(COLOR_TEMP, 3).copy_from_slice(&[40, 40, 40]);
+        display_zbuffer_write_on();
+        room.display_clear_buffers();
+        room.gl_load_matrix(WINDOW_CAMERA_MATRIX);
+        display_zbuffer_off();
+        display_texture_on();
+        display_blend_trans();
+        display_cull_on();
+        room.windows_update();
+        playtest::drawing::save_picture(output.join(name).to_str().unwrap()).unwrap();
+    };
+    // Draw the real widget and send the menu Confirm action, then a mapped combat button.
+    room.windows_update();
+    picture(&mut room, "01-before.bmp");
+    let status_script = room.file("WSTATUS", SDF_FILE_IS_RUN);
+    use crate::ui::focus::Action;
+    assert!(room.action_at_widget_for_test(0, window.ptr(), 110, Action::Confirm));
+    room.fast_run_script(status_script, FAST_FUNCTION_REFRESH, window.ptr());
+    assert_eq!(room.mem.get(window.stat(15)) & 255, 6, "Confirm selected the first bag slot");
+    assert_eq!(item(&room, player, FIRST), SHORT_SWORD);
+    picture(&mut room, "02-selected.bmp");
+    // The combat-right shortcut can be rebound; simulate the gamepad's configured X.
+    room.input.player_device_button[0][0] = 4;
+    room.input.player_device_button[0][1] = 3;
+    room.input.player_device_button[0][2] = 1;
+    room.input.player_device_button[0][3] = 2;
+    room.input.joystick_button_pressed[0][3] = true;
+    room.input_update();
+    assert_eq!(room.player_input(0, 1), 1);
+    assert!(room.bag(window, "HANDLEACTIONSELECTION", &[player.ptr() as i32, 0]));
+    room.input.joystick_button_pressed[0].fill(false);
+    picture(&mut room, "03-equipped.bmp");
+    assert_eq!(item(&room, player, RIGHT), SHORT_SWORD);
+    assert_eq!(item(&room, player, LEFT), 48);
+    put(&mut room, player, FIRST, 184);
+    assert!(room.bag(window, "SELECTSLOT", &[FIRST, 1]));
+    picture(&mut room, "04-replace-selected.bmp");
+    assert!(room.bag(window, "SELECTSLOT", &[RIGHT, 1]));
+    picture(&mut room, "05-replaced.bmp");
+    assert_eq!(
+        (item(&room, player, FIRST), item(&room, player, LEFT), item(&room, player, RIGHT)),
+        (SHORT_SWORD, 48, 184),
+        "the old weapon returns to the bag, shield stays"
+    );
+    put(&mut room, player, FIRST + 1, ICE_BRAND);
+    assert!(room.bag(window, "QUICK", &[FIRST + 1, 1]));
+    picture(&mut room, "06-orb-four-slots.bmp");
+    assert!(!room.script.enchant_cursor_active, "Quick does not cast an enchantment");
+}
+
+// Quick never silently assigns an action slot, and does not invoke spell
+// DirectUsage, even for enchantment orbs that support it through the context.
+#[test]
+fn quick_orbs_wait_for_each_of_the_four_configured_slots() {
+    let (mut room, player, window) = player_with(ICE_BRAND);
+    let ptr = player.ptr() as i32;
+    room.input.player_device_type[0] = PLAYER_DEVICE_JOYSTICK_1;
+    room.input.player_device_button[0][..4].copy_from_slice(&[1, 2, 3, 4]);
+    let old: [u16; 4] = std::array::from_fn(|i| item(&room, player, LEFT + i as i32));
+    for selected in 0..4 {
+        put(&mut room, player, FIRST, ICE_BRAND);
+        assert!(room.bag(window, "QUICK", &[FIRST, 1]));
+        assert!(!room.script.enchant_cursor_active);
+        for slot in LEFT..=245 {
+            assert!(room.bag(window, "CANPLACE", &[ptr, slot]));
+        }
+        room.input.joystick_button_pressed[0][selected + 1] = true;
+        assert!(room.bag(window, "HANDLEACTIONSELECTION", &[ptr, 0]));
+        room.input.joystick_button_pressed[0].fill(false);
+        assert_eq!(item(&room, player, LEFT + selected as i32), ICE_BRAND);
+        assert_eq!(item(&room, player, FIRST), old[selected]);
+        put(&mut room, player, LEFT + selected as i32, old[selected]);
+    }
+}
+
+#[test]
+fn fixed_left_items_require_a_valid_explicit_button_and_cancel_is_safe() {
+    let (mut room, player, window) = player_with(48);
+    let ptr = player.ptr() as i32;
+    room.input.player_device_type[0] = PLAYER_DEVICE_JOYSTICK_1;
+    room.input.player_device_button[0][..4].copy_from_slice(&[1, 2, 3, 4]);
+    for shield_or_bow in [48, 56] {
+        put(&mut room, player, FIRST, shield_or_bow);
+        assert!(room.bag(window, "QUICK", &[FIRST, 1]));
+        assert_eq!(item(&room, player, FIRST), shield_or_bow);
+        assert!(room.bag(window, "CANPLACE", &[ptr, LEFT]));
+        for slot in RIGHT..=245 {
+            assert!(!room.bag(window, "CANPLACE", &[ptr, slot]));
+        }
+        room.input.joystick_button_pressed[0][2] = true;
+        assert!(room.bag(window, "HANDLEACTIONSELECTION", &[ptr, 0]));
+        room.input.joystick_button_pressed[0].fill(false);
+        assert_eq!(item(&room, player, FIRST), shield_or_bow);
+        assert!(room.bag(window, "GOBACK", &[]));
+        assert!(room.bag(window, "QUICK", &[FIRST, 1]));
+        room.input.joystick_button_pressed[0][1] = true;
+        room.input.joystick_button_pressed[0][2] = true;
+        assert!(room.bag(window, "HANDLEACTIONSELECTION", &[ptr, 0]));
+        room.input.joystick_button_pressed[0].fill(false);
+        assert_eq!(item(&room, player, FIRST), shield_or_bow, "ambiguous simultaneous presses never move the item");
+        room.input.joystick_button_pressed[0][1] = true;
+        assert!(room.bag(window, "HANDLEACTIONSELECTION", &[ptr, 0]));
+        room.input.joystick_button_pressed[0].fill(false);
+        assert_eq!(item(&room, player, LEFT), shield_or_bow);
+    }
+}
+
+#[test]
+fn dropping_on_quick_equip_keeps_consumables_and_action_items_for_a_choice() {
+    let (mut room, player, window) = player_with(HEAL);
+    room.mem[player.hits_max()] = 20;
+    room.mem[player.hits()] = 5;
+    assert!(room.bag(window, "EQUIPSHORTCUT", &[FIRST, 1]));
+    assert_eq!(item(&room, player, FIRST), HEAL);
+    assert_eq!(room.mem[player.hits()], 5, "dragging a potion never drinks it");
+    assert!(room.bag(window, "SELECTSLOT", &[244, 1]));
+    assert_eq!(item(&room, player, 244), HEAL);
+    put(&mut room, player, FIRST, SHORT_SWORD);
+    assert!(room.bag(window, "EQUIPSHORTCUT", &[FIRST, 1]));
+    assert_eq!(item(&room, player, FIRST), SHORT_SWORD);
+    assert_eq!(item(&room, player, RIGHT), 0);
+}
+
+#[test]
+fn configured_action_buttons_are_independent_for_two_players() {
+    let (mut room, first, first_window) = player_with(SHORT_SWORD);
+    let second = room.spawn("CPLAYER", [5.0, 0.0], TEAM_GOOD, 0);
+    room.mem.set_u16(LOCAL_PLAYER_CHARACTER + 2, second.number());
+    room.input.player_device_type[0] = PLAYER_DEVICE_JOYSTICK_1;
+    room.input.player_device_type[1] = PLAYER_DEVICE_JOYSTICK_1 + 1;
+    for stat in [second.strength(), second.dexterity(), second.intelligence(), second.mana(), second.mana_max()] {
+        room.mem[stat] = 50;
+    }
+    put(&mut room, second, FIRST, 184);
+    put(&mut room, second, LEFT, 0);
+    put(&mut room, second, RIGHT, 0);
+    let script = room.file("WSTATUS", SDF_FILE_IS_RUN);
+    let second_window = Window::from_ptr(room.obj_spawn(WINDOW, 0.0, 0.0, 1.0, script, 65535)).unwrap();
+    assert!(room.bag(first_window, "QUICK", &[FIRST, 1]));
+    assert!(room.bag(second_window, "QUICK", &[FIRST, 1]));
+    // Same physical button, different configured action for each player.
+    room.input.player_device_button[0][1] = 3;
+    room.input.player_device_button[1][0] = 3;
+    room.input.joystick_button_pressed[0][3] = true;
+    room.input.joystick_button_pressed[1][3] = true;
+    room.input_update();
+    assert_eq!(room.player_input(0, 1), 1);
+    assert_eq!(room.player_input(1, 0), 1);
+    assert!(room.bag(first_window, "HANDLEACTIONSELECTION", &[first.ptr() as i32, 0]));
+    assert!(room.bag(second_window, "HANDLEACTIONSELECTION", &[second.ptr() as i32, 1]));
+    assert_eq!(item(&room, first, RIGHT), SHORT_SWORD);
+    assert_eq!(item(&room, second, LEFT), 184);
+}
+
+// The picker is rendered through WSTATUS for each local viewport, not a
+// separate global overlay. Exercise narrow 16:9 and 4:3 local viewports.
+#[test]
+fn floating_picker_uses_independent_native_viewports() {
+    let (mut room, first, first_window) = player_with(SHORT_SWORD);
+    let second = room.spawn("CPLAYER", [8.0, 0.0], TEAM_GOOD, 0);
+    room.mem.set_u16(LOCAL_PLAYER_CHARACTER + 2, second.number());
+    room.input.player_device_type[0] = PLAYER_DEVICE_JOYSTICK_1;
+    room.input.player_device_type[1] = PLAYER_DEVICE_JOYSTICK_1 + 1;
+    room.input.player_device_button[0][..4].copy_from_slice(&[3, 2, 1, 4]);
+    room.input.player_device_button[1][..4].copy_from_slice(&[2, 4, 3, 1]);
+    for stat in [second.strength(), second.dexterity(), second.intelligence(), second.mana(), second.mana_max()] {
+        room.mem[stat] = 50;
+    }
+    put(&mut room, second, FIRST, ICE_BRAND);
+    let script = room.file("WSTATUS", SDF_FILE_IS_RUN);
+    let second_window = Window::from_ptr(room.obj_spawn(WINDOW, 0.0, 0.0, 1.0, script, 65535)).unwrap();
+    let output = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("target").join("inventory-native");
+    std::fs::create_dir_all(&output).unwrap();
+    let inputs = output.join("split-input.txt");
+    let frames = output.join("split-frames.txt");
+    std::fs::write(&inputs, "seed 17\n999 end\n").unwrap();
+    playtest::start(inputs.to_str().unwrap(), frames.to_str().unwrap()).unwrap();
+    room.engine.play_game_active = true;
+    assert!(room.display_setup((1280, 720), false));
+    room.display_load_all_textures();
+    playtest::stop_recording_for_benchmark();
+    room.split.is_wanted = true;
+    room.split_update();
+    assert!(room.split.is_on(), "the players have separate viewports");
+    room.input.mouse_is_elsewhere = true;
+    room.menu = Default::default();
+    for (player, window) in [(first, first_window), (second, second_window)] {
+        room.call_as(window.ptr(), "WSTATUS.OPENPANELS", &[window.ptr() as i32, player.ptr() as i32]);
+        assert!(room.bag(window, "SELECTSLOT", &[FIRST, 1]));
+    }
+    let picture = |room: &mut TestRoom, filename: &str| {
+        gl::skip(false);
+        room.mem.slice_mut(COLOR_TEMP, 3).copy_from_slice(&[40, 40, 40]);
+        room.display_clear_buffers();
+        room.gl_load_matrix(WINDOW_CAMERA_MATRIX);
+        display_zbuffer_off();
+        display_texture_on();
+        display_blend_trans();
+        display_cull_on();
+        room.windows_update();
+        playtest::drawing::save_picture(output.join(filename).to_str().unwrap()).unwrap();
+    };
+    picture(&mut room, "v3-split-1280x720.bmp");
+    assert_eq!(item(&room, first, FIRST), SHORT_SWORD);
+    assert_eq!(item(&room, second, FIRST), ICE_BRAND);
+    room.input.joystick_button_pressed[0][2] = true;
+    room.input.joystick_button_pressed[1][1] = true;
+    assert!(room.bag(first_window, "HANDLEACTIONSELECTION", &[first.ptr() as i32, 0]));
+    assert!(room.bag(second_window, "HANDLEACTIONSELECTION", &[second.ptr() as i32, 1]));
+    assert_eq!(item(&room, first, RIGHT), SHORT_SWORD);
+    assert_eq!(item(&room, second, 245), ICE_BRAND);
+}

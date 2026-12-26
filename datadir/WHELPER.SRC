@@ -61,6 +61,8 @@ int UsePanels(int self, int owner)
   gem0 = TRUE
   SystemSet(SYS_MENU, MENU_USER, 0, player)
   if(SystemGet(SYS_MENU, MENU_HERE, 0))
+    if(WBAG.HandleActionSelection(FindBinding(), player))
+      return TRUE
     if(SystemGet(SYS_MENU, MENU_TAKE, ACT_BACK))
       return WBAG.GoBack()
   return TRUE

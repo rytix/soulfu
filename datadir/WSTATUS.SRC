@@ -79,6 +79,7 @@
 // Steps of WBAG.SRC...
 #define STEP_BROWSE  0
 #define STEP_MOVE    2
+#define STEP_SELECT  6
 
 // How many letters the panels need, with the space between them...
 #define SHOP_HEIGHT    7.75
@@ -517,8 +518,9 @@ int IconSwap(int icon1, int icon2)
         SystemSet(SYS_CHARFASTFUNCTION, index, 0, FAST_FUNCTION_MODELSETUP)
         SystemSet(SYS_CHARFASTFUNCTION, index, 0, FAST_FUNCTION_DEFENSERATING)
       ButtonSound()
-  else
-    BuzzerSound()
+    return TRUE
+  BuzzerSound()
+  return FALSE
 
 //-----------------------------------------------------------------------
 int MockText(float x, float y, int text)
@@ -539,15 +541,18 @@ int MockText(float x, float y, int text)
 //-----------------------------------------------------------------------
 int RowIcon(int icon_index, float x, float y)
   int self, click, image_file, name_valid, item_type, binding, price
-  int mouseover, focused, pickable
+  int mouseover, focused, pickable, mouse_clicked
   int last_object, last_item, target, worked
-  int item_ammo, overlay_file, item_flags
+  int item_ammo, overlay_file, item_flags, direct
   int color
   float msx, msy, offx, offy, scale
 
 
   self = FindSelf()
   binding = FindBinding()
+  direct = TRUE
+  if(IndexIsLocalPlayer(FindIndex(binding)))
+    direct = gem2
   price = -1
 
 
@@ -581,10 +586,9 @@ int RowIcon(int icon_index, float x, float y)
   if(msx > x && msy > y)
     if(msx < (x+3.0) && msy < (y+3.0))
       mouseover = TRUE
-  if(is_open)
-    if(SystemGet(SYS_MENU, MENU_DEVICE, 0))
-      // It just lies there...
-      mouseover = FALSE
+  // The cursor remains usable even if the local player has controller focus.
+  // Limit it to the actual window, not another player's overlapping window.
+  mouse_clicked = (mouseover && SystemGet(SYS_CURSORINOBJECT, 0, 0) && SystemGet(SYS_CURSORBUTTONPRESSED, 0, 0))
 
 
 
@@ -658,7 +662,10 @@ int RowIcon(int icon_index, float x, float y)
       DrawOverlay(x+offx*2.0, y+offy*0.33, timer<<1, overlay_file, 255, color+WHITE>>1, scale)
   if(bag_step != STEP_BROWSE && icon_index == bag_slot)
     DrawHighlight(x-0.5, y-0.5, timer, WHITE)
-  if(focused && bag_step == STEP_MOVE)
+  if(bag_step == STEP_SELECT && WBAG.CanPlace(binding, icon_index))
+    if(icon_index >= 242 || bag_slot >= 242)
+      DrawHighlight(x-0.5, y-0.5, timer, GREEN)
+  if(focused && (bag_step == STEP_MOVE || bag_step == STEP_SELECT))
     // It's carried to here...
     image_file = SystemGet(SYS_ITEMREGISTRYICON, bag_item, 0)
     WindowMegaImage(x+1.0,y-1.0,  x+4.0,y-1.0,  x+4.0,y+2.0,  x+1.0,y+2.0,  0.0,0.0,  1.0,1.0,  WHITE, ALPHA_TRANS | 200, image_file)
@@ -684,14 +691,31 @@ int RowIcon(int icon_index, float x, float y)
       // Switch icons...  icon_pick and icon_index...
       icon_drop = FALSE
       if(icon_pick != icon_index || icon_from != 65535)
-        IconSwap(icon_pick, icon_index)
+        if(icon_index == 255)
+          if(icon_from == 65535)
+            WBAG.EquipShortcut(icon_pick, direct)
+          else
+            icon_from = 65535
+            BuzzerSound()
+        else
+          IconSwap(icon_pick, icon_index)
+      else
+        if(icon_index < 254 && item_type != ITEM_NONE)
+          WBAG.SelectSlot(icon_index, direct)
 
 
 
   // Handle clicking on items...
+  if(focused && (bag_step == STEP_BROWSE || bag_step == STEP_SELECT))
+    if(SystemGet(SYS_MENU, MENU_TAKE, ACT_X))
+      WBAG.Quick(icon_index, direct)
+      return item_type
+    if(SystemGet(SYS_MENU, MENU_TAKE, ACT_Y))
+      WBAG.Context(icon_index)
+      return item_type
   if(click == 255)
-    if(focused)
-      WBAG.Pick(icon_index)
+    if((focused && !mouse_clicked) || bag_step == STEP_SELECT)
+      WBAG.SelectSlot(icon_index, direct)
       return item_type
     // Try to pick up the item with our cursor...
     if(item_type != ITEM_NONE)
@@ -707,17 +731,13 @@ int RowIcon(int icon_index, float x, float y)
         icon_from = 65535
         ButtonSound()
   else
-    if(mouseover && bag_step == STEP_BROWSE)
-      // Cursor is over, but not left clicking...  Check for right clicks...
-      if(item_type != ITEM_NONE && (SystemGet(SYS_CURSORBUTTONPRESSED, 0, 1) || SystemGet(SYS_CURSORBUTTONPRESSED, 0, 2)))
-        if(icon_index < 224)
-          // Don't allow direct usage of shop items...
-          BuzzerSound()
-        else
-          // Items that can't be used are equipped instead...
-          if(!WBAG.UseItem(icon_index))
-            icon_from = 65535 // Just in case
-            IconSwap(icon_index, 255)
+    if(icon_index < 254 && mouseover && SystemGet(SYS_CURSORINOBJECT, 0, 0) && (bag_step == STEP_BROWSE || bag_step == STEP_SELECT))
+      // Right click is quick use/equip; middle click opens the action list.
+      if(SystemGet(SYS_CURSORBUTTONPRESSED, 0, 1))
+        if(item_type != ITEM_NONE || bag_step == STEP_SELECT)
+          WBAG.Quick(icon_index, direct)
+      if(SystemGet(SYS_CURSORBUTTONPRESSED, 0, 2))
+        WBAG.Context(icon_index)
   return item_type
 
 
@@ -1004,8 +1024,6 @@ int OpenPanels(int self, int binding)
   bag_step = STEP_BROWSE
   SystemSet(SYS_LOCALPLAYERINPUT, player, 0, FALSE)
   ButtonSound()
-  if(binding.statpts > 0 && !shop_on)
-    return ShowPage(self, PAGE_STATS)
   return ShowPage(self, PAGE_ITEMS)
 
 //-----------------------------------------------------------------------
@@ -1030,6 +1048,8 @@ int UsePanels(int self, int binding)
   // For players without a mouse...
   if(SystemGet(SYS_LOCALPLAYERINPUT, player, PLAYER_DEVICE_BUTTON_ITEMS) && spawn_delay == 0)
     if(is_open)
+      if(bag_step == STEP_SELECT)
+        return WBAG.GoBack()
       return ClosePanels(self)
     return OpenPanels(self, binding)
   if(!is_open)
@@ -1038,6 +1058,8 @@ int UsePanels(int self, int binding)
   if(!SystemGet(SYS_MENU, MENU_HERE, 0))
     // The window of a helper has the focus...
     return FALSE
+  if(WBAG.HandleActionSelection(binding, player))
+    return TRUE
   if(SystemGet(SYS_MENU, MENU_TAKE, ACT_BACK))
     if(!WBAG.GoBack())
       return ClosePanels(self)
@@ -1090,7 +1112,7 @@ KeyLabel(float x, float y, int button)
 //-----------------------------------------------------------------------
 int PickText(int self)
   // What picking something in the panels does now...
-  if(bag_step == STEP_MOVE)
+  if(bag_step == STEP_MOVE || bag_step == STEP_SELECT)
     return TEXT_BAG_HELP_PUT
   if(bag_step == STEP_BROWSE)
     if(SystemGet(SYS_ENCHANTCURSOR, 0, ENCHANT_CURSOR_ACTIVE))
@@ -1102,6 +1124,10 @@ int PickText(int self)
 DrawHelp(int self)
   // What the buttons do in the panels, or how to get there...
   int text, device
+  if(is_open && WBAG.ActionSelection(FindBinding()))
+    if(SystemGet(SYS_HINTS, HINT_PANELS, player))
+      SystemSet(SYS_HINTS, HINT_PANELS, player, -1)
+    return 0
   if(is_open && SystemGet(SYS_HINTS, HINT_PANELS, player))
     // The corner of the screen has them...
     SystemSet(SYS_HINTS, HINT_PANELS, player, PickText(self))
@@ -1547,6 +1573,31 @@ Refresh()
         x = x+3.000
         icon_index++
 
+
+      // Short controls beside the bag, even when the corner hints are hidden.
+      if((bag_step == STEP_BROWSE || bag_step == STEP_SELECT) && !WBAG.ActionSelection(binding))
+        StringClear(String(2))
+        if(is_open && SystemGet(SYS_MENU, MENU_DEVICE, 0) == 2)
+          StringAppend(String(2), "X", 22)
+        else
+          if(is_open && SystemGet(SYS_MENU, MENU_DEVICE, 0) == 1)
+            KEYNAMES.Button(String(2), player, PLAYER_DEVICE_BUTTON_SPECIAL1)
+          else
+            StringAppend(String(2), "R", 22)
+        StringAppend(String(2), ":", 22)
+        StringAppend(String(2), StringLanguage(TEXT_BAG_HELP_QUICK), 22)
+        WindowString(WHITE, 6.1, 0.2, String(2))
+        StringClear(String(2))
+        if(is_open && SystemGet(SYS_MENU, MENU_DEVICE, 0) == 2)
+          StringAppend(String(2), "Y", 22)
+        else
+          if(is_open && SystemGet(SYS_MENU, MENU_DEVICE, 0) == 1)
+            KEYNAMES.Button(String(2), player, PLAYER_DEVICE_BUTTON_SPECIAL2)
+          else
+            StringAppend(String(2), "M", 22)
+        StringAppend(String(2), ":", 22)
+        StringAppend(String(2), StringLanguage(TEXT_BAG_HELP_ACTIONS), 22)
+        WindowString(WHITE, 6.1, 1.2, String(2))
 
       // New Money
       StringClear(String(0))

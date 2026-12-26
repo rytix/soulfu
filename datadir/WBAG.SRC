@@ -10,6 +10,8 @@
 #define gem3      self.stat01h
 #define shop_pet  self.stat20l
 #define icon_from self.stat11w
+#define player    self.stat02h
+#define timer     self.stat04w
 
 // What bag_step can be...
 #define STEP_BROWSE  0
@@ -18,6 +20,7 @@
 #define STEP_GIVE    3  // The list of who can get it
 #define STEP_DISCARD 4  // "Really?"
 #define STEP_SELL    5
+#define STEP_SELECT  6  // Pick a destination in the inventory or equipment
 
 // In the order of the list, which is the same as in the texts...
 #define DO_BUY      0
@@ -299,8 +302,7 @@ int Swap(int from, int to)
   int self
   self = FindSelf()
   icon_from = 65535
-  WSTATUS.IconSwap(from, to)
-  return TRUE
+  return WSTATUS.IconSwap(from, to)
 
 
 //-----------------------------------------------------------------------
@@ -401,6 +403,187 @@ int Pick(int slot)
 
 
 //-----------------------------------------------------------------------
+// The context list stays available for buying, selling and other actions.
+int Context(int slot)
+  int self, item
+  self = FindSelf()
+  if(SystemGet(SYS_ENCHANTCURSOR, 0, ENCHANT_CURSOR_ACTIVE))
+    BuzzerSound()
+    return FALSE
+  if(bag_step == STEP_SELECT)
+    if(!IsStillThere())
+      bag_step = STEP_BROWSE
+      return Refuse(TEXT_BAG_ITEM_CHANGED)
+    slot = bag_slot
+  item = ItemIn(slot)
+  if(item == ITEM_NONE)
+    BuzzerSound()
+    return FALSE
+  bag_slot = slot
+  bag_item = item
+  bag_step = STEP_ACTIONS
+  ButtonSound()
+  return TRUE
+
+
+//-----------------------------------------------------------------------
+// Only offer destinations for which the native swap is legal in both directions.
+int CanPlace(int binding, int slot)
+  int self, other
+  self = FindSelf()
+  if(bag_step != STEP_SELECT || slot == bag_slot || !IsStillThere())
+    return FALSE
+  if(slot < 224 || slot > 248 || (slot >= 240 && slot < 242))
+    return FALSE
+  if(slot >= 242 && !Fits(binding, bag_item, slot))
+    return FALSE
+  other = ItemIn(slot)
+  if(bag_slot >= 242 && other != ITEM_NONE)
+    if(!Fits(binding, other, bag_slot))
+      return FALSE
+  return TRUE
+
+
+//-----------------------------------------------------------------------
+// The first pick keeps the item where it is; the second performs a normal swap.
+int SelectSlot(int slot, int direct)
+  int self, binding, item
+  self = FindSelf()
+  binding = FindBinding()
+  if(SystemGet(SYS_ENCHANTCURSOR, 0, ENCHANT_CURSOR_ACTIVE) || bag_step == STEP_MOVE)
+    return Pick(slot)
+  if(bag_step == STEP_SELECT)
+    if(!IsStillThere())
+      bag_step = STEP_BROWSE
+      return Refuse(TEXT_BAG_ITEM_CHANGED)
+    if(slot == bag_slot)
+      return GoBack()
+    if(!CanPlace(binding, slot))
+      BuzzerSound()
+      return FALSE
+    if(Swap(bag_slot, slot))
+      bag_step = STEP_BROWSE
+      return TRUE
+    return FALSE
+  if(slot < 224 || !direct)
+    return Context(slot)
+  item = ItemIn(slot)
+  if(item == ITEM_NONE)
+    BuzzerSound()
+    return FALSE
+  bag_slot = slot
+  bag_item = item
+  bag_step = STEP_SELECT
+  ButtonSound()
+  return TRUE
+
+
+//-----------------------------------------------------------------------
+// Only ordinary potions and food are consumed by a quick action. Spells with
+// a DirectUsage function and other special items still need an explicit choice.
+int QuickConsumable(int item)
+  item = SystemGet(SYS_ITEMFAMILY, item, 0)
+  return ((item >= ITEM_HEAL && item <= ITEM_SUPER_MANA) || (item >= ITEM_FISH && item <= ITEM_TRIPE))
+
+
+//-----------------------------------------------------------------------
+// The four action slots are always selected explicitly, even for a shield or
+// bow with only one compatible hand.
+int ActionSelection(int binding)
+  int self, flags
+  self = FindSelf()
+  if(bag_step != STEP_SELECT || !IsStillThere() || ArmorSlot(bag_item))
+    return FALSE
+  flags = SystemGet(SYS_ITEMREGISTRYFLAGS, bag_item, 0)
+  return ((flags & (ITEM_FLAG_WEAPON | ITEM_FLAG_ITEM | ITEM_FLAG_SPECIAL | ITEM_FLAG_LEFT | ITEM_FLAG_RIGHT)) != 0)
+
+
+//-----------------------------------------------------------------------
+// While choosing a slot, the player's actual configured attack and special
+// buttons are slot shortcuts, not the ordinary menu's A/B/X/Y actions.
+int HandleActionSelection(int binding, int owner)
+  int i, picked, count
+  if(!ActionSelection(binding))
+    return FALSE
+  i = 0
+  count = 0
+  picked = 0
+  while(i < 4)
+    if(SystemGet(SYS_LOCALPLAYERINPUT, owner, PLAYER_DEVICE_MENU_ACTION+i))
+      picked = i
+      count++
+    i++
+  if(count == 0)
+    return FALSE
+  // Consume conflicting menu actions even if the choice is incompatible.
+  SystemGet(SYS_MENU, MENU_TAKE, ACT_CONFIRM)
+  SystemGet(SYS_MENU, MENU_TAKE, ACT_BACK)
+  SystemGet(SYS_MENU, MENU_TAKE, ACT_X)
+  SystemGet(SYS_MENU, MENU_TAKE, ACT_Y)
+  SystemGet(SYS_MENU, MENU_TAKE, ACT_MENU)
+  SystemGet(SYS_MENU, MENU_TAKE, ACT_PREVIOUS)
+  SystemGet(SYS_MENU, MENU_TAKE, ACT_NEXT)
+  if(count == 1)
+    SelectSlot(242+picked, TRUE)
+  else
+    BuzzerSound()
+  return TRUE
+
+
+//-----------------------------------------------------------------------
+// X or a right click: armor, ordinary consumables and safe removal can be
+// done immediately. For every action-slot item, choose the destination.
+int Quick(int slot, int direct)
+  int self, binding, item, target
+  self = FindSelf()
+  binding = FindBinding()
+  if(SystemGet(SYS_ENCHANTCURSOR, 0, ENCHANT_CURSOR_ACTIVE))
+    return Pick(slot)
+  if(bag_step == STEP_SELECT)
+    if(!IsStillThere())
+      bag_step = STEP_BROWSE
+      return Refuse(TEXT_BAG_ITEM_CHANGED)
+    slot = bag_slot
+  if(slot < 224)
+    return Context(slot)
+  item = ItemIn(slot)
+  if(item == ITEM_NONE)
+    BuzzerSound()
+    return FALSE
+  bag_step = STEP_BROWSE
+  if(slot >= 242)
+    target = FreeSlot(binding)
+    if(!target)
+      return Refuse(TEXT_HINTS_BAG_FULL)
+    return Swap(slot, target)
+  target = ArmorSlot(item)
+  if(target)
+    if(Fits(binding, item, target))
+      return Swap(slot, target)
+    BuzzerSound()
+    return FALSE
+  if(QuickConsumable(item))
+    if(UseItem(slot))
+      return TRUE
+  return SelectSlot(slot, direct)
+
+
+//-----------------------------------------------------------------------
+// Dropping onto the old Quick Equip icon must not choose an action slot or
+// drink a potion. Buying by dragging to a specific slot still works as before.
+int EquipShortcut(int slot, int direct)
+  int binding, item, target
+  binding = FindBinding()
+  item = ItemIn(slot)
+  target = ArmorSlot(item)
+  if(target)
+    if(Fits(binding, item, target))
+      return Swap(slot, target)
+    BuzzerSound()
+    return FALSE
+  return SelectSlot(slot, direct)
+
+//-----------------------------------------------------------------------
 int GoBack()
   // One step back...  Returns FALSE if there wasn't any...
   int self
@@ -499,7 +682,10 @@ Draw(float y, int is_above)
     if(!IsStillThere())
       bag_step = STEP_BROWSE
       Refuse(TEXT_BAG_ITEM_CHANGED)
-  if(bag_step == STEP_BROWSE || bag_step == STEP_MOVE)
+  if(ActionSelection(binding))
+    DrawActionPicker(binding, y)
+    return 0
+  if(bag_step == STEP_BROWSE || bag_step == STEP_MOVE || bag_step == STEP_SELECT)
     return 0
 
   SystemSet(SYS_CURRENTITEM, 0, 0, 600)
@@ -752,6 +938,163 @@ DrawPrice(int item, int slot)
     StringAppend(text, "$", 20)
     StringAppendNumber(text, price, 20)
   WindowString(YELLOW, 19.0-StringLength(text), 0.0, text)
+
+
+//-----------------------------------------------------------------------
+// Draw small, flat native UI shapes. The octagonal buttons use the same bold
+// outlines and restrained palette as the inventory; no new model or texture.
+PadQuad(int color, float a, float b, float c, float d, float e, float f, float g, float h)
+  WindowMegaImage(a,b,c,d,e,f,g,h, 0.0,0.0,1.0,1.0, color, ALPHA_NONE, NULL)
+
+PadRect(int color, float x, float y, float w, float h)
+  PadQuad(color, x,y, x+w,y, x+w,y+h, x,y+h)
+
+// Original, painted controller art in color-keyed PCX, with the face keys
+// rendered separately to keep compatibility and rebound letters live.
+PadBody()
+  WindowMegaImage(0.0,1.1, 13.0,1.1, 13.0,6.3, 0.0,6.3, 0.0,0.0,1.0,1.0, WHITE, ALPHA_NONE, "FILE:=EQPAD.RGB")
+
+PadFace(int binding, int slot, float x, float y)
+  int image, text, self
+  self = FindSelf()
+  image = "FILE:=EQKEYN.RGB"
+  if(CanPlace(binding, slot))
+    image = "FILE:=EQKEYG.RGB"
+  WindowMegaImage(x-0.76,y-0.76, x+0.76,y-0.76, x+0.76,y+0.76, x-0.76,y+0.76, 0.0,0.0,1.0,1.0, WHITE, ALPHA_NONE, image)
+  text = String(2)
+  StringClear(text)
+  KEYNAMES.Button(text, player, slot-242)
+  CenterString(WHITE, x, y-0.48, text)
+// The four slots retain their actual item icons and labels. The highlighted
+// button in the silhouette and the matching letter in this legend correspond.
+PadLegend(int binding, int slot, float x, float y)
+  int self, color, tint, item, icon, text, label
+  self = FindSelf()
+  color = GREY
+  tint = GREY
+  if(CanPlace(binding, slot))
+    color = GREEN
+    tint = WHITE
+  item = ItemIn(slot)
+  icon = SystemGet(SYS_ITEMREGISTRYICON, item, 0)
+  PadRect(BLACK, x,y, 6.0,1.55)
+  PadRect(5321510, x+0.1,y+0.1, 5.8,1.35)
+  WindowMegaImage(x+0.15,y+0.15, x+1.3,y+0.15, x+1.3,y+1.3, x+0.15,y+1.3, 0.0,0.0,1.0,1.0, tint, ALPHA_NONE, icon)
+  text = String(2)
+  StringClear(text)
+  KEYNAMES.Button(text, player, slot-242)
+  WindowString(color, x+1.25,y+0.13, text)
+  label = TEXT_BAG_IN_LEFT
+  if(slot == 243)
+    label = TEXT_BAG_IN_RIGHT
+  if(slot == 244)
+    label = TEXT_BAG_SLOT_SPECIAL1
+  if(slot == 245)
+    label = TEXT_BAG_SLOT_SPECIAL2
+  WindowString(color, x+1.25, y+0.7, StringLanguage(label))
+
+// Floating picker inside the owner's available viewport. Prefer a side; in
+// a narrow co-op column it floats over the upper panels, not item details.
+// All coordinates are based on the current window scale, not screen pixels.
+DrawActionPicker(int binding, float anchor)
+  int self, item, icon, overlay, i, key, cross, mask, text, count, before, height
+  float x, y, unit, left, right, bottom, width, px, py
+  self = FindSelf()
+  unit = WSTATUS.WindowUnit()
+  width = SystemGet(SYS_SCREENPARAMS, 0, 2)
+  left = 0
+  right = width
+  bottom = WSTATUS.ViewHeight()
+  if(!SystemGet(SYS_VIEW, VIEW_PLAYER, 0))
+    count = 0
+    before = 0
+    i = 0
+    while(i < 4)
+      if(SystemGet(SYS_LOCALPLAYER, i, 0) < MAX_CHARACTER)
+        count++
+        if(i < player)
+          before++
+      i++
+    if(count > 1)
+      left = width*before/count
+      right = width*(before+1)/count
+  cross = (SystemGet(SYS_PLAYERDEVICE, player, PLAYER_DEVICE_TYPE) > PLAYER_DEVICE_KEYBOARD)
+  mask = 0
+  i = 0
+  while(i < 4)
+    key = SystemGet(SYS_PLAYERDEVICE, player, i)
+    if(key < 1 || key > 4)
+      cross = FALSE
+    else
+      if(mask & (1<<key))
+        cross = FALSE
+      mask = mask | (1<<key)
+    i++
+  height = 7
+  if(cross)
+    height = 10
+  // Gap beside the existing equipment/bag window, including gold border.
+  x = 11.0
+  y = anchor-height*0.5
+  if(self.x+(x+14.0)*unit > right)
+    x = -24.0
+    if(self.x+(x-1.0)*unit < left)
+      x = -6.5
+      y = anchor-height-3.0
+      if(self.y > (height+2.0)*unit)
+        y = -height-2.0
+  if(self.x+(x-1.0)*unit < left)
+    x = (left-self.x)/unit+1.0
+  if(self.x+(x+14.0)*unit > right)
+    x = (right-self.x)/unit-14.0
+  if(self.y+(y-1.0)*unit < 0.0)
+    y = 1.0-self.y/unit
+  if(self.y+(y+height+1.0)*unit > bottom)
+    y = (bottom-self.y)/unit-height-1.0
+  WindowBorder(FALSE, x,y, 13,height, BORDER_BOX)
+  CenterString(YELLOW, 6.5,0.0, StringLanguage(TEXT_BAG_ACTIONS+DO_WEAR))
+  // Selected item's icon next to the title, regardless of the item panel.
+  item = bag_item
+  icon = SystemGet(SYS_ITEMREGISTRYICON, item, 0)
+  WindowMegaImage(0.25,0.1, 1.65,0.1, 1.65,1.5, 0.25,1.5, 0.0,0.0,1.0,1.0, WHITE, ALPHA_NONE, icon)
+  overlay = SystemGet(SYS_ITEMREGISTRYOVERLAY, item, 0)
+  if(overlay)
+    WSTATUS.DrawOverlay(0.65,0.5,timer<<1,overlay,255,WHITE,0.6)
+  if(cross)
+    PadBody()
+  i = 0
+  while(i < 4)
+    key = SystemGet(SYS_PLAYERDEVICE, player, i)
+    if(cross)
+      px = 9.65
+      py = 4.67
+      if(key == 2)
+        px = 10.95
+        py = 3.52
+      if(key == 3)
+        px = 8.35
+        py = 3.52
+      if(key == 4)
+        py = 2.37
+      PadFace(binding, 242+i, px,py)
+    else
+      // Non-face bindings and keyboards list the real key names instead.
+      px = 0.35+((i&1)*6.25)
+      py = 2.0+((i>>1)*2.0)
+      PadLegend(binding, 242+i, px,py)
+    i++
+  if(cross)
+    i = 0
+    while(i < 4)
+      PadLegend(binding, 242+i, 0.35+((i&1)*6.25),6.05+((i>>1)*1.55))
+      i++
+  if(is_open)
+    text = String(1)
+    StringClear(text)
+    KEYNAMES.Button(text, player, PLAYER_DEVICE_BUTTON_ITEMS)
+    StringAppend(text, ": ",18)
+    StringAppend(text, StringLanguage(TEXT_BUTTONS_CANCEL),18)
+    CenterString(WHITE, 6.5,height-0.72,text)
 
 
 //-----------------------------------------------------------------------

@@ -329,6 +329,20 @@ impl Game {
         }
     }
 
+    /// Delivers a menu action to a known widget without a physical controller.
+    #[cfg(test)]
+    pub(crate) fn action_at_widget_for_test(&mut self, player: usize, window: Ptr, item: u16, action: Action) -> bool {
+        self.menu.begin_window(true);
+        let user = &mut self.menu.users[player];
+        user.device = Device::Pad;
+        user.focus.begin_frame(Actions::NONE);
+        if !user.focus.go_to(window, item) {
+            return false;
+        }
+        user.focus.actions = Actions::from([action]);
+        true
+    }
+
     /// What the buttons of a gamepad mean.  Those that a player uses for something else are left out.
     fn pad_actions(&self, pad: usize) -> Vec<(Action, usize)> {
         let player = self.input.player_device_type.iter().position(|device| *device as usize == pad + 2);
@@ -515,13 +529,15 @@ const KEYBOARD_ACTIONS: [(Action, usize); 12] = [
 ];
 
 /// While the inventory is open, the keys for playing work there.
-const PLAYER_ACTIONS: [(Action, i32); 6] = [
+const PLAYER_ACTIONS: [(Action, i32); 8] = [
     (Action::Up, PLAYER_DEVICE_BUTTON_MOVE_UP as i32),
     (Action::Down, PLAYER_DEVICE_BUTTON_MOVE_DOWN as i32),
     (Action::Left, PLAYER_DEVICE_BUTTON_MOVE_LEFT as i32),
     (Action::Right, PLAYER_DEVICE_BUTTON_MOVE_RIGHT as i32),
     (Action::Confirm, PLAYER_DEVICE_BUTTON_LEFT),
     (Action::Back, PLAYER_DEVICE_BUTTON_RIGHT),
+    (Action::ButtonX, PLAYER_DEVICE_BUTTON_SPECIAL1),
+    (Action::ButtonY, PLAYER_DEVICE_BUTTON_SPECIAL2),
 ];
 
 // ---- what the scripts ask for

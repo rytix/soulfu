@@ -728,6 +728,27 @@ impl Game {
         if self.menu.is_open() {
             return 0;
         }
+        // The inventory refresh precedes input_update, unlike character
+        // controls. Read the current physical press, not last frame's copy.
+        if (16..20).contains(&button) {
+            let slot = (button - 16) as usize;
+            let key = self.input.player_device_button[player][slot] as usize;
+            let device = self.input.player_device_type[player];
+            if device == PLAYER_DEVICE_KEYBOARD && self.input.input_active == 0 {
+                return self.input.key_pressed[key % MAX_KEY as usize] as i32;
+            }
+            if device >= PLAYER_DEVICE_JOYSTICK_1 {
+                let joystick = (device - PLAYER_DEVICE_JOYSTICK_1) as usize;
+                return self
+                    .input
+                    .joystick_button_pressed
+                    .get(joystick)
+                    .and_then(|keys| keys.get(key))
+                    .copied()
+                    .unwrap_or(false) as i32;
+            }
+            return 0;
+        }
         match button as usize {
             button @ 0..=3 => self.input.player_device_button_pressed_copy[player][button] as i32,
             PLAYER_DEVICE_BUTTON_ITEMS => self.input.player_device_inventory_toggle[player] as i32,

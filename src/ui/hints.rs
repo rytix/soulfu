@@ -528,7 +528,14 @@ impl Game {
             let is_small = self.player_screen(player).0[Y] < SMALL_VIEW;
             let letter = letter(1, player);
             let (lines, room) = if needs.has_widgets {
-                (menu_lines(controls.in_menus(), needs, picks[player]), Room::BesideStatus(letter))
+                let lines = if picks[player] == Some(-1) {
+                    // The four configured action buttons choose slots; the Items button backs out.
+                    let actions = (0..4).flat_map(|slot| controls.button(slot)).collect::<Vec<_>>();
+                    vec![line(What::Pick, actions), line(What::Back, controls.button(PLAYER_DEVICE_BUTTON_ITEMS))]
+                } else {
+                    menu_lines(controls.in_menus(), needs, picks[player])
+                };
+                (lines, Room::BesideStatus(letter))
             } else {
                 (player_lines(&controls, &self.hints_doing(player), is_small), Room::Status(1, letter))
             };
