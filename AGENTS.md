@@ -42,6 +42,8 @@ This is an independent fork. It won't be merged into the repository that it came
 + What's new in saved games goes at the end of the file, so that older games can still be loaded (`src/world/save.rs`).
 + Barrels, crates and chests that only look different have scripts of their own, which call the usual ones. `src/world/script_family.rs` lets other scripts take them for the usual ones.
 + `JNGOCCnn.DAT` and `JNGEDGnn.DAT` have the trees and the edges of the rooms of the Forest, with the numbers of their vertices (`src/world/forest_look.rs`). Who changes one of those rooms has to change its files too.
++ The creatures of the Forest (`CJP*.SRC`) share `CFOREST.SRC`, with the values of `self.charge` that say what they're doing. `src/world/centipede.rs` bends the centipedes along the way that they walked, because their model is only a straight one.
++ Characters with an alpha of 0 aren't drawn at all, not even their outlines. Hidden traps need that.
 
 ## Style
 + Comments and names are in simple English. A comment says why, or what isn't obvious. New files start with a `//!` that says what they're for (some old ones don't have it yet).

@@ -1,0 +1,76 @@
+// Carnivorous Plant...  Can't leave its place, but it's strong.  It burns well.
+#define REACH 3.05
+
+//-----------------------------------------------------------------------
+int ModelSetup()
+  CFOREST.ModelSetup("FILE:JGPLANT.RDY", "FILE:JGPLANTT.RGB")
+
+//-----------------------------------------------------------------------
+int GetName()
+  CFOREST.GetName(TEXT_NAMES_CARNIVOROUS_PLANT)
+
+//-----------------------------------------------------------------------
+int ButtonEvent()
+  ButtonHandled()
+
+//-----------------------------------------------------------------------
+int AIScript()
+  int self, target
+  self = FindSelf()
+  self.aitimer = 6
+  if(!CFOREST.IsFit() || self.action != ACTION_STAND)
+    return FALSE
+  target = CFOREST.FindPrey(5.0)
+  if(target)
+    if(CFOREST.Sees(target))
+      // Only its head turns...
+      self.spin = SystemGet(SYS_ARCTANANGLE, (target.y-self.y)*100.0, (self.x-target.x)*100.0)*65536/360
+      if(CFOREST.InReach(target, REACH, 0.82))
+        if(CFOREST.Attack(ACTION_BASH_LEFT, 84))
+          PlaySound("FILE:PLNTWARN.RAW", 256, 150)
+
+//-----------------------------------------------------------------------
+int FrameEvent()
+  int self
+  self = FindSelf()
+  if(self.event & 8)
+    if(CFOREST.Contact(ACTION_BASH_LEFT))
+      PlaySound("FILE:PLNTBITE.RAW", 256, 195)
+      CFOREST.Strike(REACH, 0.52, DAMAGE_EDGE, 4)
+
+//-----------------------------------------------------------------------
+int Event()
+  CFOREST.EventInPlace("FILE:PLNTHURT.RAW", "FILE:PLNTDEAD.RAW", 44)
+
+//-----------------------------------------------------------------------
+int Refresh()
+  int self
+  self = FindSelf()
+  if(CFOREST.IsDying())
+    CFOREST.FinishDeath()
+    return TRUE
+  self.timer = 1
+  // It never wants to go anywhere, so that's still where it was planted...
+  self.x = self.gotox
+  self.y = self.gotoy
+  self.vx = 0.0
+  self.vy = 0.0
+
+//-----------------------------------------------------------------------
+int Spawn()
+  int self
+  self = FindSelf()
+  CFOREST.Setup(1.42, 3, 14, 8, 1.75, ITEM_NONE)
+  self.gotox = self.x
+  self.gotoy = self.y
+  self.flags = CHAR_GRAVITY_ON | CHAR_FINISH_ACTION
+  self.sflags = SCRIPT_NO_KNOCK_OUT
+  self.oflags = OTHER_FLAG_EASY_ENTANGLE
+  self.str = 12
+  self.dex = 5
+  self.int = 2
+  self.defbash = 1
+  self.defacid = 2
+  self.deffire = -2
+  self.vspin = 0
+  ModelSetup()

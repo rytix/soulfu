@@ -25,16 +25,25 @@ fn nearest_door(room: &TestRoom, [x, y]: [f32; 2]) -> Character {
 }
 
 /// A new map, with a player.
-fn new_map() -> (TestRoom, Character) {
+pub(super) fn new_map() -> (TestRoom, Character) {
     let mut room = TestRoom::new();
     room.call("MAPGEN.SETUP", &[]);
     let player = room.spawn_player([0.0, 0.0], 0);
     (room, player)
 }
 
-fn forest_rooms(room: &mut TestRoom) -> Vec<i32> {
+pub(super) fn forest_rooms(room: &mut TestRoom) -> Vec<i32> {
     let all = 0..room.map.num_map_room as i32;
     all.filter(|number| room.map_get(*number, MAP_ROOM_AREA) == Some(AREA_FOREST)).collect()
+}
+
+/// So that nobody attacks the player.
+fn remove_monsters(room: &mut TestRoom) {
+    for ch in (0..MAX_CHARACTER as u32).map(Character::nth) {
+        if room.is_alive(ch) && room.mem[ch.team()] == TEAM_MONSTER {
+            room.object.main_character_on[ch.number() as usize] = 0;
+        }
+    }
 }
 
 /// Comes from each room into the ones next to it, and walks back through the same gate.
@@ -48,6 +57,7 @@ fn every_gate_can_be_used() {
             let gate = format!("from room {from} to {number}");
             room.call("MAPGEN.SETCURRENTROOM", &[from]);
             room.call("CDOOR.CHANGEROOM", &[number, 0]);
+            remove_monsters(&mut room);
             let start = room.place(player);
             let floor = |room: &TestRoom, [x, y]: [f32; 2]| room.room_heightmap_height(room.common.roombuffer, x, y);
             assert!((room.mem.get(player.z()) - floor(&room, start)).abs() < 1.0, "{gate}: not on the ground");

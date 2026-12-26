@@ -1,0 +1,90 @@
+// Poison Frog...  Hops closer, and spits poison from there.  It doesn't aim anymore while
+// it gets ready, so there's time to step aside.
+#define RANGE 9.0
+#define POISON_COLOR 6739001
+
+//-----------------------------------------------------------------------
+int ModelSetup()
+  CFOREST.ModelSetup("FILE:JGFROG.RDY", "FILE:JGFROGT.RGB")
+
+//-----------------------------------------------------------------------
+int GetName()
+  CFOREST.GetName(TEXT_NAMES_POISON_FROG)
+
+//-----------------------------------------------------------------------
+int ButtonEvent()
+  ButtonHandled()
+
+//-----------------------------------------------------------------------
+// The spit flies straight, so they have to be at about the same height...
+int CanSpit(int target)
+  int self
+  float x, y, z
+  self = FindSelf()
+  if(!(self.flags & CHAR_ON_GROUND))
+    return FALSE
+  x = target.x - self.x
+  y = target.y - self.y
+  z = target.z - self.z
+  if(z < -1.4 || z > 1.6 || x*x + y*y < 1.2)
+    return FALSE
+  if(!CFOREST.IsAhead(target, RANGE - target.boxsize, 0.97))
+    return FALSE
+  return CFOREST.Sees(target)
+
+//-----------------------------------------------------------------------
+int AIScript()
+  int self, target
+  self = FindSelf()
+  self.aitimer = 10
+  if(!CFOREST.CanThink())
+    return FALSE
+  target = CFOREST.FindPrey(40.0)
+  if(!target)
+    CFOREST.Stop()
+    return FALSE
+  if(CanSpit(target))
+    if(CFOREST.Attack(ACTION_MAGIC, 90))
+      PlaySound("FILE:FROGCROK.RAW", 256, 160)
+    return TRUE
+  return CFOREST.GoTo(target, 3.0)
+
+//-----------------------------------------------------------------------
+int FrameEvent()
+  int self
+  self = FindSelf()
+  if(self.event & 8)
+    if(CFOREST.Contact(ACTION_MAGIC))
+      PlaySound("FILE:FROGSPIT.RAW", 256, 205)
+      PFRGSPIT.ShotEffect(self.x + self.frontx*1.48, self.y + self.fronty*1.48, self.z + 0.88, self.frontx, self.fronty, FindIndex(self))
+
+//-----------------------------------------------------------------------
+int Event()
+  CFOREST.Event(NULL, NULL)
+
+//-----------------------------------------------------------------------
+int Refresh()
+  int self
+  self = FindSelf()
+  self.timer = 1
+  if(CFOREST.IsAttacking(ACTION_MAGIC))
+    // Something green grows in its mouth...
+    PCHARGE.BallAlphaEffect(self.x + self.frontx*1.25, self.y + self.fronty*1.25, self.z + 1.05, 0.52, "FILE:POISON0.RGB", 170)
+    if((SystemGet(SYS_MAINGAMEFRAME, 0, 0) % 4) == 0)
+      PSMOKE.Effect(self.x + self.frontx*1.23, self.y + self.fronty*1.23, self.z + 1.0, 0.0, 0.0, 0.024, 0.50, 0.025, FALSE, POISON_COLOR, 100, 14)
+
+//-----------------------------------------------------------------------
+int Spawn()
+  int self
+  self = FindSelf()
+  CFOREST.Setup(1.25, 2, 9, 5, 1.75, ITEM_MEAT)
+  self.flags = CHAR_GRAVITY_ON | CHAR_FINISH_ACTION
+  self.sflags = SCRIPT_NO_KNOCK_OUT
+  self.oflags = OTHER_FLAG_EASY_ENTANGLE
+  self.str = 8
+  self.dex = 8
+  self.int = 3
+  self.defacid = 2
+  self.defbash = -1
+  self.vspin = 1100
+  ModelSetup()

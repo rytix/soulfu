@@ -15,6 +15,7 @@ use std::time::Instant;
 pub struct Game {
     pub aim: crate::ui::aim::AimState,
     pub blessing: crate::world::blessing::BlessingState,
+    pub centipede: crate::world::centipede::CentipedeState,
     pub character: crate::world::character::CharacterState,
     pub common: crate::base::common::CommonState,
     pub compiler: crate::script::compiler::CompilerState,

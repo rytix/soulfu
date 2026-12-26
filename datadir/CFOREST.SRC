@@ -1,0 +1,361 @@
+// What the creatures of the Forest have in common...  Nobody spawns this one, the
+// scripts of the creatures call it:  CJPFROG, CJPJAG, CJPMONK, CJPTATU, CJPCENT,
+// CJPDRAG and CJPPLANT.
+//
+// An attack starts with Attack(), and hurts when Contact() says so...  That's only once
+// for each attack, and never after the creature was hurt.  self.charge remembers it.
+#define CALM   0
+#define ARMED  1
+#define SPENT  2
+#define DYING  3
+
+//-----------------------------------------------------------------------
+int ModelSetup(int model, int texture)
+  int self
+  self = FindSelf()
+  ModelAssign(self+MODEL_BASE_FILE, model)
+  ModelAssign(self+MODEL_BASE_TEX0, texture)
+  ModelAssign(self+MODEL_BASE_TEX1, texture)
+  ModelAssign(self+MODEL_BASE_TEX2, texture)
+  ModelAssign(self+MODEL_BASE_TEX3, texture)
+  ModelAssign(self+MODEL_BASE_COLOR, WHITE)
+
+//-----------------------------------------------------------------------
+int GetName(int text)
+  StringClear(NAME_STRING)
+  StringAppend(NAME_STRING, StringLanguage(text), 256)
+  STANDARD.NameAppendHits()
+
+//-----------------------------------------------------------------------
+// The first part of all spawn scripts...  More local players find stronger creatures.
+int Setup(float boxsize, int height, int hits, int experience, float treasure, int loot)
+  int self, players
+  self = FindSelf()
+
+  self.boxsize = boxsize
+  self.height = height
+  self.theight = height
+  self.timer = 1
+  self.aitimer = 1
+  self.target = 65535
+  self.charge = CALM
+  self.vspin = 1024
+
+  players = NumLocalPlayer()
+  if(players < 1)
+    players = 1
+  self.hitsmax = (hits*(85 + players*15) + 50)/100
+  self.hits = self.hitsmax
+
+  STANDARD.TreasureSetup(treasure, experience, 0.0, ITEM_NONE, loot)
+  self.expgive = experience
+
+//-----------------------------------------------------------------------
+// ---- moving
+
+int Stop()
+  int self
+  self = FindSelf()
+  self.gotox = self.x
+  self.gotoy = self.y
+  self.vx = 0.0
+  self.vy = 0.0
+
+//-----------------------------------------------------------------------
+// Looks at the floor on the way, but not farther than 6...  They don't jump into holes,
+// and they can't swim.
+int CanGo(float drop)
+  int self
+  float x, y, distance, step, last, floor
+  self = FindSelf()
+  if(self.flags & CHAR_HOVER_ON)
+    return TRUE
+  x = self.gotox - self.x
+  y = self.gotoy - self.y
+  distance = sqrt(x*x + y*y)
+  if(distance < 0.01)
+    return TRUE
+  x = x / distance
+  y = y / distance
+  if(distance > 6.0)
+    distance = 6.0
+  last = self.z
+  step = 0.0
+  while(step < distance)
+    step = step + 0.5
+    if(step > distance)
+      step = distance
+    floor = RoomHeightXY(self.x + x*step, self.y + y*step)
+    if(floor < last - drop || floor > last + 1.5)
+      return FALSE
+    if(RoomWaterType() == WATER_TYPE_LAVA && floor < RoomWaterLevel())
+      return FALSE
+    if(floor + self.height*0.4 < RoomWaterLevel())
+      return FALSE
+    last = floor
+  return TRUE
+
+//-----------------------------------------------------------------------
+// Returns FALSE if there's no way, and then it stays where it is...
+int GoTo(int target, float drop)
+  int self
+  self = FindSelf()
+  self.gotox = target.x
+  self.gotoy = target.y
+  if(FindPath())
+    if(CanGo(drop))
+      return TRUE
+  Stop()
+  return FALSE
+
+//-----------------------------------------------------------------------
+// For the ones whose model doesn't have any steps...  The animation goes on for a while
+// after Stop(), and it also turns with that...  See STANDARD.AITurnTo().
+int Walk(float speed)
+  int self
+  float x, y
+  self = FindSelf()
+  x = self.gotox - self.x
+  y = self.gotoy - self.y
+  if(self.action == ACTION_WALK && self.pttimer == 0 && x*x + y*y > 1.5)
+    self.vx = self.frontx*speed
+    self.vy = self.fronty*speed
+
+//-----------------------------------------------------------------------
+// ---- finding somebody
+
+int IsFit()
+  int self
+  self = FindSelf()
+  if(self.hits == 0 || self.pttimer > 0)
+    return FALSE
+  return (self.daction != ACTION_STUN && self.daction != ACTION_KNOCK_OUT)
+
+//-----------------------------------------------------------------------
+// Returns FALSE if it's in the middle of something...
+int CanThink()
+  int self
+  self = FindSelf()
+  if(!IsFit())
+    return FALSE
+  if(self.action == ACTION_STAND || self.action == ACTION_WALK)
+    return TRUE
+  self.gotox = self.x
+  self.gotoy = self.y
+  return FALSE
+
+//-----------------------------------------------------------------------
+// The ones who are close come first...
+int FindPrey(float radius)
+  int self, target
+  self = FindSelf()
+  self.target = AcquireTarget(ACQUIRE_SEE_BEHIND | ACQUIRE_SEE_ENEMY | ACQUIRE_STANDING_ONLY, NULL, 5.0)
+  target = FindTarget()
+  if(!target)
+    self.target = AcquireTarget(ACQUIRE_SEE_BEHIND | ACQUIRE_SEE_ENEMY | ACQUIRE_STANDING_ONLY, NULL, radius)
+    target = FindTarget()
+  if(target)
+    if(target.hits > 0)
+      return target
+  self.target = 65535
+  return NULL
+
+//-----------------------------------------------------------------------
+// Is there no hill between them?
+int Sees(int target)
+  int self, i
+  float x, y, z, part
+  self = FindSelf()
+  x = target.x - self.x
+  y = target.y - self.y
+  z = target.z - self.z
+  i = 1
+  while(i < 8)
+    part = i*0.125
+    if(RoomHeightXY(self.x + x*part, self.y + y*part) > self.z + z*part + 1.45)
+      return FALSE
+    i++
+  return TRUE
+
+//-----------------------------------------------------------------------
+// Aim is 1.0 if it has to look right at the target, and 0.0 for anything in front...
+int IsAhead(int target, float reach, float aim)
+  int self
+  float x, y, distance
+  self = FindSelf()
+  x = target.x - self.x
+  y = target.y - self.y
+  distance = sqrt(x*x + y*y)
+  if(distance > reach + target.boxsize)
+    return FALSE
+  return (x*self.frontx + y*self.fronty >= distance*aim)
+
+//-----------------------------------------------------------------------
+int InReach(int target, float reach, float aim)
+  int self
+  self = FindSelf()
+  if(!target)
+    return FALSE
+  if(target.hits == 0 || target.daction == ACTION_KNOCK_OUT)
+    return FALSE
+  if(target.z > self.z + self.height*0.7 || self.z > target.z + target.height*0.8)
+    return FALSE
+  if(!IsAhead(target, reach, aim))
+    return FALSE
+  return Sees(target)
+
+//-----------------------------------------------------------------------
+// ---- attacking
+
+// Returns FALSE if it's still too early for the next one...
+int Attack(int action, int pause)
+  int self
+  self = FindSelf()
+  Stop()
+  if(self.setimer > 0)
+    return FALSE
+  self.setimer = pause
+  self.charge = ARMED
+  self.action = action
+  self.daction = ACTION_STAND
+  return TRUE
+
+//-----------------------------------------------------------------------
+int IsAttacking(int action)
+  int self
+  self = FindSelf()
+  if(self.action != action || self.charge != ARMED)
+    return FALSE
+  return IsFit()
+
+//-----------------------------------------------------------------------
+int Contact(int action)
+  int self
+  self = FindSelf()
+  if(!IsAttacking(action))
+    return FALSE
+  self.charge = SPENT
+  return TRUE
+
+//-----------------------------------------------------------------------
+// Only hurts who it wanted to hurt, and who is still there...  Shields help.
+int Strike(float reach, float aim, int damage_type, int damage)
+  int self, target
+  float x, y
+  self = FindSelf()
+  target = FindTarget()
+  if(!InReach(target, reach, aim))
+    return FALSE
+  if(target.intimer > 0)
+    return FALSE
+  if(target.daction == ACTION_BLOCK && target.pttimer == 0)
+    x = self.x - target.x
+    y = self.y - target.y
+    if(x*target.frontx + y*target.fronty > 0.0)
+      // Wuffs only crouch with that...
+      if(CharacterScriptFile(self.target) != "FILE:CWUFF.RUN")
+        PlaySound("FILE:BLOCK.RAW", 256, 220)
+        return FALSE
+  PSPARK.Effect((self.x + target.x)*0.5, (self.y + target.y)*0.5, self.z + self.height*0.4, 8, 0)
+  DamageTarget(damage_type, damage, 0)
+  return TRUE
+
+//-----------------------------------------------------------------------
+// ---- sounds
+
+// Again and again while it walks...  Not all of them at the same time.
+int WalkSound(int file, int frames, int volume)
+  int self
+  self = FindSelf()
+  if(self.action == ACTION_WALK)
+    if(((SystemGet(SYS_MAINGAMEFRAME, 0, 0) + FindIndex(self)*7) % frames) == 0)
+      PlaySound(file, 256, volume)
+
+//-----------------------------------------------------------------------
+int HurtSound(int hurt, int death)
+  int self
+  self = FindSelf()
+  if(self.event == EVENT_FELL_IN_PIT)
+    PlaySound(death, 256, 200)
+  if(self.event == EVENT_DAMAGED)
+    if(self.pttimer > 0)
+      STANDARD.DamageSoundEvent(hurt, NULL, death)
+    else
+      if(self.hits == 0)
+        PlaySound(death, 256, 200)
+      else
+        if(hurt)
+          PlaySound(hurt, 256, 165)
+
+//-----------------------------------------------------------------------
+// ---- getting hurt
+
+int Event(int hurt, int death)
+  int self
+  self = FindSelf()
+  HurtSound(hurt, death)
+  if(self.event == EVENT_DAMAGED)
+    self.charge = CALM
+  STANDARD.Event()
+
+//-----------------------------------------------------------------------
+int IsDying()
+  int self
+  self = FindSelf()
+  return (self.charge == DYING)
+
+//-----------------------------------------------------------------------
+// For the ones who fall down where they are, instead of flying away...  Refresh() has to
+// call FinishDeath() for them, after some frames.
+int EventInPlace(int hurt, int death, int frames)
+  int self
+  self = FindSelf()
+  if(IsDying())
+    return TRUE
+  if(self.event != EVENT_DAMAGED || self.hits > 0 || self.pttimer > 0)
+    Event(hurt, death)
+    return FALSE
+
+  HurtSound(hurt, death)
+  PlaySound("FILE:HIT.RAW", 225 + RollDice(1, 50), 255)
+  self.lasthit = SystemGet(SYS_GLOBALATTACKER, 0, 0)
+  MapObjectDefeated()
+  self.charge = DYING
+  self.action = ACTION_KNOCK_OUT_BEGIN
+  self.daction = ACTION_KNOCK_OUT
+  self.flags = CHAR_GRAVITY_ON | CHAR_NO_COLLISION | CHAR_NO_BACKSTAB | CHAR_FINISH_ACTION
+  self.dmtimer = 20
+  self.intimer = 65535
+  self.aitimer = 0
+  self.evtimer = 0
+  self.timer = frames
+  Stop()
+  return TRUE
+
+//-----------------------------------------------------------------------
+int FinishDeath()
+  STANDARD.GiveExperience()
+  STANDARD.DeathEffect()
+  GoPoof(POOF_SELF)
+
+//-----------------------------------------------------------------------
+// ---- hunting
+
+// The way that jaguars and capuchins do it...
+int Hunt(int action, float reach, int pause, int alert)
+  int self, target, is_new
+  self = FindSelf()
+  self.aitimer = 5
+  if(!CanThink())
+    return FALSE
+  is_new = (self.target == 65535)
+  target = FindPrey(50.0)
+  if(!target)
+    Stop()
+    return FALSE
+  if(is_new)
+    PlaySound(alert, 256, 155)
+  if(InReach(target, reach, 0.7))
+    return Attack(action, pause)
+  GoTo(target, 3.0)
+  return FALSE

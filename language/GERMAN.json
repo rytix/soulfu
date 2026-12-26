@@ -598,6 +598,18 @@
       "Apprentice",
       "Gonner"
     ],
+    "armadillo": "Gürteltier",
+    "capuchin": "Kapuzineraffe",
+    "carnivorous_plant": "Fleischfressende Pflanze",
+    "giant_centipede": "Riesenhundertfüsser",
+    "giant_dragonfly": "Riesenlibelle",
+    "poison_frog": "Giftfrosch",
+    "shadow_jaguar": "Schattenjaguar",
+    "forest_traps": [
+      "Greifende Wurzeln",
+      "Sporenhaufen",
+      "Dornenblume"
+    ],
     "statue": "Statue",
     "tangle_vines": "Tangle Vines",
     "impish": "Impish ",

@@ -1,0 +1,50 @@
+// Shadow Jaguar...  Fast, and its bite is quick.
+#define REACH 2.6
+
+//-----------------------------------------------------------------------
+int ModelSetup()
+  CFOREST.ModelSetup("FILE:JGJAGUAR.RDY", "FILE:JGJAGUT.RGB")
+
+//-----------------------------------------------------------------------
+int GetName()
+  CFOREST.GetName(TEXT_NAMES_SHADOW_JAGUAR)
+
+//-----------------------------------------------------------------------
+int ButtonEvent()
+  ButtonHandled()
+
+//-----------------------------------------------------------------------
+int AIScript()
+  CFOREST.Hunt(ACTION_BASH_RIGHT, REACH-0.05, 62, "FILE:JGALERT.RAW")
+
+//-----------------------------------------------------------------------
+int FrameEvent()
+  int self
+  self = FindSelf()
+  if(self.event & 8)
+    if(CFOREST.Contact(ACTION_BASH_RIGHT))
+      PlaySound("FILE:JGBITE.RAW", 256, 195)
+      CFOREST.Strike(REACH, 0.7, DAMAGE_EDGE, 2+(self.str>>3))
+
+//-----------------------------------------------------------------------
+int Event()
+  CFOREST.Event("FILE:JGHURT.RAW", "FILE:JGDEAD.RAW")
+
+//-----------------------------------------------------------------------
+int Refresh()
+  STANDARD.Refresh()
+
+//-----------------------------------------------------------------------
+int Spawn()
+  int self
+  float difficulty
+  self = FindSelf()
+  difficulty = STANDARD.SubtypeDifficulty(self.eqcol01>>6, 1.7)
+  CFOREST.Setup(1.1, 2, (5*difficulty)+6, 7, difficulty, ITEM_MEAT)
+  self.flags = CHAR_GRAVITY_ON
+  self.mflags = MORE_FLAG_FAST_TURN
+  self.vflags = VIRTUE_FLAG_EATS_TRIPE
+  self.str = (3*difficulty)+6
+  self.dex = (5*difficulty)+6
+  self.int = 4+difficulty
+  ModelSetup()

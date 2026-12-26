@@ -598,6 +598,18 @@
       "Apprentice",
       "Gonner"
     ],
+    "armadillo": "Tatou",
+    "capuchin": "Singe Capucin",
+    "carnivorous_plant": "Plante Carnivore",
+    "giant_centipede": "Mille-pattes Géant",
+    "giant_dragonfly": "Libellule Géante",
+    "poison_frog": "Grenouille Venimeuse",
+    "shadow_jaguar": "Jaguar des Ombres",
+    "forest_traps": [
+      "Racines Agrippantes",
+      "Amas de Spores",
+      "Fleur d'Épines"
+    ],
     "statue": "Statue",
     "tangle_vines": "Tangle Vines",
     "impish": "Impish ",

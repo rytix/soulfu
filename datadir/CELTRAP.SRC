@@ -1,0 +1,276 @@
+// The traps of the Forest...  Nobody sees them until a player comes too close, and then
+// there's a short time to run away.  The subtype is what it does:
+#define ROOTS  0    // Hold everybody who stands there for a moment
+#define SPORES 1    // Poison
+#define THORNS 2    // Fly to all sides
+// What it's doing is in self.charge...
+#define WAITING 0
+#define WARNING 1
+#define OPEN    2
+#define RESTING 3
+
+#define WARNING_FRAMES 36
+#define RESTING_FRAMES 180
+#define POISON 360
+
+//-----------------------------------------------------------------------
+int ModelSetup()
+  int self, kind, file
+  self = FindSelf()
+  kind = self.eqcol01>>6
+  if(kind == ROOTS)
+    file = "FILE:ELROOT0.RDY"
+    if(self.charge == WARNING)
+      file = "FILE:ELROOT1.RDY"
+    if(self.charge == OPEN)
+      file = "FILE:ELROOT2.RDY"
+  if(kind == SPORES)
+    file = "FILE:ELSPORE0.RDY"
+    if(self.charge == WARNING)
+      file = "FILE:ELSPORE1.RDY"
+    if(self.charge == OPEN)
+      file = "FILE:ELSPORE2.RDY"
+  if(kind == THORNS)
+    file = "FILE:ELTHRN0.RDY"
+    if(self.charge == WARNING)
+      file = "FILE:ELTHRN1.RDY"
+    if(self.charge == OPEN)
+      file = "FILE:ELTHRN2.RDY"
+  ModelAssign(self+MODEL_BASE_FILE, file)
+  ModelAssign(self+MODEL_BASE_TEX0, "FILE:ELTRAPCL.RGB")
+  ModelAssign(self+MODEL_BASE_TEX1, "FILE:WHITE.RGB")
+  ModelAssign(self+MODEL_BASE_TEX2, "FILE:WHITE.RGB")
+  ModelAssign(self+MODEL_BASE_TEX3, "FILE:WHITE.RGB")
+  ModelAssign(self+MODEL_BASE_COLOR, WHITE)
+
+//-----------------------------------------------------------------------
+int IsHidden()
+  int self
+  self = FindSelf()
+  return (self.charge == WAITING || self.charge == RESTING)
+
+//-----------------------------------------------------------------------
+int GetName()
+  int self
+  self = FindSelf()
+  StringClear(NAME_STRING)
+  // The cursor doesn't find hidden ones...
+  if(self.alpha > 0)
+    StringAppend(NAME_STRING, StringLanguage(TEXT_NAMES_FOREST_TRAPS + (self.eqcol01>>6)), 256)
+
+//-----------------------------------------------------------------------
+// A player who is close enough, without a hill between...  Only players set it off and
+// get hurt, because their companions don't know about traps.
+int PlayerInReach(int player, float reach)
+  int self, target, i
+  float x, y, z, part
+  self = FindSelf()
+  target = FindByIndex(SystemGet(SYS_LOCALPLAYER, player, 0))
+  if(!target)
+    return NULL
+  if(target.hits == 0 || target.intimer > 0)
+    return NULL
+  x = target.x - self.x
+  y = target.y - self.y
+  z = target.z - self.z
+  if(x*x + y*y > reach*reach || z < -1.5 || z > 2.5)
+    return NULL
+  i = 1
+  while(i < 5)
+    part = i*0.2
+    if(RoomHeightXY(self.x + x*part, self.y + y*part) > self.z + z*part + 0.8)
+      return NULL
+    i++
+  return target
+
+//-----------------------------------------------------------------------
+int IsSetOff()
+  int self, player, kind
+  float reach
+  self = FindSelf()
+  kind = self.eqcol01>>6
+  reach = 4.0
+  if(kind == SPORES)
+    reach = 5.0
+  if(kind == THORNS)
+    reach = 6.0
+  player = 0
+  while(player < 4)
+    if(PlayerInReach(player, reach))
+      return TRUE
+    player++
+  return FALSE
+
+//-----------------------------------------------------------------------
+int GoOn(int state, int frames)
+  int self
+  self = FindSelf()
+  self.charge = state
+  self.timer = frames
+  if(IsHidden())
+    self.alpha = 0
+  else
+    self.alpha = 255
+  ModelSetup()
+
+//-----------------------------------------------------------------------
+// Shows how far to run...
+int Warn()
+  int self, kind, child, color
+  float size
+  self = FindSelf()
+  kind = self.eqcol01>>6
+  size = 7.0
+  color = (176<<16) | (152<<8) | 65
+  if(kind == SPORES)
+    size = 8.0
+    color = (125<<16) | (175<<8) | 66
+  if(kind == THORNS)
+    size = 12.0
+    color = (202<<16) | (119<<8) | 48
+  child = PSMOKE.Effect(self.x, self.y, self.z + 0.09, 0.0, 0.0, 0.0, size, 0.0, FALSE, color, 145, WARNING_FRAMES)
+  if(child)
+    child.flags = PART_FLAT_ON
+    child.image = "FILE:LITERING.RGB"
+  PBACKSTB.Effect("FILE:=TRAP.RGB", DAMAGE_EDGE, self.x, self.y, self.z + 2.8)
+  PlaySound("FILE:-STRING1.RAW", 220, 100)
+
+//-----------------------------------------------------------------------
+int HoldPlayers()
+  int target, player
+  player = 0
+  while(player < 4)
+    target = PlayerInReach(player, 3.5)
+    if(target)
+      // Not the ones who jump, ride, swim or are on the floor already...
+      if((target.flags & CHAR_ON_GROUND) && target.action != ACTION_RIDE && target.action != ACTION_SWIM && target.action != ACTION_SWIM_FORWARD)
+        if(target.action < ACTION_KNOCK_OUT_BEGIN || target.action > ACTION_KNOCK_OUT_END)
+          target.action = ACTION_STUN_BEGIN
+          target.daction = ACTION_STAND
+          target.vx = 0.0
+          target.vy = 0.0
+          PBACKSTB.Effect("FILE:=TRAP.RGB", DAMAGE_EDGE, target.x, target.y, target.z + target.height)
+    player++
+
+//-----------------------------------------------------------------------
+// Staying longer doesn't make it worse than POISON...
+int PoisonPlayers()
+  int self, target, player
+  self = FindSelf()
+  player = 0
+  while(player < 4)
+    target = PlayerInReach(player, 4.0)
+    if(target)
+      if(target.pstimer < POISON)
+        // They only get a half of it...
+        STANDARD.PoisonCharacter(FindIndex(target), FindIndex(self), (POISON - target.pstimer)*2)
+    player++
+
+//-----------------------------------------------------------------------
+int Cloud()
+  int self, i
+  self = FindSelf()
+  i = 0
+  while(i < 9)
+    PSMOKE.Effect(self.x, self.y, self.z + 0.85, sin(i*40.0)*0.075, sin(i*40.0 + 90.0)*0.075, 0.018, 1.10, 0.045, FALSE, (104<<16) | (156<<8) | 55, 145, 44)
+    i++
+  PlaySound("FILE:-PSNBALL.RAW", 215, 135)
+
+//-----------------------------------------------------------------------
+int ThrowThorns()
+  int self, i, child
+  float dirx, diry
+  self = FindSelf()
+  i = 0
+  while(i < 8)
+    dirx = sin(i*45.0 + 90.0)
+    diry = sin(i*45.0)
+    child = Spawn(PARTICLE, self.x + dirx*0.5, self.y + diry*0.5, self.z + 1.05, "FILE:PTHORN.RUN")
+    if(child)
+      child.owner = FindIndex(self)
+      child.team = TEAM_EVIL
+      child.vx = dirx*0.48
+      child.vy = diry*0.48
+    i++
+  PlaySound("FILE:-BOW02.RAW", 220, 145)
+
+//-----------------------------------------------------------------------
+int GoOff()
+  int self, kind
+  self = FindSelf()
+  kind = self.eqcol01>>6
+  GoOn(OPEN, 30)
+  if(kind == ROOTS)
+    HoldPlayers()
+  if(kind == THORNS)
+    ThrowThorns()
+  if(kind == SPORES)
+    Cloud()
+    PoisonPlayers()
+    // The cloud stays there for a while...
+    self.eqcol23 = 5
+    self.timer = 8
+
+//-----------------------------------------------------------------------
+int Refresh()
+  int self
+  self = FindSelf()
+  self.timer = 6
+  if(self.charge == WAITING)
+    if(IsSetOff())
+      Warn()
+      GoOn(WARNING, WARNING_FRAMES)
+    return TRUE
+  if(self.charge == WARNING)
+    GoOff()
+    return TRUE
+  if(self.charge == OPEN)
+    if(self.eqcol23 > 0)
+      PoisonPlayers()
+      self.eqcol23--
+      self.timer = 8
+    else
+      GoOn(RESTING, RESTING_FRAMES)
+    return TRUE
+  GoOn(WAITING, 6)
+
+//-----------------------------------------------------------------------
+// Hubbins see it a little bit, and the right hat finds it...  Like PTRAP.
+int Event()
+  int self
+  self = FindSelf()
+  if(self.event == EVENT_TIMER)
+    self.evtimer = 1
+    if(IsHidden())
+      if(LocalPlayerIsClass(CLASS_HUBBIN))
+        if(self.alpha < 50)
+          self.alpha++
+      else
+        self.alpha = 0
+      if((SystemGet(SYS_MAINGAMEFRAME, 0, 0) % 24) == 0)
+        INVENT.MarkTrap(self)
+
+//-----------------------------------------------------------------------
+int Spawn()
+  int self, kind
+  self = FindSelf()
+  kind = self.eqcol01>>6
+  if(kind > THORNS)
+    kind = ROOTS
+  self.eqcol01 = kind<<6
+  self.eqcol23 = 0
+
+  self.team = TEAM_NEUTRAL
+  self.boxsize = 0.1
+  self.height = 2
+  self.z = RoomHeightXY(self.x, self.y)
+  self.flags = CHAR_NO_COLLISION | CHAR_NO_BACKSTAB | CHAR_NO_STUCK_PARTS
+  self.sflags = SCRIPT_NO_POISON | SCRIPT_NO_PETRIFY
+  self.oflags = OTHER_FLAG_NO_MORPH | OTHER_FLAG_NO_HEARTS
+  self.hitsmax = 1
+  self.hits = 1
+  self.intimer = 65535
+  self.aitimer = 0
+  self.evtimer = 1
+  self.vspin = 0
+  GoOn(WAITING, 6)

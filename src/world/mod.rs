@@ -8,6 +8,8 @@
 mod arena_tests;
 /// What the rites of Priests do for a while
 pub mod blessing;
+/// The body of the Giant Centipede
+pub mod centipede;
 /// Characters: bumping into each other, bones, drawing and the players' buttons
 pub mod character;
 /// What happens to each character in a frame: animation, moving, water and timers
@@ -22,6 +24,8 @@ pub mod damage;
 pub mod enchant;
 /// Experience points and levels
 pub mod experience;
+#[cfg(test)]
+mod forest_creature_tests;
 /// What looks different in the Forest
 pub mod forest_look;
 /// The map of the Forest

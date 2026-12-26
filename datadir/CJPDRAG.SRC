@@ -1,0 +1,95 @@
+// Giant Dragonfly...  Rises, and then dives at where the target was.
+#define REACH  2.15
+#define HOVER  1.7   // Where it flies
+// The frames of its attack
+#define RISE   49
+#define DIVE   55
+#define HIT    61
+#define LEAVE  63
+
+//-----------------------------------------------------------------------
+int ModelSetup()
+  CFOREST.ModelSetup("FILE:JGDRAGON.RDY", "FILE:JGDRAGT.RGB")
+
+//-----------------------------------------------------------------------
+int GetName()
+  CFOREST.GetName(TEXT_NAMES_GIANT_DRAGONFLY)
+
+//-----------------------------------------------------------------------
+int ButtonEvent()
+  ButtonHandled()
+
+//-----------------------------------------------------------------------
+int AIScript()
+  int self, target
+  self = FindSelf()
+  self.aitimer = 8
+  if(!CFOREST.CanThink())
+    return FALSE
+  target = CFOREST.FindPrey(22.0)
+  if(target)
+    if(CFOREST.Sees(target))
+      if(CFOREST.IsAhead(target, 3.95, 0.92))
+        return CFOREST.Attack(ACTION_SLASH_RIGHT, 92)
+      return CFOREST.GoTo(target, 0.0)
+  CFOREST.Stop()
+  return FALSE
+
+//-----------------------------------------------------------------------
+int FlyAttack()
+  int self
+  self = FindSelf()
+  if(self.frame >= RISE && self.frame < DIVE)
+    self.hoverz = self.floorz + 2.5
+  if(self.frame >= DIVE && self.frame < LEAVE)
+    self.hoverz = self.floorz + 1.0
+    self.vx = self.frontx*0.30
+    self.vy = self.fronty*0.30
+  if(self.frame >= HIT)
+    if(CFOREST.Contact(ACTION_SLASH_RIGHT))
+      PlaySound("FILE:DRGDASH.RAW", 256, 190)
+      CFOREST.Strike(REACH, 0.52, DAMAGE_EDGE, 3)
+  if(self.frame >= LEAVE)
+    self.vx = self.vx*0.65
+    self.vy = self.vy*0.65
+
+//-----------------------------------------------------------------------
+int FrameEvent()
+  // Nothing...  FlyAttack() knows the frames.
+
+//-----------------------------------------------------------------------
+int Event()
+  CFOREST.EventInPlace("FILE:DRGHURT.RAW", "FILE:DRGDEAD.RAW", 53)
+
+//-----------------------------------------------------------------------
+int Refresh()
+  int self
+  self = FindSelf()
+  if(CFOREST.IsDying())
+    CFOREST.FinishDeath()
+    return TRUE
+  self.timer = 1
+  self.hoverz = self.floorz + HOVER
+  if(self.action == ACTION_SLASH_RIGHT && self.pttimer == 0)
+    FlyAttack()
+  CFOREST.Walk(0.235)
+  CFOREST.WalkSound("FILE:DRGFLY.RAW", 92, 105)
+
+//-----------------------------------------------------------------------
+int Spawn()
+  int self
+  self = FindSelf()
+  CFOREST.Setup(1.15, 2, 9, 6, 1.75, ITEM_NONE)
+  self.z = RoomHeightXY(self.x, self.y) + HOVER
+  self.hoverz = self.z
+  self.flyfric = 0.995
+  self.flags = CHAR_HOVER_ON | CHAR_FINISH_ACTION
+  self.sflags = SCRIPT_NO_KNOCK_OUT
+  self.oflags = OTHER_FLAG_EASY_ENTANGLE
+  self.str = 8
+  self.dex = 13
+  self.int = 3
+  self.defbash = -1
+  self.defacid = 1
+  self.vspin = 1200
+  ModelSetup()

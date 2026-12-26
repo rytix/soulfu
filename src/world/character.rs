@@ -609,6 +609,10 @@ impl Game {
                 } else {
                     self.character.character_draw_on_pass[i as usize]
                 };
+                if self.mem[ch.alpha()] == 0 {
+                    // Nobody can see it, and that includes the outlines...
+                    self.character.character_draw_on_pass[i as usize] = 255;
+                }
             }
         }
     }
@@ -1066,6 +1070,7 @@ impl Game {
                 }
             }
         }
+        self.centipedes_bend();
     }
 
     /// This function stores button press information (for players or AI's) in a character's

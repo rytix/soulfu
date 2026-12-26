@@ -1,0 +1,34 @@
+// The thorns of the flowers in the Forest (CELTRAP)...  They only hurt players.
+
+//-----------------------------------------------------------------------
+int Event()
+  int self, target
+  self = FindSelf()
+  if(DEFLECT.Event(80, 1.0, TRUE))
+    return TRUE
+  if(self.event == EVENT_HIT_CHARACTER)
+    target = FindTarget()
+    if(!target)
+      return FALSE
+    if(target.hits == 0 || !IndexIsLocalPlayer(self.target))
+      return FALSE
+    PSPARK.Effect(self.lastx, self.lasty, self.lastz, 5, 0)
+    DamageTarget(DAMAGE_EDGE, 2, 0)
+    GoPoof(POOF_SELF)
+    return TRUE
+  if(self.event == EVENT_HIT_WALL || self.event == EVENT_HIT_FLOOR || self.event == EVENT_BLOCKED || self.event == EVENT_HIT_WATER || self.event == EVENT_TIMER)
+    GoPoof(POOF_SELF)
+    return TRUE
+  return FALSE
+
+//-----------------------------------------------------------------------
+int Spawn()
+  int self
+  self = FindSelf()
+  self.flags = PART_FIT_LENGTH_ON | PART_CHAR_COLLISION_ON | PART_WALL_COLLISION_ON
+  self.image = "FILE:=ELTHRN.RGB"
+  self.length = 1.55
+  self.width = 0.55
+  self.colsize = 0.25
+  self.alpha = 255
+  self.evtimer = 18

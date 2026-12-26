@@ -1,0 +1,50 @@
+// Capuchin...  Slaps, and reaches a bit farther than the jaguar.
+#define REACH 2.8
+
+//-----------------------------------------------------------------------
+int ModelSetup()
+  CFOREST.ModelSetup("FILE:JGMONKEY.RDY", "FILE:JGMONKT.RGB")
+
+//-----------------------------------------------------------------------
+int GetName()
+  CFOREST.GetName(TEXT_NAMES_CAPUCHIN)
+
+//-----------------------------------------------------------------------
+int ButtonEvent()
+  ButtonHandled()
+
+//-----------------------------------------------------------------------
+int AIScript()
+  CFOREST.Hunt(ACTION_SLASH_RIGHT, REACH-0.05, 78, "FILE:MONKALRT.RAW")
+
+//-----------------------------------------------------------------------
+int FrameEvent()
+  int self
+  self = FindSelf()
+  if(self.event & 8)
+    if(CFOREST.Contact(ACTION_SLASH_RIGHT))
+      PlaySound("FILE:MONKATK.RAW", 256, 190)
+      CFOREST.Strike(REACH, 0.7, DAMAGE_BASH, 2+(self.str>>3))
+
+//-----------------------------------------------------------------------
+int Event()
+  CFOREST.Event("FILE:MONKHURT.RAW", "FILE:MONKDEAD.RAW")
+
+//-----------------------------------------------------------------------
+int Refresh()
+  STANDARD.Refresh()
+
+//-----------------------------------------------------------------------
+int Spawn()
+  int self
+  float difficulty
+  self = FindSelf()
+  difficulty = STANDARD.SubtypeDifficulty(self.eqcol01>>6, 1.7)
+  CFOREST.Setup(1.15, 4, (4*difficulty)+5, 6, difficulty, ITEM_MEAT)
+  self.flags = CHAR_GRAVITY_ON
+  self.mflags = MORE_FLAG_FAST_TURN
+  self.vflags = VIRTUE_FLAG_EATS_TRIPE
+  self.str = (3*difficulty)+6
+  self.dex = (4*difficulty)+4
+  self.int = 4+difficulty
+  ModelSetup()

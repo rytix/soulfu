@@ -1,0 +1,113 @@
+// Armadillo...  Its way of walking is to roll.  It curls up before that, and it can only
+// open again when the shell has turned all the way around.  Rolling doesn't hurt anybody.
+#define REACH      2.0
+#define ROLL_END   38    // The first frame after rolling
+#define ROLL_SPEED 0.215
+
+//-----------------------------------------------------------------------
+int ModelSetup()
+  CFOREST.ModelSetup("FILE:JGTATU.RDY", "FILE:JGTATUT.RGB")
+
+//-----------------------------------------------------------------------
+int GetName()
+  CFOREST.GetName(TEXT_NAMES_ARMADILLO)
+
+//-----------------------------------------------------------------------
+int ButtonEvent()
+  ButtonHandled()
+
+//-----------------------------------------------------------------------
+// Opens at the end of the turn...  The default action remembers it.
+int StopRolling()
+  int self
+  self = FindSelf()
+  self.daction = ACTION_SPECIAL_1
+
+//-----------------------------------------------------------------------
+int KeepRolling(int target)
+  int self
+  float x, y, rest
+  self = FindSelf()
+  if(!target)
+    StopRolling()
+    return FALSE
+  if(!CFOREST.GoTo(target, 2.5))
+    StopRolling()
+    return FALSE
+  // How far it still goes until it can stop...
+  rest = (ROLL_END - self.frame)*ROLL_SPEED
+  x = target.x - self.x
+  y = target.y - self.y
+  self.daction = ACTION_WALK
+  if(sqrt(x*x + y*y) <= REACH + 0.15 + target.boxsize + rest)
+    StopRolling()
+  return TRUE
+
+//-----------------------------------------------------------------------
+int AIScript()
+  int self, target
+  self = FindSelf()
+  self.aitimer = 4
+  if(!CFOREST.CanThink())
+    return FALSE
+  target = CFOREST.FindPrey(50.0)
+  if(self.action == ACTION_WALK)
+    return KeepRolling(target)
+  if(!target)
+    CFOREST.Stop()
+    return FALSE
+  if(CFOREST.InReach(target, REACH + 0.15, 0.7))
+    return CFOREST.Attack(ACTION_BASH_LEFT, 94)
+  if(CFOREST.GoTo(target, 2.5))
+    self.action = ACTION_SPECIAL_0
+    self.daction = ACTION_WALK
+    PlaySound("FILE:TATUCURL.RAW", 256, 145)
+  return TRUE
+
+//-----------------------------------------------------------------------
+int FrameEvent()
+  int self
+  self = FindSelf()
+  if(self.event & 2)
+    // The shell is where it was...
+    if(self.action == ACTION_WALK && self.daction == ACTION_SPECIAL_1)
+      self.action = ACTION_SPECIAL_1
+      self.daction = ACTION_STAND
+      CFOREST.Stop()
+  if(self.event & 8)
+    if(CFOREST.Contact(ACTION_BASH_LEFT))
+      PlaySound("FILE:TATUATK.RAW", 256, 190)
+      CFOREST.Strike(REACH, 0.7, DAMAGE_BASH, 2+(self.str>>3))
+
+//-----------------------------------------------------------------------
+int Event()
+  int self
+  self = FindSelf()
+  if(self.action == ACTION_WALK)
+    if(self.event == EVENT_HIT_WAYPOINT || self.event == EVENT_HIT_WALL)
+      StopRolling()
+      return TRUE
+  CFOREST.Event(NULL, "FILE:TATUDEAD.RAW")
+
+//-----------------------------------------------------------------------
+int Refresh()
+  int self
+  self = FindSelf()
+  self.timer = 1
+  CFOREST.WalkSound("FILE:TATUROLL.RAW", 84, 115)
+
+//-----------------------------------------------------------------------
+int Spawn()
+  int self
+  float difficulty
+  self = FindSelf()
+  difficulty = STANDARD.SubtypeDifficulty(self.eqcol01>>6, 1.7)
+  CFOREST.Setup(1.05, 2, (4*difficulty)+6, 6, difficulty, ITEM_MEAT)
+  self.flags = CHAR_GRAVITY_ON | CHAR_FINISH_ACTION
+  self.mflags = MORE_FLAG_FAST_TURN
+  self.vflags = VIRTUE_FLAG_EATS_TRIPE
+  self.str = (3*difficulty)+6
+  self.dex = 10
+  self.int = 4+difficulty
+  self.defedge = 2
+  ModelSetup()

@@ -1,0 +1,77 @@
+// Giant Centipede...  Slow to turn, but it bites far.  Its body goes where its head was,
+// which the game does by itself (src/world/centipede.rs).
+#define REACH 3.25
+
+//-----------------------------------------------------------------------
+int ModelSetup()
+  CFOREST.ModelSetup("FILE:JGCENTI.RDY", "FILE:JGCENTT.RGB")
+
+//-----------------------------------------------------------------------
+int GetName()
+  CFOREST.GetName(TEXT_NAMES_GIANT_CENTIPEDE)
+
+//-----------------------------------------------------------------------
+int ButtonEvent()
+  ButtonHandled()
+
+//-----------------------------------------------------------------------
+int AIScript()
+  int self, target
+  self = FindSelf()
+  self.aitimer = 4
+  if(!CFOREST.CanThink())
+    return FALSE
+  target = CFOREST.FindPrey(22.0)
+  if(target)
+    if(CFOREST.Sees(target))
+      if(CFOREST.InReach(target, REACH, 0.86))
+        return CFOREST.Attack(ACTION_BASH_LEFT, 64)
+      if(CFOREST.IsAhead(target, REACH, -1.0))
+        // Close enough, but it has to turn first...
+        STANDARD.AITurnTo(target.x, target.y)
+        return FALSE
+      return CFOREST.GoTo(target, 3.0)
+  CFOREST.Stop()
+  return FALSE
+
+//-----------------------------------------------------------------------
+int FrameEvent()
+  int self
+  self = FindSelf()
+  if(self.event & 8)
+    if(CFOREST.Contact(ACTION_BASH_LEFT))
+      PlaySound("FILE:CNTATK.RAW", 256, 190)
+      CFOREST.Strike(REACH, 0.52, DAMAGE_EDGE, 3)
+
+//-----------------------------------------------------------------------
+int Event()
+  CFOREST.EventInPlace("FILE:CNTHURT.RAW", "FILE:CNTDEAD.RAW", 32)
+
+//-----------------------------------------------------------------------
+int Refresh()
+  int self
+  self = FindSelf()
+  if(CFOREST.IsDying())
+    CFOREST.FinishDeath()
+    return TRUE
+  self.timer = 1
+  if(self.flags & CHAR_ON_GROUND)
+    CFOREST.Walk(0.165)
+    CFOREST.WalkSound("FILE:CNTWALK.RAW", 88, 105)
+
+//-----------------------------------------------------------------------
+int Spawn()
+  int self
+  self = FindSelf()
+  CFOREST.Setup(1.3, 2, 12, 7, 1.75, ITEM_NONE)
+  self.flags = CHAR_GRAVITY_ON | CHAR_FINISH_ACTION
+  self.sflags = SCRIPT_NO_KNOCK_OUT
+  self.oflags = OTHER_FLAG_EASY_ENTANGLE
+  self.str = 10
+  self.dex = 10
+  self.int = 2
+  self.defedge = 1
+  self.defbash = -1
+  self.defacid = 1
+  self.vspin = 400
+  ModelSetup()

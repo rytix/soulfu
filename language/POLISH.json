@@ -598,6 +598,18 @@
       "Uczeń",
       "Strzelec"
     ],
+    "armadillo": "Pancernik",
+    "capuchin": "Kapucynka",
+    "carnivorous_plant": "Mięsożerna Roślina",
+    "giant_centipede": "Wielka Stonoga",
+    "giant_dragonfly": "Wielka Ważka",
+    "poison_frog": "Trująca Żaba",
+    "shadow_jaguar": "Cienisty Jaguar",
+    "forest_traps": [
+      "Chwytające Korzenie",
+      "Skupisko Zarodników",
+      "Kwiat Cierni"
+    ],
     "statue": "Pomnik",
     "tangle_vines": "Splątane Pnącza",
     "impish": "Chochli ",
