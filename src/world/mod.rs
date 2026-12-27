@@ -53,6 +53,8 @@ pub mod map;
 pub mod minimap;
 /// Creates and removes characters, particles and windows
 pub mod object;
+#[cfg(test)]
+mod original_monster_tests;
 /// Particles: moving, hitting and drawing
 pub mod particle;
 #[cfg(test)]
