@@ -10,6 +10,11 @@
 
 </div>
 
+## Wizard controls in this development build
+
+Use the equipped grimoire in the inventory to learn pages and assign spells. Hold Q or click and hold the left stick to open the wheel, point to a favorite, press an action to bind it, then release the wheel. E or a click on the right stick strikes with the staff. See [Arcane Knowledge](ARCANE.md) for equipment, shops, controls and saved games.
+
+
 ---
 
 ## Why is the subtitle so gloomy?
