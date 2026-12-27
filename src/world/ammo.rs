@@ -189,8 +189,8 @@ impl Game {
         let Some((ch, size)) = self.ammo_character(address) else {
             return false;
         };
-        // Only Gnomes can accept or consume rounds. The count remains readable for legacy bags.
-        if self.mem[ch.class()] != GNOME {
+        // Apprentices can still fire a Gonne they already carry, but cannot receive new stacks.
+        if self.mem[ch.class()] != GNOME && !(operation == 1 && self.character_family(ch.number()) == b"CSQUIRE") {
             return false;
         }
         match operation {
