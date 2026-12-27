@@ -7,9 +7,9 @@
 use super::test_room::TestRoom;
 use crate::prelude::*;
 
-const SCENARIOS: i32 = 15;
+const SCENARIOS: i32 = 16;
 /// Towns, the rooms of the bosses, and the shrine
-const WITHOUT_MONSTERS: [i32; 6] = [1, 3, 4, 5, 6, 14];
+const WITHOUT_MONSTERS: [i32; 7] = [1, 3, 4, 5, 6, 14, 15];
 const CLASSES: usize = 9;
 
 /// Where the high scores end in CONFIG.DAT
@@ -90,6 +90,11 @@ fn the_keys_go_through_all_scenarios() {
         assert_ne!(room.mem[hero.class()], last_class, "{scenario}");
         if !WITHOUT_MONSTERS.contains(&scenario) {
             assert!(room.monsters() > 2, "{scenario}: {}", room.monsters());
+        }
+        if scenario == 15 {
+            // The approved siege is a town where the sentry introduces the first wave.
+            assert_eq!(room.map.dwarf_siege.stage(), 0);
+            assert_eq!(room.particles("PDWFSIEG").len(), 1);
         }
     }
     for scenario in [SCENARIOS - 1, SCENARIOS - 2] {

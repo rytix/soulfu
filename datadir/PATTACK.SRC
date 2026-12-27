@@ -49,7 +49,7 @@ int Event()
           if((self.flags & PART_STUCK_ON) || (damage_type & 15) == DAMAGE_EDGE || (damage_type&15) == DAMAGE_BASH)
             // Do the sound
             PlaySound("FILE:BLOCK.RAW", 225 + RollDice(1, 50), 255)
-            if(owner.action >= ACTION_BASH_LEFT && owner.action <= ACTION_SLASH_RIGHT)
+            if((owner.action >= ACTION_BASH_LEFT && owner.action <= ACTION_SLASH_RIGHT) || owner.action == ACTION_STAFF_RIGHT)
               owner.action = ACTION_ATTACK_FAIL
               owner.daction = ACTION_STAND
             PSPARK.Effect(self.x, self.y, self.z, 10, 1)
@@ -163,6 +163,9 @@ int Event()
           if(temp_damage_amount > 0 || temp_wound_amount > 0)
             if((self.flags & PART_STUCK_ON) && target.team != self.team)
               temp_damage_amount = temp_damage_amount + PBLESS.WeaponBonus(self.owner)
+            if(owner)
+              if(owner.class == CLASS_WIZARD && owner.eqright >= 360 && owner.eqright <= 364)
+                PlaySound("FILE:ARCS07.RAW", 256, 182)
             DamageTarget(damage_type&15, temp_damage_amount, temp_wound_amount)
             PSPARK.Effect(self.x, self.y, self.z, 10, 0)
           // Undo defwoun inversion...
@@ -221,7 +224,7 @@ int Event()
       PlaySound("FILE:BLOCK.RAW", 225 + RollDice(1, 50), 255)
       owner = FindOwner()
       if(owner)
-        if(owner.action >= ACTION_BASH_LEFT && owner.action <= ACTION_SLASH_RIGHT)
+        if((owner.action >= ACTION_BASH_LEFT && owner.action <= ACTION_SLASH_RIGHT) || owner.action == ACTION_STAFF_RIGHT)
           owner.action = ACTION_ATTACK_FAIL
           owner.daction = ACTION_STAND
       self.x = (self.x + self.lastx) * 0.5

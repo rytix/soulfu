@@ -135,6 +135,15 @@ impl Game {
                 let attacker = self.damage.global_attacker;
                 if damage_type != DAMAGE_WOUND && attacker < MAX_CHARACTER && attacker != character {
                     damage_amount = self.blessing_absorb(ch, damage_amount);
+                    let shield = &mut self.arcane.0[character as usize].shield;
+                    if *shield > 0 && damage_amount > 0 {
+                        let spent = damage_amount.div_ceil(2).min(self.mem[ch.mana()] as u16);
+                        self.mem[ch.mana()] -= spent as u8;
+                        damage_amount -= spent;
+                        if self.mem[ch.mana()] == 0 {
+                            *shield = 0;
+                        }
+                    }
                 }
                 // Apply normal damage...
                 self.mem[ch.hits()] = if self.mem[ch.hits()] as u16 > damage_amount {
@@ -190,6 +199,24 @@ impl Game {
 
             if self.mem[ch.hits()] == 0 {
                 self.blessing.forget(character);
+                self.arcane.0[character as usize].shield = 0;
+                let killer = self.damage.global_attacker;
+                if start_hits > 0
+                    && !friendly_fire
+                    && self.mem[ch.team()] == TEAM_MONSTER
+                    && self.mem[ch.room_object()] != 255
+                    && self.mem.get(ch.owner()) >= MAX_CHARACTER
+                    && killer < MAX_CHARACTER
+                    && self.object.main_character_on[killer as usize] != 0
+                    && self.arcane_get(killer as i32, 1) == 5
+                {
+                    let hero = Character::nth(killer as u32);
+                    let max = self.mem[hero.mana_max()];
+                    let gain = (3 * max as u16 + 50) / 100;
+                    self.mem[hero.mana()] = self.mem[hero.mana()]
+                        .saturating_add(gain as u8)
+                        .min(max.saturating_sub(self.mem[hero.mana_tapped()]));
+                }
             }
 
             // Run the damage event on the target

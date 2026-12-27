@@ -1,0 +1,304 @@
+// The siege champion uses his actual native Porc rig. The attack area is
+// marked before contact, and each attack can hit only once.
+#define BR_SMASH 1
+#define BR_SWEEP 2
+#define BR_CHARGE 3
+#define BR_WINDUP 1
+#define BR_RUSH 2
+#define BR_ENTRY 3
+#define BR_ARMED 1
+#define BR_SPENT 2
+#define BR_DYING 3
+#define BR_STONE 10060364
+
+float ForwardX(int self)
+  float n
+  n = sqrt(self.frontx*self.frontx+self.fronty*self.fronty)
+  if(n < 0.001)
+    return 0.0
+  return (self.frontx/n)
+
+float ForwardY(int self)
+  float n
+  n = sqrt(self.frontx*self.frontx+self.fronty*self.fronty)
+  if(n < 0.001)
+    return 1.0
+  return (self.fronty/n)
+
+ShowArea(int attack, int impact)
+  int self, i
+  float dx,dy,x,y,angle
+  self = FindSelf()
+  dx = ForwardX(self)
+  dy = ForwardY(self)
+  if(attack == BR_SMASH)
+    PJWARN.Ring(self.x+dx*4.0,self.y+dy*4.0,3.6,impact)
+  if(attack == BR_SWEEP)
+    i = 0
+    while(i < 5)
+      angle = -72.0+i*36.0
+      x = self.x+5.0*(dx*sin(angle+90.0)-dy*sin(angle))
+      y = self.y+5.0*(dy*sin(angle+90.0)+dx*sin(angle))
+      PJWARN.Ring(x,y,1.7,impact)
+      i++
+  if(attack == BR_CHARGE)
+    i = 1
+    while(i < 5)
+      x = self.x+dx*i*3.0
+      y = self.y+dy*i*3.0
+      PJWARN.Ring(x,y,2.1,impact)
+      i++
+
+int Start(int attack)
+  int self,action,pause
+  self = FindSelf()
+  if(attack < BR_SMASH || attack > BR_CHARGE)
+    return FALSE
+  action = ACTION_BASH_RIGHT
+  pause = 96
+  if(attack == BR_SWEEP)
+    action = ACTION_SLASH_RIGHT
+    pause = 100
+  if(attack == BR_CHARGE)
+    action = ACTION_SPECIAL_7
+    pause = 118
+  if(!CFOREST.Attack(action,pause))
+    return FALSE
+  self.aimode = attack
+  self.aistate = 0
+  if(attack == BR_CHARGE)
+    self.aistate = BR_WINDUP
+    self.tetimer = 26
+    PlaySound("FILE:BRCHROR.RAW",256,220)
+  else
+    if(attack == BR_SMASH)
+      PlaySound("FILE:BRSMWND.RAW",256,220)
+    else
+      PlaySound("FILE:BRSWWND.RAW",256,220)
+  ShowArea(attack,FALSE)
+  return TRUE
+
+Impact(int attack)
+  int self
+  float x,y
+  self = FindSelf()
+  if(attack == BR_SMASH)
+    x = self.x+ForwardX(self)*4.0
+    y = self.y+ForwardY(self)*4.0
+    ShowArea(attack,TRUE)
+    PlaySound("FILE:BRSMIMP.RAW",256,235)
+    PDUST.FullEffect(x,y,RoomHeightXY(x,y)+0.05,0.035,1.2,0.23,12,BR_STONE,30,105,0,FALSE,0)
+    SystemSet(SYS_SCREENSHAKE,0,2,8)
+    CFOREST.StrikeArea(x,y,3.6,0.0,TRUE,DAMAGE_BASH,8)
+  if(attack == BR_SWEEP)
+    ShowArea(attack,TRUE)
+    PlaySound("FILE:BRSWWOO.RAW",256,220)
+    CFOREST.StrikeArea(self.x,self.y,6.7,0.0,FALSE,DAMAGE_BASH,6)
+  if(attack == BR_CHARGE)
+    PJWARN.Ring(self.x,self.y,3.2,TRUE)
+    PDUST.FullEffect(self.x,self.y,self.z+0.10,0.04,1.2,0.20,12,BR_STONE,25,110,0,FALSE,0)
+    SystemSet(SYS_SCREENSHAKE,0,2,7)
+    CFOREST.StrikeArea(self.x,self.y,3.2,-1.0,FALSE,DAMAGE_BASH,7)
+
+int FinishRush()
+  int self
+  self = FindSelf()
+  if(self.charge != BR_ARMED || self.aimode != BR_CHARGE || self.aistate != BR_RUSH)
+    return FALSE
+  // One sound at the end of a rush: collision impact OR braking, never both.
+  if(RushHit() || !CFOREST.CanGo(0.8) || self.event == EVENT_HIT_WALL)
+    PlaySound("FILE:BRCHIMP.RAW",256,235)
+  else
+    PlaySound("FILE:BRCHSTP.RAW",256,225)
+  self.charge = BR_SPENT
+  self.aistate = 0
+  self.tetimer = 0
+  self.aitimer = 10
+  self.action = ACTION_SPECIAL_6
+  self.daction = ACTION_STAND
+  CFOREST.Stop()
+  Impact(BR_CHARGE)
+  return TRUE
+
+int RushHit()
+  int i,self,target
+  self = FindSelf()
+  i = 0
+  while(i < MAX_CHARACTER)
+    target = FindByIndex(i)
+    if(CFOREST.InArea(target,self.x,self.y,3.1,0.0,FALSE))
+      return TRUE
+    i++
+  return FALSE
+
+int BeginRush()
+  int self
+  self = FindSelf()
+  if(self.charge != BR_ARMED || self.aimode != BR_CHARGE || self.aistate != BR_WINDUP)
+    return FALSE
+  self.aistate = BR_RUSH
+  self.action = ACTION_SPECIAL_5
+  self.daction = ACTION_SPECIAL_5
+  self.gotox = self.x+ForwardX(self)*12.0
+  self.gotoy = self.y+ForwardY(self)*12.0
+  self.tetimer = 25
+  self.cdtimer = 0
+  return TRUE
+
+int Refresh()
+  int self
+  self = FindSelf()
+  if(self.aistate == BR_ENTRY)
+    // First 24 native entry frames have footsteps; movement is allowed only into clear terrain.
+    if(self.tetimer <= 133 || !CFOREST.CanGo(0.5))
+      CFOREST.Stop()
+    return TRUE
+  if(self.action == ACTION_STAND && self.charge != BR_ARMED && self.charge != BR_DYING && self.rltimer == 0)
+    PlaySound("FILE:BRIDLE.RAW",256,140)
+    self.rltimer = 360+RollDice(1,180)
+  if(self.charge == BR_ARMED && self.setimer == 0)
+    self.charge = BR_SPENT
+    self.aistate = 0
+    self.tetimer = 0
+    CFOREST.Stop()
+    return FALSE
+  if(self.charge != BR_ARMED || self.aimode != BR_CHARGE)
+    return FALSE
+  if(self.aistate == BR_WINDUP)
+    CFOREST.Stop()
+    return TRUE
+  if(self.aistate == BR_RUSH)
+    if(RushHit() || !CFOREST.CanGo(0.8))
+      return FinishRush()
+    self.action = ACTION_SPECIAL_5
+    self.daction = ACTION_SPECIAL_5
+    self.vx = ForwardX(self)*0.48
+    self.vy = ForwardY(self)*0.48
+    if((self.tetimer % 5) == 0)
+      PDUST.FullEffect(self.x,self.y,self.z+0.05,0.035,0.6,0.12,3,BR_STONE,15,90,0,FALSE,0)
+    return TRUE
+  return FALSE
+
+// A hammer strike in the arrival animation is cinematic only; never calls StrikeArea.
+EntryImpact()
+  int self
+  float x,y
+  self = FindSelf()
+  x = self.x+ForwardX(self)*3.3
+  y = self.y+ForwardY(self)*3.3
+  PlaySound("FILE:BRSMIMP.RAW",256,220)
+  PDUST.FullEffect(x,y,RoomHeightXY(x,y)+0.05,0.035,1.0,0.20,9,BR_STONE,24,100,0,FALSE,0)
+  SystemSet(SYS_SCREENSHAKE,0,1,4)
+
+int FrameEvent()
+  int self
+  self = FindSelf()
+  if(self.event & 4)
+    if(self.action == ACTION_SPECIAL_5)
+      if((self.frame % 24) < 12)
+        PlaySound("FILE:BRRUN1.RAW",256,190)
+      else
+        PlaySound("FILE:BRRUN2.RAW",256,190)
+    if(self.action == ACTION_WALK || (self.action == ACTION_SPECIAL_4 && self.aistate == BR_ENTRY))
+      if((self.frame % 24) < 12)
+        PlaySound("FILE:BRSTEP1.RAW",256,180)
+      else
+        PlaySound("FILE:BRSTEP2.RAW",256,180)
+  if(self.aistate == BR_ENTRY && self.action == ACTION_SPECIAL_4)
+    if(self.event & 1)
+      EntryImpact()
+    if(self.event & 2)
+      PlaySound("FILE:BRROAR.RAW",256,235)
+    return TRUE
+  if(self.event & 8)
+    if(self.aimode == BR_SMASH && CFOREST.Contact(ACTION_BASH_RIGHT))
+      Impact(BR_SMASH)
+      return TRUE
+    if(self.aimode == BR_SWEEP && CFOREST.Contact(ACTION_SLASH_RIGHT))
+      Impact(BR_SWEEP)
+      return TRUE
+  // No native weapon damage in addition to the marked attack.
+  if(self.action == ACTION_BASH_RIGHT || self.action == ACTION_SLASH_RIGHT)
+    return TRUE
+  STANDARD.FrameEvent()
+  return TRUE
+
+int Event()
+  int self, was_staggered, recent_damage
+  self = FindSelf()
+  if(self.charge == BR_DYING)
+    if(self.event == EVENT_THIRDIARY_TIMER)
+      CFOREST.FinishDeath()
+    return TRUE
+  if(self.event == EVENT_DAMAGED && self.hits == 0)
+    CFOREST.Collapse("FILE:BRDEATH.RAW",55)
+    self.timer = 1
+    self.tetimer = 55
+    return TRUE
+  if(self.event == EVENT_THIRDIARY_TIMER && self.aistate == BR_ENTRY)
+    self.aistate = 0
+    self.aitimer = 1
+    return TRUE
+  if(self.event == EVENT_THIRDIARY_TIMER && self.aimode == BR_CHARGE)
+    if(self.aistate == BR_WINDUP)
+      return BeginRush()
+    if(self.aistate == BR_RUSH)
+      return FinishRush()
+  if(self.event == EVENT_HIT_WALL && self.aistate == BR_RUSH)
+    return FinishRush()
+  if(self.event == EVENT_DAMAGED)
+    // A fresh stagger has its own grunt. Further hits during the same stagger use pain variants.
+    // Read the existing damage timer only, so rapid hits do not spam extra grunts.
+    was_staggered = self.action == ACTION_STUN_BEGIN || self.daction == ACTION_STUN || self.pttimer > 0
+    recent_damage = (self.dmtimer > 0)
+    STANDARD.Event()
+    if(!was_staggered && (self.action == ACTION_STUN_BEGIN || self.daction == ACTION_STUN || self.pttimer > 0))
+      PlaySound("FILE:BRSTAG.RAW",256,220)
+    else
+      if(!recent_damage)
+        if(self.hits & 1)
+          PlaySound("FILE:BRHURT1.RAW",256,220)
+        else
+          PlaySound("FILE:BRHURT2.RAW",256,220)
+    if(self.action == ACTION_STUN_BEGIN || self.daction == ACTION_STUN || self.pttimer > 0)
+      if(self.charge == BR_ARMED)
+        self.charge = BR_SPENT
+        self.aistate = 0
+        self.tetimer = 0
+        CFOREST.Stop()
+    return TRUE
+  STANDARD.Event()
+  return TRUE
+
+int AI()
+  int self,target
+  float dist
+  self = FindSelf()
+  self.aitimer = 5
+  if(self.charge == BR_DYING || self.charge == BR_ARMED || self.aistate == BR_ENTRY || self.action == ACTION_SPECIAL_6)
+    return FALSE
+  if(!CFOREST.CanThink())
+    return FALSE
+  target = CFOREST.FindPrey(65.0)
+  if(!target)
+    return FALSE
+  dist = sqrt((target.x-self.x)*(target.x-self.x)+(target.y-self.y)*(target.y-self.y))
+  if(self.setimer == 0)
+    if(dist > 7.0 && dist < 16.0 && CFOREST.InReach(target,16.0,0.90))
+      return Start(BR_CHARGE)
+    if(dist < 7.2 && CFOREST.InReach(target,7.2,0.35))
+      if(self.aimode == BR_SMASH)
+        return Start(BR_SWEEP)
+      if(self.aimode == BR_SWEEP && dist > 4.5 && CFOREST.InReach(target,7.2,0.90))
+        return Start(BR_CHARGE)
+      return Start(BR_SMASH)
+  self.gotox = target.x
+  self.gotoy = target.y
+  if(dist < 4.0)
+    self.gotox = self.x
+    self.gotoy = self.y
+    STANDARD.AITurnTo(target.x,target.y)
+    return TRUE
+  if(!FindPath())
+    CFOREST.Stop()
+  return TRUE

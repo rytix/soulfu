@@ -297,6 +297,7 @@
 #define ACTION_DOUBLE_BEGIN      45
 #define ACTION_DOUBLE            46
 #define ACTION_DOUBLE_END        47
+#define ACTION_STAFF_RIGHT       49 // Dedicated staff strike, uses the ordinary right-hand attack event
 
 
 
@@ -603,6 +604,7 @@
 #define   MENU_FOCUSED                7 // SystemGet(SYS_MENU, MENU_FOCUSED, 0) is TRUE if the focus is on what was drawn last
 #define   MENU_HERE                   8 // SystemGet(SYS_MENU, MENU_HERE, 0) is TRUE if the focus is in this window...  SystemSet gives it to a new window
 #define   MENU_STAY                   9 // SystemSet keeps the focus where it is in the next frame, for a window that takes the directions itself
+#define   MENU_ITEM                  10 // Get the focused item in this window, or -1; Set moves to a registered item in this window
 #define SYS_ITEMINFO                244 // What item scripts tell in GetName(), see STANDARD.SRC...  Ask for SYS_ITEMREGISTRYNAME first...  Needs one of these...
 #define   ITEM_INFO_TYPE              0 // DAMAGE_EDGE and so on, or 255 if it doesn't do any damage
 #define   ITEM_INFO_LOW               1 // The least and the most damage
@@ -624,6 +626,7 @@
 #define SYS_FORESTQUEST             249 // How far the players are with the quest of the Forest, see FORESTQ.SRC and src/world/forest_quest.rs...  Needs one of these, or the number of a core (0 to 2)...
 #define   FOREST_GUARDIAN             3
 #define   FOREST_JAGUAR               4
+#define SYS_ARCANE 253
 #define SYS_AMMO                   250 // Shared ammunition; see src/world/ammo.rs
 #define   AMMO_COUNT                  0
 #define   AMMO_CAPACITY               1
@@ -632,6 +635,9 @@
 #define   AMMO_ITEM                   4
 #define   AMMO_ADD                    0
 #define   AMMO_USE                    1
+#define SYS_ARENATRAINING           254 // Start or finish a castle arena training transaction.
+#define SYS_DWARFSIEGE              251 // Number of completed waves of the dwarven siege
+#define DWARF_SIEGE_WAVES            5
 #define SYS_MODELCHECKHACK          255
 // Stages of a core...
 #define FOREST_CORE_GUARDED         0

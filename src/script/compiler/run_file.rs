@@ -125,8 +125,7 @@ pub fn find_function<'a>(files: &'a dyn Files, script: &[u8], name: &[u8]) -> Op
     }
 }
 
-/// Where the instructions of a function start, for the tests that call it.
-#[cfg(test)]
+/// Where the instructions of a named function start.
 pub fn function_place(files: &dyn Files, script: &[u8], name: &[u8]) -> Option<u16> {
     find_own_function(files.run_file(script)?.1, name).map(|function| function.place)
 }

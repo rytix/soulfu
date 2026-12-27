@@ -21,6 +21,7 @@ pub struct CharacterState {
     pub temp_character_bone_frame: [Ptr; 128],
     pub temp_character_bone_number: [u8; 8],
     pub temp_character_frame_event: u8,
+    pub grimoire_lift: [u8; 128],
     pub character_collision_list: [u16; 128],
     pub character_door_collision_list: [u16; 128],
     pub action_can_turn: [bool; 128],
@@ -42,6 +43,7 @@ impl Default for CharacterState {
             temp_character_bone_frame: [NULL; 128],
             temp_character_bone_number: [0; 8],
             temp_character_frame_event: 0,
+            grimoire_lift: [0; 128],
             character_collision_list: [0; 128],
             character_door_collision_list: [0; 128],
             action_can_turn: [false; 128],
@@ -530,7 +532,14 @@ impl Game {
         }
     }
 
-    /// This function draws all of the character's shadows
+    /// Siege residents and its reward chests are deliberately completely hidden.
+    /// Other invisible creatures keep the existing contact-shadow behavior.
+    pub(super) fn hidden_siege_shadow(&self, ch: Character) -> bool {
+        let name = self.mem.slice(MAIN_CHARACTER_SCRIPT_NAME + ch.number() as u32 * 8, 8);
+        (name == b"CDWCHST\0" && self.mem[ch.equip_colors(1)] != 0)
+            || (self.mem[ch.alpha()] == 0 && matches!(name, b"CDWFTOWN" | b"CDWLIFT\0"))
+    }
+    /// This function draws all of the character's shadows.
     pub fn character_shadow_draw_all(&mut self) {
         if self.display.fast_and_ugly_active != 0 {
             // No shadows in fast and ugly mode...
@@ -557,6 +566,9 @@ impl Game {
         for i in 0..MAX_CHARACTER {
             if self.object.main_character_on[i as usize] != 0 {
                 let ch = Character::nth(i as u32);
+                if self.hidden_siege_shadow(ch) {
+                    continue;
+                }
                 let model_data = ch.base_model().ptr();
                 let mut z = self.mem.get(ch.floor_z());
                 if z < self.room.room_water_level {
@@ -894,6 +906,7 @@ impl Game {
                                             self.character.temp_character_bone_frame[i as usize],
                                             ch,
                                         );
+                                        frame = self.grimoire_render_pose(ch, j, frame);
                                         self.render_generate_model_world_data(
                                             self.model_slot_get_ptr(model_data),
                                             frame,
@@ -1119,12 +1132,14 @@ impl Game {
             if character < MAX_CHARACTER {
                 if self.object.main_character_on[character as usize] != 0 {
                     let ch = Character::nth(character as u32);
+                    self.arcane_controls(i as usize, ch);
                     if self.input.player_device_controls_active[i as usize] != 0 && !self.menu.is_busy(i as usize) {
                         // Somebody who points a wheel or aims doesn't walk...
                         let is_busy = self.wheel_update(i as usize, ch)
                             | self.aim_update(i as usize, ch)
                             | self.tame_player(i as usize, ch)
                             | self.shape_player(i as usize, ch);
+                        self.arcane_bind(i as usize, ch);
                         let direction = if is_busy { [0.0; 2] } else { self.input.player_device_xy[i as usize] };
 
                         // Generate gotoxy, based on camera rotation...  Map_side_xy shouldn't have gotten corrupted

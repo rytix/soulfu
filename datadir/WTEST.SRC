@@ -11,12 +11,13 @@
 #define KEY_BACK      59  // F2
 #define KEY_FORWARD   60  // F3
 
-#define SCENARIOS     15  // As many as TEXT_TESTS_SCENARIOS has
+#define SCENARIOS     16  // As many as TEXT_TESTS_SCENARIOS has
 #define GOLEM_PLACE   2
 #define JAGUAR_PLACE  3
 #define ROOTS_PLACE   4
 #define SHRINE_PLACE  5
 #define DRAGON_PLACE  14
+#define DWARF_SIEGE_PLACE 15
 #define CLASSES_TO_BE 9
 #define TOP_LEVEL     10
 
@@ -45,13 +46,13 @@ int AreaOf(int number)
     return AREA_UPPER
   if(number == 11)
     return AREA_LOWER
-  if(number == 12)
+  if(number == 12 || number == DWARF_SIEGE_PLACE)
     return AREA_MINES
   return AREA_ABYSS_1
 
 //-----------------------------------------------------------------------
 int KindOf(int number)
-  if(number == 1 || number == 6)
+  if(number == 1 || number == 6 || number == DWARF_SIEGE_PLACE)
     return MAP_ROOM_FLAG_TOWN
   if(number == JAGUAR_PLACE || number == ROOTS_PLACE || number == DRAGON_PLACE)
     return MAP_ROOM_FLAG_BOSS
@@ -64,6 +65,8 @@ int KindOf(int number)
 int HasFile(int room, int number)
   int file
   file = SystemGet(SYS_MAPROOM, room, MAP_ROOM_SRF)
+  if(number == DWARF_SIEGE_PLACE)
+    return (file == "FILE:MINESTN0.SRF")
   if(number == GOLEM_PLACE)
     return (file == "FILE:JUNGLE01.SRF" || file == "FILE:JUNGLE03.SRF" || file == "FILE:JUNGLE10.SRF")
   if(number == JAGUAR_PLACE)
@@ -193,7 +196,7 @@ Learn(int hero)
   if(hero.class == CLASS_SOLDIER)
     Spend(hero, 15,  0, 15, 15,  0)
   if(hero.class == CLASS_WIZARD)
-    Spend(hero, 10, 12,  0,  0, 23)
+    Spend(hero, 5, hero.int-10, 0, 0, 50-hero.int)
   if(hero.class == CLASS_PRIEST)
     Spend(hero, 10, 10, 10,  0, 15)
   if(hero.class == CLASS_GNOME)
@@ -239,11 +242,9 @@ Equip(int hero)
     hero.eqlegs = ITEM_LEGS_1+armor
 
   if(hero.class == CLASS_WIZARD)
-    hero.eqleft = ITEM_SPELL_FIREBALL
-    hero.item05 = ITEM_SPELL_ICEBALL
-    hero.item06 = ITEM_SPELL_LIGHTNING_BOLT
-    hero.item07 = ITEM_SPELL_FLAME_WALL
-    hero.item08 = ITEM_SPELL_TELEPORT
+    hero.eqleft = 369
+    hero.eqright = 364
+    ARCANE.TestPages(hero)
     hero.item09 = ITEM_SUPER_MANA
     hero.item10 = ITEM_SUPER_MANA
   if(hero.class == CLASS_PRIEST)

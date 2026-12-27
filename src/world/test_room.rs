@@ -18,8 +18,11 @@ fn archive() -> &'static str {
         let project = Path::new(env!("CARGO_MANIFEST_DIR"));
         let folder = project.join("target");
         std::fs::create_dir_all(&folder).unwrap();
-        // Both variants may run at the same time
-        let archive = folder.join(if DEVTOOL { "test_room_devtool.sdf" } else { "test_room.sdf" });
+        // Different test processes may run at the same time, even with the same features.
+        // Keep one archive per process so another process cannot truncate it while a room loads.
+        // The OnceLock keeps it available after individual TestRooms are dropped.
+        let variant = if DEVTOOL { "test_room_devtool" } else { "test_room" };
+        let archive = folder.join(format!("{variant}-{}.sdf", std::process::id()));
         let mut game = Box::<Game>::default();
         game.build_archive(&project.join("datadir"), &project.join("language"), archive.to_str().unwrap()).unwrap();
         archive
@@ -286,7 +289,25 @@ impl TestRoom {
             self.particle_update_all();
             self.character_bone_frame_all();
             self.character_refresh_items_all();
+            self.arena_training_update();
             self.engine.main_game_frame += 1;
         }
     }
+}
+
+#[test]
+fn test_archive_is_process_local_and_reused_after_a_room_is_dropped() {
+    let path = archive();
+    let variant = if DEVTOOL { "test_room_devtool" } else { "test_room" };
+    assert!(Path::new(path).ends_with(format!("{variant}-{}.sdf", std::process::id())));
+    let first = TestRoom::new();
+    assert_ne!(first.file("CPLAYER", SDF_FILE_IS_RUN), NULL);
+    drop(first);
+    assert_eq!(archive(), path);
+    assert!(Path::new(path).is_file());
+    let second = TestRoom::new();
+    assert_ne!(second.file("CPLAYER", SDF_FILE_IS_RUN), NULL);
+    drop(second);
+    assert_eq!(archive(), path);
+    println!("PID {}: {}", std::process::id(), path);
 }

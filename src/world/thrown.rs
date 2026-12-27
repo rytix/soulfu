@@ -30,7 +30,7 @@ struct Weapon {
     pitch: f32,
 }
 
-#[derive(Default)]
+#[derive(Clone, Default)]
 pub struct ThrownState {
     /// Numbers of the particles, and what they look like.  There are only a few at any time.
     weapons: Vec<(u16, Weapon)>,

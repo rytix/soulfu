@@ -257,7 +257,10 @@ pub const SYS_VIEW: i32 = 246;
 pub const SYS_SEETHROUGH: i32 = 247;
 pub const SYS_HINTS: i32 = 248;
 pub const SYS_FORESTQUEST: i32 = 249;
+pub const SYS_ARCANE: i32 = 253;
 pub const SYS_AMMO: i32 = 250;
+pub const SYS_ARENATRAINING: i32 = 254;
+pub const SYS_DWARFSIEGE: i32 = 251;
 pub const SYS_MODELCHECKHACK: i32 = 255;
 // What to do with SYS_MODELSELECT and SYS_ROOMSELECT...
 pub const SELECT_ALL: i32 = 0;
@@ -312,6 +315,7 @@ impl Game {
             SYS_QUITGAME => self.engine.quitgame = value as u8,
             SYS_STARTGAME => self.start_game(),
             SYS_LEAVEGAME => {
+                self.arena_training = Default::default();
                 // !!!BAD!!!
                 // !!!BAD!!!  Should probably rework for network...
                 // !!!BAD!!!
@@ -322,6 +326,7 @@ impl Game {
             SYS_PAUSE => self.engine.pause_active = value as u8,
             SYS_RANDOMSEED => self.random.next_random = value as u16,
             SYS_LUCK => self.script.global_luck_timer = value as u16,
+            SYS_ARENATRAINING => return self.arena_transition(number, value),
             SYS_SAVE => self.save_game(number),
             SYS_LOAD => self.load_game(number),
 
@@ -424,6 +429,24 @@ impl Game {
 
             // Items
             SYS_ITEMSLOT => return self.put_item(number.wrapping_add(sub_number) as u32, value),
+            SYS_ARCANE if sub_number == 20 || sub_number == 21 => {
+                if self.current_character().is_some_and(|ch| ch.number() as i32 == number) && (15..=18).contains(&value)
+                {
+                    let spell = self.arcane_get(number, value);
+                    if spell != 0 {
+                        self.item_run_function(
+                            spell as u16,
+                            if sub_number == 20 { FAST_FUNCTION_EVENT } else { FAST_FUNCTION_UNPRESSED },
+                        );
+                    }
+                }
+            }
+            SYS_ARCANE if sub_number == 23 => {
+                return self
+                    .current_character()
+                    .is_some_and(|ch| ch.number() as i32 == number && self.arcane_action_input(ch, value as u8));
+            }
+            SYS_ARCANE => return self.arcane_set(number, sub_number, value),
             SYS_AMMO => return self.ammo_set(number, sub_number, value),
             SYS_ITEMFAMILY => self.item_join_family(number, sub_number, value),
             SYS_ITEMREGISTRYCLEAR => self.item.types.clear(),
@@ -442,6 +465,17 @@ impl Game {
             SYS_SEETHROUGH => self.see_through_set(number, value),
             SYS_HINTS => self.hints_set(number, sub_number, value),
             SYS_FORESTQUEST => return self.map.forest_quest.set_stage(number, value),
+            SYS_DWARFSIEGE => {
+                return if sub_number == 1 {
+                    self.map.dwarf_siege.move_lift(value)
+                } else if sub_number == 2 {
+                    self.repair_dwarf_siege_loaded()
+                } else if sub_number == 3 {
+                    self.map.dwarf_siege.advance_warning(value)
+                } else {
+                    self.map.dwarf_siege.advance(value)
+                }
+            }
             SYS_PULLGOODIES => self.pull_goodies(number),
             SYS_KEEPITEM => self.script.global_keep_item = value,
             SYS_ITEMDEFENSERATING => self.item_run_function(value as u16, FAST_FUNCTION_DEFENSERATING),
@@ -585,6 +619,7 @@ impl Game {
                 self.random.game_seed as i32
             }
             SYS_LUCK => self.script.global_luck_timer as i32,
+            SYS_ARENATRAINING => i32::from(self.arena_training.active()),
             SYS_LOAD => self.save_exists(number) as i32,
             SYS_ARCTANANGLE => {
                 // Return the arctangent angle of the given x, y coordinates
@@ -704,6 +739,7 @@ impl Game {
 
             // Items
             SYS_ITEMSLOT => self.item_at(number.wrapping_add(sub_number) as u32) as i32,
+            SYS_ARCANE => self.arcane_get(number, sub_number),
             SYS_AMMO => self.ammo_get(number, sub_number),
             SYS_ITEMFAMILY => self.item.types.family(number) as i32,
             SYS_ITEMVARIANT => self.item.types.variant(number, sub_number) as i32,
@@ -717,6 +753,15 @@ impl Game {
             SYS_VIEW => self.view_get(number),
             SYS_HINTS => self.hints_get(number, sub_number),
             SYS_FORESTQUEST => self.map.forest_quest.stage(number),
+            SYS_DWARFSIEGE => {
+                if sub_number == 1 {
+                    self.map.dwarf_siege.lift()
+                } else if sub_number == 3 {
+                    self.map.dwarf_siege.warning()
+                } else {
+                    self.map.dwarf_siege.stage()
+                }
+            }
             SYS_ITEMINFO => self.item_info_get(number, sub_number),
             SYS_ITEMREGISTRYNAME => {
                 // Runs the GetName() function for the given item type...

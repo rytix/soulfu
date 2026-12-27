@@ -16,6 +16,10 @@ int TeleportCharacterXY(int self, float x, float y, int cost_mana)
 
   item_type = SystemGet(SYS_ITEMINDEX, 0, 0)
   min_int = SystemGet(SYS_ITEMREGISTRYINT, item_type, 0)
+  // A learned page must validate the selected destination before charging.
+  if(self.class == CLASS_WIZARD && SystemGet(SYS_ARCANE, FindIndex(self), 23))
+    if(AreaHeightXY(x, y, self.boxsize) < -18.0)
+      return FALSE
   worked = TRUE
   dx = x - self.x
   dy = y - self.y
@@ -28,6 +32,8 @@ int TeleportCharacterXY(int self, float x, float y, int cost_mana)
       worked = FALSE
       if(self.int >= min_int && MagicWillWork(self.manamax, self.mana, MANA_COST))
         self.mana = self.mana-MANA_COST
+        if(self.class == CLASS_WIZARD)
+          SystemSet(SYS_ARCANE, FindIndex(self), 6, MANA_COST)
         self.manatap = self.manatap+MANA_TAP
         worked = TRUE
   z = AreaHeightXY(x, y, self.boxsize)

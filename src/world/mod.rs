@@ -5,11 +5,18 @@
 //! What's in the dungeon, and its rules.
 
 pub mod ammo;
+pub mod arcane;
+pub mod arcane_target;
+#[cfg(test)]
+mod arcane_target_cases;
+/// Render-only grimoire carried at the hip, lifted while casting.
+pub mod grimoire_pose;
 
 #[cfg(test)]
 mod arena_gate_tests;
 #[cfg(test)]
 mod arena_tests;
+pub mod arena_training;
 /// What the rites of Priests do for a while
 pub mod blessing;
 /// The body of the Giant Centipede
@@ -24,6 +31,9 @@ mod class_tests;
 mod creature_tests;
 /// Attacks
 pub mod damage;
+pub mod dwarf_siege;
+#[cfg(test)]
+mod dwarf_siege_tests;
 /// Enchantments, and picking their targets
 pub mod enchant;
 /// Experience points and levels
@@ -96,3 +106,9 @@ mod castle_port_tests;
 mod dwarf_city_tests;
 #[cfg(test)]
 mod gnome_city_tests;
+
+#[cfg(test)]
+mod staff_motion_tests;
+
+#[cfg(test)]
+mod staff_cast_motion_tests;

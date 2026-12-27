@@ -63,9 +63,9 @@ int SetCurrentRoom(int room)
       // It can be on the map already, but nobody was here before...
       flags = flags | MAP_ROOM_FLAG_VISITED | MAP_ROOM_FLAG_FOUND
       SystemSet(SYS_MAPROOM, room, MAP_ROOM_UPDATE_FLAGS, flags)
-      if(room != 0)
+      if(room != 0 && !SystemGet(SYS_ARENATRAINING, 0, 0))
         RewardExplorers(room)
-    if(flags & MAP_ROOM_FLAG_TOWN)
+    if((flags & MAP_ROOM_FLAG_TOWN) && !DWFQUEST.Closed())
       SystemSet(SYS_MAPROOM, 0, MAP_ROOM_LAST_TOWN, room)
     srf_file = SystemGet(SYS_MAPROOM, room, MAP_ROOM_SRF)
     twset = SystemGet(SYS_MAPROOM, room, MAP_ROOM_TWSET)
@@ -77,6 +77,7 @@ int SetCurrentRoom(int room)
       // Town
       SystemSet(SYS_ROOMUNCOMPRESS, srf_file, "FILE:WALLSET1.DDD", room)
     TextureSet(srf_file, twset, FALSE)
+    DWFQUEST.Ensure()
 
 
 //-----------------------------------------------------------------------

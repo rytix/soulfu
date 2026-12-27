@@ -662,3 +662,159 @@ fn item_in_only_reads_real_slots_and_bound_characters() {
         }
     }
 }
+
+#[test]
+#[ignore = "native gamepad grimoire open/back and wheel screenshots"]
+fn grimoire_confirm_opens_directly_and_back_keeps_inventory_one_two_four() {
+    use crate::ui::focus::Action;
+    let base = std::env::var_os("SOULFU_BOOK_BASELINE").is_some();
+    let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("target").join(if base {
+        "book-direct-before"
+    } else {
+        "book-direct-after"
+    });
+    std::fs::create_dir_all(&dir).unwrap();
+    for count in [1usize, 2, 4] {
+        let mut room = TestRoom::new();
+        let heroes: Vec<_> = (0..count).map(|p| room.spawn_player([p as f32 * 6., 0.], 1)).collect();
+        for p in count..4 {
+            room.mem.set_u16(LOCAL_PLAYER_CHARACTER + p as u32 * 2, 65535);
+        }
+        for (p, &hero) in heroes.iter().enumerate() {
+            room.mem.set_u16(LOCAL_PLAYER_CHARACTER + p as u32 * 2, hero.number());
+            room.input.player_device_type[p] = PLAYER_DEVICE_JOYSTICK_1 + p as u8;
+            room.input.player_device_controls_active[p] = 1;
+            room.input.player_device_button[p][..5].copy_from_slice(&[3, 2, 1, 4, 6]);
+            room.mem[hero.intelligence()] = 50;
+            room.mem[hero.mana_max()] = 50;
+            room.mem[hero.mana()] = 50;
+            room.equip(hero, 0, 365);
+            put(&mut room, hero, FIRST, 366);
+            put(&mut room, hero, FIRST + 1, SHORT_SWORD);
+            assert!(room.arcane_set(hero.number() as i32, 3, 0));
+            for (i, id) in [232, 233, 237].into_iter().enumerate() {
+                assert!(room.arcane_set(hero.number() as i32, 2, id));
+                assert!(room.arcane_set(hero.number() as i32, 10 + i as i32, id));
+            }
+        }
+        let inputs = dir.join(format!("input-{count}.txt"));
+        let frames = dir.join(format!("frames-{count}.txt"));
+        std::fs::write(&inputs, "seed 21\n999 end\n").unwrap();
+        playtest::start(inputs.to_str().unwrap(), frames.to_str().unwrap()).unwrap();
+        room.engine.play_game_active = true;
+        assert!(room.display_setup((1440, 900), false));
+        room.display_load_all_textures();
+        playtest::stop_recording_for_benchmark();
+        room.split.is_wanted = true;
+        room.split_update();
+        room.input.mouse_is_elsewhere = true;
+        let status_script = room.file("WSTATUS", SDF_FILE_IS_RUN);
+        let book_script = room.file("WARC", SDF_FILE_IS_RUN);
+        let mut statuses = Vec::new();
+        for (p, &hero) in heroes.iter().enumerate() {
+            let status = room.obj_spawn(WINDOW, 0., 0., p as f32, status_script, 65535);
+            room.call_as(status, "WSTATUS.OPENPANELS", &[status as i32, hero.ptr() as i32]);
+            statuses.push(Window::from_ptr(status).unwrap());
+        }
+        let draw = |room: &mut TestRoom| {
+            gl::skip(false);
+            room.mem.slice_mut(COLOR_TEMP, 3).copy_from_slice(&[40, 40, 40]);
+            display_zbuffer_write_on();
+            room.display_clear_buffers();
+            room.gl_load_matrix(WINDOW_CAMERA_MATRIX);
+            display_zbuffer_off();
+            display_texture_on();
+            display_blend_trans();
+            display_cull_on();
+            room.windows_update();
+        };
+        let picture = |room: &mut TestRoom, suffix: &str| {
+            draw(room);
+            playtest::drawing::save_picture(dir.join(format!("{count}-{suffix}.bmp")).to_str().unwrap()).unwrap();
+        };
+        let press = |room: &mut TestRoom, p: usize, button: usize| {
+            room.input.joystick_button_down[p][button] = true;
+            room.input.joystick_button_pressed[p][button] = true;
+            draw(room);
+            room.input.joystick_button_down[p][button] = false;
+            room.input.joystick_button_pressed[p][button] = false;
+            draw(room);
+        };
+        let close = |room: &mut TestRoom, p: usize, hero: Character| {
+            draw(room);
+            draw(room);
+            press(room, p, 2);
+            let book = room.find_window(book_script, hero.number() as i32);
+            if book != NULL {
+                // Offscreen fixture can leave focus on the manually refreshed status.
+                // Dispatch the same Back menu action to the actual modal widget.
+                assert!(room.action_at_widget_for_test(p, book, 80, Action::Back));
+                room.fast_run_script(book_script, FAST_FUNCTION_REFRESH, book);
+                room.end_window_view();
+                draw(room);
+                println!("count {count}: player {p} Back via native modal menu action");
+            } else {
+                println!("count {count}: player {p} Back via physical pad B");
+            }
+            assert_eq!(room.find_window(book_script, hero.number() as i32), NULL);
+        };
+        draw(&mut room);
+        draw(&mut room);
+        picture(&mut room, "inventory-before");
+        for (p, &status) in statuses.iter().enumerate() {
+            let hero = heroes[p];
+            assert!(room.action_at_widget_for_test(p, status.ptr(), 110, Action::Confirm));
+            // Dispatch the Confirm through the real widget before testing physical B/reopen.
+            room.fast_run_script(status_script, FAST_FUNCTION_REFRESH, status.ptr());
+            room.end_window_view();
+            draw(&mut room);
+            println!(
+                "count {count} player {p} focus {:?} bag step {} slot {} book {}",
+                room.focused_item_for_test(p, status.ptr()),
+                room.mem.get(status.stat(15)) & 255,
+                room.mem.get(status.stat(16)) & 255,
+                room.find_window(book_script, hero.number() as i32)
+            );
+            if base {
+                assert_eq!(room.mem.get(status.stat(15)) & 255, 6);
+                assert_eq!(room.find_window(book_script, hero.number() as i32), NULL);
+            } else {
+                assert_eq!(room.mem.get(status.stat(15)) & 255, 0);
+                assert_ne!(room.find_window(book_script, hero.number() as i32), NULL);
+            }
+            assert_eq!(item(&room, hero, FIRST), 366);
+            assert_eq!(item(&room, hero, LEFT), 365);
+        }
+        picture(&mut room, "A-backpack");
+        if base {
+            for (p, &status) in statuses.iter().enumerate() {
+                room.call_as(status.ptr(), "WBAG.GOBACK", &[]);
+                assert_eq!(room.call_as(status.ptr(), "IGRIM.OPEN", &[heroes[p].ptr() as i32]), 1);
+            }
+        }
+        picture(&mut room, "favorites");
+        for (p, &status) in statuses.iter().enumerate() {
+            let hero = heroes[p];
+            close(&mut room, p, hero);
+            assert_eq!(room.mem.get(status.stat(15)) & 255, 0);
+            assert_ne!(room.mem.get(status.stat(15)) >> 8, 0, "B leaves inventory open");
+            if !base {
+                assert!(room.action_at_widget_for_test(p, status.ptr(), 200, Action::Confirm));
+                room.fast_run_script(status_script, FAST_FUNCTION_REFRESH, status.ptr());
+                room.end_window_view();
+                draw(&mut room);
+                assert_ne!(room.find_window(book_script, hero.number() as i32), NULL);
+                close(&mut room, p, hero);
+                assert_eq!(item(&room, hero, LEFT), 365);
+                assert_eq!(item(&room, hero, FIRST), 366);
+                assert!(room.bag(status, "QUICK", &[FIRST + 1, 1]));
+                assert_eq!(room.mem.get(status.stat(15)) & 255, 6);
+                room.call_as(status.ptr(), "WBAG.GOBACK", &[]);
+            }
+            room.call_as(status.ptr(), "WSTATUS.CLOSEPANELS", &[status.ptr() as i32]);
+            room.wheel_set(hero.number() as i32, 0, 5);
+            room.wheel_set(hero.number() as i32, 1, 4);
+        }
+        picture(&mut room, "gameplay-wheel");
+    }
+}

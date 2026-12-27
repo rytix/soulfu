@@ -3,6 +3,7 @@
 // Free software under the GNU General Public License, version 3 or later.  See main.rs.
 
 use crate::prelude::*;
+use crate::world::dwarf_siege::DwarfSiege;
 use crate::world::forest_quest::ForestQuest;
 use crate::world::room_build::RoomPlan;
 
@@ -46,6 +47,7 @@ pub const OVERLAP_DISTANCE: f32 = 200.0;
 pub const OVERLAP_DISTANCE_SQUARED: f32 = OVERLAP_DISTANCE * OVERLAP_DISTANCE;
 pub const MAX_MULTICONNECT: u16 = 64;
 
+#[derive(Clone)]
 pub struct MapState {
     pub num_map_room: u16,
     pub num_automap_room: u16,
@@ -72,6 +74,7 @@ pub struct MapState {
     /// For telling players their new spin on room change...
     pub map_room_door_spin: u16,
     pub forest_quest: ForestQuest,
+    pub dwarf_siege: DwarfSiege,
 }
 
 impl Default for MapState {
@@ -100,6 +103,7 @@ impl Default for MapState {
             automap_prime_level: 0,
             map_room_door_spin: 0,
             forest_quest: ForestQuest::default(),
+            dwarf_siege: DwarfSiege::default(),
         }
     }
 }
@@ -107,8 +111,10 @@ impl Default for MapState {
 impl Game {
     /// This function clears the map...
     pub fn map_clear(&mut self) {
+        self.arena_training = Default::default();
         self.map.num_map_room = 0;
         self.map.forest_quest = ForestQuest::default();
+        self.map.dwarf_siege = DwarfSiege::default();
     }
 
     /// This function returns TRUE if the hallway between room_a and room_b intersects

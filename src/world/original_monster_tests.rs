@@ -26,15 +26,15 @@ fn redesigned_undead_keep_their_animation_and_variant_setup() {
         assert_eq!(room.model_slot_get_ptr(zombi.base_model().ptr()), animation);
         assert_eq!(room.model_slot_get_ptr(zombi.model(2).ptr()), room.file(body, SDF_FILE_IS_RDY));
         let textures: &[(u32, u32, &str)] = match variant {
-            8 => &[(2, 4, "KZZOMBD"), (6, 4, "KZZOMFC"), (6, 8, "KZZOMPL")],
-            72 => &[(2, 4, "KZGHBD"), (6, 4, "KZGHFC"), (6, 8, "KZGHPL")],
-            64 => &[(2, 4, "KZGHBD"), (6, 4, "DGREEN"), (6, 8, "PURPLE")],
+            8 => &[(2, 0, "KZZOMBD"), (6, 0, "KZZOMFC"), (6, 1, "KZZOMPL")],
+            72 => &[(2, 0, "KZGHBD"), (6, 0, "KZGHFC"), (6, 1, "KZGHPL")],
+            64 => &[(2, 0, "KZGHBD"), (6, 0, "DGREEN"), (6, 1, "PURPLE")],
             _ => &[],
         };
-        for &(slot, offset, texture) in textures {
+        for &(slot, layer, texture) in textures {
             let texture = room.file(texture, SDF_FILE_IS_RGB);
             assert_ne!(texture, NULL);
-            assert_eq!(room.model_slot_get_ptr(zombi.model(slot).ptr() + offset), texture);
+            assert_eq!(room.model_slot_texture(zombi.model(slot).ptr(), layer), texture);
         }
         if let Some(head) = head {
             assert_eq!(room.model_slot_get_ptr(zombi.model(6).ptr()), room.file(head, SDF_FILE_IS_RDY));

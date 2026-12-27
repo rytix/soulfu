@@ -81,17 +81,27 @@ int AIScript()
   self = FindSelf()
   KZNPC.Home(self)
   step = self.aistate
-  // Step toward the nearby stock crate, reach for goods, then return.
+  // Visit two stocking posts along the shop frontage; pause and sort goods.
   if(step == 0)
-    KZNPC.Walk(self, 1.25, 1.25, 150, 1)
+    KZNPC.Walk(self, 5.0, 0.0, 240, 1)
   if(step == 1)
-    KZNPC.Turn(self, 0, 2)
+    KZNPC.Turn(self, 192, 2)
   if(step == 2)
-    KZNPC.Act(self, ACTION_THRUST_RIGHT, 80, 2, 3)
+    KZNPC.Act(self, ACTION_THRUST_RIGHT, 100, 1, 3)
   if(step == 3)
-    KZNPC.Walk(self, 0.0, 0.0, 150, 4)
+    KZNPC.Wait(self, 180, 4)
   if(step == 4)
-    KZNPC.Wait(self, 170, 0)
+    KZNPC.Walk(self, 9.0, -1.5, 240, 5)
+  if(step == 5)
+    KZNPC.Wait(self, 200, 6)
+  if(step == 6)
+    KZNPC.Walk(self, 5.0, -1.5, 240, 7)
+  if(step == 7)
+    KZNPC.Wait(self, 120, 8)
+  if(step == 8)
+    KZNPC.Walk(self, 0.0, 0.0, 240, 9)
+  if(step == 9)
+    KZNPC.Wait(self, 190, 0)
   return TRUE
 
 //-----------------------------------------------------------------------

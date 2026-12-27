@@ -1,0 +1,163 @@
+// SoulFu - 3D Rogue-like dungeon crawler
+// Copyright (C) 2007 Aaron Bishop
+// Free software under the GNU General Public License, version 3 or later.  See main.rs.
+
+int GetName()
+  STANDARD.ItemName(StringLanguage(TEXT_ARCANE_PAGES+SystemGet(SYS_ITEMINDEX, 0, 0)-346), NULL, 255, 0, 0, 0, 0)
+
+int Cost(int id)
+  if(id == 370)
+    return 10
+  if(id == 371)
+    return 9
+  if(id == 374)
+    return 5
+  if(id == 375)
+    return 12
+  return 8
+
+int Enemy(int foe)
+  if(foe)
+    return (foe.team == TEAM_MONSTER && foe.hits > 0 && foe.hitsmax < 255 && foe.intimer == 0)
+  return FALSE
+
+// Use normal alpha so the silhouette also reads on bright floors.
+int Spark(float x, float y, float z, float vx, float vy, float vz, float size, int alpha, int fade, int image, int color)
+  int child
+  child = PEMBER.Effect(x, y, z, vx, vy, vz, size, alpha, fade, image)
+  if(child)
+    child.flags = PART_SPIN_ON
+    child.red = color>>16
+    child.green = color>>8
+    child.blue = color
+  return child
+
+int Chain(int hero)
+  int i, j, foe, best, first, second, third, fourth, hop
+  float x, y, dx, dy, range2, dist, f
+  x = hero.x
+  y = hero.y
+  first = MAX_CHARACTER
+  second = first
+  third = first
+  fourth = first
+  hop = 0
+  while(hop < 5)
+    range2 = 144.0
+    if(!hop)
+      range2 = 625.0
+    i = 0
+    best = MAX_CHARACTER
+    while(i < MAX_CHARACTER)
+      if(i != first && i != second && i != third && i != fourth)
+        foe = FindByIndex(i)
+        if(Enemy(foe))
+          dx = foe.x-x
+          dy = foe.y-y
+          dist = dx*dx+dy*dy
+          if(dist < range2)
+            if(CGNWORK.RouteClear(foe, x, y))
+              range2 = dist
+              best = i
+      i++
+    if(best == MAX_CHARACTER)
+      return hop
+    foe = FindByIndex(best)
+    j = 0
+    while(j < 16)
+      f = j*0.0625
+      Spark(x+(foe.x-x)*f, y+(foe.y-y)*f, foe.z+2.0+sin(j*126.0)*0.5, 0.0, 0.0, 0.0, 0.75, 255, 15, "FILE:LITESPRK.RGB", 4216831)
+      j++
+    x = foe.x
+    y = foe.y
+    SystemSet(SYS_DAMAGECHARACTER, best, (DAMAGE_VOLT<<16)|((6-hop)<<8), FindIndex(hero))
+    fourth = third
+    third = second
+    second = first
+    first = best
+    hop++
+  return hop
+
+int Event()
+  int hero, n, id, price, child, i
+  float x, y
+  hero = FindSelf()
+  n = FindIndex(hero)
+  id = SystemGet(SYS_ITEMINDEX, 0, 0)
+  price = Cost(id)
+  ButtonHandled()
+  if(hero.class != CLASS_WIZARD || hero.int < 50 || hero.mana < price || SystemGet(SYS_ARCANE, n, id-246) != 3)
+    BuzzerSound()
+    return FALSE
+  if(!ENCHANT.ActionOkay(hero) || !STANDARD.ItemReload(hero))
+    return FALSE
+  x = hero.x+hero.frontx*8.0
+  y = hero.y+hero.fronty*8.0
+  if(id == 375)
+    i = 0
+    while(i < MAX_CHARACTER)
+      if(CharacterScriptFile(i) == "FILE:CAGUARD.RUN")
+        child = FindByIndex(i)
+        if(child)
+          if(child.level == n+1)
+            return FALSE
+      i++
+    x = hero.x+hero.frontx*4.5
+    y = hero.y+hero.fronty*4.5
+    if(!TestLocation(x, y, hero.z, 2.0))
+      return FALSE
+    SetSpawnTeam(hero.team)
+    SetSpawnOwner(65535)
+    child = Spawn(CHARACTER, x, y, hero.z, "FILE:CAGUARD.RUN")
+    if(!child)
+      return FALSE
+    child.level = n+1
+  if(id == 372)
+    if(!Chain(hero))
+      return FALSE
+  if(id == 374)
+    if(!SystemGet(SYS_ARCANE, n, 4))
+      child = Spawn(PARTICLE, hero.x, hero.y, hero.z, "FILE:PARC.RUN")
+      if(!child)
+        return FALSE
+      child.owner = n
+      child.flags = PART_SPIN_ON
+      child.image = NULL
+      child.misc7 = 4
+      child.misc6 = 1
+      child.timer = 1
+    SystemSet(SYS_ARCANE, n, 4, 1)
+  if(id == 370 || id == 371 || id == 373)
+    if(!CGNWORK.RouteClear(hero, x, y))
+      return FALSE
+    child = Spawn(PARTICLE, x, y, RoomHeightXY(x,y)+0.3, "FILE:PARC.RUN")
+    if(!child)
+      return FALSE
+    child.owner = n
+    child.flags = PART_SPIN_ON
+    child.image = NULL
+    child.misc7 = id-370
+    child.timer = 1
+    child.misc6 = 6
+    if(id == 371)
+      child.misc6 = 36
+    if(id == 373)
+      child.misc6 = 48
+  hero.mana = hero.mana-price
+  SystemSet(SYS_ARCANE, n, 6, price)
+  hero.action = ACTION_MAGIC
+  hero.daction = ACTION_STAND
+  PFLASH.Effect(hero, "FILE:LITESPRK.RGB", WHITE, TRUE, 0.45)
+  if(id == 370)
+    PlaySound("FILE:ARCS00.RAW", 256, 205)
+  if(id == 371)
+    PlaySound("FILE:ARCS01.RAW", 256, 205)
+  if(id == 372)
+    PlaySound("FILE:ARCS02.RAW", 256, 205)
+  if(id == 373)
+    PlaySound("FILE:ARCS03.RAW", 256, 205)
+  if(id == 374)
+    PlaySound("FILE:ARCS04.RAW", 256, 205)
+  if(id == 375)
+    PlaySound("FILE:ARCS05.RAW", 256, 205)
+  return TRUE

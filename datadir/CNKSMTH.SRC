@@ -93,18 +93,32 @@ int AIScript()
   if(step == 0)
     KZNPC.Turn(self, 0, 1)
   if(step == 1)
-    KZNPC.Act(self, ACTION_BASH_RIGHT, 52, 4, 2)
+    KZNPC.Act(self, ACTION_BASH_RIGHT, 86, 1, 2)
   if(step == 2)
-    KZNPC.Wait(self, 100, 0)
+    KZNPC.Wait(self, 95, 3)
+  if(step == 3)
+    KZNPC.Act(self, ACTION_BASH_RIGHT, 100, 1, 4)
+  if(step == 4)
+    KZNPC.Wait(self, 220, 0)
   return TRUE
 
 //-----------------------------------------------------------------------
 int Refresh()
-  int self
+  int self, phase
+  float x, y
   self = FindSelf()
   self.timer = 1
   KZNPC.Keep(self)
   KZNPC.Watch(self, 0, 10)
+  // A low, animated flame contained inside the hearth.
+  phase = SystemGet(SYS_MAINGAMEFRAME, 0, 0)&15
+  x = self.x-self.sidex*2.8-self.frontx*5.55
+  y = self.y-self.sidey*2.8-self.fronty*5.55
+  if(phase == 0)
+    PEMBER.Effect(x-self.sidex*0.6, y-self.sidey*0.6, self.z+0.51, 0.0, 0.0, 0.08, 1.65, 210, 9, "FILE:FIRE0.RGB")
+    PEMBER.Effect(x+self.sidex*0.6, y+self.sidey*0.6, self.z+0.41, 0.0, 0.0, 0.07, 1.50, 198, 9, "FILE:FIRE2.RGB")
+  if(phase == 8)
+    PEMBER.Effect(x, y, self.z+0.56, 0.0, 0.0, 0.10, 1.85, 220, 10, "FILE:FIRE0.RGB")
   return TRUE
 
 //-----------------------------------------------------------------------
@@ -122,8 +136,11 @@ int FrameEvent()
   self = FindSelf()
   // A cosmetic impact at the real anvil, never a weapon attack.
   if((self.event & 8) && self.action == ACTION_BASH_RIGHT)
-    PSPARK.Effect(self.x-self.sidex*0.972+self.frontx*1.595, self.y-self.sidey*0.972+self.fronty*1.595, self.z+3.3, 3, 8)
-    PlaySound("FILE:BLOCK.RAW", 256, 64)
+    PSPARK.Effect(self.x-self.sidex*0.972+self.frontx*1.595, self.y-self.sidey*0.972+self.fronty*1.595, self.z+2.66, 2, 7)
+    if(self.aistate == 1)
+      PlaySound("FILE:BLOCK.RAW", 244, 30)
+    else
+      PlaySound("FILE:BLOCK.RAW", 268, 25)
   return TRUE
 
 //-----------------------------------------------------------------------

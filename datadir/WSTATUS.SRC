@@ -475,6 +475,18 @@ int IconSwap(int icon1, int icon2)
       if(!CLASSES.CanCarry(from_binding, value2))
         return WBAG.Refuse(TEXT_BAG_NOT_FOR_CLASS)
 
+  // A new page goes directly into the journal, even with a full backpack.
+  if(icon1 < 224 && icon2 >= 224 && icon2 < 240 && ARCANE.IsPage(binding, value1))
+    if(!SystemGet(SYS_ARCANE, FindIndex(binding), 100+ARCANE.Page(value1)))
+      price1 = SystemGet(SYS_ITEMREGISTRYPRICE, value1, 0)
+      if(price1 < 0 || price1 > binding.money)
+        return FALSE
+      if(!SystemSet(SYS_ARCANE, FindIndex(binding), 0, value1))
+        return FALSE
+      binding.money = binding.money-price1
+      ButtonSound()
+      return TRUE
+
   // Boxes bought from the shop go to the common stack, without selling the selected slot.
   if(icon1 < 224 && icon2 >= 224 && icon2 < 240 && qty1 > 0)
     price1 = SystemGet(SYS_ITEMREGISTRYPRICE, value1, 0)
@@ -684,6 +696,13 @@ int RowIcon(int icon_index, float x, float y)
     if(!WBAG.HasSlot(binding, WBAG.ArmorSlot(item_type)))
       color = DARK_RED
   overlay_file=SystemGet(SYS_ITEMREGISTRYOVERLAY, item_type, 0)
+  // Wizards collect pages. The level of the book, not a weapon slot, controls learning.
+  if(ARCANE.IsPage(binding, item_type))
+    image_file = "FILE:=PAPER0.RGB"
+    overlay_file = ARCANE.Icon(item_type)
+    color = WHITE
+    if(SystemGet(SYS_ARCANE, FindIndex(binding), 0) <= ARCANE.Page(item_type)/6)
+      color = 10526880
   if(item_type == ITEM_NONE && icon_index > 245)
     image_file = "FILE:=IGNONE.RGB"
     if(icon_index == 254)
@@ -815,7 +834,7 @@ int RowIcon(int icon_index, float x, float y)
           IconSwap(icon_pick, icon_index)
       else
         if(icon_index < 254 && item_type != ITEM_NONE)
-          WBAG.SelectSlot(icon_index, direct)
+          WBAG.ConfirmSlot(icon_index, direct)
 
 
 
@@ -829,7 +848,7 @@ int RowIcon(int icon_index, float x, float y)
       return item_type
   if(click == 255)
     if((focused && !mouse_clicked) || bag_step == STEP_SELECT)
-      WBAG.SelectSlot(icon_index, direct)
+      WBAG.ConfirmSlot(icon_index, direct)
       return item_type
     // Try to pick up the item with our cursor...
     if(item_type != ITEM_NONE)
@@ -1010,9 +1029,56 @@ int CompanionCount(int binding)
   return n
 
 float CompanionColumns(int binding)
+  if(binding && binding.class == CLASS_WIZARD && SystemGet(SYS_ARCANE, FindIndex(binding), 5))
+    return 48.0
   if(CompanionCount(binding))
     return 34.0
   return PANEL_WIDTH
+
+// Reserve separate lanes only when magic is active; keep an existing position
+// whenever the owner has room for all of the visible panels.
+MageKeepInside(int self, int binding, float leftedge, float rightedge)
+  float unit, left, right
+  unit = WindowUnit()
+  left = leftedge+10.0*unit
+  right = rightedge-10.0*unit
+  if(CompanionCount(binding))
+    left = leftedge+23.45*unit
+    right = rightedge-23.45*unit
+  if(self.x < left)
+    self.x = left
+  if(self.x > right)
+    self.x = right
+  if(!CompanionCount(binding))
+    if(self.x+22.0*unit > rightedge && self.x-22.0*unit < leftedge)
+      self.x = (leftedge+rightedge)*0.5
+
+float MageSide(int self, int binding)
+  int i, count, before
+  float width, rightedge, leftedge
+  leftedge = 0.0
+  rightedge = SystemGet(SYS_SCREENPARAMS, 0, 2)
+  if(place == PLACE_SHARED)
+    count = 0
+    before = 0
+    i = 0
+    while(i < 4)
+      if(SystemGet(SYS_LOCALPLAYER, i, 0) < MAX_CHARACTER)
+        count++
+        if(i < player)
+          before++
+      i++
+    if(count > 0)
+      width = rightedge/count
+      leftedge = before*width
+      rightedge = leftedge+width
+  if(CompanionCount(binding))
+    if(CompanionSide(self, leftedge, rightedge) > 0.0)
+      return -20.7
+    return 10.7
+  if(self.x+22.0*WindowUnit() <= rightedge)
+    return 10.7
+  return -20.7
 
 // Keep the pair within the owner's allocated part of the screen. A dragged
 // status window keeps its position unless neither side has room.
@@ -1154,6 +1220,8 @@ PutInPlace(int self)
       else
         JustifyVertical(self, FALSE)
   status_height = measured
+  if(columns == 48.0)
+    MageKeepInside(self, companion_binding, before*width, (before+1)*width)
   if(CompanionCount(companion_binding))
     CompanionSide(self, before*width, (before+1)*width)
 
@@ -1541,6 +1609,9 @@ Refresh()
   self.binding = SystemGet(SYS_LOCALPLAYER, player, 0)
   PutInPlace(self)
   binding = FindBinding()
+  // The grimoire is modal for its owner only; keep the underlying inventory state.
+  if(binding && FindWindow(self.binding, "FILE:WARC.RUN"))
+    return 0
   if(!binding)
     if(is_open)
       ClosePanels(self)
@@ -1737,6 +1808,13 @@ Refresh()
           else
             BuzzerSound()
 
+
+        if(binding.class == CLASS_WIZARD && bag_step == STEP_BROWSE)
+          temp = PSHOP.ArcaneTier(shop_kind, MAPGEN.GetCurrentArea())
+          if(temp)
+            if(ButtonImage(0, 7.0, 0.8, 10.0, 1.3, StringLanguage(TEXT_ARCANE_LABELS+21)) == 255)
+              PSHOP.Shelf(self, temp)
+              ButtonSound()
 
         // Some merchants have something to ask...
         if(PSHOP.FavorName(shop_kind))
@@ -2007,7 +2085,7 @@ Refresh()
             BuzzerSound()
         if(button3 == 255 && binding.statpts > 0)
           button3 = 252
-          if(binding.manamax < statmax && binding.class != CLASS_DRUID)
+          if(binding.manamax-SystemGet(SYS_ARCANE, self.binding, 9) < statmax && binding.class != CLASS_DRUID)
             binding.statpts--
             if(binding.manamax == 0 && binding.manacst > 1)
               binding.manacst--
@@ -2172,6 +2250,8 @@ Refresh()
 
 
 
+    if(is_open && binding.class == CLASS_WIZARD)
+      WARC.InventoryEntry(binding, player)
     DrawHelp(self)
     if(is_open && !gem3)
       // The name stands for the page, even if there's nothing to pick...
@@ -2272,6 +2352,13 @@ Refresh()
 
     // What to tinker, or which rite or shape...
     sectors = SystemGet(SYS_WHEEL, self.binding, WHEEL_SECTORS)
+    if(binding.class == CLASS_WIZARD)
+      if(!is_open && !gem3 && !sectors)
+        if(SystemGet(SYS_ARCANE, self.binding, 5))
+          WARC.MageHud(binding, player, MageSide(self, binding))
+      if(sectors == 5)
+        WARC.Radial(self, binding)
+        sectors = 99
     if(sectors && !SystemGet(SYS_WHEEL, self.binding, WHEEL_HIDDEN))
       if(sectors == INVENTION_LAST)
         WTINKER.Draw(self, binding, player)

@@ -113,6 +113,19 @@
     "sealed": "Die Truhe ist versiegelt, bis der Wächter dieses Ortes besiegt ist.",
     "pray_here": "Bete hier um den Segen des Mitgefühls."
   },
+  "dwarf_siege": {
+    "arrival": "Wache: Die Pluenderer kommen! Ich suche in der Halle Schutz. Verteidigt die Festung!",
+    "waves": [
+      "Welle 1/5: Pluenderer am Nordtor!",
+      "Welle 2/5: Ein Rudel greift von Sueden an!",
+      "Welle 3/5: Gepanzerte Pluenderer am Nordtor!",
+      "Welle 4/5: Angriffe von beiden Toren!",
+      "Welle 5/5: Der Hauptmann und seine Eskorte!"
+    ],
+    "rest": "Welle abgewehrt. Holt kurz Luft.",
+    "victory": "Die Belagerung ist vorbei! Die Zwerge kehren zurueck, die Laeden oeffnen.",
+    "lift_clear": "Verlasst das Eisengitter: Der Aufzug mit der Belohnung fährt hoch."
+  },
   "tests": {
     "_scenarios": "In the order of AreaOf() in datadir/WTEST.SRC",
     "button": "Testspiel",
@@ -131,7 +144,8 @@
       "Unterer Kerker",
       "Minen",
       "Abgrund",
-      "Drachen"
+      "Drachen",
+      "Belagerung der Zwerge"
     ]
   },
   "video_test": {
@@ -486,6 +500,7 @@
     "Laechle mehr!  Laechle JETZT!"
   ],
   "names": {
+    "siege_brute": "Belagerungsbrutalo",
     "dwarf_resident": "Zwerg",
     "audience": "Audience",
     "barrel": "Barrel",
@@ -821,8 +836,8 @@
   ],
   "castle_town": {
     "arena_guard": "Arenawache",
-    "arena_line1": "Dies ist die Kampfarena der Stadt.",
-    "arena_line2": "Die üblichen Kampfregeln gelten.",
+    "arena_line1": "Trainiert gegen Monsterwellen.",
+    "arena_line2": "Keine bleibenden Gewinne/Verluste.",
     "arena_question": "Soll ich das Tor öffnen?",
     "arena_no": "Noch nicht",
     "arena_yes": "Tor öffnen",
@@ -847,7 +862,12 @@
     "cnksmth_name": "Schmied",
     "cnksmth_talk": "Vorsicht, Funken! Die Schmiede ist offen.",
     "cnktrav_name": "Reisender",
-    "cnktrav_talk": "Ein warmes Bett und ein ruhiger Weg. Mehr brauche ich nicht."
+    "cnktrav_talk": "Ein warmes Bett und ein ruhiger Weg. Mehr brauche ich nicht.",
+    "arena_line3": "Fällt einer, kehren alle zurück.",
+    "arena_defeat": "Training beendet. Eure Gruppe ist sicher.",
+    "arena_victory": "Herausforderung geschafft! Nichts gewonnen oder verloren.",
+    "arena_abandon": "Training abgebrochen. Eure Gruppe ist sicher.",
+    "arena_ready": "Alle müssen leben, die Menüs müssen zu sein."
   },
   "gnome_town": {
     "names": [
@@ -871,5 +891,126 @@
       "Jedes Gebäude hat seine eigene kleine Erfindung."
     ],
     "armor_display": "Leichte Plattenrüstung auf dem Ständer"
+  },
+  "arcane": {
+    "gear": [
+      "Apprentice Staff",
+      "Adept Staff",
+      "Master Staff",
+      "Archmage Staff",
+      "Ancestral Staff",
+      "Apprentice Grimoire",
+      "Adept Grimoire",
+      "Master Grimoire",
+      "Archmage Grimoire",
+      "Ancestral Grimoire"
+    ],
+    "pages": [
+      "Missile",
+      "Poison Cloud",
+      "Animate Dead",
+      "Entangle",
+      "Disenchant",
+      "Knock",
+      "Flame Wall",
+      "Lightning Bolt",
+      "Teleport",
+      "Enchant",
+      "Mapping",
+      "Luck",
+      "Fireball",
+      "Iceball",
+      "Levitate",
+      "Petrify",
+      "Portal",
+      "Deflect",
+      "Firestorm",
+      "Haste",
+      "Invisibility",
+      "Morph",
+      "Flame Brand",
+      "Ice Brand",
+      "Meteor Shower",
+      "Blizzard",
+      "Chain Lightning",
+      "Singularity",
+      "Mana Shield",
+      "Arcane Guardian"
+    ],
+    "uses": [
+      "Arcane projectile",
+      "Toxic cloud",
+      "Raise a corpse",
+      "Bind a foe",
+      "Clear enchantments",
+      "Open a lock",
+      "Burn a path",
+      "Electric bolt",
+      "Blink to safety",
+      "Imbue equipment",
+      "Reveal the map",
+      "Improve luck",
+      "Explosive flame",
+      "Freezing shot",
+      "Float above traps",
+      "Turn to stone",
+      "Open a passage",
+      "Turn shots away",
+      "Rain of fire",
+      "Move faster",
+      "Vanish from sight",
+      "Change form",
+      "Ignite a weapon",
+      "Freeze a weapon",
+      "Six impacts / 3s",
+      "Slow field / 6s",
+      "Up to five foes",
+      "Pull inward / 4s",
+      "Spend MP to block",
+      "Summon ally / 30s"
+    ],
+    "labels": [
+      "Unknown",
+      "Sealed",
+      "Learn",
+      "Learned",
+      "Found",
+      "Known",
+      "Locked",
+      "Book",
+      "Left",
+      "Right",
+      "Special 1",
+      "Special 2",
+      "Favorites",
+      "Requires",
+      "Mana",
+      "Int",
+      "Q / L3 + action",
+      "New page",
+      "Pages ready",
+      "Staff",
+      "Regen",
+      "Arcana",
+      "Save",
+      "Kill",
+      "Grimoire offnen",
+      "halten: Rad",
+      "Wahl + Taste: ausrusten",
+      "Loslassen: Buch",
+      "MAGIERMODUS",
+      "halten: Magier",
+      "Basisschaden",
+      "Variabel",
+      "Nur Effekt",
+      "halten: verlassen"
+    ],
+    "tiers": [
+      "I",
+      "II",
+      "III",
+      "IV",
+      "V"
+    ]
   }
 }

@@ -178,6 +178,7 @@ struct Druid {
     flight: Option<f32>,
 }
 
+#[derive(Clone)]
 pub struct ShapeState {
     druids: [Druid; MAX_CHARACTER as usize],
 }
@@ -189,6 +190,28 @@ impl Default for ShapeState {
 }
 
 impl ShapeState {
+    pub(crate) fn delay_for_practice(&mut self, elapsed: u32) {
+        for d in &mut self.druids {
+            for time in [&mut d.rest_end, &mut d.strike_rest_end] {
+                if *time != 0 {
+                    *time = time.saturating_add(elapsed);
+                }
+            }
+            if let Some((_, start)) = d.change.as_mut() {
+                *start = start.saturating_add(elapsed);
+            }
+            if let Some(time) = d.changed.as_mut() {
+                *time = time.saturating_add(elapsed);
+            }
+            if let Some(strike) = d.strike.as_mut() {
+                strike.started = strike.started.saturating_add(elapsed);
+            }
+            if let Some((time, _)) = d.contact.as_mut() {
+                *time = time.saturating_add(elapsed);
+            }
+        }
+    }
+
     /// The number belongs to another character now.
     pub fn forget(&mut self, character: u16) {
         self.druids[character as usize] = Druid::default();

@@ -343,6 +343,11 @@ impl Game {
         true
     }
 
+    #[cfg(test)]
+    pub(crate) fn focused_item_for_test(&self, player: usize, window: Ptr) -> Option<u16> {
+        self.menu.users[player].focus.item_in(window)
+    }
+
     /// What the buttons of a gamepad mean.  Those that a player uses for something else are left out.
     fn pad_actions(&self, pad: usize) -> Vec<(Action, usize)> {
         let player = self.input.player_device_type.iter().position(|device| *device as usize == pad + 2);
@@ -553,12 +558,13 @@ const MENU_IGNORE: i32 = 6;
 const MENU_FOCUSED: i32 = 7;
 const MENU_HERE: i32 = 8;
 const MENU_STAY: i32 = 9;
+const MENU_ITEM: i32 = 10;
 
 impl Game {
     /// For what the current window draws from now on: `MENU_USER` is who can pick it, `MENU_LAYER` puts it in front
     /// of the rest, and with `MENU_FIRST` the next thing gets the focus first.  `MENU_IGNORE` is for when any button
     /// can be pressed: nobody does anything in the next frame.  With `MENU_STAY` the window uses the directions
-    /// itself in the next frame, if the focus is there.
+    /// itself in the next frame, if the focus is there. `MENU_ITEM` moves within that window to a registered widget.
     pub fn menu_set(&mut self, what: i32, value: i32) {
         let window = self.script.current_object_data;
         match what {
@@ -576,6 +582,13 @@ impl Game {
                     user.focus.is_held = value != 0;
                 }
             }
+            MENU_ITEM => {
+                if let Some(user) = self.menu.current().filter(|user| user.focus.window() == Some(window)) {
+                    if let Ok(item) = u16::try_from(value) {
+                        user.focus.go_to(window, item);
+                    }
+                }
+            }
             _ => log!("ERROR:  A script wanted to change {what} of a menu"),
         }
     }
@@ -583,6 +596,7 @@ impl Game {
     /// `MENU_TAKE` tells whether an action happens now, and uses it up.  `MENU_HELD` tells whether it's held.
     /// `MENU_DEVICE` is what the user has: 0 for a mouse, 1 for a keyboard and 2 for a gamepad.  `MENU_FOCUSED` tells
     /// whether the focus is on what was drawn last, and `MENU_HERE` whether it's in the current window.
+    /// `MENU_ITEM` returns the focused widget number in the current window, or -1.
     pub fn menu_get(&mut self, what: i32, number: i32) -> i32 {
         let action = usize::try_from(number).ok().and_then(|number| Action::ALL.get(number));
         let window = self.script.current_object_data;
@@ -596,6 +610,7 @@ impl Game {
             MENU_DEVICE => user.device as i32,
             MENU_HERE => (user.focus.window() == Some(window)) as i32,
             MENU_FOCUSED => self.menu.touch.is_focused as i32,
+            MENU_ITEM => user.focus.item_in(window).map_or(-1, i32::from),
             _ => 0,
         }
     }

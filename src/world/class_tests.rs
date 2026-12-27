@@ -826,7 +826,12 @@ fn elf_pet_survives_native_room_transfer_without_duplication() {
     assert!((pet_height(&mut room, window) - 2.75).abs() < 0.01);
     room.call("MAPGEN.SETUP", &[]);
     room.call("MAPGEN.SETCURRENTROOM", &[0]);
-    let destination = super::forest_tests::neighbors(&room, 0)[0];
+    // This is a campaign transfer, not the transactional Castle Arena.
+    let arena = room.file("ARENA000", SDF_FILE_IS_SRF) as i32;
+    let destination = super::forest_tests::neighbors(&room, 0)
+        .into_iter()
+        .find(|next| room.map_get(*next, MAP_ROOM_SRF) != Some(arena))
+        .expect("a real campaign exit from Castle");
     for next in [destination, 0, destination, 0] {
         room.call("CDOOR.CHANGEROOM", &[next, 0]);
         assert_eq!(room.map_get(0, MAP_ROOM_CURRENT), Some(next));
@@ -843,6 +848,52 @@ fn elf_pet_survives_native_room_transfer_without_duplication() {
     room.mem[rat.hits()] = 0;
     assert_eq!(room.tame_get(elf.number() as i32, TAME_COMPANION), MAX_CHARACTER as i32);
     assert!((pet_height(&mut room, window) - 2.75).abs() < 0.01);
+}
+
+#[test]
+fn tamed_elf_pet_and_inventory_are_restored_after_arena_return_on_next_frame() {
+    let (mut room, elf, rat) = new_elf("CRAT", 0, 5, 30);
+    room.tame(elf, 40);
+    assert!(room.is_friend_of(rat, elf));
+    room.call("MAPGEN.SETUP", &[]);
+    room.call("MAPGEN.SETCURRENTROOM", &[0]);
+    room.mem[rat.hits()] = 4;
+    room.mem.set_item(rat.item(0), 1552);
+    room.mem.set_item(rat.item(1), 34);
+    room.mem.set_item(elf.item(0), 124);
+    let owner = room.mem.get(rat.owner());
+    let original_hits = room.mem[rat.hits()];
+    let original_bag = [room.mem.item(rat.item(0)), room.mem.item(rat.item(1))];
+    let original_elf_item = room.mem.item(elf.item(0));
+    let destination = super::arena_gate_tests::training_entry(&mut room, elf);
+    assert!(room.arena_training.active());
+    assert_eq!(room.map_get(0, MAP_ROOM_CURRENT), Some(destination));
+    assert!(room.is_friend_of(rat, elf));
+    assert_eq!(room.mem.get(rat.owner()), owner);
+    assert_eq!(room.tame_get(elf.number() as i32, TAME_COMPANION), rat.number() as i32);
+    // Practice-only damage, ownership and item changes must never leak into the campaign.
+    room.mem[rat.hits()] = 1;
+    room.mem.set(rat.owner(), MAX_CHARACTER);
+    room.mem.set_item(rat.item(0), 0);
+    room.mem.set_item(rat.item(1), 0);
+    room.mem.set_item(elf.item(0), 0);
+    room.call("CDOOR.CHANGEROOM", &[0, 0]);
+    assert_eq!(room.map_get(0, MAP_ROOM_CURRENT), Some(destination), "rollback waits for the game update");
+    assert!(room.arena_training.active());
+    room.run(1);
+    assert_eq!(room.map_get(0, MAP_ROOM_CURRENT), Some(0));
+    assert!(!room.arena_training.active());
+    assert!(room.is_alive(rat) && room.is_friend_of(rat, elf));
+    assert_eq!(room.mem.get(rat.owner()), owner);
+    assert_eq!(room.mem[rat.hits()], original_hits);
+    assert_eq!([room.mem.item(rat.item(0)), room.mem.item(rat.item(1))], original_bag);
+    assert_eq!(room.mem.item(elf.item(0)), original_elf_item);
+    assert_eq!(room.tame_get(elf.number() as i32, TAME_COMPANION), rat.number() as i32);
+    let owned = (0..MAX_CHARACTER as u32)
+        .map(Character::nth)
+        .filter(|&animal| room.is_alive(animal) && room.is_friend_of(animal, elf))
+        .count();
+    assert_eq!(owned, 1);
 }
 
 #[test]

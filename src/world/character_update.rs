@@ -96,11 +96,15 @@ impl Game {
         for i in 0..MAX_CHARACTER {
             if self.object.main_character_on[i as usize] != 0 {
                 self.character_update(Character::nth(i as u32));
+            } else {
+                self.character.grimoire_lift[i as usize] = 0;
             }
         }
     }
 
     fn character_update(&mut self, ch: Character) {
+        self.arcane_tick(ch);
+        self.grimoire_pose_update(ch);
         self.character_update_eyes(ch);
         self.character_update_mouth(ch);
         let now = self.character_now(ch);
@@ -419,6 +423,7 @@ impl Game {
         if !self.character_is_petrified(ch) {
             self.character_run_buttons(ch);
         }
+        self.arcane_target_preview(ch);
         let is_turning = self.character_turn(ch);
 
         if self.character_has_flag(ch, CHAR_GRAVITY_ON) {
@@ -618,7 +623,9 @@ impl Game {
             let offset_x = self.common.sine_table[i] * box_size;
             let offset_y = self.common.cosine_table[i] * box_size;
             let [point_x, point_y] = [x + offset_x + velocity_x, y + offset_y + velocity_y];
-            let floor_z = self.room_heightmap_height(self.common.roombuffer, point_x, point_y);
+            let floor_z = self
+                .dwarf_sentinel_hall_floor(ch, point_x, point_y)
+                .unwrap_or_else(|| self.room_heightmap_height(self.common.roombuffer, point_x, point_y));
             if floor_z > highest {
                 highest = floor_z;
             }
@@ -633,7 +640,9 @@ impl Game {
     /// Height of the floor below the middle of the character, or `floor_z` if that's higher.
     fn character_floor(&mut self, ch: Character, floor_z: f32) -> f32 {
         let [x, y, _] = self.mem.get(ch.position());
-        let middle_z = self.room_heightmap_height(self.common.roombuffer, x, y);
+        let middle_z = self
+            .dwarf_sentinel_hall_floor(ch, x, y)
+            .unwrap_or_else(|| self.room_heightmap_height(self.common.roombuffer, x, y));
         // In the forest, a sloping surface at the edge of a collision box
         // must not make the feet or an object float above its actual center.
         if self.room.forest.as_ref().is_some_and(|f| f.is_city()) && middle_z < ROOM_HEIGHTMAP_Z {

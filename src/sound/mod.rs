@@ -21,6 +21,19 @@ pub use mixer::Mixer;
 use music::{Note, Song, SIXTEENTH};
 use std::sync::{Arc, Mutex};
 
+#[cfg(test)]
+type TestSoundEffect = (Ptr, Ptr, u16, u8);
+
+#[cfg(test)]
+thread_local! {
+    static TEST_EFFECTS: std::cell::RefCell<Option<Vec<TestSoundEffect>>> = const { std::cell::RefCell::new(None) };
+}
+
+#[cfg(test)]
+pub(crate) fn trace_test_effects(enabled: bool) -> Vec<TestSoundEffect> {
+    TEST_EFFECTS.with(|trace| trace.replace(enabled.then(Vec::new)).unwrap_or_default())
+}
+
 /// How many sounds can play at the same time
 const MAX_CHANNEL: usize = 64;
 
@@ -32,6 +45,8 @@ pub struct SoundState {
     /// What the audio thread plays
     mixer: Arc<Mutex<Mixer>>,
     channels: [Option<Channel>; MAX_CHANNEL],
+    #[cfg(test)]
+    test_played: Vec<Ptr>,
     /// The numbers of the channels without a sound.  The next sound gets the last one
     free: Vec<u8>,
     song: Option<Song>,
@@ -48,6 +63,8 @@ impl Default for SoundState {
         Self {
             mixer: Default::default(),
             channels: [const { None }; MAX_CHANNEL],
+            #[cfg(test)]
+            test_played: Vec::new(),
             free: (0..MAX_CHANNEL as u8).collect(),
             song: None,
             effect_volume: 255,
@@ -67,7 +84,14 @@ impl SoundState {
                 settings.pan = !settings.pan;
             }
             self.channels[number as usize] = Some(Channel::new(mem, file, settings));
+            #[cfg(test)]
+            self.test_played.push(file);
         }
+    }
+
+    #[cfg(test)]
+    pub fn take_test_played(&mut self) -> Vec<Ptr> {
+        std::mem::take(&mut self.test_played)
     }
 
     /// Stops all sounds, but not the song.
@@ -159,6 +183,12 @@ impl Game {
 
     fn play_effect(&mut self, file: Ptr, pitch: u16, volume: u8, pan: u8, duration: Duration) {
         let volume = scale(volume, self.sound.effect_volume);
+        #[cfg(test)]
+        TEST_EFFECTS.with(|trace| {
+            if let Some(events) = trace.borrow_mut().as_mut() {
+                events.push((self.script.current_object_data, file, pitch, volume));
+            }
+        });
         self.sound.play(&self.mem, file, Settings { delay: 0, volume, pan, pitch, duration });
     }
 

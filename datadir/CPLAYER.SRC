@@ -138,7 +138,10 @@ int ModelSetup()
   if(self.class == CLASS_GNOME || self.class == CLASS_DWARF || self.class == CLASS_HUBBIN)
     ModelAssign(self+MODEL_BASE_FILE, "FILE:PLAYERSM.RDY")
   else
-    ModelAssign(self+MODEL_BASE_FILE, "FILE:PLAYER.RDY")
+    if(self.class == CLASS_WIZARD && self.eqright >= 360 && self.eqright <= 364)
+      ModelAssign(self+MODEL_BASE_FILE, "FILE:WIZSTAFF.RDY")
+    else
+      ModelAssign(self+MODEL_BASE_FILE, "FILE:PLAYER.RDY")
   ModelAssign(self+MODEL_BASE_TEX0, "FILE:WHITE.RGB")
   ModelAssign(self+MODEL_BASE_TEX1, "FILE:WHITE.RGB")
   ModelAssign(self+MODEL_BASE_TEX2, "FILE:WHITE.RGB")
@@ -882,6 +885,10 @@ int ButtonEvent()
   if(SHAPES.IsAnimal(self))
     if(!SHAPES.CheckButton(self))
       return FALSE
+  if(self.class == CLASS_WIZARD)
+    if(ARCANE.Input(self))
+      ButtonHandled()
+      return 0
   if(CLASSES.CheckButton(self))
     STANDARD.ButtonEvent()
 
@@ -1000,6 +1007,8 @@ int Refresh()
   int self, wait
   self = FindSelf()
   CLASSES.GiveSkill(self)
+  if(self.class == CLASS_WIZARD)
+    ARCANE.RefreshWizard(self)
   if(self.class == CLASS_DRUID)
     // They never have any...
     self.manamax = 0
@@ -1134,7 +1143,18 @@ int Spawn()
       if(self.item01 == self.eqleft)
         self.item01 = RANDOM.SpellOrb(1)
       i++
-    self.item02 = RANDOM.SpellOrb(2)
+    // The starting Wizard has INT 15-19 and only the tier I grimoire.
+    // Guarantee three different usable pages, with one offensive and one utility spell.
+    if(self.item01 == self.eqleft)
+      self.item01 = ITEM_SPELL_ENTANGLE
+    self.item02 = ITEM_SPELL_ANIMATE_DEAD+RollDice(1, 4)-1
+    if(self.item02 == self.item01)
+      self.item02 = ITEM_SPELL_ANIMATE_DEAD+((self.item02-ITEM_SPELL_ANIMATE_DEAD+1)%4)
+    ARCANE.Start(self)
+    self.eqleft = 365
+    self.eqright = 360
+    self.item01 = ITEM_NONE
+    self.item02 = ITEM_NONE
     self.item03 = ITEM_MANA
     self.item04 = ITEM_MANA
     self.item05 = ITEM_MANA

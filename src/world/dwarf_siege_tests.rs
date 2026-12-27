@@ -1,0 +1,1361 @@
+// SoulFu - 3D Rogue-like dungeon crawler
+// Copyright (C) 2007 Aaron Bishop
+// Free software under the GNU General Public License, version 3 or later.  See main.rs.
+
+//! Enter the native fortress through a campaign gate and exercise its siege.
+use super::forest_tests::{damage, neighbors, new_map};
+use super::test_room::TestRoom;
+use crate::prelude::*;
+
+fn city(room: &mut TestRoom) -> i32 {
+    let file = room.file("MINESTN0", SDF_FILE_IS_SRF);
+    (0..room.map.num_map_room as i32).find(|&n| room.map_get(n, MAP_ROOM_SRF) == Some(file as i32)).unwrap()
+}
+
+fn enter(room: &mut TestRoom, number: i32) -> i32 {
+    let from = neighbors(room, number)[0];
+    room.call("MAPGEN.SETCURRENTROOM", &[from]);
+    room.call("CDOOR.CHANGEROOM", &[number, 0]);
+    from
+}
+
+fn move_here(room: &mut TestRoom, hero: Character, [x, y]: [f32; 2]) {
+    let z = room.room_heightmap_height(room.common.roombuffer, x, y);
+    room.mem.set_floats(hero.ptr(), &[x, y, z, x, y]);
+    room.mem.set(hero.floor_z(), z);
+    room.mem.set_floats(hero.velocity_x().ptr(), &[0.0; 3]);
+}
+
+fn rotation(room: &mut TestRoom) -> u16 {
+    let current = room.map_get(0, MAP_ROOM_CURRENT).unwrap();
+    room.map_get(current, MAP_ROOM_ROTATION).unwrap() as u16
+}
+
+fn rotate([x, y]: [f32; 2], turn: u16) -> [f32; 2] {
+    let (s, c) = (turn as f32 * std::f32::consts::TAU / 65536.0).sin_cos();
+    [c * x - s * y, s * x + c * y]
+}
+
+fn approach_shop(room: &mut TestRoom, player: Character, window: Window, shop: Particle) {
+    let turn = rotation(room);
+    let [world_x, world_y] = [shop.x(), shop.y()].map(|p| room.mem.get(p));
+    let [lx, ly] = rotate([world_x, world_y], 0u16.wrapping_sub(turn));
+    let sign = if lx > 0. { -1. } else { 1. };
+    let cy = if ly < 0. { -14. } else { 14. };
+    local_move(room, player, [6., cy]);
+    room.call_as(window.ptr(), "WSTATUS.REFRESH", &[]);
+    room.run(4);
+    for target in [[lx + sign * 7., cy], [lx + sign * 7., ly], [lx + sign * 4.3, ly]] {
+        let target = rotate(target, turn);
+        for _ in 0..300 {
+            let p = room.place(player);
+            let way = [target[0] - p[0], target[1] - p[1]];
+            let dist = way[0].hypot(way[1]);
+            if dist < 1. {
+                break;
+            }
+            room.point(way.map(|v| v / dist));
+            room.play(1);
+        }
+        room.point([0.; 2]);
+        let p = room.place(player);
+        assert!(
+            (p[0] - target[0]).hypot(p[1] - target[1]) < 1.6,
+            "shop route blocked: target {target:?} actual {p:?}, floor {}",
+            room.mem.get(player.floor_z())
+        );
+    }
+    room.run(35);
+}
+
+fn local_move(room: &mut TestRoom, hero: Character, local: [f32; 2]) {
+    let world = rotate(local, rotation(room));
+    move_here(room, hero, world);
+}
+fn residents(room: &TestRoom) -> Vec<Character> {
+    let file = room.file("CDWFTOWN", SDF_FILE_IS_RUN);
+    (0..MAX_CHARACTER as u32)
+        .map(Character::nth)
+        .filter(|&c| room.is_alive(c) && room.object.main_character_script_start[c.number() as usize] == file)
+        .collect()
+}
+
+fn enemies(room: &TestRoom) -> Vec<Character> {
+    (0..MAX_CHARACTER as u32)
+        .map(Character::nth)
+        .filter(|&c| room.is_alive(c) && room.mem[c.team()] == TEAM_MONSTER && room.mem[c.hits()] > 0)
+        .collect()
+}
+
+fn rewards(room: &TestRoom) -> Vec<Character> {
+    let file = room.file("CDWCHST", SDF_FILE_IS_RUN);
+    (0..MAX_CHARACTER as u32)
+        .map(Character::nth)
+        .filter(|&c| room.is_alive(c) && room.object.main_character_script_start[c.number() as usize] == file)
+        .collect()
+}
+
+fn lift_parts(room: &TestRoom) -> Vec<Character> {
+    let file = room.file("CDWLIFT", SDF_FILE_IS_RUN);
+    let mut parts = (0..MAX_CHARACTER as u32)
+        .map(Character::nth)
+        .filter(|&c| room.is_alive(c) && room.object.main_character_script_start[c.number() as usize] == file)
+        .collect::<Vec<_>>();
+    parts.sort_by_key(|&c| room.mem[c.equip_colors(0)] >> 6);
+    assert_eq!(parts.len(), 3);
+    parts
+}
+fn lift_is_closed(room: &TestRoom) {
+    let parts = lift_parts(room);
+    let [x, y] = room.place(parts[0]);
+    let top = room.room_heightmap_height(room.common.roombuffer, x, y);
+    assert!((room.mem.get(parts[0].z()) - (top - 3.4)).abs() < 0.2, "deck below grate");
+    assert!(parts[1..].iter().all(|&p| room.mem[p.alpha()] == 255));
+}
+
+fn lift_is_ready(room: &TestRoom) {
+    let parts = lift_parts(room);
+    let [x, y] = room.place(parts[0]);
+    let top = room.room_heightmap_height(room.common.roombuffer, x, y);
+    assert!((room.mem.get(parts[0].z()) - top).abs() < 0.2, "lift flush with original walkable floor");
+    assert!(parts[1..].iter().all(|&p| room.mem[p.alpha()] == 0 && room.hidden_siege_shadow(p)));
+    grate_clearance(room, true);
+}
+
+/// Every native phase is clipped to the stone opening. There is no sideways
+/// extension, hinge, new wall, or penetration of the platform or prizes.
+fn grate_clearance(room: &TestRoom, open: bool) {
+    let parts = lift_parts(room);
+    let center = room.place(parts[0]);
+    let top = room.room_heightmap_height(room.common.roombuffer, center[0], center[1]);
+    let cos = room.mem.get(parts[0].side_x());
+    let sin = room.mem.get(parts[0].side_y());
+    let rim = [
+        [-6.01171875, 2.44140625],
+        [-6.37890625, -1.05078125],
+        [-4.890625, -3.41015625],
+        [-1.21875, -5.05859375],
+        [2.0703125, -4.91015625],
+        [4.26953125, -3.5390625],
+        [5.19140625, -0.3515625],
+        [5.1796875, 2.19140625],
+        [3.16015625, 4.91015625],
+        [-0.3203125, 5.4296875],
+        [-3.62109375, 4.94921875],
+    ]
+    .map(|p| [(p[0] + 0.421875) * 0.965, (p[1] - 0.56640625) * 0.965]);
+    for (i, &ch) in parts[1..].iter().enumerate() {
+        let hidden = room.mem[ch.alpha()] == 0;
+        if open {
+            assert!(hidden);
+        }
+        if hidden {
+            assert!(room.map.dwarf_siege.lift() >= 33, "grate vanished too early");
+            continue;
+        }
+        let phase = room.mem[ch.equip_colors(1)];
+        assert!(phase < 11);
+        let name = format!("DWG{}{:02}", if i == 0 { "L" } else { "R" }, phase);
+        assert_eq!(
+            room.model_slot_get_ptr(ch.base_model().ptr()),
+            room.file(&name, SDF_FILE_IS_RDY),
+            "wrong native phase"
+        );
+        let bytes =
+            std::fs::read(std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("datadir").join(format!("{name}.DDD")))
+                .unwrap();
+        let count = u16::from_be_bytes([bytes[12], bytes[13]]) as usize;
+        assert!(count > 0);
+        let origin = [room.mem.get(ch.x()), room.mem.get(ch.y()), room.mem.get(ch.z())];
+        let side = [room.mem.get(ch.side_x()), room.mem.get(ch.side_y()), room.mem.get(ch.side_z())];
+        let front = [room.mem.get(ch.front_x()), room.mem.get(ch.front_y()), room.mem.get(ch.front_z())];
+        let up = [room.mem.get(ch.up_x()), room.mem.get(ch.up_y()), room.mem.get(ch.up_z())];
+        for k in 0..count {
+            let at = 20 + 9 * k;
+            let v = [0, 2, 4].map(|a| i16::from_be_bytes([bytes[at + a], bytes[at + a + 1]]) as f32 / 2500.0);
+            let p: [f32; 3] = std::array::from_fn(|j| origin[j] + side[j] * v[0] + front[j] * v[1] + up[j] * v[2]);
+            let local_x = (p[0] - center[0]) * cos + (p[1] - center[1]) * sin;
+            let local_y = -(p[0] - center[0]) * sin + (p[1] - center[1]) * cos;
+            assert!(p[2] >= top + 0.003 && p[2] <= top + 0.5, "grate moved vertically: {name} {p:?}");
+            for j in 0..rim.len() {
+                let a = rim[j];
+                let b = rim[(j + 1) % rim.len()];
+                let cross = (b[0] - a[0]) * (local_y - a[1]) - (b[1] - a[1]) * (local_x - a[0]);
+                assert!(cross >= -0.04, "grate outside existing circular opening: {name} {local_x} {local_y}");
+            }
+        }
+    }
+}
+fn reward_hidden(room: &TestRoom) {
+    assert_eq!(rewards(room).len(), 4);
+    for chest in rewards(room) {
+        assert_eq!(room.mem[chest.alpha()], 255);
+        assert!(room.hidden_siege_shadow(chest));
+        assert_eq!(room.mem[chest.equip_colors(1)], 255);
+        assert!(room.mem[chest.more_flags()] & MORE_FLAG_NOSHADOW != 0);
+        assert_eq!(room.mem[chest.more_flags()] & MORE_FLAG_PUSHABLE, 0);
+        let [x, y] = room.place(chest);
+        let floor = room.room_heightmap_height(room.common.roombuffer, x, y);
+        assert!((room.mem.get(chest.z()) - (floor - 3.4)).abs() < 0.25);
+        assert!((room.mem.get(chest.z()) - room.mem.get(lift_parts(room)[0].z())).abs() < 0.25);
+        assert!(room.mem.get(chest.flags()) & CHAR_NO_COLLISION != 0);
+    }
+}
+
+fn reward_ready(room: &TestRoom) {
+    assert_eq!(rewards(room).len(), 4);
+    for chest in rewards(room) {
+        let [x, y] = room.place(chest);
+        let floor = room.room_heightmap_height(room.common.roombuffer, x, y);
+        assert_eq!(room.mem[chest.alpha()], 255);
+        assert!(!room.hidden_siege_shadow(chest));
+        assert_eq!(room.mem[chest.equip_colors(1)], 0);
+        assert!(room.mem.get(chest.flags()) & CHAR_NO_COLLISION == 0);
+        assert!(
+            (room.mem.get(chest.z()) - floor).abs() < 0.4,
+            "chest final height {} / {floor}",
+            room.mem.get(chest.z())
+        );
+    }
+}
+
+fn sentinel(room: &TestRoom) -> Option<Character> {
+    let file = room.file("CDWSENT", SDF_FILE_IS_RUN);
+    let mut characters = (0..MAX_CHARACTER as u32)
+        .map(Character::nth)
+        .filter(|&c| room.is_alive(c) && room.object.main_character_script_start[c.number() as usize] == file);
+    let first = characters.next();
+    assert!(characters.next().is_none(), "more than one warning guard");
+    first
+}
+
+fn trigger_sentinel(room: &mut TestRoom, hero: Character) {
+    if room.map.dwarf_siege.warning() < 2 {
+        assert!(room.frames_until(100, |room| sentinel(room).is_some()).is_some(), "sentinel missing");
+        let guard = sentinel(room).unwrap();
+        let [x, y] = room.place(guard);
+        move_here(room, hero, [x + 3., y]);
+        assert!(room.frames_until(100, |room| room.map.dwarf_siege.warning() == 1).is_some());
+        assert!(enemies(room).is_empty(), "wave before shelter");
+        assert!(
+            room.frames_until(1200, |room| room.map.dwarf_siege.warning() == 2).is_some(),
+            "guard failed to retreat"
+        );
+        assert!(sentinel(room).is_none(), "guard visible after taking shelter");
+    }
+}
+
+#[test]
+fn dwarf_siege_sentinel_warns_only_when_approached_and_runs_before_enemies() {
+    let (mut room, hero) = new_map();
+    capture_setup(&mut room);
+    let number = city(&mut room);
+    let from = enter(&mut room, number);
+    room.run(50);
+    room.point([0.0; 2]);
+    room.play(2);
+    let guard = sentinel(&room).expect("one visible sentinel");
+    assert_eq!(room.map.dwarf_siege.warning(), 0);
+    assert_eq!(room.mem[guard.alpha()], 255);
+    assert!(residents(&room).iter().all(|&r| room.mem[r.alpha()] == 0));
+    assert!(enemies(&room).is_empty());
+    let origin = room.place(guard);
+    let side = if rotate(origin, 0u16.wrapping_sub(rotation(&mut room)))[1] > 0. { 1. } else { -1. };
+    let cam = [5.5, 23. * side, -12.];
+    let yaw = std::env::var("SIEGE_SENTINEL_YAW").ok().and_then(|v| v.parse().ok()).unwrap_or(9000u16);
+    let pitch = std::env::var("SIEGE_SENTINEL_PITCH").ok().and_then(|v| v.parse().ok()).unwrap_or(14000u16);
+    capture_view(&mut room, "sentinel-000", "lane", cam, yaw, pitch, 39.);
+    let mut approached = false;
+    for _ in 0..600 {
+        let [x, y] = room.place(hero);
+        let d = [origin[0] - x, origin[1] - y];
+        let len = d[0].hypot(d[1]).max(0.001);
+        room.point(d.map(|p| p / len));
+        room.play(1);
+        if room.map.dwarf_siege.warning() == 1 {
+            approached = true;
+            break;
+        }
+    }
+    room.point([0., 0.]);
+    assert!(approached, "actual entry player could not approach guard");
+    capture_view(&mut room, "sentinel-001", "lane", cam, yaw, pitch, 39.);
+    let mut previous = room.place(guard);
+    let mut traveled = 0.;
+    let mut frames = 0;
+    let mut last = previous;
+    while room.map.dwarf_siege.warning() == 1 && frames < 1200 {
+        assert!(enemies(&room).is_empty(), "enemies before warning guard hides");
+        room.play(1);
+        if let Some(guard) = sentinel(&room) {
+            let here = room.place(guard);
+            let step = (here[0] - previous[0]).hypot(here[1] - previous[1]);
+            assert!(step < 1.5, "teleport: {step}");
+            traveled += step;
+            previous = here;
+            last = here;
+        }
+        frames += 1;
+        if frames % 8 == 0 {
+            let turn = rotation(&mut room);
+            let [lx, ly] = rotate(last, 0u16.wrapping_sub(turn));
+            capture_view(&mut room, &format!("sentinel-{:03}", frames + 2), "lane", [lx, ly, -12.], yaw, pitch, 25.);
+        }
+    }
+    println!("Guard native path {origin:?} -> {last:?}, {traveled:.2}ft, {frames} frames");
+    assert_eq!(room.map.dwarf_siege.warning(), 2);
+    assert!(traveled > 15., "guard did not run to shelter");
+    let [lx, ly] = rotate(last, 0u16.wrapping_sub(rotation(&mut room)));
+    assert!(lx > 34.1 && ly.abs() < 0.8, "guard vanished before Hall threshold: {lx},{ly}");
+    assert!(sentinel(&room).is_none());
+    capture_view(&mut room, "sentinel-950", "lane", [31.5, 0., -12.], yaw, pitch, 32.);
+    assert!(room.frames_until(500, |room| enemies(room).len() >= 3).is_some());
+    capture_view(&mut room, "sentinel-999", "lane", [5.5, 24. * side, -12.], yaw, pitch, 39.);
+    assert_eq!(room.map.dwarf_siege.stage(), 0);
+    room.call("CDOOR.CHANGEROOM", &[from, 0]);
+    room.call("CDOOR.CHANGEROOM", &[number, 0]);
+    room.run(50);
+    assert!(sentinel(&room).is_none(), "warning guard repeated after re-entry");
+    assert_eq!(room.map.dwarf_siege.warning(), 2);
+}
+
+#[test]
+fn dwarf_siege_sentinel_two_gate_rotations_and_local_parties() {
+    for (case, count) in [1usize, 2, 4, 1, 2, 4].into_iter().enumerate() {
+        let mut room = TestRoom::new();
+        room.engine.main_video_frame = (case as u32 + 1) * 77;
+        room.random_setup((case as i32 + 1) * 77);
+        room.call("MAPGEN.SETUP", &[]);
+        let hero = room.spawn_player([0., 0.], 0);
+        let mut heroes = vec![hero];
+        for i in 1..count {
+            let c = room.spawn("CPLAYER", [i as f32, 0.], TEAM_GOOD, 0);
+            room.mem.set_u16(LOCAL_PLAYER_CHARACTER + 2 * i as u32, c.number());
+            room.input.player_device_type[i] = PLAYER_DEVICE_JOYSTICK_1;
+            heroes.push(c);
+        }
+        let number = city(&mut room);
+        let gates = neighbors(&room, number);
+        let from = gates[case % gates.len()];
+        room.call("MAPGEN.SETCURRENTROOM", &[from]);
+        room.call("CDOOR.CHANGEROOM", &[number, 0]);
+        room.run(45);
+        let guard = sentinel(&room).unwrap();
+        let origin = room.place(guard);
+        assert_eq!(room.map.dwarf_siege.warning(), 0);
+        assert!(enemies(&room).is_empty());
+        // A different local player can be first to approach. Other players stay
+        // at their real arrivals; the same guard is shared by the whole party.
+        let approver = heroes[count - 1];
+        move_here(&mut room, approver, [origin[0] + 3., origin[1]]);
+        assert!(room.frames_until(70, |room| room.map.dwarf_siege.warning() == 1).is_some());
+        if case == 1 {
+            // A disposable save during the warning must restore the same
+            // guard and phase, not spawn a second guard or repeat the warning.
+            room.save_game(987);
+            room.load_game(987);
+            assert_eq!(room.map.dwarf_siege.warning(), 1);
+            assert!(sentinel(&room).is_some());
+        }
+        let mut last = room.place(sentinel(&room).unwrap());
+        let mut traveled = 0.;
+        let mut frames = 0;
+        while room.map.dwarf_siege.warning() == 1 && frames < 1200 {
+            assert!(enemies(&room).is_empty());
+            room.play(1);
+            if let Some(c) = sentinel(&room) {
+                let p = room.place(c);
+                let step = (p[0] - last[0]).hypot(p[1] - last[1]);
+                assert!(step < 1.5);
+                traveled += step;
+                last = p;
+            }
+            frames += 1;
+        }
+        let turn = rotation(&mut room);
+        let local = rotate(last, 0u16.wrapping_sub(turn));
+        println!("party {count}, gate {from}, rotation {turn}, guard {traveled:.2}ft, {frames}f, final {local:?}");
+        assert_eq!(room.map.dwarf_siege.warning(), 2);
+        assert!(traveled > 15. && local[0] > 34.1 && local[1].abs() < 0.8);
+        assert!(sentinel(&room).is_none());
+        assert!(room.frames_until(500, |room| enemies(room).len() == count + 2).is_some(), "scaled wave");
+        assert_eq!(room.map.dwarf_siege.stage(), 0);
+    }
+}
+
+fn wave_ready(room: &mut TestRoom, size: usize) {
+    let hero = Character::nth(room.mem.u16(LOCAL_PLAYER_CHARACTER) as u32);
+    let warning = room.map.dwarf_siege.warning();
+    trigger_sentinel(room, hero);
+    // Existing combat assertions use the courtyard after the guard shelters.
+    if warning < 2 {
+        local_move(room, hero, [6., 0.]);
+    }
+    let ready = room.frames_until(550, |room| enemies(room).len() >= size);
+    assert!(ready.is_some(), "wave expected {size}, actual {}", enemies(room).len());
+    assert_eq!(enemies(room).len(), size);
+    assert_eq!(room.particles("PDWFSIEG").len(), 1, "one controller");
+    for enemy in enemies(room) {
+        let [x, y] = room.place(enemy);
+        let z = room.mem.get(enemy.z());
+        let floor = room.room_heightmap_height(room.common.roombuffer, x, y);
+        let own_floor = room.mem.get(enemy.floor_z());
+        assert!(
+            own_floor.is_finite() && z >= floor - 1.0 && z - floor < 9.0,
+            "attacker floor at {x},{y} {z}/{floor}/{own_floor}"
+        );
+        assert_eq!(room.mem.get(enemy.experience_given()), 0);
+        assert_eq!(room.mem[enemy.team()], TEAM_MONSTER);
+    }
+}
+
+fn clear_wave(room: &mut TestRoom) {
+    for enemy in enemies(room) {
+        for _ in 0..100 {
+            if !room.is_alive(enemy) || room.mem[enemy.hits()] == 0 {
+                break;
+            }
+            room.mem.set(enemy.invincible_timer(), 0);
+            damage(room, enemy);
+        }
+        assert!(!room.is_alive(enemy) || room.mem[enemy.hits()] == 0, "unable to defeat an attacker");
+    }
+    room.run(35);
+}
+
+fn capture_setup(room: &mut TestRoom) {
+    if std::env::var_os("SIEGE_CAPTURE").is_none() {
+        return;
+    }
+    let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("target").join("siege-native-v6");
+    std::fs::create_dir_all(&dir).unwrap();
+    let inputs = dir.join("inputs.txt");
+    let frames = dir.join("frames.txt");
+    std::fs::write(&inputs, "seed 9\n999 end\n").unwrap();
+    crate::playtest::start(inputs.to_str().unwrap(), frames.to_str().unwrap()).unwrap();
+    assert!(room.display_setup((1280, 720), false));
+    room.display_load_all_textures();
+    for index in 0..32 {
+        let wave = room.file(&format!("MPWAWA{index:02}"), SDF_FILE_IS_RGB);
+        let shimmer = room.file(&format!("MPSHIM{index:02}"), SDF_FILE_IS_RGB);
+        room.water.texture_water[index] = room.mem.u32(wave + 2);
+        room.water.texture_shimmer[index] = room.mem.u32(shimmer + 2);
+    }
+    crate::playtest::stop_recording_for_benchmark();
+}
+
+fn capture_view(room: &mut TestRoom, label: &str, name: &str, pos: [f32; 3], turn: u16, pitch: u16, distance: f32) {
+    if std::env::var_os("SIEGE_CAPTURE").is_none() {
+        return;
+    }
+    use crate::graphics::{camera::Camera, gl};
+    let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("target").join("siege-native-v6");
+    room.character_bone_frame_all();
+    gl::skip(false);
+    let rotation = rotation(room);
+    let [x, y] = rotate([pos[0], pos[1]], rotation);
+    let camera = Camera {
+        turn: [turn.wrapping_sub(rotation), pitch],
+        turn_add: [0; 2],
+        distance,
+        wanted_distance: distance,
+        target: [x, y, pos[2]],
+    };
+    room.mem.slice_mut(COLOR_TEMP, 3).copy_from_slice(&[44, 40, 35]);
+    display_zbuffer_write_on();
+    room.display_clear_buffers();
+    room.display_look_from(&camera);
+    display_texture_off();
+    display_blend_off();
+    display_shade_off();
+    display_zbuffer_on();
+    display_cull_on();
+    room.draw_world();
+    gl::show::<()>(|_, _| Ok(())).unwrap();
+    crate::playtest::drawing::save_picture(dir.join(format!("{label}-{name}.bmp")).to_str().unwrap()).unwrap();
+    gl::skip(true);
+}
+
+fn capture(room: &mut TestRoom, label: &str) {
+    for (name, pos, turn, pitch, distance) in [
+        ("courtyard", [6.0, 0.0, -12.0], 10000, 12500, 34.0),
+        ("shop", [-21.0, 28.0, -11.0], 16000, 12500, 22.0),
+        ("reward", [-0.6, 0.0, -12.5], 5000, 12500, 20.0),
+        ("reward-side", [-0.6, 0.0, -12.5], 5000, 8500, 22.0),
+    ] {
+        capture_view(room, label, name, pos, turn, pitch, distance);
+    }
+}
+
+fn capture_lift_clock(room: &mut TestRoom, tick: i32) {
+    if std::env::var_os("SIEGE_SEQUENCE").is_some() {
+        capture_view(room, &format!("liftseq-{tick:02}"), "side", [-0.6, 0.0, -12.5], 5000, 8500, 22.0);
+    }
+}
+#[test]
+fn dwarf_siege_gate_spawns_are_grounded_before_physics() {
+    for turn in [0u16, 8192, 16384, 32768, 49152, 64512] {
+        let (mut room, _hero) = new_map();
+        let number = city(&mut room);
+        room.mem.set_u16(MAP_ROOM_DATA + number as u32 * 40 + 8, turn);
+        room.call("MAPGEN.SETCURRENTROOM", &[number]);
+        for wave in 1..=5 {
+            for n in 0..(wave + 5) {
+                let before = enemies(&room).iter().map(|e| e.number()).collect::<Vec<_>>();
+                assert_ne!(room.call("PDWFSIEG.ATTACKER", &[wave, n]), 0);
+                let enemy = enemies(&room).into_iter().find(|c| !before.contains(&c.number())).unwrap();
+                let world = room.place(enemy);
+                let [x, y] = rotate(world, 0u16.wrapping_sub(turn));
+                let z = room.mem.get(enemy.z());
+                let floor = room.room_heightmap_height(room.common.roombuffer, world[0], world[1]);
+                let mut side = if wave & 1 == 0 { -1.0 } else { 1.0 };
+                if wave >= 4 && n & 1 != 0 {
+                    side *= -1.0;
+                }
+                assert!((x - (4.5 + (n % 3) as f32 * 2.5)).abs() < 0.15, "turn {turn} wave {wave} index {n} x={x}");
+                assert!(
+                    (y - side * (24.0 + (n % 2) as f32 * 4.0)).abs() < 0.15,
+                    "turn {turn} wave {wave} index {n} y={y}"
+                );
+                assert!(
+                    (z - floor).abs() < 0.1 && floor < -10.0 && floor > -16.0,
+                    "spawn before physics turn {turn} wave {wave} index {n}: {x},{y} {z}/{floor}"
+                );
+                let mut prev = floor;
+                for i in 1..=28 {
+                    let py = y * (1.0 - i as f32 / 28.0);
+                    let px = x * (1.0 - i as f32 / 28.0);
+                    let [wx, wy] = rotate([px, py], turn);
+                    let ground = room.room_heightmap_height(room.common.roombuffer, wx, wy);
+                    assert!((ground - prev).abs() < 3.2, "entrance lane {px},{py}: {prev}->{ground}");
+                    prev = ground;
+                }
+                // Isolate each creation from the previous test actor, not a real overlapping reinforcement.
+                room.object.main_character_on[enemy.number() as usize] = 0;
+            }
+        }
+        println!("rotation {turn}: 40 grounded spawns");
+    }
+}
+#[test]
+fn five_waves_open_the_shops_and_return_the_residents_once() {
+    let (mut room, player) = new_map();
+    capture_setup(&mut room);
+    let number = city(&mut room);
+    let from = enter(&mut room, number);
+    let window = room.open_status(player);
+    room.mem.set(player.invincible_timer(), 600);
+    room.run(70);
+    assert!(enemies(&room).is_empty(), "safe entrance");
+    reward_hidden(&room);
+    lift_is_closed(&room);
+    for chest in rewards(&room) {
+        assert_eq!(
+            room.call_for(chest, "CCHEST.UNLOCKEFFECT", &[chest.ptr() as i32, player.ptr() as i32, 0]),
+            0,
+            "cannot open reward using Knock before victory"
+        );
+    }
+    capture(&mut room, "before");
+    assert_eq!(residents(&room).len(), 10);
+    assert!(residents(&room).iter().all(|&r| room.mem[r.alpha()] == 0 && room.hidden_siege_shadow(r)));
+    assert_ne!(room.map_get(0, MAP_ROOM_LAST_TOWN), Some(number), "not a respawn town during siege");
+    for shop in 8..=11 {
+        room.call("PSHOP.SETUPSHOPINVENTORY", &[window.ptr() as i32, shop]);
+        assert_eq!((room.mem.get(window.stat(5)) >> 8), 0, "shop {shop} is closed");
+    }
+    // The forward V7 storefronts have a paved route from the courtyard.
+    room.mem.set(player.invincible_timer(), 0);
+    for shop in room.particles("PSHOP") {
+        approach_shop(&mut room, player, window, shop);
+        assert_eq!((room.mem.get(window.stat(5)) >> 8), 0, "sealed shops cannot open via real collision");
+    }
+
+    local_move(&mut room, player, [6.0, 0.0]);
+    for wave in 1..=5 {
+        room.mem.set(player.invincible_timer(), 600);
+        wave_ready(&mut room, (wave + 2) as usize);
+        assert_eq!(room.map.dwarf_siege.stage(), wave - 1);
+        let brute = brute_in(&room);
+        assert_eq!(brute.is_some(), wave == 5, "exclusive final-wave champion");
+        println!("wave {wave}: {} attackers", enemies(&room).len());
+        room.run(180);
+        assert!(enemies(&room).iter().all(|&e| !room.hidden_siege_shadow(e)));
+        let [hx, hy] = room.place(player);
+        let nearest = enemies(&room)
+            .iter()
+            .map(|&e| {
+                let [x, y] = room.place(e);
+                (x - hx).hypot(y - hy)
+            })
+            .fold(f32::INFINITY, f32::min);
+        println!("wave {wave}: nearest attacker {nearest:.2} ft after pursuit");
+        assert!(nearest < 18.0, "no attacker approached the courtyard");
+        if wave == 4 {
+            capture(&mut room, "wave4");
+        }
+        if wave == 5 {
+            local_move(&mut room, player, [-0.42, 0.57]);
+        }
+        clear_wave(&mut room);
+        if let Some(brute) = brute {
+            assert_eq!(room.map.dwarf_siege.stage(), 4, "victory waits for Brute collapse");
+            assert!(room.is_alive(brute) && room.mem[brute.hits()] == 0 && room.mem[brute.charge()] == 3);
+            assert!(room.frames_until(90, |room| room.map.dwarf_siege.stage() == 5).is_some());
+            assert!(!room.is_alive(brute));
+        }
+        assert_eq!(room.map.dwarf_siege.stage(), wave);
+        if wave < 5 {
+            reward_hidden(&room);
+            assert!(residents(&room).iter().all(|&r| room.mem[r.alpha()] == 0 && room.hidden_siege_shadow(r)));
+            room.call("PSHOP.SETUPSHOPINVENTORY", &[window.ptr() as i32, 9]);
+            assert_eq!((room.mem.get(window.stat(5)) >> 8), 0);
+        }
+        if wave == 1 {
+            // Re-enter through the normal room transition and resume wave 2.
+            room.call("CDOOR.CHANGEROOM", &[from, 0]);
+            room.call("CDOOR.CHANGEROOM", &[number, 0]);
+            room.run(65);
+            assert_eq!(room.map.dwarf_siege.stage(), 1);
+            assert!(enemies(&room).is_empty());
+            local_move(&mut room, player, [6.0, 0.0]);
+        }
+    }
+    // The player remained on the grate when the final attacker fell; the
+    // mechanism waits. Move to safety, then sample the actual animated frames.
+    assert_eq!(room.map.dwarf_siege.lift(), 0);
+    lift_is_closed(&room);
+    local_move(&mut room, player, [8.0, 7.0]);
+    capture_lift_clock(&mut room, 0);
+    for tick in (6..=60).step_by(6) {
+        assert!(room.frames_until(110, |room| room.map.dwarf_siege.lift() >= tick).is_some());
+        capture_lift_clock(&mut room, tick);
+        if tick == 18 {
+            capture(&mut room, "opening");
+        }
+        if tick == 36 {
+            capture(&mut room, "open");
+        }
+    }
+    let rising = rewards(&room)
+        .into_iter()
+        .filter(|&ch| room.mem[ch.equip_colors(1)] > 0 && room.mem[ch.equip_colors(1)] < 255)
+        .collect::<Vec<_>>();
+    assert_eq!(rising.len(), 4, "four prizes rising during the shared lift motion");
+    let deck = lift_parts(&room)[0];
+    let z = room.mem.get(deck.z());
+    for chest in rising {
+        assert_eq!(
+            room.call_for(chest, "CCHEST.UNLOCKEFFECT", &[chest.ptr() as i32, player.ptr() as i32, 0]),
+            0,
+            "cannot open before complete rise"
+        );
+        assert!(room.mem.get(chest.flags()) & CHAR_NO_COLLISION != 0);
+        assert!((room.mem.get(chest.z()) - z).abs() < 0.25, "prize and platform rise together");
+    }
+    capture(&mut room, "rising");
+    for tick in (66..=84).step_by(6) {
+        assert!(room.frames_until(110, |room| room.map.dwarf_siege.lift() >= tick).is_some());
+        capture_lift_clock(&mut room, tick);
+    }
+    room.run(20);
+    reward_ready(&room);
+    lift_is_ready(&room);
+    assert!(room.particles("PDWFSIEG").is_empty());
+    assert!(residents(&room).iter().all(|&r| room.mem[r.alpha()] == 255 && !room.hidden_siege_shadow(r)));
+    capture(&mut room, "after");
+    assert_eq!(room.map_get(0, MAP_ROOM_LAST_TOWN), Some(number));
+    let found = room.find_window(room.file("WSTATUS", SDF_FILE_IS_RUN), player.number() as i32);
+    let window = if found == NULL { room.open_status(player) } else { Window::from_ptr(found).unwrap() };
+    println!("status after siege {} binding {}", window.ptr(), room.mem.get(window.binding()));
+    room.mem.set(player.invincible_timer(), 0);
+    let mut kinds = Vec::new();
+    for shop in room.particles("PSHOP") {
+        let [x, y] = [shop.x(), shop.y()].map(|p| room.mem.get(p));
+        approach_shop(&mut room, player, window, shop);
+
+        let open = room.mem.get(window.stat(5)) >> 8;
+        println!(
+            "shop {x},{y} z={} player {:?} z={} hp={} local={} binding={} open {open} kind {}",
+            room.mem.get(shop.z()),
+            room.place(player),
+            room.mem.get(player.z()),
+            room.mem[player.hits()],
+            room.mem.u16(LOCAL_PLAYER_CHARACTER),
+            room.mem.get(window.binding()),
+            (room.mem.get(window.stat(8)) >> 8)
+        );
+        assert_ne!(open, 0, "shop at {x},{y} reopens");
+        kinds.push(room.mem.get(window.stat(8)) >> 8);
+    }
+    kinds.sort();
+    println!("reopened shop kinds {kinds:?}");
+    assert_eq!(kinds, [8, 9, 10, 11], "all original four kinds");
+    let chest = rewards(&room)[0];
+    assert_ne!(room.call_for(chest, "CCHEST.UNLOCKEFFECT", &[chest.ptr() as i32, player.ptr() as i32, 0]), 0);
+    assert_eq!(room.mem[chest.hits()], 0);
+    room.call("CDOOR.CHANGEROOM", &[from, 0]);
+    room.call("CDOOR.CHANGEROOM", &[number, 0]);
+    local_move(&mut room, player, [6.0, 0.0]);
+    room.run(200);
+    assert!(enemies(&room).is_empty(), "victory doesn't repeat");
+    assert_eq!(room.map.dwarf_siege.stage(), 5);
+    let remaining = rewards(&room);
+    assert_eq!(remaining.len(), 3, "claimed chest is not duplicated after re-entry");
+    assert!(remaining.iter().all(|&ch| room.mem[ch.alpha()] == 255 && room.mem[ch.equip_colors(1)] == 0));
+}
+
+#[test]
+fn two_players_scale_the_wave_and_retreat_does_not_advance_it() {
+    let (mut room, first) = new_map();
+    let second = room.spawn("CPLAYER", [2.0, 0.0], TEAM_GOOD, 0);
+    room.mem.set_u16(LOCAL_PLAYER_CHARACTER + 2, second.number());
+    room.input.player_device_type[1] = PLAYER_DEVICE_JOYSTICK_1;
+    let number = city(&mut room);
+    let from = enter(&mut room, number);
+    local_move(&mut room, first, [6.0, 0.0]);
+    local_move(&mut room, second, [7.0, 0.0]);
+    room.mem.set(first.invincible_timer(), 600);
+    room.mem.set(second.invincible_timer(), 600);
+    wave_ready(&mut room, 4);
+    assert_eq!(room.map.dwarf_siege.stage(), 0);
+    room.call("CDOOR.CHANGEROOM", &[from, 0]);
+    room.call("CDOOR.CHANGEROOM", &[number, 0]);
+    room.run(65);
+    assert!(enemies(&room).is_empty());
+    assert_eq!(room.map.dwarf_siege.stage(), 0);
+    local_move(&mut room, first, [6.0, 0.0]);
+    local_move(&mut room, second, [7.0, 0.0]);
+    room.mem.set(first.invincible_timer(), 600);
+    room.mem.set(second.invincible_timer(), 600);
+    wave_ready(&mut room, 4);
+    clear_wave(&mut room);
+    assert_eq!(room.map.dwarf_siege.stage(), 1);
+    reward_hidden(&room);
+    // Exercise the shared victory/reward transition with two local players.
+    for wave in 2..=5 {
+        assert!(room.map.dwarf_siege.advance(wave));
+    }
+    local_move(&mut room, first, [8.0, 7.0]);
+    local_move(&mut room, second, [-8.0, -7.0]);
+    room.run(100);
+    reward_ready(&room);
+    let chests = rewards(&room);
+    for (hero, chest) in [first, second].into_iter().zip(chests) {
+        assert_ne!(room.call_for(chest, "CCHEST.UNLOCKEFFECT", &[chest.ptr() as i32, hero.ptr() as i32, 0]), 0);
+    }
+    room.call("CDOOR.CHANGEROOM", &[from, 0]);
+    room.call("CDOOR.CHANGEROOM", &[number, 0]);
+    room.run(65);
+    assert_eq!(rewards(&room).len(), 2, "one shared reward inventory across both players and no duplicates");
+}
+
+#[test]
+fn dwarf_siege_lift_waits_and_safely_guards_four_local_players() {
+    let (mut room, first) = new_map();
+    let mut players = vec![first];
+    for i in 1..4 {
+        let hero = room.spawn("CPLAYER", [i as f32 * 2.0, 0.0], TEAM_GOOD, 0);
+        room.mem.set_u16(LOCAL_PLAYER_CHARACTER + i * 2, hero.number());
+        room.input.player_device_type[i as usize] = PLAYER_DEVICE_JOYSTICK_1 + (i as u8) - 1;
+        players.push(hero);
+    }
+    let number = city(&mut room);
+    enter(&mut room, number);
+    local_move(&mut room, players[0], [-0.42, 0.57]);
+    for (hero, point) in players[1..].iter().zip([[8.0, 0.0], [0.0, 8.0], [-8.0, 0.0]]) {
+        local_move(&mut room, *hero, point);
+    }
+    for wave in 1..=5 {
+        assert!(room.map.dwarf_siege.advance(wave));
+    }
+    room.run(25);
+    assert_eq!(room.map.dwarf_siege.lift(), 0, "grade waits while a living player is standing in the center");
+    lift_is_closed(&room);
+    reward_hidden(&room);
+    local_move(&mut room, players[0], [0.0, -8.0]);
+    room.run(10);
+    assert!(room.map.dwarf_siege.lift() > 0);
+    local_move(&mut room, players[1], [-0.42, 0.57]);
+    room.run(4);
+    let [x, y] = room.place(players[1]);
+    let [cx, cy] = room.place(lift_parts(&room)[0]);
+    let floor = room.room_heightmap_height(room.common.roombuffer, x, y);
+    assert!((x - cx).hypot(y - cy) >= 6.5, "cannot stand on moving mechanism");
+    assert!(room.mem.get(players[1].z()) >= floor - 0.15, "cannot fall into the lift");
+    room.run(100);
+    lift_is_ready(&room);
+    reward_ready(&room);
+}
+#[test]
+fn dwarf_siege_old_town_save_upgrades_unopened_rewards_only() {
+    let (mut room, player) = new_map();
+    let number = city(&mut room);
+    enter(&mut room, number);
+    local_move(&mut room, player, [8.0, 7.0]);
+    for wave in 1..=5 {
+        assert!(room.map.dwarf_siege.advance(wave));
+    }
+    room.run(105);
+    let claimed = rewards(&room)[0];
+    assert_ne!(room.call_for(claimed, "CCHEST.UNLOCKEFFECT", &[claimed.ptr() as i32, player.ptr() as i32, 0]), 0);
+    room.run(300);
+    assert_eq!(rewards(&room).len(), 3);
+    // Mimic the records an old save restores over the current room mesh.
+    room.map.dwarf_siege = super::dwarf_siege::DwarfSiege::default();
+    for part in lift_parts(&room) {
+        room.object.main_character_on[part.number() as usize] = 0;
+    }
+    let old_script = room.file("CCHEST", SDF_FILE_IS_RUN);
+    let remaining = rewards(&room);
+    let before = remaining
+        .iter()
+        .map(|&c| (c.number(), room.mem[c.room_object()], room.mem[c.equip_colors(0)]))
+        .collect::<Vec<_>>();
+    for c in remaining {
+        room.object.main_character_script_start[c.number() as usize] = old_script;
+        room.mem.slice_mut(MAIN_CHARACTER_SCRIPT_NAME + c.number() as u32 * 8, 8).copy_from_slice(b"CCHEST\0\0");
+    }
+    let position = room.place(player);
+    let hp = room.mem[player.hits()];
+    assert!(room.repair_dwarf_siege_loaded());
+    assert_eq!(room.place(player), position);
+    assert_eq!(room.mem[player.hits()], hp);
+    assert_eq!(rewards(&room).len(), 3);
+    for (num, object, tier) in before {
+        let c = Character::nth(num as u32);
+        assert_eq!(room.mem[c.room_object()], object);
+        assert_eq!(room.mem[c.equip_colors(0)], tier);
+        assert_eq!(room.mem[c.alpha()], 255);
+    }
+    room.run(3);
+    lift_is_closed(&room);
+    assert!(room.repair_dwarf_siege_loaded());
+    assert_eq!(rewards(&room).len(), 3);
+    assert_eq!(lift_parts(&room).len(), 3);
+}
+#[test]
+fn losing_the_party_does_not_complete_an_unfinished_wave() {
+    let (mut room, hero) = new_map();
+    let number = city(&mut room);
+    enter(&mut room, number);
+    local_move(&mut room, hero, [6.0, 0.0]);
+    room.mem.set(hero.invincible_timer(), 60000);
+    wave_ready(&mut room, 3);
+    for _ in 0..100 {
+        if !room.is_alive(hero) || room.mem[hero.hits()] == 0 {
+            break;
+        }
+        room.mem.set(hero.invincible_timer(), 0);
+        room.damage_character(hero.number(), 0, 32000, 0, TEAM_MONSTER);
+    }
+    assert!(!room.is_alive(hero) || room.mem[hero.hits()] == 0, "the hero was defeated by native damage");
+    room.run(40);
+    assert_eq!(room.map.dwarf_siege.stage(), 0, "defeat doesn't complete the wave");
+    assert_ne!(room.map_get(0, MAP_ROOM_LAST_TOWN), Some(number));
+    if room.map_get(0, MAP_ROOM_CURRENT) == Some(number) {
+        assert!(enemies(&room).is_empty(), "the failed wave is cleared");
+    }
+}
+
+#[test]
+fn dwarf_siege_visible_sealed_prizes_and_clean_animation() {
+    let (mut room, player) = new_map();
+    capture_setup(&mut room);
+    let number = city(&mut room);
+    enter(&mut room, number);
+    local_move(&mut room, player, [8.0, 7.0]);
+    room.run(3);
+    reward_hidden(&room);
+    lift_is_closed(&room);
+    capture(&mut room, "sealed");
+    grate_clearance(&room, false);
+    capture_lift_clock(&mut room, 0);
+    for wave in 1..=5 {
+        assert!(room.map.dwarf_siege.advance(wave));
+    }
+    for tick in 1..=84 {
+        assert!(room.frames_until(110, |room| room.map.dwarf_siege.lift() >= tick).is_some());
+        grate_clearance(&room, tick > 36);
+        if tick % 6 == 0 {
+            capture_lift_clock(&mut room, tick);
+        }
+        if tick < 36 {
+            reward_hidden(&room);
+        }
+        if tick == 42 {
+            capture(&mut room, "open");
+        }
+        if tick == 60 {
+            capture(&mut room, "rising");
+        }
+    }
+    room.run(3);
+    reward_ready(&room);
+    lift_is_ready(&room);
+    capture(&mut room, "raised");
+}
+
+fn brute_in(room: &TestRoom) -> Option<Character> {
+    let script = room.file("CDWBRUTE", SDF_FILE_IS_RUN);
+    (0..MAX_CHARACTER as u32)
+        .map(Character::nth)
+        .find(|&ch| room.is_alive(ch) && room.object.main_character_script_start[ch.number() as usize] == script)
+}
+
+fn brute_duel(distance: f32) -> (TestRoom, Character, Character) {
+    let mut room = TestRoom::new();
+    let hero = room.victim([0.0, distance]);
+    let brute = room.creature("CDWBRUTE", [0.0, 0.0]);
+    room.mem.set(brute.spin(), 16384);
+    room.mem.set(brute.ai_timer(), 60000);
+    room.run(160);
+    room.mem.set(brute.ai_timer(), 60000);
+    move_here(&mut room, brute, [0.0, 0.0]);
+    room.run(1);
+    room.mem.set(brute.second_event_timer(), 0);
+    assert!(room.mem.get(brute.front_y()) > 0.8);
+    assert!(room.name(brute).contains("Siege Brute"));
+    (room, hero, brute)
+}
+
+#[test]
+fn siege_brute_smash_and_sweep_use_real_contact_frames_once() {
+    for (attack, expected) in [(1, 8), (2, 6)] {
+        let (mut room, hero, brute) = brute_duel(5.5);
+        let behind = room.creature("CSQUIRE", [0.0, -5.5]);
+        room.mem[behind.team()] = TEAM_GOOD;
+        room.mem.set(behind.ai_timer(), 60000);
+        room.make_strong(behind);
+        assert_ne!(room.call_for(brute, "DWBRFITE.START", &[attack]), 0);
+        room.run(5);
+        assert!(room.hits_lost(hero) == 0 && room.hits_lost(behind) == 0);
+        assert!(!room.particles("PJWARN").is_empty(), "attack was warned");
+        assert!(room.frames_until(100, |room| room.hits_lost(hero) > 0).is_some(), "contact frame attack {attack}");
+        let dealt = room.hits_lost(hero);
+        assert!(dealt <= expected + 2 && dealt > 0, "attack {attack} dealt {dealt}");
+        room.run(75);
+        assert_eq!(room.hits_lost(hero), dealt, "contact does not hit twice");
+        assert_eq!(room.hits_lost(behind), 0, "behind the marked attack");
+        assert_eq!(room.mem[brute.charge()], 2);
+    }
+}
+
+#[test]
+fn siege_brute_charge_has_warning_travel_impact_and_dodge() {
+    for dodge in [false, true] {
+        let (mut room, hero, brute) = brute_duel(12.0);
+        let start = room.place(brute);
+        assert_ne!(room.call_for(brute, "DWBRFITE.START", &[3]), 0);
+        room.run(20);
+        assert_eq!(room.hits_lost(hero), 0);
+        assert_eq!(room.mem[brute.ai_state()], 1);
+        assert!(room.particles("PJWARN").len() >= 4);
+        assert!((room.place(brute)[1] - start[1]).abs() < 0.4, "windup was stationary");
+        if dodge {
+            move_here(&mut room, hero, [7.0, 12.0]);
+        }
+        assert!(room.frames_until(70, |room| room.mem[brute.charge()] == 2).is_some(), "rush finishes");
+        let y = room.place(brute)[1] - start[1];
+        assert!(y > 3.0 && y < 16.0, "rush travels {y}ft");
+        let hit = room.hits_lost(hero);
+        if dodge {
+            assert_eq!(hit, 0);
+        } else {
+            assert!(hit > 0 && hit <= 9, "rush damage {hit}");
+        }
+        room.run(65);
+        assert_eq!(room.hits_lost(hero), hit, "charge hits only once");
+        println!("charge dodge={dodge}, travel={y:.2}, damage={hit}");
+    }
+}
+
+#[test]
+fn siege_brute_health_scales_and_collapse_is_native() {
+    for players in [1u32, 2, 4] {
+        let (mut room, hero, _) = brute_duel(12.0);
+        for i in 1..players {
+            let other = room.spawn("CPLAYER", [20.0 + i as f32 * 3.0, 0.0], TEAM_GOOD, 0);
+            room.mem.set_u16(LOCAL_PLAYER_CHARACTER + 2 * i, other.number());
+        }
+        let brute = room.creature("CDWBRUTE", [-12.0, 0.0]);
+        assert_eq!(room.mem[brute.hits_max()], 45 + 12 * (players as u8 - 1));
+        room.mem.set(brute.invincible_timer(), 0);
+        damage(&mut room, brute);
+        assert_eq!(room.mem[brute.hits()], 0);
+        assert_eq!(room.mem[brute.charge()], 3);
+        assert!(room.is_alive(brute));
+        room.run(20);
+        assert!(room.is_alive(brute), "native collapse remains visible");
+        assert!(room.frames_until(90, |r| !r.is_alive(brute)).is_some());
+        assert!(room.is_alive(hero));
+    }
+}
+
+#[test]
+#[ignore = "explicit native visual capture of the approved siege champion"]
+fn siege_brute_capture_native_attacks_and_death() {
+    let (mut room, hero) = new_map();
+    capture_setup(&mut room);
+    let number = city(&mut room);
+    enter(&mut room, number);
+    for controller in room.particles("PDWFSIEG") {
+        room.object.main_particle_on[controller.number() as usize] = 0;
+    }
+    room.make_strong(hero);
+    let turn = rotation(&mut room);
+    let brute = room.creature("CDWBRUTE", rotate([0.0, -15.0], turn));
+    let mut counter = 0;
+    for (attack, name, from, to, mid, frames) in [
+        (1, "smash", [0.0, -15.0], [0.0, -9.5], -12.0, 75),
+        (2, "sweep", [0.0, -15.0], [0.0, -9.5], -12.0, 75),
+        (3, "charge", [0.0, -23.0], [0.0, -11.0], -17.0, 66),
+    ] {
+        local_move(&mut room, brute, from);
+        local_move(&mut room, hero, to);
+        room.mem.set(brute.spin(), 16384u16.wrapping_add(turn));
+        room.mem[brute.action()] = ACTION_STAND;
+        room.mem[brute.default_action()] = ACTION_STAND;
+        room.mem.set(brute.frame(), 1);
+        room.mem[brute.charge()] = 0;
+        room.mem[brute.ai_state()] = 0;
+        room.mem.set(brute.ai_timer(), 60000);
+        room.mem.set(brute.second_event_timer(), 0);
+        room.mem.set(brute.third_event_timer(), 0);
+        room.mem[hero.hits()] = 200;
+        room.mem.set(hero.invincible_timer(), 0);
+        room.run(3);
+        assert_ne!(room.call_for(brute, "DWBRFITE.START", &[attack]), 0);
+        for tick in 0..=frames {
+            if tick % 3 == 0 {
+                capture_view(
+                    &mut room,
+                    &format!("brute-{name}-{tick:02}"),
+                    "arena",
+                    [0.0, mid, -11.6],
+                    5000,
+                    8500,
+                    30.0,
+                );
+                counter += 1;
+            }
+            room.run(1);
+        }
+    }
+    local_move(&mut room, brute, [0.0, -15.0]);
+    local_move(&mut room, hero, [0.0, -9.5]);
+    room.mem.set(brute.spin(), 16384u16.wrapping_add(turn));
+    room.mem.set(brute.invincible_timer(), 0);
+    damage(&mut room, brute);
+    assert_eq!(room.mem[brute.hits()], 0);
+    for tick in 0..=57 {
+        if tick % 3 == 0 {
+            capture_view(&mut room, &format!("brute-death-{tick:02}"), "arena", [0.0, -12.0, -11.6], 5000, 8500, 30.0);
+            counter += 1;
+        }
+        room.run(1);
+    }
+    assert!(!room.is_alive(brute));
+    println!("{counter} native frames captured");
+}
+
+// The entrance, rest pose, movement and turn are actual native RDY actions;
+// not separate rendered models or arbitrary motion of the character position.
+#[test]
+fn siege_brute_native_entry_idle_walk_turn_and_stagger() {
+    let mut room = TestRoom::new();
+    let hero = room.victim([0.0, 6.0]);
+    let brute = room.creature("CDWBRUTE", [0.0, 0.0]);
+    room.mem.set(brute.spin(), 16384);
+    let start = room.place(brute);
+    room.run(5);
+    assert_eq!(room.mem[brute.ai_state()], 3);
+    assert_eq!(room.mem[brute.action()], ACTION_SPECIAL_4 as u8);
+    let entry_frame = room.mem.get(brute.frame());
+    room.run(20);
+    assert_ne!(room.mem.get(brute.frame()), entry_frame);
+    let now = room.place(brute);
+    assert!(
+        (now[0] - start[0]).abs() < 0.5 && now[1] - start[1] > 0.5 && now[1] - start[1] < 4.0,
+        "short grounded entry displacement: {now:?}"
+    );
+    room.run(115);
+    assert_eq!(room.mem[brute.ai_state()], 3);
+    assert_eq!(room.hits_lost(hero), 0, "arrival blow does not damage");
+    assert!((room.place(brute)[1] - now[1]).abs() < 0.6, "planted hammer and roar");
+    room.run(19);
+    room.mem.set(brute.ai_timer(), 60000);
+    assert_eq!(room.mem[brute.ai_state()], 0);
+    room.mem[brute.action()] = ACTION_STAND;
+    room.mem[brute.default_action()] = ACTION_STAND;
+    let rest = room.place(brute);
+    // The nearby player was deliberately within the harmless arrival strike. Move them
+    // away now so the locomotion measurement does not run directly into their box.
+    move_here(&mut room, hero, [rest[0], rest[1] + 25.0]);
+    room.mem.set(brute.goto(), rest);
+    room.run(3);
+    let idle_frame = room.mem.get(brute.frame());
+    room.run(8);
+    assert_ne!(room.mem.get(brute.frame()), idle_frame, "breathing loop advances");
+    room.mem.set(brute.goto(), [rest[0], rest[1] + 12.0]);
+    room.run(15);
+    assert_eq!(room.mem[brute.action()], ACTION_WALK);
+    let walking = room.place(brute);
+    assert!(walking[1] > rest[1] + 0.8, "unobstructed native walk: {rest:?} -> {walking:?}");
+    room.mem.set(brute.goto(), [walking[0] + 10.0, walking[1]]);
+    for _ in 0..45 {
+        room.run(1);
+    }
+    assert!(room.place(brute)[0] > walking[0] + 0.5, "native turn and locomotion");
+    room.mem[brute.action()] = ACTION_STUN_BEGIN as u8;
+    room.mem[brute.default_action()] = ACTION_STAND;
+    room.run(4);
+    let first = room.mem.get(brute.frame());
+    room.run(3);
+    assert_ne!(room.mem.get(brute.frame()), first, "stagger frames advance");
+}
+
+#[test]
+#[ignore = "native Brute V11 locomotion and entry capture"]
+fn siege_brute_capture_v11_movement() {
+    let (mut room, hero) = new_map();
+    capture_setup(&mut room);
+    let number = city(&mut room);
+    enter(&mut room, number);
+    for controller in room.particles("PDWFSIEG") {
+        room.object.main_particle_on[controller.number() as usize] = 0;
+    }
+    room.make_strong(hero);
+    local_move(&mut room, hero, [4.5, 7.0]);
+    let turn = rotation(&mut room);
+    // The actual Wave 5 gate: PDWFSIEG.Attacker(5, 0), 4.5, 24, faces the court.
+    let brute = room.creature("CDWBRUTE", rotate([4.5, 24.0], turn));
+    local_move(&mut room, brute, [4.5, 24.0]);
+    room.mem.set(brute.spin(), 49152u16.wrapping_add(turn));
+    room.run(1); // Initialize the native rig before the first screenshot.
+    for tick in 0..=160 {
+        if tick % 3 == 0 {
+            let [wx, wy] = room.place(brute);
+            let [x, y] = rotate([wx, wy], turn.wrapping_neg());
+            let ground = room.room_heightmap_height(room.common.roombuffer, wx, wy);
+            capture_view(&mut room, &format!("v125-entry-{tick:03}"), "arena", [x, y, ground + 3.5], 41768, 8500, 29.0);
+        }
+        room.run(1);
+    }
+    room.mem.set(brute.ai_timer(), 60000);
+    room.mem[brute.action()] = ACTION_STAND;
+    room.mem[brute.default_action()] = ACTION_STAND;
+    local_move(&mut room, brute, [0.0, -20.0]);
+    for tick in 0..=36 {
+        if tick % 3 == 0 {
+            capture_view(&mut room, &format!("v11-idle-{tick:02}"), "arena", [0.0, -20.0, -9.3], 5000, 8500, 24.0);
+        }
+        room.run(1);
+    }
+    room.mem.set(brute.goto(), rotate([0.0, -12.0], turn));
+    for tick in 0..=48 {
+        if tick == 26 {
+            room.mem.set(brute.goto(), rotate([7.0, -13.0], turn));
+        }
+        if tick % 3 == 0 {
+            capture_view(&mut room, &format!("v11-walk-{tick:02}"), "arena", [2.0, -16.0, -11.6], 5000, 8500, 27.0);
+        }
+        room.run(1);
+    }
+    room.mem[brute.action()] = ACTION_STUN_BEGIN as u8;
+    room.mem[brute.default_action()] = ACTION_STAND;
+    let stopped = room.place(brute);
+    room.mem.set(brute.goto(), stopped);
+    for tick in 0..=12 {
+        if tick % 2 == 0 {
+            capture_view(&mut room, &format!("v11-stagger-{tick:02}"), "arena", [4.0, -13.0, -11.6], 5000, 8500, 24.0);
+        }
+        room.run(1);
+    }
+}
+
+#[test]
+fn siege_brute_native_audio_events() {
+    let mut room = TestRoom::new();
+    let hero = room.victim([0.0, 6.0]);
+    let brute = room.creature("CDWBRUTE", [0.0, 0.0]);
+    room.mem.set(brute.spin(), 16384);
+    let entries = ["BRSTEP1", "BRSTEP2", "BRSMIMP", "BRROAR"];
+    let sounds: Vec<_> = entries.iter().map(|name| room.file(name, SDF_FILE_IS_RAW)).collect();
+    let mut heard = Vec::new();
+    room.sound.take_test_played();
+    room.sound.stop_sounds();
+    for tick in 0..157 {
+        room.run(1);
+        for sound in room.sound.take_test_played() {
+            if let Some(index) = sounds.iter().position(|&file| file == sound) {
+                heard.push((tick, entries[index]));
+            }
+        }
+        room.sound.stop_sounds();
+        assert_eq!(room.hits_lost(hero), 0, "entry must never hurt a nearby player");
+    }
+    println!("entry events: {heard:?}");
+    assert_eq!(heard.len(), 4);
+    assert!(heard[0].1.starts_with("BRSTEP") && heard[1].1.starts_with("BRSTEP"));
+    assert_ne!(heard[0].1, heard[1].1);
+    assert!(heard[0].0 < 5 && (10..16).contains(&heard[1].0));
+    assert_eq!(heard[2].1, "BRSMIMP");
+    assert!((54..60).contains(&heard[2].0));
+    assert_eq!(heard[3].1, "BRROAR");
+    assert!((91..97).contains(&heard[3].0));
+    for (attack, wind, impact) in [(1, "BRSMWND", "BRSMIMP"), (2, "BRSWWND", "BRSWWOO")] {
+        let (mut room, hero, brute) = brute_duel(5.5);
+        let wind = room.file(wind, SDF_FILE_IS_RAW);
+        let impact = room.file(impact, SDF_FILE_IS_RAW);
+        room.sound.take_test_played();
+        room.sound.stop_sounds();
+        assert_ne!(room.call_for(brute, "DWBRFITE.START", &[attack]), 0);
+        assert_eq!(room.sound.take_test_played().iter().filter(|&&file| file == wind).count(), 1);
+        let mut heard_contact = Vec::new();
+        let mut hit_tick = None;
+        for tick in 0..100 {
+            room.sound.stop_sounds();
+            room.run(1);
+            if room.hits_lost(hero) > 0 && hit_tick.is_none() {
+                hit_tick = Some(tick);
+            }
+            for sound in room.sound.take_test_played() {
+                if sound == impact {
+                    heard_contact.push(tick);
+                }
+            }
+        }
+        println!("attack {attack}: contact audio {heard_contact:?}, damage {hit_tick:?}");
+        assert_eq!(heard_contact, vec![hit_tick.expect("attack must hit")]);
+    }
+}
+// The sound trace records accepted native sound channels, not merely script calls.
+fn brute_voice(room: &mut TestRoom, sounds: &[(&str, Ptr)]) -> Vec<String> {
+    room.sound
+        .take_test_played()
+        .iter()
+        .filter_map(|&file| sounds.iter().find(|(_, ptr)| *ptr == file).map(|(name, _)| name.to_string()))
+        .collect()
+}
+
+#[test]
+fn siege_brute_secondary_audio_events() {
+    let (mut room, hero, brute) = brute_duel(25.0);
+    let names = ["BRIDLE", "BRSTEP1", "BRSTEP2", "BRSTAG", "BRHURT1", "BRHURT2", "BRDEATH"];
+    let sounds: Vec<_> = names.iter().map(|&name| (name, room.file(name, SDF_FILE_IS_RAW))).collect();
+    let rest = room.place(brute);
+    move_here(&mut room, hero, [0.0, 25.0]);
+    room.mem.set(brute.goto(), rest);
+    room.mem[brute.action()] = ACTION_STAND;
+    room.mem[brute.default_action()] = ACTION_STAND;
+    room.mem.set(brute.reload_left_timer(), 1);
+    room.sound.stop_sounds();
+    room.sound.take_test_played();
+    let mut idle = Vec::new();
+    for tick in 0..120 {
+        room.run(1);
+        idle.extend(brute_voice(&mut room, &sounds).into_iter().map(|name| (tick, name)));
+        room.sound.stop_sounds();
+    }
+    println!("idle events: {idle:?}");
+    assert_eq!(idle.len(), 1);
+    assert_eq!(idle[0].1, "BRIDLE");
+    assert!(idle[0].0 < 5);
+    assert!(room.mem.get(brute.reload_left_timer()) > 200);
+
+    room.mem.set(brute.goto(), [rest[0], rest[1] + 12.0]);
+    let mut steps = Vec::new();
+    for tick in 0..48 {
+        room.run(1);
+        steps.extend(brute_voice(&mut room, &sounds).into_iter().map(|name| (tick, name)));
+        room.sound.stop_sounds();
+    }
+    println!("walking events: {steps:?}");
+    assert!(steps.len() >= 3);
+    assert!(steps.iter().all(|(_, name)| name.starts_with("BRSTEP")));
+    for pair in steps.windows(2) {
+        assert_ne!(pair[0].1, pair[1].1);
+        assert!((10..=14).contains(&(pair[1].0 - pair[0].0)), "foot contacts are a 12-frame half-cycle");
+    }
+
+    // Real non-lethal hits send native EVENT_DAMAGED through the damage system.
+    let stopped = room.place(brute);
+    room.mem.set(brute.goto(), stopped);
+    room.mem[brute.action()] = ACTION_STAND;
+    room.mem[brute.default_action()] = ACTION_STAND;
+    room.mem.set(brute.damage_timer(), 0);
+    room.sound.take_test_played();
+    room.sound.stop_sounds();
+    let mut voices = Vec::new();
+    let hp0 = room.mem[brute.hits()];
+    for (i, delay) in [0, 1, 21, 21].into_iter().enumerate() {
+        room.run(delay);
+        room.sound.take_test_played();
+        room.sound.stop_sounds();
+        room.mem.set(brute.invincible_timer(), 0);
+        room.damage_character(brute.number(), 0, 4, 0, TEAM_GOOD);
+        let now = room.mem[brute.hits()];
+        assert_eq!(now, hp0 - i as u8 - 1, "each light hit loses exactly 1 HP");
+        assert_eq!(room.mem[brute.default_action()], ACTION_STUN as u8);
+        let spoken = brute_voice(&mut room, &sounds);
+        println!("damage hit={i}, HP={now}, voice={spoken:?}");
+        voices.push(spoken);
+    }
+    assert_eq!(voices[0], ["BRSTAG"]);
+    assert!(voices[1].is_empty(), "rapid follow-up must not spam voice");
+    assert_eq!(voices[2].len(), 1);
+    assert_eq!(voices[3].len(), 1);
+    assert!(voices[2][0].starts_with("BRHURT") && voices[3][0].starts_with("BRHURT"));
+    assert_ne!(voices[2][0], voices[3][0]);
+
+    room.sound.stop_sounds();
+    room.mem.set(brute.invincible_timer(), 0);
+    damage(&mut room, brute);
+    assert_eq!(room.mem[brute.hits()], 0);
+    assert_eq!(brute_voice(&mut room, &sounds), ["BRDEATH"]);
+    assert_eq!(room.mem[brute.charge()], 3);
+    let mut repeated = Vec::new();
+    for _ in 0..65 {
+        room.run(1);
+        repeated.extend(brute_voice(&mut room, &sounds));
+        room.sound.stop_sounds();
+    }
+    assert!(repeated.is_empty(), "death vocalization is played once");
+    assert!(!room.is_alive(brute));
+
+    for dodge in [false, true] {
+        let (mut room, hero, brute) = brute_duel(12.0);
+        let names = ["BRCHROR", "BRRUN1", "BRRUN2", "BRCHIMP", "BRCHSTP"];
+        let sounds: Vec<_> = names.iter().map(|&name| (name, room.file(name, SDF_FILE_IS_RAW))).collect();
+        room.sound.take_test_played();
+        room.sound.stop_sounds();
+        assert_ne!(room.call_for(brute, "DWBRFITE.START", &[3]), 0);
+        assert_eq!(brute_voice(&mut room, &sounds), ["BRCHROR"]);
+        let mut heard = Vec::new();
+        let mut hit_tick = None;
+        for tick in 0..90 {
+            if tick == 20 && dodge {
+                move_here(&mut room, hero, [7.0, 12.0]);
+            }
+            room.sound.stop_sounds();
+            room.run(1);
+            if hit_tick.is_none() && room.hits_lost(hero) > 0 {
+                hit_tick = Some(tick);
+            }
+            heard.extend(brute_voice(&mut room, &sounds).into_iter().map(|name| (tick, name)));
+        }
+        println!("charge dodge={dodge}, audio={heard:?}, damage={hit_tick:?}");
+        assert_eq!(heard.iter().filter(|(_, name)| name == "BRRUN1").count(), 1);
+        assert_eq!(heard.iter().filter(|(_, name)| name == "BRRUN2").count(), 1);
+        let finish: Vec<_> = heard.iter().filter(|(_, name)| name == "BRCHIMP" || name == "BRCHSTP").collect();
+        assert_eq!(finish.len(), 1, "charge impact and brake are mutually exclusive");
+        if dodge {
+            assert_eq!(finish[0].1, "BRCHSTP");
+            assert_eq!(hit_tick, None);
+        } else {
+            assert_eq!(finish[0].1, "BRCHIMP");
+            assert_eq!(Some(finish[0].0), hit_tick);
+        }
+    }
+}

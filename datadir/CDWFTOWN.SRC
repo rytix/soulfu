@@ -1,3 +1,7 @@
+// SoulFu - 3D Rogue-like dungeon crawler
+// Copyright (C) 2007 Aaron Bishop
+// Free software under the GNU General Public License, version 3 or later.  See main.rs.
+
 // Decorative dwarf inhabitants, native CPLAYER model/equipment only.
 // No attack, item drop, XP, dialogue or mission implementation.
 // Role is packed into the native room subtype (8..15).
@@ -75,6 +79,8 @@ int Spawn()
     self.eqcol23 = 135
     self.eqright = ITEM_PICK_AXE
   CPLAYER.ModelSetup()
+  if(DWFQUEST.Closed())
+    self.alpha = 0
   return TRUE
 
 int AIScript()
@@ -82,6 +88,12 @@ int AIScript()
   float front1, right1, front2, right2
   self = FindSelf()
   role = FileReadByte(self, 223)
+  if(DWFQUEST.Closed())
+    self.gotox = self.x
+    self.gotoy = self.y
+    self.daction = ACTION_STAND
+    self.aitimer = 30
+    return TRUE
   // Gate sentries are fixed in their guard positions for the fortress.
   if(role == 0)
     self.gotox = self.x
@@ -145,6 +157,10 @@ int AIScript()
 int Refresh()
   int self
   self = FindSelf()
+  if(DWFQUEST.Closed())
+    self.alpha = 0
+  else
+    self.alpha = 255
   self.intimer = 1000
   self.hits = self.hitsmax
   self.hitstap = 0
@@ -172,4 +188,8 @@ int ButtonEvent()
 int GetName()
   StringClear(NAME_STRING)
   StringAppend(NAME_STRING, StringLanguage(TEXT_NAMES_DWARF_RESIDENT), 64)
+  return TRUE
+
+int ModelSetup()
+  CPLAYER.ModelSetup()
   return TRUE

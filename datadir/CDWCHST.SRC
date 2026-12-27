@@ -1,0 +1,110 @@
+// Original special chests of the dwarven courtyard. The room still remembers
+// each object that was opened through CCHEST.UnlockEffect/MapObjectDefeated.
+#define SEALED 255
+#define RISE_TIME 48
+#define RISE_DEPTH 3.4
+
+Hidden()
+  int self
+  self = FindSelf()
+  self.eqcol23 = SEALED
+  self.alpha = 255
+  self.mflags = MORE_FLAG_NOSHADOW
+  self.intimer = 65535
+  self.nctimer = 65535
+  self.flags = CHAR_NO_COLLISION | CHAR_NO_BACKSTAB | CHAR_NO_STUCK_PARTS
+  self.oflags = self.oflags | OTHER_FLAG_NO_WALL_COLLIDE
+  self.aitimer = 1
+  self.timer = 1
+  self.z = self.hoverz-RISE_DEPTH
+  self.vx = 0.0
+  self.vy = 0.0
+  self.vz = 0.0
+  self.gotox = self.x
+  self.gotoy = self.y
+
+Ready()
+  int self
+  self = FindSelf()
+  self.eqcol23 = 0
+  self.alpha = 255
+  self.mflags = MORE_FLAG_PUSHABLE | MORE_FLAG_FAST_TURN
+  self.intimer = 0
+  self.nctimer = 0
+  self.flags = CHAR_GRAVITY_ON | CHAR_PLATFORM_ON | CHAR_NO_BACKSTAB | CHAR_NO_STUCK_PARTS
+  self.oflags = self.oflags & (255-OTHER_FLAG_NO_WALL_COLLIDE)
+  self.z = self.hoverz
+  self.floorz = self.hoverz
+  self.vz = 0.0
+  self.aitimer = 1
+  self.timer = 4
+
+int Spawn()
+  int self
+  CCHEST.Spawn()
+  self = FindSelf()
+  self.hoverz = RoomHeightXY(self.x,self.y)
+  if(DWFQUEST.Closed())
+    Hidden()
+  else
+    Ready()
+  return TRUE
+
+int Refresh()
+  int self, clock
+  self = FindSelf()
+  if(self.eqcol23 == 0)
+    return CCHEST.Refresh()
+  clock = DWFQUEST.LiftClock()
+  if(!DWFQUEST.Complete() || clock <= 36)
+    Hidden()
+    return TRUE
+  if(clock >= 84)
+    Ready()
+    PDUST.Effect(5)
+    return TRUE
+  if(self.eqcol23 == SEALED)
+    PDUST.FullEffect(self.x,self.y,self.hoverz+0.1, 0.05,1.7,0.17,6,10526880,100,125,0,FALSE,0)
+    PlaySound("FILE:BLOCK.RAW",155,85)
+  self.eqcol23 = 84-clock
+  self.alpha = 255
+
+  self.z = self.hoverz-(self.eqcol23*RISE_DEPTH/RISE_TIME)
+  self.vx = 0.0
+  self.vy = 0.0
+  self.vz = 0.0
+  self.timer = 1
+  return TRUE
+int AIScript()
+  int self
+  self = FindSelf()
+  if(self.eqcol23)
+    self.aitimer = 1
+    return TRUE
+  return CCHEST.AIScript()
+
+int Event()
+  int self
+  self = FindSelf()
+  if(self.eqcol23)
+    self.hits = self.hitsmax
+    return TRUE
+  return CCHEST.Event()
+
+int ButtonEvent()
+  int self
+  self = FindSelf()
+  if(self.eqcol23)
+    ButtonHandled()
+    return TRUE
+  return CCHEST.ButtonEvent()
+
+int ModelSetup()
+  return CCHEST.ModelSetup()
+
+int GetName()
+  int self
+  self = FindSelf()
+  if(self.eqcol23)
+    return FALSE
+  return CCHEST.GetName()

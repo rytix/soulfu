@@ -73,6 +73,7 @@ impl Blessing {
     }
 }
 
+#[derive(Clone)]
 pub struct BlessingState {
     characters: [Blessing; MAX_CHARACTER as usize],
 }
@@ -84,6 +85,16 @@ impl Default for BlessingState {
 }
 
 impl BlessingState {
+    pub(crate) fn delay_for_practice(&mut self, elapsed: u32) {
+        for b in &mut self.characters {
+            for time in [&mut b.ward_end, &mut b.bless_end, &mut b.bless_pause_end, &mut b.rest_end] {
+                if *time != 0 {
+                    *time = time.saturating_add(elapsed);
+                }
+            }
+        }
+    }
+
     /// The number belongs to another character now, or that one was defeated.
     pub fn forget(&mut self, character: u16) {
         self.characters[character as usize] = Blessing::default();

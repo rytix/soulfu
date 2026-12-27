@@ -96,7 +96,7 @@ struct Taming {
     progress: Progress,
 }
 
-#[derive(Default)]
+#[derive(Clone, Default)]
 pub struct TameState {
     /// One for each Elf who did it, with how it ended
     tamings: Vec<Taming>,
@@ -107,6 +107,18 @@ pub struct TameState {
 }
 
 impl TameState {
+    pub(crate) fn delay_for_practice(&mut self, elapsed: u32) {
+        for t in &mut self.tamings {
+            t.started = t.started.saturating_add(elapsed);
+        }
+        for (_, time) in &mut self.disturbed {
+            *time = time.saturating_add(elapsed);
+        }
+        for (_, _, time) in &mut self.switches {
+            *time = time.saturating_add(elapsed);
+        }
+    }
+
     /// The number belongs to another character now.
     pub fn forget(&mut self, character: u16) {
         self.tamings.retain(|taming| taming.elf.number() != character && taming.animal.number() != character);

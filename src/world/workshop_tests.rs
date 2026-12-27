@@ -689,8 +689,8 @@ fn ammo_save_load_roundtrip() {
     room.save_game(904);
     let path = crate::home_path("SAVE904.DAT").unwrap();
     let mut bytes = std::fs::read(&path).unwrap();
-    assert!(bytes.ends_with(b"AMMO"));
-    bytes.truncate(bytes.len() - 4);
+    assert!(bytes.ends_with(b"AMMOSIEG\0"));
+    bytes.truncate(bytes.len() - 9);
     std::fs::write(&path, bytes).unwrap();
     room.load_game(904);
     assert_eq!(room.ammo_get(address, 0), 42);
@@ -707,8 +707,8 @@ fn ammo_save_load_roundtrip() {
     room.save_game(905);
     let path = crate::home_path("SAVE905.DAT").unwrap();
     let mut bytes = std::fs::read(&path).unwrap();
-    assert!(bytes.ends_with(b"AMMO"));
-    bytes.truncate(bytes.len() - 4);
+    assert!(bytes.ends_with(b"AMMOSIEG\0"));
+    bytes.truncate(bytes.len() - 9);
     std::fs::write(path, bytes).unwrap();
     room.load_game(905);
     assert_eq!(room.mem[player.class()], SOLDIER);

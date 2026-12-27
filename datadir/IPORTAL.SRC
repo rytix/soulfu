@@ -12,12 +12,16 @@ int GetName()
 // Script to do the portal...  Returns TRUE if it worked...
 int MakePortalXY(int self, float x, float y, int cost_mana)
   int min_int, item_type, index, worked, child
-  int script, subtype, seed
+  int script, subtype, seed, confirmed
   float z, dx, dy, distance
 
 
   item_type = SystemGet(SYS_ITEMINDEX, 0, 0)
   min_int = SystemGet(SYS_ITEMREGISTRYINT, item_type, 0)
+  confirmed = (self.class == CLASS_WIZARD && SystemGet(SYS_ARCANE, FindIndex(self), 23))
+  if(confirmed)
+    if(AreaHeightXY(x, y, self.boxsize) < -18.0)
+      return FALSE
   worked = TRUE
   dx = x - self.x
   dy = y - self.y
@@ -29,11 +33,14 @@ int MakePortalXY(int self, float x, float y, int cost_mana)
     if(cost_mana)
       worked = FALSE
       if(self.int >= min_int && MagicWillWork(self.manamax, self.mana, MANA_COST) && ChildCount(self) < MaxHelpers(self, 2))
-        self.mana = self.mana-MANA_COST
-        self.manatap = self.manatap+MANA_TAP
+        if(!confirmed)
+          self.mana = self.mana-MANA_COST
+          if(self.class == CLASS_WIZARD)
+            SystemSet(SYS_ARCANE, FindIndex(self), 6, MANA_COST)
+          self.manatap = self.manatap+MANA_TAP
         worked = TRUE
   if(worked)
-    if(self.action != ACTION_RIDE && cost_mana)
+    if(self.action != ACTION_RIDE && cost_mana && !confirmed)
       self.action = ACTION_MAGIC
       self.daction = ACTION_STAND
 
@@ -52,6 +59,17 @@ int MakePortalXY(int self, float x, float y, int cost_mana)
     if(FindByIndex(self.owner))
       SystemSet(SYS_GLOBALSPAWN, 0, GLOBAL_SPAWN_OWNER, self.owner)
     child = Spawn(CHARACTER, x, y, z, script)
+    // No charge or animation if the selected summon cannot be created.
+    if(confirmed)
+      if(!child)
+        return FALSE
+      if(cost_mana)
+        self.mana = self.mana-MANA_COST
+        SystemSet(SYS_ARCANE, FindIndex(self), 6, MANA_COST)
+        self.manatap = self.manatap+MANA_TAP
+        if(self.action != ACTION_RIDE)
+          self.action = ACTION_MAGIC
+          self.daction = ACTION_STAND
     if(child)
       child.spin = self.spin
       child.flatten = 60

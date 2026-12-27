@@ -96,6 +96,7 @@ pub(super) struct DenseCityLook {
     corners: std::collections::HashMap<Ptr, Vec<DenseCorner>>,
     depth_prepass: bool,
     is_gnome_town: bool,
+    is_castle_town: bool,
 }
 
 /// Immutable native strips, retaining the original vertex IDs for forest visibility.
@@ -199,6 +200,28 @@ struct RoomDrawing<'a> {
     forest_mesh: Option<&'a ForestMesh>,
     line_size: f32,
     line_xyz: Ptr,
+}
+
+impl RoomDrawing<'_> {
+    fn outline_size(&self, texture: u8, z: f32) -> f32 {
+        if self.dense_mesh.is_some_and(|mesh| mesh.is_castle_town) {
+            self.line_size * castle_outline_scale(texture, z)
+        } else {
+            self.line_size
+        }
+    }
+}
+
+/// The Castle's detailed trim is narrower than the default expanded back shell.
+/// Preserve the stone battlement silhouette, while keeping the small props inked
+/// instead of letting an expanded face extend beyond their thin geometry.
+fn castle_outline_scale(texture: u8, z: f32) -> f32 {
+    match texture {
+        15 | 16 | 19 | 23 | 24 | 28 | 29 => 0.27,
+        11 => 0.45,
+        4 | 5 | 25 => 0.35 + 0.65 * ((z - 2.0) / 3.0).clamp(0.0, 1.0),
+        _ => 1.0,
+    }
 }
 
 /// How far from the second gate of the city the players are, and how much to the side.
@@ -1000,10 +1023,11 @@ impl Game {
             corners.insert(group.start, target);
         }
         let castle = self.sdf_find_filetype("TOWN000", SDF_FILE_IS_SRF);
-        let depth_prepass = castle == NULL || self.sdf_index_get_data(castle) != srf_file;
+        let is_castle_town = castle != NULL && self.sdf_index_get_data(castle) == srf_file;
+        let depth_prepass = !is_castle_town;
         let gnome = self.sdf_find_filetype("CAVESTN0", SDF_FILE_IS_SRF);
         let is_gnome_town = gnome != NULL && self.sdf_index_get_data(gnome) == srf_file;
-        Some(DenseCityLook { strips, groups, corners, depth_prepass, is_gnome_town })
+        Some(DenseCityLook { strips, groups, corners, depth_prepass, is_gnome_town, is_castle_town })
     }
 
     /// The optimized path is limited to dense forest rooms on a working GPU.
@@ -1398,7 +1422,9 @@ impl Game {
                     let corners = &mesh.corners[&start];
                     if layer == RoomLayer::Outline {
                         gl::vertex_positions(corners.iter().map(|corner| {
-                            std::array::from_fn(|i| corner.xyz[i] + corner.normal[i] * drawing.line_size)
+                            std::array::from_fn(|i| {
+                                corner.xyz[i] + corner.normal[i] * drawing.outline_size(texture, corner.xyz[2])
+                            })
                         }));
                     } else {
                         gl::colored_tex_vertices(
@@ -1527,7 +1553,9 @@ impl Game {
             // A bit larger, and only the back of it can be seen
             if drawing.dense_city.is_some() {
                 let [x, y, z] = std::array::from_fn(|i| {
-                    self.mem.f32(vertex + i as u32 * 4) + self.mem.f32(vertex + 12 + i as u32 * 4) * drawing.line_size
+                    self.mem.f32(vertex + i as u32 * 4)
+                        + self.mem.f32(vertex + 12 + i as u32 * 4)
+                            * drawing.outline_size(texture, self.mem.f32(vertex + 8))
                 });
                 gl::vertex3f(x, y, z);
                 return;
@@ -1707,6 +1735,7 @@ fn dense_city_depth_policy() {
         corners: std::collections::HashMap::new(),
         depth_prepass,
         is_gnome_town,
+        is_castle_town: !depth_prepass,
     };
     let castle = mesh(false, false);
     let gnome = mesh(true, true);
@@ -1728,4 +1757,16 @@ fn dense_city_depth_policy() {
         assert!(gnome.uses_depth_prepass(platform.uses_gpu_renderer()));
     }
     assert!(!gnome.uses_depth_prepass(true));
+}
+
+#[cfg(test)]
+#[test]
+fn castle_outlines_keep_silhouette_without_expanding_small_props() {
+    for material in [15, 16, 19, 23, 24, 28, 29] {
+        assert_eq!(castle_outline_scale(material, 0.0), 0.27);
+        assert_eq!(castle_outline_scale(material, 24.0), 0.27);
+    }
+    assert_eq!(castle_outline_scale(4, 16.0), 1.0);
+    assert_eq!(castle_outline_scale(25, 1.0), 0.35);
+    assert_eq!(castle_outline_scale(3, 1.0), 1.0);
 }

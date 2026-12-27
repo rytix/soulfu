@@ -1,0 +1,169 @@
+// Three low-poly parts of the dwarven prize lift share the native siege clock.
+// subtype 0 is the rising deck; subtype 1 and 2 are the retracting grate halves.
+#define LIFT_OPEN_TIME 36
+#define LIFT_END_TIME 84
+#define LIFT_DEPTH 3.4
+
+// Each phase is a translated grate clipped to the original circular rim.
+SetGrate(int self, int side, int phase)
+  if(side == 1)
+    if(phase == 0)
+      ModelAssign(self+MODEL_BASE_FILE, "FILE:DWGL00.RDY")
+    if(phase == 1)
+      ModelAssign(self+MODEL_BASE_FILE, "FILE:DWGL01.RDY")
+    if(phase == 2)
+      ModelAssign(self+MODEL_BASE_FILE, "FILE:DWGL02.RDY")
+    if(phase == 3)
+      ModelAssign(self+MODEL_BASE_FILE, "FILE:DWGL03.RDY")
+    if(phase == 4)
+      ModelAssign(self+MODEL_BASE_FILE, "FILE:DWGL04.RDY")
+    if(phase == 5)
+      ModelAssign(self+MODEL_BASE_FILE, "FILE:DWGL05.RDY")
+    if(phase == 6)
+      ModelAssign(self+MODEL_BASE_FILE, "FILE:DWGL06.RDY")
+    if(phase == 7)
+      ModelAssign(self+MODEL_BASE_FILE, "FILE:DWGL07.RDY")
+    if(phase == 8)
+      ModelAssign(self+MODEL_BASE_FILE, "FILE:DWGL08.RDY")
+    if(phase == 9)
+      ModelAssign(self+MODEL_BASE_FILE, "FILE:DWGL09.RDY")
+    if(phase == 10)
+      ModelAssign(self+MODEL_BASE_FILE, "FILE:DWGL10.RDY")
+  if(side == 2)
+    if(phase == 0)
+      ModelAssign(self+MODEL_BASE_FILE, "FILE:DWGR00.RDY")
+    if(phase == 1)
+      ModelAssign(self+MODEL_BASE_FILE, "FILE:DWGR01.RDY")
+    if(phase == 2)
+      ModelAssign(self+MODEL_BASE_FILE, "FILE:DWGR02.RDY")
+    if(phase == 3)
+      ModelAssign(self+MODEL_BASE_FILE, "FILE:DWGR03.RDY")
+    if(phase == 4)
+      ModelAssign(self+MODEL_BASE_FILE, "FILE:DWGR04.RDY")
+    if(phase == 5)
+      ModelAssign(self+MODEL_BASE_FILE, "FILE:DWGR05.RDY")
+    if(phase == 6)
+      ModelAssign(self+MODEL_BASE_FILE, "FILE:DWGR06.RDY")
+    if(phase == 7)
+      ModelAssign(self+MODEL_BASE_FILE, "FILE:DWGR07.RDY")
+    if(phase == 8)
+      ModelAssign(self+MODEL_BASE_FILE, "FILE:DWGR08.RDY")
+    if(phase == 9)
+      ModelAssign(self+MODEL_BASE_FILE, "FILE:DWGR09.RDY")
+    if(phase == 10)
+      ModelAssign(self+MODEL_BASE_FILE, "FILE:DWGR10.RDY")
+
+int ModelSetup()
+  int self, part
+  self = FindSelf()
+  part = self.eqcol01>>6
+  ModelClear()
+  if(part == 0)
+    ModelAssign(self+MODEL_BASE_FILE, "FILE:DWLIFT.RDY")
+  if(part != 0)
+    SetGrate(self, part, self.eqcol23)
+  ModelAssign(self+MODEL_BASE_TEX0, "FILE:DWFIRON.RGB")
+  ModelAssign(self+MODEL_BASE_TEX1, "FILE:DWLIFMET.RGB")
+  ModelAssign(self+MODEL_BASE_TEX2, "FILE:DWFSTON.RGB")
+  ModelAssign(self+MODEL_BASE_TEX3, "FILE:STEEL.RGB")
+  ModelAssign(self+MODEL_BASE_COLOR, WHITE)
+  return TRUE
+
+int Spawn()
+  int self, part
+  self = FindSelf()
+  part = self.eqcol01>>6
+  self.team = TEAM_NEUTRAL
+  self.flags = CHAR_NO_COLLISION | CHAR_NO_BACKSTAB | CHAR_NO_STUCK_PARTS
+  self.mflags = MORE_FLAG_NOSHADOW
+  self.oflags = OTHER_FLAG_NO_WALL_COLLIDE | OTHER_FLAG_NO_MORPH | OTHER_FLAG_NO_HEARTS
+  self.intimer = 65535
+  self.nctimer = 65535
+  self.hitsmax = 255
+  self.hits = 255
+  self.boxsize = 0.1
+  self.height = 1
+  self.vspin = 0
+  self.alpha = 255
+  self.eqcol23 = 0
+  self.hoverz = RoomHeightXY(self.x,self.y)
+  self.z = self.hoverz
+  if(!DWFQUEST.Complete() && part == 0)
+    self.z = self.hoverz-LIFT_DEPTH
+  if(DWFQUEST.Complete() && part != 0)
+    self.alpha = 0
+  self.floorz = -999.0
+  self.aitimer = 1
+  self.timer = 1
+  ModelSetup()
+  return TRUE
+
+int Refresh()
+  int self,part,clock,phase
+  float angle,cosine,sine,x,y,progress
+  self = FindSelf()
+  part = self.eqcol01>>6
+  angle = DWFQUEST.Rotation()*360.0/65536.0
+  cosine = sin(angle+90.0)
+  sine = sin(angle)
+  x = -0.421875*cosine-0.56640625*sine
+  y = -0.421875*sine+0.56640625*cosine
+  clock = DWFQUEST.LiftClock()
+  if(part == 0 && DWFQUEST.Complete() && clock < LIFT_END_TIME)
+    if(clock == 0)
+      if(!DWFQUEST.LiftClear(x,y))
+        if(self.eqcol23 == 0)
+          DWFQUEST.Tell(TEXT_DWARF_SIEGE_LIFT_CLEAR)
+          self.eqcol23 = 1
+      else
+        SystemSet(SYS_DWARFSIEGE,0,1,1)
+    else
+      DWFQUEST.LiftGuard(x,y)
+      SystemSet(SYS_DWARFSIEGE,0,1,clock+1)
+    clock = DWFQUEST.LiftClock()
+  self.x = x
+  self.y = y
+  self.alpha = 255
+  if(part == 0)
+    self.z = self.hoverz-LIFT_DEPTH
+    if(clock > LIFT_OPEN_TIME)
+      progress = (clock-LIFT_OPEN_TIME)/48.0
+      self.z = self.hoverz-LIFT_DEPTH*(1.0-progress)
+  else
+    // No grade is drawn beyond the existing stone rim. Its bars move
+    // laterally in the authored phases, without moving into the prizes.
+    phase = clock/3
+    self.z = self.hoverz+0.18
+    if(phase >= 11)
+      self.alpha = 0
+    else
+      if(self.eqcol23 != phase)
+        SetGrate(self, part, phase)
+        self.eqcol23 = phase
+  self.spin = DWFQUEST.Rotation()+16384
+  self.gotox = self.x
+  self.gotoy = self.y
+  self.vx = 0.0
+  self.vy = 0.0
+  self.vz = 0.0
+  self.timer = 1
+  return TRUE
+
+int AIScript()
+  int self
+  self=FindSelf()
+  self.aitimer=1
+  return TRUE
+
+int Event()
+  int self
+  self=FindSelf()
+  self.hits=self.hitsmax
+  return TRUE
+
+int ButtonEvent()
+  ButtonHandled()
+  return TRUE
+
+int GetName()
+  return FALSE

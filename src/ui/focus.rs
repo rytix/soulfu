@@ -486,6 +486,11 @@ impl Focus {
         self.now.iter().find(|widget| widget.is_same(&at)).copied()
     }
 
+    /// The focused widget in a particular window, including before it is redrawn.
+    pub fn item_in(&self, window: Ptr) -> Option<u16> {
+        self.at.filter(|widget| widget.window == window).map(|widget| widget.item)
+    }
+
     /// The window where it is.
     pub fn window(&self) -> Option<Ptr> {
         self.at.map(|at| at.window)
@@ -529,6 +534,18 @@ mod tests {
         focus
     }
 
+    #[test]
+    fn explicit_window_item_reaches_a_row_without_vertical_overlap() {
+        let widgets = [button(1, 20, [0., 0.]), button(1, 60, [50., 45.]), button(2, 20, [0., 0.])];
+        let mut focus = open(&widgets[..2]);
+        assert!(focus.go_to(1, 60));
+        assert_eq!(focus.item_in(1), Some(60));
+        assert!(next_to(&widgets[..2], &widgets[1], Action::Left).is_none(), "generic geometric row cannot cross");
+        assert_eq!(focus.item_in(2), None);
+        assert!(!focus.go_to(1, 21), "unregistered unknown row cannot receive focus");
+        assert!(focus.go_to(1, 20));
+        assert_eq!(focus.item_in(1), Some(20));
+    }
     #[test]
     fn it_goes_back_to_where_it_was_last() {
         let (bag, helper) = (button(1, 0, [0.0, 0.0]), button(2, 0, [0.0, 50.0]));

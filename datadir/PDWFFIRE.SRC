@@ -1,0 +1,64 @@
+// Room-local decorative flames, using the original particles and additive images.
+// The emitter and the rising embers are non-interactive. No gameplay RNG is used.
+int Spawn()
+  int self, phase_seed
+  self = FindSelf()
+  phase_seed = self.x*17.0+self.y*31.0
+  self.misc6 = phase_seed&255
+  self.image = NULL
+  self.flags = 0
+  self.timer = 1
+  return TRUE
+
+int Refresh()
+  int self, child, phase
+  float wave, size
+  self = FindSelf()
+  if(self.misc7 == 2)
+    if(self.alpha <= 12)
+      GoPoof(POOF_SELF)
+      return TRUE
+    self.alpha = self.alpha - 12
+    self.width = self.width * 0.97
+    self.length = self.length * 0.98
+    self.timer = 1
+    return TRUE
+
+  // The room sets misc7 after spawning: 0 torch; 1 furnace.
+  phase = self.misc6
+  phase = (phase+7)&255
+  self.misc6 = phase
+  wave = sin(phase*1.40625)
+  self.flags = PART_LIGHT_ON | PART_SPIN_ON
+  self.spin = 0
+  self.image = "FILE:FIRE2.RGB"
+  size = 0.78
+  if(self.misc7 == 1)
+    size = 1.36
+  self.width = size*(1.0+wave*0.13)
+  self.length = size*(1.39-wave*0.18)
+  self.alpha = 224 + (wave*23.0)
+  self.timer = 2
+  self.misc5 = self.misc5+1
+  if(self.misc5 >= 4)
+    self.misc5 = 0
+    child = Spawn(PARTICLE, self.x, self.y, self.z+size*0.31, 0)
+    if(child)
+      child.misc7 = 2
+      child.flags = PART_LIGHT_ON | PART_SPIN_ON
+      child.image = "FILE:FIRE0.RGB"
+      if(phase&32)
+        child.image = "FILE:FIRE1.RGB"
+      child.width = size*0.49
+      child.length = size*0.62
+      child.vx = sin(phase*1.40625)*0.014
+      child.vy = sin(phase*1.40625+90.0)*0.014
+      child.vz = 0.045 + size*0.030
+      child.spin = phase<<8
+      child.vspin = 280
+      child.alpha = 175
+      child.timer = 1
+  return TRUE
+
+
+

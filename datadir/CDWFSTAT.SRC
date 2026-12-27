@@ -1,0 +1,54 @@
+// SoulFu - 3D Rogue-like dungeon crawler
+// Copyright (C) 2007 Aaron Bishop
+// Free software under the GNU General Public License, version 3 or later.  See main.rs.
+
+// Non-interactive stone guardian. The carved base is solid room geometry.
+int ModelSetup()
+  int self
+  self = FindSelf()
+  ModelClear()
+  ModelAssign(self+MODEL_BASE_FILE, "FILE:DWFSTAT.RDY")
+  ModelAssign(self+MODEL_BASE_TEX0, "FILE:DWFST0.RGB")
+  ModelAssign(self+MODEL_BASE_TEX1, "FILE:DWFSTH.RGB")
+  ModelAssign(self+MODEL_BASE_TEX2, "FILE:=DWFEYE.RGB")
+  ModelAssign(self+MODEL_BASE_TEX3, "FILE:=ARMORST.RGB")
+  ModelAssign(self+MODEL_BASE_COLOR, WHITE)
+
+int GetName()
+  StringClear(NAME_STRING)
+  StringAppend(NAME_STRING, StringLanguage(TEXT_NAMES_STATUE), 256)
+
+int Spawn()
+  int self
+  self = FindSelf()
+  self.team = TEAM_NEUTRAL
+  self.boxsize = 0.2
+  self.height = 8
+  self.flags = CHAR_NO_COLLISION | CHAR_NO_BACKSTAB
+  self.sflags = SCRIPT_NO_POISON | SCRIPT_NO_PETRIFY
+  self.oflags = OTHER_FLAG_NO_MORPH | OTHER_FLAG_NO_HEARTS
+  self.mflags = MORE_FLAG_NOSHADOW
+  self.hitsmax = 255
+  self.hits = self.hitsmax
+  self.bright = 255
+  self.alpha = 255
+  self.action = ACTION_BONING
+  self.daction = ACTION_BONING
+  self.frame = 0
+  self.pttimer = 1000
+  self.timer = 1
+  ModelSetup()
+
+int Refresh()
+  int self
+  self = FindSelf()
+  self.pttimer = 1000
+  self.hits = self.hitsmax
+  self.timer = 1
+
+int Event()
+  int self
+  self = FindSelf()
+  self.hits = self.hitsmax
+  self.hitstap = 0
+  return TRUE

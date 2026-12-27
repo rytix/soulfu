@@ -62,12 +62,18 @@ impl Game {
         }
     }
 
+    /// Look up one of a model's four textures, after its file entry.
+    pub fn model_slot_texture(&self, slot_base: Ptr, index: u32) -> Ptr {
+        debug_assert!(index < 4);
+        self.model_slot_get_ptr(slot_base + 4 + index * 4)
+    }
+
     /// Resolve texture entries from a model slot into a pointer array for render_rdy
     /// slot_base points to byte 0 of the 24-byte model slot
     /// tex_out must have space for 5 unsigned char* entries
     pub fn model_slot_resolve_textures(&mut self, slot_base: Ptr, tex_out: Ptr) {
         for _i in 0..4i32 {
-            self.mem.set_u32(tex_out + _i as u32 * 4, self.model_slot_get_ptr(slot_base + 4 + _i as u32 * 4));
+            self.mem.set_u32(tex_out + _i as u32 * 4, self.model_slot_texture(slot_base, _i as u32));
         }
         // Entry 4 is color (raw unsigned int), store as fake pointer for render_rdy compatibility
         self.mem.set_u32(tex_out + 16, self.mem.u32(slot_base + 20));

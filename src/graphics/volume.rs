@@ -462,6 +462,7 @@ impl Game {
                                 self.character.temp_character_bone_frame[i as usize],
                                 ch,
                             );
+                            frame = self.grimoire_render_pose(ch, j, frame);
                             self.render_generate_model_world_data(
                                 self.model_slot_get_ptr(model_data),
                                 frame,
@@ -574,6 +575,7 @@ impl Game {
                                 self.character.temp_character_bone_frame[i as usize],
                                 ch,
                             );
+                            frame = self.grimoire_render_pose(ch, j, frame);
                             self.render_generate_model_world_data(
                                 self.model_slot_get_ptr(model_data),
                                 frame,

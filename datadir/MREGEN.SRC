@@ -18,6 +18,9 @@ int PlayerManaTimer()
     if(intelligence > 50)
       intelligence = 50
     self.tetimer = (480-(intelligence*6))
+    intelligence = SystemGet(SYS_ARCANE, FindIndex(self), 1)
+    if(intelligence > 1)
+      self.tetimer = (self.tetimer*10)/(9+intelligence)
   else
     self.tetimer = (1800-(self.int*10))
 

@@ -330,6 +330,8 @@ int InventionOfGun(int gun)
 //-----------------------------------------------------------------------
 // Only G'nomes who could make them know how to use them...
 int CanUse(int self, int item)
+  if(item == ITEM_GONNE && CharacterScriptFile(FindIndex(self)) == "FILE:CSQUIRE.RUN")
+    return TRUE
   if(!CLASSES.CanCarry(self, item))
     return FALSE
   if(InventionOfGun(item) == 0)

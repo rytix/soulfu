@@ -113,6 +113,19 @@
     "sealed": "El cofre está sellado hasta que el guardián de este lugar sea derrotado.",
     "pray_here": "Reza aquí para recibir la bendición de la compasión."
   },
+  "dwarf_siege": {
+    "arrival": "Guardia: Llegan los saqueadores! Me refugiare en el salon. Defended la fortaleza!",
+    "waves": [
+      "Oleada 1/5: Saqueadores en la puerta norte!",
+      "Oleada 2/5: Una manada ataca desde el sur!",
+      "Oleada 3/5: Saqueadores blindados al norte!",
+      "Oleada 4/5: Ataque desde ambas puertas!",
+      "Oleada 5/5: El capitan saqueador y su escolta!"
+    ],
+    "rest": "Oleada repelida. Recuperad el aliento.",
+    "victory": "El asedio ha terminado! Los enanos vuelven y las tiendas abren.",
+    "lift_clear": "Apartaos de la reja: el ascensor de las recompensas va a subir."
+  },
   "tests": {
     "_scenarios": "In the order of AreaOf() in datadir/WTEST.SRC",
     "button": "Partida de prueba",
@@ -131,7 +144,8 @@
       "Mazmorra inferior",
       "Minas",
       "Abismo",
-      "Dragones"
+      "Dragones",
+      "Asedio de los enanos"
     ]
   },
   "video_test": {
@@ -486,6 +500,7 @@
     "¡Sonríe más!  ¡Sonríe AHORA!"
   ],
   "names": {
+    "siege_brute": "Bruto de asedio",
     "dwarf_resident": "Enano",
     "audience": "Audience",
     "barrel": "Barrel",
@@ -821,8 +836,8 @@
   ],
   "castle_town": {
     "arena_guard": "Guardia de la arena",
-    "arena_line1": "Esta es la arena de la ciudad.",
-    "arena_line2": "Rigen las reglas normales de combate.",
+    "arena_line1": "Luchad contra oleadas de monstruos.",
+    "arena_line2": "Sin ganancias ni pérdidas duraderas.",
     "arena_question": "¿Abro la puerta?",
     "arena_no": "Todavía no",
     "arena_yes": "Abrir la puerta",
@@ -847,7 +862,12 @@
     "cnksmth_name": "Herrero",
     "cnksmth_talk": "¡Cuidado con las chispas! La forja está abierta.",
     "cnktrav_name": "Viajero",
-    "cnktrav_talk": "Una cama cálida y un camino tranquilo. Eso es todo lo que necesito."
+    "cnktrav_talk": "Una cama cálida y un camino tranquilo. Eso es todo lo que necesito.",
+    "arena_line3": "Si uno cae, todos regresan.",
+    "arena_defeat": "Entrenamiento terminado. El grupo está a salvo.",
+    "arena_victory": "¡Desafío completado! Sin ganancias ni pérdidas.",
+    "arena_abandon": "Entrenamiento abandonado. El grupo está a salvo.",
+    "arena_ready": "Todos deben estar vivos y con los menús cerrados."
   },
   "gnome_town": {
     "names": [
@@ -871,5 +891,126 @@
       "Cada edificio tiene su propio pequeño invento."
     ],
     "armor_display": "Expositor de armadura de placas ligera"
+  },
+  "arcane": {
+    "gear": [
+      "Apprentice Staff",
+      "Adept Staff",
+      "Master Staff",
+      "Archmage Staff",
+      "Ancestral Staff",
+      "Apprentice Grimoire",
+      "Adept Grimoire",
+      "Master Grimoire",
+      "Archmage Grimoire",
+      "Ancestral Grimoire"
+    ],
+    "pages": [
+      "Missile",
+      "Poison Cloud",
+      "Animate Dead",
+      "Entangle",
+      "Disenchant",
+      "Knock",
+      "Flame Wall",
+      "Lightning Bolt",
+      "Teleport",
+      "Enchant",
+      "Mapping",
+      "Luck",
+      "Fireball",
+      "Iceball",
+      "Levitate",
+      "Petrify",
+      "Portal",
+      "Deflect",
+      "Firestorm",
+      "Haste",
+      "Invisibility",
+      "Morph",
+      "Flame Brand",
+      "Ice Brand",
+      "Meteor Shower",
+      "Blizzard",
+      "Chain Lightning",
+      "Singularity",
+      "Mana Shield",
+      "Arcane Guardian"
+    ],
+    "uses": [
+      "Arcane projectile",
+      "Toxic cloud",
+      "Raise a corpse",
+      "Bind a foe",
+      "Clear enchantments",
+      "Open a lock",
+      "Burn a path",
+      "Electric bolt",
+      "Blink to safety",
+      "Imbue equipment",
+      "Reveal the map",
+      "Improve luck",
+      "Explosive flame",
+      "Freezing shot",
+      "Float above traps",
+      "Turn to stone",
+      "Open a passage",
+      "Turn shots away",
+      "Rain of fire",
+      "Move faster",
+      "Vanish from sight",
+      "Change form",
+      "Ignite a weapon",
+      "Freeze a weapon",
+      "Six impacts / 3s",
+      "Slow field / 6s",
+      "Up to five foes",
+      "Pull inward / 4s",
+      "Spend MP to block",
+      "Summon ally / 30s"
+    ],
+    "labels": [
+      "Unknown",
+      "Sealed",
+      "Learn",
+      "Learned",
+      "Found",
+      "Known",
+      "Locked",
+      "Book",
+      "Left",
+      "Right",
+      "Special 1",
+      "Special 2",
+      "Favorites",
+      "Requires",
+      "Mana",
+      "Int",
+      "Q / L3 + action",
+      "New page",
+      "Pages ready",
+      "Staff",
+      "Regen",
+      "Arcana",
+      "Save",
+      "Kill",
+      "Abrir grimorio",
+      "mantener: rueda",
+      "Elegir + boton: equipar",
+      "Soltar: grimorio",
+      "MODO MAGO",
+      "mantener: modo mago",
+      "Dano base",
+      "Variable",
+      "Solo efecto",
+      "mantener: salir"
+    ],
+    "tiers": [
+      "I",
+      "II",
+      "III",
+      "IV",
+      "V"
+    ]
   }
 }

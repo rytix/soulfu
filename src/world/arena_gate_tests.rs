@@ -172,6 +172,7 @@ fn arena_gate_opens_for_party_returns_and_remembers_permission() {
     assert_eq!(room.mem[gate.default_action()], ACTION_STAND);
     assert!(room.mem.get(gate.frame()) > early_frame);
     room.run(34);
+    room.menu = Default::default();
     assert_eq!(room.mem[gate.default_action()], ACTION_KNOCK_OUT);
     assert_eq!(room.mem.get(gate.frame()), 28);
     let target = approach(&mut room, first, gate, 8.0);
@@ -296,4 +297,266 @@ fn arena_gate_native_visual() {
     }
     assert_eq!(room.mem[gate.default_action()], ACTION_KNOCK_OUT);
     picture(&mut room, "03-open.bmp");
+}
+
+/// Actual gate collision after a member accepts the guard's invitation.
+pub(super) fn training_entry(room: &mut TestRoom, player: Character) -> i32 {
+    let gate = arena_gate(room);
+    let guard = guard(room, gate);
+    if room.mem[gate.default_action()] != ACTION_KNOCK_OUT {
+        let prompt = dialogue(room, player, guard);
+        decide(room, prompt, true);
+        room.run(55);
+    }
+    room.menu = Default::default();
+    let destination = arena(room);
+    // The native door checks the front vectors at the collision, before the next
+    // movement update would regenerate them from the player's spin.
+    approach(room, player, gate, 8.0);
+    let fx = room.mem.get(gate.front_x());
+    let fy = room.mem.get(gate.front_y());
+    room.mem.set(player.front_x(), -fx);
+    room.mem.set(player.front_y(), -fy);
+    room.bump(gate, player);
+    assert_eq!(current(room), destination);
+    assert!(room.arena_training.active());
+    destination
+}
+
+#[derive(Debug, PartialEq)]
+struct Supplies {
+    gold: u16,
+    keys: u8,
+    experience: u16,
+    level: u8,
+    points: u8,
+    strength: u8,
+    life: u8,
+    mana: u8,
+    food: u16,
+    courage: u8,
+    bag: [u16; 16],
+    weapon: u16,
+}
+
+fn supplies(room: &TestRoom, player: Character) -> Supplies {
+    Supplies {
+        gold: room.mem.get(player.money()),
+        keys: room.mem[player.keys()],
+        experience: room.mem.get(player.experience()),
+        level: room.mem[player.level()],
+        points: room.mem[player.stat_points()],
+        strength: room.mem[player.strength()],
+        life: room.mem[player.hits()],
+        mana: room.mem[player.mana()],
+        food: room.mem.get(player.food()),
+        courage: room.mem[player.virtue(4)],
+        bag: std::array::from_fn(|i| room.mem.item(player.item(i as u32))),
+        weapon: room.mem.item(player.weapon(1)),
+    }
+}
+
+fn training_loadout(room: &mut TestRoom, player: Character, cup: bool) {
+    room.mem.set(player.money(), 137);
+    room.mem[player.keys()] = 3;
+    room.mem.set(player.experience(), 2600);
+    room.mem[player.level()] = 5;
+    room.mem[player.stat_points()] = 3;
+    room.mem[player.strength()] = 20;
+    room.mem[player.hits_max()] = 40;
+    room.mem[player.hits()] = 30;
+    room.mem[player.mana_max()] = 20;
+    room.mem[player.mana()] = 11;
+    room.mem.set(player.food(), 6000);
+    room.mem[player.virtue(4)] = 90;
+    for i in 0..16 {
+        room.mem.set_item(player.item(i), 0);
+    }
+    room.mem.set_item(player.item(0), 124);
+    room.mem.set_item(player.item(1), if cup { 47 } else { 0 });
+    room.mem.set_item(player.item(2), 1552);
+    room.mem.set_item(player.weapon(1), 144);
+}
+
+fn armed_training(room: &mut TestRoom, player: Character, cup: bool) -> (i32, Supplies) {
+    let gate = arena_gate(room);
+    let guard = guard(room, gate);
+    if room.mem[gate.default_action()] != ACTION_KNOCK_OUT {
+        let prompt = dialogue(room, player, guard);
+        decide(room, prompt, true);
+        room.run(55);
+    }
+    training_loadout(room, player, cup);
+    let before = supplies(room, player);
+    let arena = training_entry(room, player);
+    (arena, before)
+}
+
+fn collect(room: &mut TestRoom, player: Character, item: u16) -> Particle {
+    let [x, y] = room.place(player);
+    let z = room.mem.get(player.z());
+    let script = room.file("PDROP", SDF_FILE_IS_RUN);
+    let drop = Particle::from_ptr(room.obj_spawn(PARTICLE, x, y, z + 1.0, script, MAX_PARTICLE)).unwrap();
+    room.mem.set_item(drop.item(), item);
+    room.mem.set(drop.target(), player.number());
+    room.mem[drop.event()] = EVENT_HIT_CHARACTER;
+    room.fast_run_script(script, FAST_FUNCTION_EVENT, drop.ptr());
+    assert!(supplies(room, player).bag.contains(&item), "native particle pickup");
+    drop
+}
+
+fn spoil_temporary_supplies(room: &mut TestRoom, player: Character) {
+    // Loot and resource changes may be used during the exercise, but never persist.
+    collect(room, player, 34);
+    room.mem.set(player.money(), 999);
+    room.mem[player.keys()] = 99;
+    room.mem.set(player.experience(), 9999);
+    room.mem[player.level()] = 7;
+    room.mem[player.stat_points()] = 12;
+    room.mem[player.strength()] = 50;
+    room.mem[player.mana()] = 2;
+    room.mem.set(player.food(), 100);
+    room.mem[player.virtue(4)] = 0;
+    room.mem.set_item(player.item(0), 0);
+    room.mem.set_item(player.item(1), 0);
+    room.mem.set_item(player.item(2), 0);
+    room.mem.set_item(player.weapon(1), 0);
+}
+
+#[test]
+fn arena_training_solo_defeat_never_costs_a_cup_or_loot() {
+    for cup in [false, true] {
+        let (mut room, hero) = new_town();
+        let pet = room.spawn("CWUFF", [1.0, 0.0], TEAM_GOOD, 0);
+        room.mem.set(pet.owner(), hero.number());
+        let pet_life = room.mem[pet.hits()];
+        let (destination, before) = armed_training(&mut room, hero, cup);
+        assert_ne!(destination, 0);
+        spoil_temporary_supplies(&mut room, hero);
+        room.damage_character(pet.number(), 0, 32000, 0, TEAM_MONSTER);
+        room.damage_character(hero.number(), 0, 32000, 0, TEAM_MONSTER);
+        room.run(1);
+        assert_eq!(current(&room), 0);
+        assert!(!room.arena_training.active());
+        assert!(room.is_alive(hero));
+        assert_eq!(supplies(&room, hero), before);
+        assert!(room.is_alive(pet));
+        assert_eq!(room.mem.get(pet.owner()), hero.number());
+        assert_eq!(room.mem[pet.hits()], pet_life);
+        assert!(room.particles("PSPAWN").is_empty());
+        println!("cup {cup}: full original resources restored: {:?}", supplies(&room, hero));
+    }
+}
+
+#[test]
+fn arena_training_one_fallen_ally_rolls_back_native_transfer() {
+    let (mut room, first) = new_town();
+    let second = room.spawn("CPLAYER", [0.0, 0.0], TEAM_GOOD, 0);
+    room.mem.set_u16(LOCAL_PLAYER_CHARACTER + 2, second.number());
+    room.input.player_device_type[1] = PLAYER_DEVICE_KEYBOARD;
+    let gate = arena_gate(&mut room);
+    let guard = guard(&mut room, gate);
+    let prompt = dialogue(&mut room, first, guard);
+    decide(&mut room, prompt, true);
+    room.run(55);
+    training_loadout(&mut room, first, true);
+    training_loadout(&mut room, second, true);
+    // The second player starts without a fish, so a real transfer can be recognized.
+    room.mem.set_item(second.item(0), 0);
+    let a = supplies(&room, first);
+    let b = supplies(&room, second);
+    training_entry(&mut room, first);
+    assert_eq!(room.call_for(first, "STANDARD.DROPITEMSHELPER", &[224, 1, 0, 0]), 1);
+    assert_eq!(room.mem.item(first.item(0)), 0);
+    let fish = room.particles("PDROP").into_iter().find(|p| room.mem.item(p.item()) == 124).unwrap();
+    room.mem.set(fish.target(), second.number());
+    room.mem[fish.event()] = EVENT_HIT_CHARACTER;
+    let drop_script = room.file("PDROP", SDF_FILE_IS_RUN);
+    room.fast_run_script(drop_script, FAST_FUNCTION_EVENT, fish.ptr());
+    assert!(supplies(&room, second).bag.contains(&124));
+    collect(&mut room, second, 34);
+    room.damage_character(second.number(), 0, 32000, 0, TEAM_MONSTER);
+    room.run(1);
+    assert_eq!(current(&room), 0);
+    assert!(room.is_alive(first) && room.is_alive(second));
+    assert_eq!(supplies(&room, first), a);
+    assert_eq!(supplies(&room, second), b);
+    assert!(!room.arena_training.active());
+}
+
+#[test]
+fn arena_training_abandon_reentry_and_victory_restore_campaign() {
+    let (mut room, hero) = new_town();
+    let (_, before) = armed_training(&mut room, hero, true);
+    spoil_temporary_supplies(&mut room, hero);
+    let script = room.file("CDOOR", SDF_FILE_IS_RUN);
+    let exit = (0..MAX_CHARACTER as u32)
+        .map(Character::nth)
+        .find(|ch| room.is_alive(*ch) && room.object.main_character_script_start[ch.number() as usize] == script)
+        .unwrap();
+    room.run(80);
+    approach(&mut room, hero, exit, 8.0);
+    let fx = room.mem.get(exit.front_x());
+    let fy = room.mem.get(exit.front_y());
+    room.mem.set(hero.front_x(), -fx);
+    room.mem.set(hero.front_y(), -fy);
+    room.bump(exit, hero);
+    room.arena_training_update();
+    assert_eq!(current(&room), 0);
+    assert_eq!(supplies(&room, hero), before);
+    // Enter a new practice run. The two native wave controllers start over.
+    training_entry(&mut room, hero);
+    let controllers = room.particles("PSPAWN");
+    assert_eq!(controllers.len(), 2);
+    assert!(controllers.iter().all(|c| room.mem[c.misc(5)] < 52));
+    // Exercise the actual terminal wave condition without waiting through every fight.
+    for c in &controllers {
+        room.mem[c.misc(5)] = 52;
+    }
+    for i in 0..MAX_CHARACTER as u32 {
+        let ch = Character::nth(i);
+        if room.is_alive(ch) && room.mem[ch.team()] == TEAM_MONSTER {
+            room.damage_character(ch.number(), 0, 32000, 0, TEAM_GOOD);
+        }
+    }
+    room.arena_training_update();
+    assert_eq!(current(&room), 0);
+    assert_eq!(supplies(&room, hero), before);
+}
+
+#[test]
+fn arena_training_save_load_cannot_export_temporary_inventory() {
+    let (mut room, hero) = new_town();
+    let mut journal = [0u8; 18];
+    journal[0] = 3;
+    journal[4] = 3;
+    journal[8] = 1;
+    room.arcane.0[hero.number() as usize] = super::arcane::Journal::decode(journal);
+    let original_journal = room.arcane.0[hero.number() as usize].encode();
+    room.map.dwarf_siege.advance_warning(1);
+    let (destination, before) = armed_training(&mut room, hero, true);
+    room.arcane.0[hero.number() as usize] = Default::default();
+    room.map.dwarf_siege.advance_warning(2);
+    spoil_temporary_supplies(&mut room, hero);
+    let temporary = supplies(&room, hero);
+    let path = std::env::temp_dir().join(format!("soulfu-arena-training-{}.dat", std::process::id()));
+    let filename = path.to_str().unwrap();
+    let file = room.fopen(filename, "wb");
+    assert_ne!(file, 0);
+    room.save_campaign_data(file, 0);
+    room.files.close(file);
+    assert_eq!(current(&room), destination);
+    assert_eq!(supplies(&room, hero), temporary, "saving does not interrupt practice");
+    assert!(room.arena_training.active());
+    let bytes = std::fs::read(&path).unwrap();
+    assert_eq!(bytes[1], 0, "the save is in Castle, not the Arena");
+    let file = room.fopen(filename, "rb");
+    room.load_campaign_data(file, 0);
+    room.files.close(file);
+    std::fs::remove_file(&path).unwrap();
+    assert!(!room.arena_training.active());
+    assert_eq!(current(&room), 0);
+    assert_eq!(supplies(&room, hero), before, "old and extended item numbers preserved; loot erased");
+    assert_eq!(room.arcane.0[hero.number() as usize].encode(), original_journal);
+    assert_eq!(room.map.dwarf_siege.warning(), 1);
 }

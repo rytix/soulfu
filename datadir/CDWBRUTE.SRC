@@ -1,0 +1,153 @@
+#define STATE_NORMAL   0
+#define STATE_HIT_WALL 1
+#define BIG_SCALE 1.40
+
+//-----------------------------------------------------------------------
+int ButtonEvent()
+  ButtonHandled()
+
+int Event()
+  return DWBRFITE.Event()
+
+int FrameEvent()
+  return DWBRFITE.FrameEvent()
+
+ModelSetup()
+  int self
+  self = FindSelf()
+  FUNKY.ShieldUnpress()
+  ModelAssign(self+MODEL_BASE_FILE, "FILE:DWBRANIM.RDY")
+  ModelAssign(self+MODEL_BASE_TEX0, "FILE:WHITE.RGB")
+  ModelAssign(self+MODEL_BASE_TEX1, "FILE:WHITE.RGB")
+  ModelAssign(self+MODEL_BASE_TEX2, "FILE:WHITE.RGB")
+  ModelAssign(self+MODEL_BASE_TEX3, "FILE:WHITE.RGB")
+  ModelAssign(self+MODEL_BASE_COLOR, WHITE)
+  ModelAssign(self+MODEL_CHEST_FILE, "FILE:DWBRBODY.RDY")
+  ModelAssign(self+MODEL_CHEST_TEX0, "FILE:DSTEEL.RGB")
+  ModelAssign(self+MODEL_CHEST_TEX1, "FILE:MPPORC0.RGB")
+  ModelAssign(self+MODEL_CHEST_TEX2, "FILE:DWBRMAT.RGB")
+  ModelAssign(self+MODEL_CHEST_TEX3, "FILE:DWBRMAT.RGB")
+  ModelAssign(self+MODEL_CHEST_COLOR, WHITE)
+  ModelAssign(self+MODEL_HEAD_FILE, "FILE:DWBRHEAD.RDY")
+  ModelAssign(self+MODEL_HEAD_TEX0, "FILE:DWBRFACE.RGB")
+  ModelAssign(self+MODEL_HEAD_TEX1, "FILE:DWBRMAT.RGB")
+  ModelAssign(self+MODEL_HEAD_TEX2, "FILE:=PORCF0.RGB")
+  STANDARD.EyeSetup(self+MODEL_HEAD_TEX3, self.team)
+  ModelAssign(self+MODEL_HEAD_COLOR, WHITE)
+  STANDARD.ItemModelSetup(MODEL_LEFT_FILE)
+  STANDARD.ItemModelSetup(MODEL_RIGHT_FILE)
+  ModelAssign(self+MODEL_RIGHT_FILE, "FILE:DWBRRAM.RDY")
+  ModelAssign(self+MODEL_RIGHT_TEX0, "FILE:DWBRMAT.RGB")
+  ModelAssign(self+MODEL_RIGHT_TEX1, "FILE:WHITE.RGB")
+  ModelAssign(self+MODEL_RIGHT_TEX2, "FILE:WHITE.RGB")
+  ModelAssign(self+MODEL_RIGHT_TEX3, "FILE:WHITE.RGB")
+  ModelAssign(self+MODEL_RIGHT_COLOR, WHITE)
+
+//-----------------------------------------------------------------------
+int GetName()
+  CFOREST.GetName(TEXT_NAMES_SIEGE_BRUTE)
+
+int AIScript()
+  return DWBRFITE.AI()
+
+int Refresh()
+  int self, subtype
+  self = FindSelf()
+  subtype = (self.eqcol01>>6)
+  if(subtype == 3)
+    DWBRFITE.Refresh()
+    // On entering ordinary locomotion, turn/stop promptly without abandoning attack actions.
+    if(self.action == ACTION_STAND || self.action == ACTION_WALK)
+      self.flags = self.flags & (65535-CHAR_FINISH_ACTION)
+    else
+      self.flags = self.flags | CHAR_FINISH_ACTION
+    self.frontx = self.frontx*BIG_SCALE
+    self.fronty = self.fronty*BIG_SCALE
+    self.frontz = self.frontz*BIG_SCALE
+    self.sidex = self.sidex*BIG_SCALE
+    self.sidey = self.sidey*BIG_SCALE
+    self.sidez = self.sidez*BIG_SCALE
+    self.upx = self.upx*BIG_SCALE
+    self.upy = self.upy*BIG_SCALE
+    self.upz = self.upz*BIG_SCALE
+    self.timer = 1
+  else
+    STANDARD.Refresh()
+
+//-----------------------------------------------------------------------
+int Spawn()
+  int self, subtype
+  float difficulty
+  self = FindSelf()
+  self.eqcol01 = 192
+  subtype = 3
+
+  self.boxsize = 2.0
+  self.height = 6
+  self.flags = CHAR_GRAVITY_ON | CHAR_NO_BACKSTAB | CHAR_FINISH_ACTION
+  self.vflags = VIRTUE_FLAG_EATS_TRIPE
+  self.vspin = 640 + (subtype << 7)
+  self.timer = 1
+  self.aitimer = 1
+  self.aistate = STATE_NORMAL
+
+
+  self.eqleft = ITEM_SHIELD
+  if(subtype == 0)
+    self.eqright = ITEM_SWORD
+    self.eqcol23 = 8<<4 // shield color
+  if(subtype == 1)
+    self.eqright = ITEM_MACE
+    self.eqcol23 = 2<<4 // shield color
+  if(subtype == 2)
+    self.eqright = ITEM_WAR_HAMMER
+    self.eqcol23 = 5<<4 // shield color
+    self.eqleft = ITEM_MIRROR_SHIELD
+  if(subtype == 3)
+    self.eqright = ITEM_DRAGON_SWORD | WEAPON_VARIANT_VOLT
+    self.eqcol23 = 5<<4 // shield color
+    self.eqleft = ITEM_MIRROR_SHIELD
+    self.boxsize = self.boxsize*BIG_SCALE
+    self.height = self.height*BIG_SCALE
+    self.flags = self.flags & (65535-CHAR_CAN_RIDE_MOUNT)
+    self.vflags = self.vflags & (255-VIRTUE_FLAG_EATS_TRIPE)
+  self.eqleft = ITEM_NONE
+  self.eqright = ITEM_WAR_HAMMER
+  self.eqspec1 = ITEM_JUMP
+
+
+
+
+  difficulty = STANDARD.SubtypeDifficulty(subtype, 1.8)
+  // The siege controller grants the reward once per completed wave.
+  self.expgive = 0
+  self.money = 0
+  self.keys = 0
+  self.oflags = self.oflags | OTHER_FLAG_NO_HEARTS
+  self.hitsmax = 45+12*(DWFQUEST.Living()-1)
+  if(self.hitsmax < 45)
+    self.hitsmax = 45
+  self.hits = self.hitsmax
+  self.str = 27
+  self.dex = 18
+  self.int = 6+difficulty
+  self.defedge = 3
+  self.defbash = 2
+  self.defvolt = 3
+  self.deffire = 2
+  self.defice = 0
+
+  self.sflags = SCRIPT_NO_PETRIFY | SCRIPT_NO_KNOCK_OUT
+  self.setimer = 159
+  self.aistate = 3
+  self.tetimer = 157
+  self.action = ACTION_SPECIAL_4
+  self.daction = ACTION_STAND
+  self.rltimer = 300 // rare idle vocalization, no loop
+  self.charge = 0
+  self.aimode = 0
+  STANDARD.FixStats(self)
+  ModelSetup()
+
+
+//-----------------------------------------------------------------------

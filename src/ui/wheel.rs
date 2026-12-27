@@ -42,6 +42,7 @@ struct Wheel {
     mouse: Option<[f32; 2]>,
     /// The key that is held: -1 for left and 1 for right
     direction: i32,
+    dpad_navigation: bool,
     next_step: u32,
     /// Until this frame nobody sees it, and the player still walks.  Who lets go before that only tapped the button.
     shown_at: u32,
@@ -137,6 +138,24 @@ impl Game {
         }
 
         let input = self.input.player_device_xy[player];
+        let mut dpad = None;
+        if self.mem[ch.class()] == 1
+            && wheel.sectors == 5
+            && self.input.player_device_type[player] >= PLAYER_DEVICE_JOYSTICK_1
+        {
+            let pad = (self.input.player_device_type[player] - PLAYER_DEVICE_JOYSTICK_1) as usize;
+            let buttons = &self.input.joystick_button_down[pad];
+            let direction =
+                [i32::from(buttons[23]) - i32::from(buttons[22]), i32::from(buttons[21]) - i32::from(buttons[20])];
+            if direction != [0, 0] {
+                wheel.dpad_navigation = true;
+            } else if input[0].abs() > 0.25 || input[1].abs() > 0.25 {
+                wheel.dpad_navigation = false;
+            }
+            if wheel.dpad_navigation {
+                dpad = Some(direction.map(|value| value as f32));
+            }
+        }
         let aim = if self.input.player_device_type[player] == PLAYER_DEVICE_KEYBOARD {
             let (([x, y], unit), mouse) = self.wheel_layout(player);
             Aim::Keyboard(input, [mouse[X] - x, mouse[Y] - y].map(|value| value / (unit * MOUSE_RADIUS)))
@@ -144,9 +163,13 @@ impl Game {
             Aim::Stick(input)
         };
         if frame >= wheel.shown_at {
-            wheel.aim(aim, frame);
+            if let Some(direction) = dpad.filter(|_| !wheel.is_locked) {
+                wheel.step(direction, frame);
+            } else {
+                wheel.aim(aim, frame);
+            }
         }
-        if self.input.player_device_button_unpressed[player][wheel.button as usize] {
+        if self.mem[ch.class()] != 1 && self.input.player_device_button_unpressed[player][wheel.button as usize] {
             wheel.let_go = wheel.let_go.or(Some(frame));
         }
         self.wheel.wheels[player] = Some(wheel);

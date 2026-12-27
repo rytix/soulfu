@@ -11,12 +11,16 @@ int GetName()
 //-----------------------------------------------------------------------
 // Script to do the firestorm...  Returns TRUE if it worked...
 int FirestormXY(int self, float x, float y)
-  int min_int, item_type, index, worked, charge
+  int min_int, item_type, index, worked, charge, confirmed
   float distance, dx, dy, z
 
   if(self)
     item_type = SystemGet(SYS_ITEMINDEX, 0, 0)
     min_int = SystemGet(SYS_ITEMREGISTRYINT, item_type, 0)
+    confirmed = (self.class == CLASS_WIZARD && SystemGet(SYS_ARCANE, FindIndex(self), 23))
+    if(confirmed)
+      if(AreaHeightXY(x, y, self.boxsize) < -18.0)
+        return FALSE
     worked = TRUE
     dx = x - self.x
     dy = y - self.y
@@ -27,10 +31,23 @@ int FirestormXY(int self, float x, float y)
     else
       worked = FALSE
       if(self.int >= min_int && MagicWillWork(self.manamax, self.mana, MANA_COST))
-        self.mana = self.mana-MANA_COST
-        self.manatap = self.manatap+MANA_TAP
+        if(!confirmed)
+          self.mana = self.mana-MANA_COST
+          if(self.class == CLASS_WIZARD)
+            SystemSet(SYS_ARCANE, FindIndex(self), 6, MANA_COST)
+          self.manatap = self.manatap+MANA_TAP
         worked = TRUE
     if(worked)
+      z = RoomHeightXY(x, y)+0.1
+      charge = (self.int*5)
+      if(charge > 255)
+        charge = 255
+      if(confirmed)
+        if(!PFSTORM.SpawnerEffect(x, y, z, FindIndex(self), charge))
+          return FALSE
+        self.mana = self.mana-MANA_COST
+        SystemSet(SYS_ARCANE, FindIndex(self), 6, MANA_COST)
+        self.manatap = self.manatap+MANA_TAP
       if(self.action != ACTION_RIDE)
         self.action = ACTION_MAGIC
         self.daction = ACTION_STAND
@@ -49,7 +66,8 @@ int FirestormXY(int self, float x, float y)
       charge = (self.int*5)
       if(charge > 255)
         charge = 255
-      PFSTORM.SpawnerEffect(x, y, z, FindIndex(self), charge)
+      if(!confirmed)
+        PFSTORM.SpawnerEffect(x, y, z, FindIndex(self), charge)
 
       return TRUE
     else

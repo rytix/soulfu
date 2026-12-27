@@ -11,6 +11,7 @@
 //! after them, for the same reason.
 
 use crate::prelude::*;
+use crate::world::dwarf_siege::DwarfSiege;
 use crate::world::forest_quest::ForestQuest;
 
 /// What's before the high bytes of the item numbers.
@@ -23,6 +24,7 @@ const SAVED_HIGH_BYTES: i32 = HIGH_BYTES_TAG.len() as i32 + MAX_CHARACTER as i32
 const QUEST_TAG: &[u8; 4] = b"WOOD";
 /// Marker for saves that already use shared ammunition.
 const AMMO_TAG: &[u8; 4] = b"AMMO";
+const SIEGE_TAG: &[u8; 4] = b"SIEG";
 
 // How many bytes are before that: for each room, and for everything else.  The characters and particles
 // also have the names of their scripts and images, and whether they're there.
@@ -78,6 +80,21 @@ impl Game {
         }
         note!(self, log, "\n\n------------\n***SAVING***\n------------\nSLOT: {slot}\n\n");
 
+        self.save_campaign_data(file, log);
+
+        // The End
+        self.files.close(file);
+        self.files.close(log);
+        log!("INFO:   Saving game to Slot {slot}...");
+        log!("INFO:   Wrote {} bytes to SAVE{slot}.DAT", self.script.saved_bytes);
+    }
+
+    /// Save only the original campaign during practice.
+    pub(crate) fn save_campaign_data(&mut self, file: u32, log: u32) {
+        let mut checkpoint = self.arena_training.take_checkpoint();
+        if let Some(checkpoint) = checkpoint.as_mut() {
+            checkpoint.swap(self);
+        }
         self.save_map(file, log);
         self.save_characters(file, log);
         self.save_particles(file, log);
@@ -89,12 +106,24 @@ impl Game {
         self.save_quest(file);
         AMMO_TAG.iter().for_each(|byte| self.files.put(*byte, file));
         self.script.saved_bytes += AMMO_TAG.len() as i32;
+        if self.arcane.0.iter().any(|j| j.encode() != [0; 18]) {
+            for byte in *b"ARC1" {
+                self.files.put(byte, file);
+            }
+            for journal in self.arcane.0 {
+                for byte in journal.encode() {
+                    self.files.put(byte, file);
+                }
+            }
+            self.script.saved_bytes += 4 + 18 * MAX_CHARACTER as i32;
+        }
 
-        // The End
-        self.files.close(file);
-        self.files.close(log);
-        log!("INFO:   Saving game to Slot {slot}...");
-        log!("INFO:   Wrote {} bytes to SAVE{slot}.DAT", self.script.saved_bytes);
+        SIEGE_TAG.iter().chain(&[self.map.dwarf_siege.saved()]).for_each(|byte| self.files.put(*byte, file));
+        self.script.saved_bytes += 5;
+        if let Some(checkpoint) = checkpoint.as_mut() {
+            checkpoint.swap(self);
+        }
+        self.arena_training.replace_checkpoint(checkpoint);
     }
 
     /// Loads the map and character data in the specified save slot
@@ -108,25 +137,30 @@ impl Game {
         }
         note!(self, log, "\n\n------------\n***LOADING***\n------------\nSLOT: {slot}\n\n");
 
-        // The characters choose their models as soon as they're loaded, and that depends on their items
-        // and on the quest
-        if !self.load_item_high_bytes(file) {
-            log!("INFO:   SAVE{slot}.DAT is from before there were more than 256 items");
-        }
-        self.load_quest(file);
-        let old_ammo = !self.load_ammo_marker(file);
-        self.load_map(file, log);
-        self.load_characters(file, log, old_ammo);
-        self.load_particles(file, log);
-
-        // Load Extra Stuff
-        self.fread(CAMERA_ROTATION_XY, 2, 1, file);
-        note!(self, log, "   Camera Spin: {}\n", self.mem.u16(CAMERA_ROTATION_XY) as i16);
+        self.load_campaign_data(file, log);
 
         // Finish Up
         self.files.close(file);
         self.files.close(log);
         log!("INFO:   Loading game from Slot {slot}");
+    }
+
+    pub(crate) fn load_campaign_data(&mut self, file: u32, log: u32) {
+        self.arena_training = Default::default();
+        // The characters choose their models as soon as they're loaded, and that depends on their items
+        // and on the quest
+        if !self.load_item_high_bytes(file) {
+            log!("INFO:   Save is from before there were more than 256 items");
+        }
+        self.load_quest(file);
+        let (ammo, journals) = self.load_extensions(file);
+        self.load_map(file, log);
+        self.load_characters(file, log, !ammo, !journals);
+        self.load_particles(file, log);
+
+        // Load Extra Stuff
+        self.fread(CAMERA_ROTATION_XY, 2, 1, file);
+        note!(self, log, "   Camera Spin: {}\n", self.mem.u16(CAMERA_ROTATION_XY) as i16);
     }
 
     /// Saves the name of the file that a slot of a model or an image has, because the file may have
@@ -239,7 +273,7 @@ impl Game {
         }
     }
 
-    fn load_characters(&mut self, file: u32, log: u32, old_ammo: bool) {
+    fn load_characters(&mut self, file: u32, log: u32, old_ammo: bool, old_orbs: bool) {
         note!(self, log, "\nLoading Characters:\n");
         self.fread(LOCAL_PLAYER_CHARACTER, 2, MAX_LOCAL_PLAYER as u32, file);
         self.note_players(log);
@@ -252,6 +286,13 @@ impl Game {
             self.object.main_character_on[i as usize] = on;
             self.object.main_character_reserve_on[i as usize] = reserve_on;
             self.fread(ch.ptr(), 1, 255, file);
+            if old_orbs
+                && (on != 0 || reserve_on != 0)
+                && self.mem.str(script_name) == "CPLAYER"
+                && self.mem[ch.class()] == 1
+            {
+                self.arcane.0[i as usize].migrate(&mut self.mem, ch);
+            }
             // Old saves stored separate Sniper shots and ten-round boxes. Consolidate them only for players.
             if old_ammo
                 && (on != 0 || reserve_on != 0)
@@ -320,7 +361,9 @@ impl Game {
         self.files.seek(file, 0, SEEK_SET);
     }
 
-    fn load_ammo_marker(&mut self, file: u32) -> bool {
+    /// Known extensions are optional and ordered independently. Stop at unknown, duplicate
+    /// or incomplete records instead of searching arbitrary bytes for a marker.
+    fn load_extensions(&mut self, file: u32) -> (bool, bool) {
         let rooms = self.files.get(file).max(0);
         let at = rooms * SAVED_ROOM
             + SAVED_REST
@@ -328,9 +371,61 @@ impl Game {
             + QUEST_TAG.len() as i32
             + ForestQuest::SAVED_BYTES as i32;
         self.files.seek(file, at, SEEK_SET);
-        let found = AMMO_TAG.iter().all(|letter| self.files.get(file) == *letter as i32);
+        self.arcane = Default::default();
+        self.map.dwarf_siege = DwarfSiege::default();
+        let (mut ammo, mut journals, mut siege) = (false, false, false);
+        for _ in 0..3 {
+            let tag = std::array::from_fn::<_, 4, _>(|_| self.files.get(file));
+            if tag == AMMO_TAG.map(i32::from) && !ammo {
+                ammo = true;
+            } else if tag == SIEGE_TAG.map(i32::from) && !siege {
+                let value = self.files.get(file);
+                if value < 0 {
+                    break;
+                }
+                self.map.dwarf_siege = DwarfSiege::from_saved(value as u8);
+                siege = true;
+            } else if (tag == b"ARC1".map(i32::from) || tag == b"ARC2".map(i32::from)) && !journals {
+                let extended = tag == b"ARC2".map(i32::from);
+                let size = if extended { 26 } else { 18 };
+                let mut decoded = crate::world::arcane::Library::default();
+                let mut complete = true;
+                for j in &mut decoded.0 {
+                    let mut bytes = [0u8; 26];
+                    for byte in &mut bytes[..size] {
+                        let n = self.files.get(file);
+                        if n < 0 {
+                            complete = false;
+                            break;
+                        }
+                        *byte = n as u8;
+                    }
+                    if !complete {
+                        break;
+                    }
+                    let mut legacy = [0u8; 18];
+                    if extended {
+                        // This build has the original thirty Wizard pages, not Desert pages.
+                        legacy[..4].copy_from_slice(&bytes[..4]);
+                        legacy[4..8].copy_from_slice(&bytes[8..12]);
+                        legacy[8..17].copy_from_slice(&bytes[16..25]);
+                        legacy[17] = bytes[25];
+                    } else {
+                        legacy.copy_from_slice(&bytes[..18]);
+                    }
+                    *j = crate::world::arcane::Journal::decode(legacy);
+                }
+                if !complete {
+                    break;
+                }
+                self.arcane = decoded;
+                journals = true;
+            } else {
+                break;
+            }
+        }
         self.files.seek(file, 0, SEEK_SET);
-        found
+        (ammo, journals)
     }
 
     /// Writes in the log what a particle is.
@@ -417,6 +512,148 @@ mod tests {
     use super::*;
     use crate::base::field::Field;
     use crate::world::item_slot::ItemSlot;
+
+    #[test]
+    fn non_desert_extensions_accept_all_known_orders_and_never_migrate_twice() {
+        let path = std::env::temp_dir().join(format!("soulfu-stage2-ext-{}.dat", std::process::id()));
+        let mut old = old_file(3);
+        old.extend(HIGH_BYTES_TAG);
+        old.resize(old.len() + MAX_CHARACTER as usize * HIGH_BYTES as usize, 0);
+        old.extend(QUEST_TAG);
+        old.extend([0; ForestQuest::SAVED_BYTES]);
+        let mut journal = [0u8; 18];
+        journal[0] = 3;
+        journal[4] = 3;
+        journal[8] = 1;
+        journal[13] = 2;
+        let expected = crate::world::arcane::Journal::decode(journal).encode();
+        let mut extended = [0u8; 26];
+        extended[..4].copy_from_slice(&journal[..4]);
+        extended[8..12].copy_from_slice(&journal[4..8]);
+        extended[16..25].copy_from_slice(&journal[8..17]);
+        let mut game = Box::<Game>::default();
+        for count in [1usize, 2, 4] {
+            for state in [0u8, 1, 5, 64, 128] {
+                for version in [b"ARC1", b"ARC2"] {
+                    for order in [[0, 1, 2], [0, 2, 1], [1, 0, 2], [1, 2, 0], [2, 0, 1], [2, 1, 0]] {
+                        let mut bytes = old.clone();
+                        for kind in order {
+                            match kind {
+                                0 => bytes.extend(AMMO_TAG),
+                                1 => {
+                                    bytes.extend(version);
+                                    for i in 0..MAX_CHARACTER as usize {
+                                        if version == b"ARC1" {
+                                            bytes.extend(if i < count { journal } else { [0; 18] });
+                                        } else {
+                                            bytes.extend(if i < count { extended } else { [0; 26] });
+                                        }
+                                    }
+                                }
+                                _ => {
+                                    bytes.extend(SIEGE_TAG);
+                                    bytes.push(state);
+                                }
+                            }
+                        }
+                        std::fs::write(&path, bytes).unwrap();
+                        for _ in 0..2 {
+                            let file = game.fopen(path.to_str().unwrap(), "rb");
+                            assert_eq!(game.load_extensions(file), (true, true));
+                            assert_eq!(game.files.tell(file), 0);
+                            game.files.close(file);
+                            assert_eq!(game.map.dwarf_siege, DwarfSiege::from_saved(state));
+                            for (i, actual) in game.arcane.0.iter().enumerate() {
+                                assert_eq!(actual.encode(), if i < count { expected } else { [0; 18] });
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        for (suffix, flags, warning) in [
+            (b"".as_slice(), (false, false), 0),
+            (b"AMMOAMMOSIEG\x80".as_slice(), (true, false), 0),
+            (b"AMMOARC2\0\0SIEG\x80".as_slice(), (true, false), 0),
+            (b"SIEG\x80UNKNOWNAMMO".as_slice(), (false, false), 2),
+            (b"AMMOSIEG".as_slice(), (true, false), 0),
+        ] {
+            let mut bytes = old.clone();
+            bytes.extend(suffix);
+            std::fs::write(&path, bytes).unwrap();
+            let file = game.fopen(path.to_str().unwrap(), "rb");
+            assert_eq!(game.load_extensions(file), flags);
+            game.files.close(file);
+            assert_eq!(game.map.dwarf_siege.warning(), warning);
+            assert_eq!(game.arcane.0[0].encode(), [0; 18]);
+        }
+        std::fs::remove_file(path).unwrap();
+    }
+
+    #[test]
+    fn mixed_party_campaign_save_and_repeated_load_preserve_ammo_journals_and_siege() {
+        use crate::world::{ammo::item_for, test_room::TestRoom};
+        let path = std::env::temp_dir().join(format!("soulfu-stage2-party-{}.dat", std::process::id()));
+        for count in [1u32, 2, 4] {
+            for first in [1u8, 3] {
+                let mut room = TestRoom::new();
+                room.call("MAPGEN.SETUP", &[]);
+                let mut heroes = Vec::new();
+                for p in 0..count {
+                    let class = if p % 2 == 0 { first } else { 4 - first };
+                    heroes.push((room.spawn_player([p as f32 * 5.0, 0.0], class), class));
+                }
+                for (p, &(ch, _)) in heroes.iter().enumerate() {
+                    room.mem.set_u16(LOCAL_PLAYER_CHARACTER + p as u32 * 2, ch.number());
+                    room.input.player_device_type[p] = PLAYER_DEVICE_JOYSTICK_1 + p as u8;
+                    room.input.player_device_controls_active[p] = 1;
+                }
+                let mut expected = Vec::new();
+                for &(ch, class) in &heroes {
+                    if class == 3 {
+                        for i in 0..16 {
+                            room.mem.set_item(ch.item(i), 0);
+                        }
+                        room.mem.set_item(ch.item(3), item_for(44));
+                        room.mem.set_item(ch.item(11), item_for(9));
+                        room.mem[ch.shots(1)] = 3;
+                    } else {
+                        room.equip(ch, 0, 369);
+                        room.equip(ch, 1, 364);
+                        room.arcane_set(ch.number() as i32, 0, 375);
+                    }
+                    expected.push(room.arcane.0[ch.number() as usize].encode());
+                }
+                assert!(room.map.dwarf_siege.advance_warning(1));
+                let file = room.fopen(path.to_str().unwrap(), "wb");
+                assert_ne!(file, 0);
+                room.save_campaign_data(file, 0);
+                room.files.close(file);
+                for _ in 0..2 {
+                    room.arcane = Default::default();
+                    room.map.dwarf_siege = Default::default();
+                    let file = room.fopen(path.to_str().unwrap(), "rb");
+                    room.load_campaign_data(file, 0);
+                    room.files.close(file);
+                    assert_eq!(room.map.dwarf_siege.warning(), 1);
+                    for (p, &(ch, class)) in heroes.iter().enumerate() {
+                        assert_eq!(room.mem.u16(LOCAL_PLAYER_CHARACTER + p as u32 * 2), ch.number());
+                        assert_eq!(room.arcane.0[ch.number() as usize].encode(), expected[p]);
+                        if class == 3 {
+                            assert_eq!(room.mem.item(ch.item(3)), item_for(44));
+                            assert_eq!(room.mem.item(ch.item(11)), item_for(9));
+                            assert_eq!(room.ammo_get(ch.ptr() as i32, 0), 53);
+                            assert_eq!(room.mem[ch.shots(1)], 3);
+                        } else {
+                            assert_eq!(room.mem.item(ch.weapon(0)), 369);
+                            assert_eq!(room.mem.item(ch.weapon(1)), 364);
+                        }
+                    }
+                }
+            }
+        }
+        std::fs::remove_file(path).unwrap();
+    }
 
     /// A saved game without its last part, but with this many rooms.
     fn old_file(rooms: u8) -> Vec<u8> {

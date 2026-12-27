@@ -316,7 +316,7 @@ int Event()
 int Unpressed()
   int self
   self = FindSelf()
-  if(self.oflags & OTHER_FLAG_ENCHANT_MOVED)
+  if((self.oflags & OTHER_FLAG_ENCHANT_MOVED) || (self.class == CLASS_WIZARD && SystemGet(SYS_ARCANE, FindIndex(self), 23)))
     self.oflags = self.oflags & (255 - OTHER_FLAG_ENCHANT_MOVED)
     ENCHANT.Unpressed(MANA_COST)
   else

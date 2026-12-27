@@ -1,0 +1,132 @@
+// SoulFu - 3D Rogue-like dungeon crawler
+// Copyright (C) 2007 Aaron Bishop
+// Free software under the GNU General Public License, version 3 or later.  See main.rs.
+
+// The one visible guard while the fortress shelters its residents.
+int Spawn()
+  int self, side
+  self = FindSelf()
+  side = self.eqcol01 >> 6
+  KZNPC.Setup(self)
+  self.aimode = side
+  self.class = CLASS_DWARF
+  self.eqcol01 = 19
+  self.eqcol23 = 86
+  self.eqhelm = ITEM_NONE
+  self.eqbody = ITEM_BODY_2
+  self.eqlegs = ITEM_LEGS_2
+  self.eqleft = ITEM_NONE
+  self.eqright = ITEM_NONE
+  self.height = 4
+  self.boxsize = 0.80
+  self.dex = 18
+  self.vspin = 1536
+  self.alpha = 255
+  CPLAYER.ModelSetup()
+  return TRUE
+
+// Follow the courtyard to the central Hall. We never set the guard's position.
+int RunTo(int self, float lx, float ly)
+  float angle, c, s, x, y, dx, dy
+  angle = DWFQUEST.Rotation()*360.0/65536.0
+  c = sin(angle+90.0)
+  s = sin(angle)
+  x = lx*c-ly*s
+  y = lx*s+ly*c
+  dx = x-self.x
+  dy = y-self.y
+  self.gotox = x
+  self.gotoy = y
+  self.daction = ACTION_STAND
+  self.aitimer = 4
+  if((self.aistate < 4 && dx*dx+dy*dy < 2.25) || dx*dx+dy*dy < 0.25)
+    self.charge = 0
+    return TRUE
+  self.charge++
+  return FALSE
+
+int AIScript()
+  int self, state, side, warning, hero
+  float lx, ly
+  self = FindSelf()
+  warning = SystemGet(SYS_DWARFSIEGE, 0, 3)
+  state = self.aistate
+  self.aitimer = 4
+  if(warning >= 2 || !DWFQUEST.Closed())
+    GoPoof(POOF_SELF)
+    return TRUE
+  if(state == 0)
+    self.gotox = self.x
+    self.gotoy = self.y
+    if(warning == 0)
+      hero = FORESTQ.PlayerNear(self.x,self.y,self.z,8.0)
+      if(!hero || DWFQUEST.Enemies() > 0)
+        return TRUE
+      if(SystemSet(SYS_DWARFSIEGE,0,3,1))
+        DWFQUEST.Tell(TEXT_DWARF_SIEGE_ARRIVAL)
+    self.aistate = 1
+    self.charge = 0
+    self.aitimer = 24
+    return TRUE
+
+  side = 1
+  if(self.aimode == 2)
+    side = -1
+  // Approach the Hall by the open courtyard, avoiding the side shops.
+  if(state == 1)
+    lx = 17.0
+    ly = 16.0*side
+  if(state == 2)
+    lx = 23.0
+    ly = 0.0
+  if(state == 3)
+    lx = 29.0
+    ly = 0.0
+  if(state == 4)
+    // Only this Hall leaf opens. All other shutters and shop doors stay closed.
+    DWFQUEST.HallDoor(TRUE)
+    lx = 34.65
+    ly = 0.0
+  if(state == 5)
+    DWFQUEST.HallDoor(FALSE)
+    if(SystemSet(SYS_DWARFSIEGE,0,3,2))
+      GoPoof(POOF_SELF)
+    return TRUE
+  if(RunTo(self,lx,ly))
+    self.aistate = state+1
+    return TRUE
+  // If blocked, retry the prior open courtyard segment, never vanish outdoors.
+  // An unfinished warning is retried on return or load.
+  if(self.charge > 180)
+    self.charge = 0
+    DWFQUEST.HallDoor(FALSE)
+    if(state > 1)
+      self.aistate = state-1
+  return TRUE
+
+int Refresh()
+  int self
+  self = FindSelf()
+  KZNPC.Keep(self)
+  self.timer = 1
+  return TRUE
+
+int Event()
+  KZNPC.Shrug(FindSelf())
+  return TRUE
+
+int FrameEvent()
+  return TRUE
+
+int ButtonEvent()
+  ButtonHandled()
+  return TRUE
+
+int GetName()
+  StringClear(NAME_STRING)
+  StringAppend(NAME_STRING, StringLanguage(TEXT_NAMES_DWARF_RESIDENT), 64)
+  return TRUE
+
+int ModelSetup()
+  CPLAYER.ModelSetup()
+  return TRUE

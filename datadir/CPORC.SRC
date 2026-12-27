@@ -71,7 +71,7 @@ int Event()
       target = FindTarget()
       if(target)
         // Target is valid...
-        if(target.action >= ACTION_BASH_LEFT && target.action <= ACTION_SLASH_RIGHT)
+        if((target.action >= ACTION_BASH_LEFT && target.action <= ACTION_SLASH_RIGHT) || target.action == ACTION_STAFF_RIGHT)
           // Looks like our target was probably attacking us...  Try counter attack...
           ButtonPress(BUTTON_UNPRESS, BUTTON_LEFT, 0)
           self.gotox = target.x+(self.sidex*2.0)

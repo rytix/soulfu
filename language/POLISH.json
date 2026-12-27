@@ -113,6 +113,19 @@
     "sealed": "Skrzynia jest zapieczętowana, dopóki strażnik tego miejsca nie zostanie pokonany.",
     "pray_here": "Módl się tutaj o błogosławieństwo współczucia."
   },
+  "dwarf_siege": {
+    "arrival": "Straznik: Nadchodza najezdzcy! Schowam sie w sali. Broncie twierdzy!",
+    "waves": [
+      "Fala 1/5: Najezdzcy przy polnocnej bramie!",
+      "Fala 2/5: Wataha atakuje od poludnia!",
+      "Fala 3/5: Opancerzeni najezdzcy od polnocy!",
+      "Fala 4/5: Atak z obu bram!",
+      "Fala 5/5: Kapitan najezdzcow i eskorta!"
+    ],
+    "rest": "Fala odparta. Zlap oddech.",
+    "victory": "Koniec oblezenia! Krasnoludy wracaja, sklepy sa otwarte.",
+    "lift_clear": "Zejdźcie z żelaznej kraty: winda z nagrodami zaraz ruszy."
+  },
   "tests": {
     "_scenarios": "In the order of AreaOf() in datadir/WTEST.SRC",
     "button": "Gra testowa",
@@ -131,7 +144,8 @@
       "Dolne lochy",
       "Kopalnie",
       "Otchłań",
-      "Smoki"
+      "Smoki",
+      "Oblężenie krasnoludow"
     ]
   },
   "video_test": {
@@ -486,6 +500,7 @@
     "Usmiechaj sie wiecej!  Usmiechnij sie TERAZ!"
   ],
   "names": {
+    "siege_brute": "Osiłek oblężniczy",
     "dwarf_resident": "Krasnolud",
     "audience": "Publiczność",
     "barrel": "Beczka",
@@ -821,8 +836,8 @@
   ],
   "castle_town": {
     "arena_guard": "Strażnik areny",
-    "arena_line1": "To arena walk tego miasta.",
-    "arena_line2": "Obowiazuja zwykle reguly walki.",
+    "arena_line1": "Walczcie z falami potworów.",
+    "arena_line2": "Zyski i straty nie są trwałe.",
     "arena_question": "Czy otworzyć bramę?",
     "arena_no": "Jeszcze nie",
     "arena_yes": "Otwórz bramę",
@@ -847,7 +862,12 @@
     "cnksmth_name": "Kowal",
     "cnksmth_talk": "Uważaj na iskry! Kuźnia jest otwarta.",
     "cnktrav_name": "Podróżnik",
-    "cnktrav_talk": "Ciepłe łóżko i spokojna droga. Tylko tego mi trzeba."
+    "cnktrav_talk": "Ciepłe łóżko i spokojna droga. Tylko tego mi trzeba.",
+    "arena_line3": "Gdy ktoś padnie, wracają wszyscy.",
+    "arena_defeat": "Trening zakończony. Drużyna jest bezpieczna.",
+    "arena_victory": "Wyzwanie ukończone! Bez zysków i strat.",
+    "arena_abandon": "Trening przerwany. Drużyna jest bezpieczna.",
+    "arena_ready": "Wszyscy muszą żyć i mieć zamknięte menu."
   },
   "gnome_town": {
     "names": [
@@ -871,5 +891,126 @@
       "Każdy budynek ma swój mały wynalazek."
     ],
     "armor_display": "Lekka zbroja płytowa na stojaku"
+  },
+  "arcane": {
+    "gear": [
+      "Apprentice Staff",
+      "Adept Staff",
+      "Master Staff",
+      "Archmage Staff",
+      "Ancestral Staff",
+      "Apprentice Grimoire",
+      "Adept Grimoire",
+      "Master Grimoire",
+      "Archmage Grimoire",
+      "Ancestral Grimoire"
+    ],
+    "pages": [
+      "Missile",
+      "Poison Cloud",
+      "Animate Dead",
+      "Entangle",
+      "Disenchant",
+      "Knock",
+      "Flame Wall",
+      "Lightning Bolt",
+      "Teleport",
+      "Enchant",
+      "Mapping",
+      "Luck",
+      "Fireball",
+      "Iceball",
+      "Levitate",
+      "Petrify",
+      "Portal",
+      "Deflect",
+      "Firestorm",
+      "Haste",
+      "Invisibility",
+      "Morph",
+      "Flame Brand",
+      "Ice Brand",
+      "Meteor Shower",
+      "Blizzard",
+      "Chain Lightning",
+      "Singularity",
+      "Mana Shield",
+      "Arcane Guardian"
+    ],
+    "uses": [
+      "Arcane projectile",
+      "Toxic cloud",
+      "Raise a corpse",
+      "Bind a foe",
+      "Clear enchantments",
+      "Open a lock",
+      "Burn a path",
+      "Electric bolt",
+      "Blink to safety",
+      "Imbue equipment",
+      "Reveal the map",
+      "Improve luck",
+      "Explosive flame",
+      "Freezing shot",
+      "Float above traps",
+      "Turn to stone",
+      "Open a passage",
+      "Turn shots away",
+      "Rain of fire",
+      "Move faster",
+      "Vanish from sight",
+      "Change form",
+      "Ignite a weapon",
+      "Freeze a weapon",
+      "Six impacts / 3s",
+      "Slow field / 6s",
+      "Up to five foes",
+      "Pull inward / 4s",
+      "Spend MP to block",
+      "Summon ally / 30s"
+    ],
+    "labels": [
+      "Unknown",
+      "Sealed",
+      "Learn",
+      "Learned",
+      "Found",
+      "Known",
+      "Locked",
+      "Book",
+      "Left",
+      "Right",
+      "Special 1",
+      "Special 2",
+      "Favorites",
+      "Requires",
+      "Mana",
+      "Int",
+      "Q / L3 + action",
+      "New page",
+      "Pages ready",
+      "Staff",
+      "Regen",
+      "Arcana",
+      "Save",
+      "Kill",
+      "Otworz grymuar",
+      "trzymaj: kolo",
+      "Wybor + klawisz: zaloz",
+      "Pusc: grymuar",
+      "TRYB MAGA",
+      "trzymaj: mag",
+      "Obrazenia bazowe",
+      "Zmienne",
+      "Tylko efekt",
+      "trzymaj: wyjdz"
+    ],
+    "tiers": [
+      "I",
+      "II",
+      "III",
+      "IV",
+      "V"
+    ]
   }
 }

@@ -1,7 +1,3 @@
-// SoulFu - 3D Rogue-like dungeon crawler
-// Copyright (C) 2007 Aaron Bishop
-// Free software under the GNU General Public License, version 3 or later.  See main.rs.
-
 // The arena gate is a regular room door, but only the arena guard opens it.
 // The map already remembers open doors on both sides, including in saves.
 
@@ -95,4 +91,15 @@ int Confirm(int hero, int guard)
   SystemSet(SYS_MAPDOOROPEN, 0, 0, gate.eqcol01 & 15)
   CDOOR.UnlockEffect(gate, NULL, FALSE)
   PlaySound("FILE:-GONG0.RAW", 256, 100)
+  return TRUE
+
+// The training checkpoint has already been restored when this is called.
+int TrainingFinished(int result)
+  int text
+  text = TEXT_CASTLE_TOWN_ARENA_ABANDON
+  if(result == 0)
+    text = TEXT_CASTLE_TOWN_ARENA_DEFEAT
+  if(result == 1)
+    text = TEXT_CASTLE_TOWN_ARENA_VICTORY
+  LocalMessage(StringLanguage(TEXT_CASTLE_TOWN_ARENA_GUARD), StringLanguage(text))
   return TRUE

@@ -18,6 +18,8 @@ int SpawnerEffect(float x, float y, float z, int owner_index, int charge)
       child.timer = 1
       child.team = owner.team
       child.owner = owner_index
+      return TRUE
+  return FALSE
 
 //-----------------------------------------------------------------------
 int ShotEffect(float x, float y, float z, float vx, float vy, float vz, int owner_index, int charge)

@@ -149,6 +149,7 @@ impl Game {
                             self.particle_update_all();
                             self.character_bone_frame_all();
                             self.character_refresh_items_all();
+                            self.arena_training_update();
                         } else {
                             self.character_bone_frame_all();
                         }

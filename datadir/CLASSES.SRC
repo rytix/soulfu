@@ -31,6 +31,8 @@ int GnomeOnly(int item)
 
 //-----------------------------------------------------------------------
 int CanCarry(int self, int item)
+  if(item >= 360 && item <= 375)
+    return (self.class == CLASS_WIZARD)
   if(GnomeOnly(item))
     return (self.class == CLASS_GNOME)
   return TRUE
@@ -51,6 +53,8 @@ int IsAllowed(int self, int item)
 
 //-----------------------------------------------------------------------
 int CanUse(int self, int item)
+  if(self.class == CLASS_WIZARD && (IsOrb(item) || (item >= 370 && item <= 375)))
+    return FALSE
   if(!IsAllowed(self, item))
     return FALSE
   return INVENT.CanUse(self, item)

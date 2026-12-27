@@ -287,6 +287,8 @@ int UseItem(int slot)
   int self, item, item_script
   self = FindSelf()
   item = ItemIn(slot)
+  if(ARCANE.IsPage(FindBinding(), item))
+    return FALSE
   if(!CLASSES.CanCarry(FindBinding(), item))
     return Refuse(TEXT_BAG_NOT_FOR_CLASS)
   SystemSet(SYS_ITEMINDEX, 0, 0, item)
@@ -349,6 +351,9 @@ int Do(int binding, int action)
     return Swap(bag_slot, 140)
   if(action == DO_USE)
     return UseItem(bag_slot)
+  if(action == DO_BUY && ARCANE.IsPage(binding, bag_item))
+    if(!SystemGet(SYS_ARCANE, FindIndex(binding), 100+ARCANE.Page(bag_item)))
+      return Swap(bag_slot, 224)
   if(action == DO_BUY && SystemGet(SYS_AMMO, bag_item, AMMO_QUANTITY))
     // The shared pool can accept a purchase even if no inventory slot is empty.
     return Swap(bag_slot, 224)
@@ -498,6 +503,20 @@ int SelectSlot(int slot, int direct)
 
 
 //-----------------------------------------------------------------------
+// Confirming a grimoire in the owner's inventory opens the actual book, never
+// the equipment picker. Quick/context still allow deliberate tier equipment.
+int ConfirmSlot(int slot, int direct)
+  int self, binding, item
+  self = FindSelf()
+  binding = FindBinding()
+  if(binding && binding.class == CLASS_WIZARD && slot >= 224 && slot < 246 && bag_step == STEP_BROWSE && !SystemGet(SYS_ENCHANTCURSOR, 0, ENCHANT_CURSOR_ACTIVE))
+    item = ItemIn(slot)
+    if(item >= 365 && item <= 369)
+      return IGRIM.Open(binding)
+  return SelectSlot(slot, direct)
+
+
+//-----------------------------------------------------------------------
 // Only ordinary potions and food are consumed by a quick action. Spells with
 // a DirectUsage function and other special items still need an explicit choice.
 int QuickConsumable(int item)
@@ -570,6 +589,8 @@ int Quick(int slot, int direct)
     BuzzerSound()
     return FALSE
   bag_step = STEP_BROWSE
+  if(item >= 365 && item <= 369 && slot == 242)
+    return UseItem(slot)
   if(slot >= 242)
     target = FreeSlot(binding)
     if(!target)
@@ -1134,8 +1155,11 @@ DrawDetails(float y)
     return 0
   SystemGet(SYS_ITEMREGISTRYNAME, item, 0)
   DrawName(binding, item)
-  if(SystemGet(SYS_ITEMINFO, ITEM_INFO_TYPE, 0) <= DAMAGE_WOUND)
-    DrawWeapon(binding, item, slot)
+  if(item >= 360 && item <= 364)
+    WARC.Compare(binding, item-359)
+  else
+    if(SystemGet(SYS_ITEMINFO, ITEM_INFO_TYPE, 0) <= DAMAGE_WOUND)
+      DrawWeapon(binding, item, slot)
   if(ArmorSlot(item) && slot < 240)
     if(HasSlot(binding, ArmorSlot(item)))
       DrawArmor(binding, item, ArmorSlot(item))

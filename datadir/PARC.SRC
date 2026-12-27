@@ -1,0 +1,73 @@
+// SoulFu - 3D Rogue-like dungeon crawler
+// Copyright (C) 2007 Aaron Bishop
+// Free software under the GNU General Public License, version 3 or later.  See main.rs.
+
+int Refresh()
+  int field, hero, foe, i, kind, sprite, color
+  float dx, dy, d, a, x, y
+  field = FindSelf()
+  hero = FindOwner()
+  if(!hero || !field.misc6)
+    GoPoof(POOF_SELF)
+    return 0
+  kind = field.misc7
+  field.timer = 5
+  if(kind == 4)
+    i = SystemGet(SYS_ARCANE, field.owner, 4)
+    if(!i)
+      GoPoof(POOF_SELF)
+      return 0
+    field.x = hero.x
+    field.y = hero.y
+    field.z = hero.z+2.5
+    a = i*3.0
+    i = 0
+    while(i < 6)
+      IARC.Spark(field.x+sin(a)*2.3, field.y+sin(a+90.0)*2.3, field.z+sin(a*2.0), 0.0, 0.0, 0.01, 0.68, 240, 15, "FILE:=MPDUST.RGB", 2579711)
+      a = a+60.0
+      i++
+    return TRUE
+  sprite = "FILE:=MPDUST.RGB"
+  color = 5843069
+  if(kind == 0)
+    field.timer = 30
+    color = WHITE
+    sprite = "FILE:FIRE0.RGB"
+    PFLASH.BlossomEffect(field.x, field.y, field.z, 1.1, sprite, 14)
+    sprite = "FILE:=ARCFXF.RGB"
+    IARC.Spark(field.x+2.0, field.y, field.z+12.0, -0.2, 0.0, -1.2, 3.5, 255, 14, sprite, color)
+  if(kind == 1)
+    field.timer = 10
+    sprite = "FILE:=ARCFXI.RGB"
+  i = 0
+  while(i < 14)
+    a = i*25.714+field.misc6*9.0
+    x = sin(a)*8.0
+    y = sin(90.0+a)*8.0
+    if(kind == 1)
+      IARC.Spark(field.x+x, field.y+y, field.z+4.0, y*0.018, 0.0-x*0.018, -0.19, 1.15, 240, 11, sprite, WHITE)
+    else
+      IARC.Spark(field.x+x, field.y+y, field.z, 0.0-x*0.04, 0.0-y*0.04, 0.05, 1.3, 215, 10, sprite, color)
+    i++
+  i = 0
+  while(i < MAX_CHARACTER)
+    foe = FindByIndex(i)
+    if(IARC.Enemy(foe))
+      dx = field.x-foe.x
+      dy = field.y-foe.y
+      d = dx*dx+dy*dy
+      if(d < 64.0 && foe.z < field.z+6.0 && foe.z > field.z-4.0)
+        if(CGNWORK.RouteClear(foe, field.x, field.y))
+          if(kind == 0)
+            SystemSet(SYS_DAMAGECHARACTER, i, (DAMAGE_FIRE<<16)|(3<<8), field.owner)
+          if(kind == 1 && field.misc6%6 == 0)
+            SystemSet(SYS_DAMAGECHARACTER, i, (DAMAGE_ICE<<16)|(2<<8), field.owner)
+          if(!(foe.oflags & OTHER_FLAG_NO_MORPH) && !(foe.sflags & SCRIPT_NO_KNOCK_OUT))
+            if(kind == 1 && foe.defice < 2)
+              foe.vx = foe.vx*0.4
+              foe.vy = foe.vy*0.4
+            if(kind == 3)
+              foe.vx = foe.vx*0.65+dx*0.016
+              foe.vy = foe.vy*0.65+dy*0.016
+    i++
+  field.misc6--

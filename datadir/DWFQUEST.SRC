@@ -1,0 +1,194 @@
+// SoulFu - 3D Rogue-like dungeon crawler
+// Copyright (C) 2007 Aaron Bishop
+// Free software under the GNU General Public License, version 3 or later.  See main.rs.
+
+// The fortress shelters its residents until all the siege waves are defeated.
+// The campaign stores completed waves; the controller owns the current wave.
+int IsTown()
+  return (SystemGet(SYS_MAPROOM, MAPGEN.GetCurrentRoom(), MAP_ROOM_SRF) == "FILE:MINESTN0.SRF")
+
+// Room geometry and objects are rotated by MAPGEN in every new campaign.
+int Rotation()
+  return SystemGet(SYS_MAPROOM, MAPGEN.GetCurrentRoom(), MAP_ROOM_ROTATION)
+
+int Complete()
+  return (SystemGet(SYS_DWARFSIEGE, 0, 0) >= DWARF_SIEGE_WAVES)
+
+int Closed()
+  return (IsTown() && !Complete())
+
+HallDoor(int opened)
+  if(opened)
+    SystemSet(SYS_ROOMTEXTURE, FALSE, 22, "FILE:DWFBLCK.RGB")
+  else
+    SystemSet(SYS_ROOMTEXTURE, FALSE, 22, "FILE:DWFDOR5.RGB")
+
+Doors()
+  if(IsTown())
+    HallDoor(FALSE)
+    if(Complete())
+      SystemSet(SYS_ROOMTEXTURE, FALSE, 20, "FILE:DWFBLCK.RGB")
+    else
+      SystemSet(SYS_ROOMTEXTURE, FALSE, 20, "FILE:DWFSIEG.RGB")
+
+// Until the fortress is saved it isn't a safe town to respawn at.
+SafeTown()
+  int current, room, flags
+  current = MAPGEN.GetCurrentRoom()
+  if(SystemGet(SYS_MAPROOM, 0, MAP_ROOM_LAST_TOWN) == current)
+    room = current-1
+    while(room > 0)
+      flags = SystemGet(SYS_MAPROOM, room, MAP_ROOM_FLAGS)
+      if((flags & MAP_ROOM_FLAG_TOWN) && (flags & MAP_ROOM_FLAG_VISITED))
+        SystemSet(SYS_MAPROOM, 0, MAP_ROOM_LAST_TOWN, room)
+        return 0
+      room--
+    SystemSet(SYS_MAPROOM, 0, MAP_ROOM_LAST_TOWN, 0)
+
+Ensure()
+  int i, part
+  if(!IsTown())
+    return 0
+  Doors()
+  if(Complete())
+    SystemSet(SYS_DWARFSIEGE,0,1,-1)
+    return 0
+  SafeTown()
+  i = 0
+  while(i < MAX_PARTICLE)
+    part = FindParticle(i)
+    if(part)
+      if(SystemGet(SYS_PARTICLESCRIPTFILE, 0, i) == "FILE:PDWFSIEG.RUN")
+        return 0
+    i++
+  // The center lane stays open between the two prize-lift pockets.
+  Spawn(PARTICLE, 0.0,0.0, RoomHeightXY(0.0,0.0), "FILE:PDWFSIEG.RUN")
+
+Tell(int text)
+  LocalMessage(NULL, StringLanguage(text))
+  WMESSAGE.Show()
+
+int Living()
+  int i, hero, count
+  i = 0
+  count = 0
+  while(i < 4)
+    hero = FindByIndex(SystemGet(SYS_LOCALPLAYER, i, 0))
+    if(hero)
+      if(hero.hits > 0)
+        count++
+    i++
+  return count
+
+int Enemies()
+  int i, target, count
+  i = 0
+  count = 0
+  while(i < MAX_CHARACTER)
+    target = FindByIndex(i)
+    if(target)
+      if(target.team == TEAM_MONSTER && (target.hits > 0 || (CharacterScriptFile(i) == "FILE:CDWBRUTE.RUN" && target.charge == 3)))
+        count++
+    i++
+  return count
+
+// Give the experience only after the completed wave is recorded. Individual
+// attackers carry no money, keys, or inventory loot, so retries aren't a farm.
+Reward(int wave)
+  int i, hero, number
+  i = 0
+  while(i < 4)
+    number = SystemGet(SYS_LOCALPLAYER, i, 0)
+    hero = FindByIndex(number)
+    if(hero)
+      if(hero.hits > 0)
+        ExperienceFunction(number, EXPERIENCE_GIVE, 25+wave*15, FALSE)
+    i++
+
+int LiftClock()
+  return SystemGet(SYS_DWARFSIEGE,0,1)
+
+// Wait until the grate has no living player on it before opening.
+int LiftClear(float x, float y)
+  int i, hero
+  float dx,dy
+  i = 0
+  while(i < 4)
+    hero = FindByIndex(SystemGet(SYS_LOCALPLAYER,i,0))
+    if(hero)
+      if(hero.hits > 0)
+        dx = hero.x-x
+        dy = hero.y-y
+        if(dx*dx+dy*dy < 43.56)
+          return FALSE
+    i++
+  return TRUE
+
+// During the short opening animation the rim is a safety boundary.
+LiftGuard(float x, float y)
+  int i, hero, mount
+  float dx,dy,dist,floor
+  i = 0
+  while(i < 4)
+    hero = FindByIndex(SystemGet(SYS_LOCALPLAYER,i,0))
+    if(hero)
+      if(hero.hits > 0)
+        dx = hero.x-x
+        dy = hero.y-y
+        dist = sqrt(dx*dx+dy*dy)
+        if(dist < 6.6)
+          if(dist < 0.05)
+            dx = 1.0
+            dy = 0.0
+            dist = 1.0
+          hero.x = x+dx*7.0/dist
+          hero.y = y+dy*7.0/dist
+          floor = RoomHeightXY(hero.x,hero.y)
+          if(hero.z < floor)
+            hero.z = floor
+          hero.gotox = hero.x
+          hero.gotoy = hero.y
+          hero.vx = 0.0
+          hero.vy = 0.0
+          mount = FindByIndex(hero.mount)
+          if(mount && mount != hero)
+            mount.x = hero.x
+            mount.y = hero.y
+            if(mount.z < floor)
+              mount.z = floor
+            mount.gotox = mount.x
+            mount.gotoy = mount.y
+            mount.vx = 0.0
+            mount.vy = 0.0
+    i++
+Sentinel()
+  int i, target, side
+  float angle, c, s, lx, ly, x, y
+  i = 0
+  while(i < MAX_CHARACTER)
+    target = FindByIndex(i)
+    if(target)
+      if(CharacterScriptFile(i) == "FILE:CDWSENT.RUN")
+        return 0
+    i++
+  i = 0
+  while(i < 4)
+    target = FindByIndex(SystemGet(SYS_LOCALPLAYER,i,0))
+    if(target)
+      if(target.hits > 0)
+        angle = Rotation()*360.0/65536.0
+        c = sin(angle+90.0)
+        s = sin(angle)
+        side = 1
+        ly = 23.0
+        if(-target.x*s+target.y*c < 0.0)
+          side = 2
+          ly = -ly
+        lx = 5.5
+        x = lx*c-ly*s
+        y = lx*s+ly*c
+        SystemSet(SYS_GLOBALSPAWN,0,GLOBAL_SPAWN_TEAM,TEAM_NEUTRAL)
+        SystemSet(SYS_GLOBALSPAWN,0,GLOBAL_SPAWN_SUBTYPE,side<<6)
+        Spawn(CHARACTER,x,y,RoomHeightXY(x,y),"FILE:CDWSENT.RUN")
+        return 0
+    i++

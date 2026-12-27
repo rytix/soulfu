@@ -130,6 +130,8 @@ int AskForFavor(int customer, int shop_type)
 //-----------------------------------------------------------------------
 SetupShopInventory(int wstatus_data, int shop_type)
   int i, binding
+  if(DWFQUEST.Closed() && shop_type >= SHOP_TYPE_DWARF_GENERAL && shop_type <= SHOP_TYPE_DWARF_PET)
+    return 0
 
 
   binding = FindByIndex(wstatus_data.binding)
@@ -435,3 +437,41 @@ int Spawn()
 
 //-----------------------------------------------------------------------
 
+
+
+// Keep the merchant's six original offers available on the first shelf.
+// The last outpost is beyond both Mine bosses and precedes the Abyss.
+int ArcaneTier(int kind, int region)
+  if(kind == SHOP_TYPE_MAGIC)
+    if(region == AREA_FOREST)
+      return 2
+    return 1
+  if(kind == SHOP_TYPE_GNOME_MAGIC && region == AREA_CAVES)
+    return 3
+  if(region == AREA_MINES)
+    if(kind == SHOP_TYPE_DWARF_GENERAL)
+      return 4
+    if(kind == SHOP_TYPE_DWARF_WEAPON)
+      return 5
+  return 0
+
+int Shelf(int wstatus_data, int tier)
+  int i, id
+  id = SystemGet(SYS_ITEMSLOT, wstatus_data, 140)
+  if(id == 359+tier)
+    i = 0
+    while(i < 6)
+      SystemSet(SYS_ITEMSLOT, wstatus_data, 140+i, ARCANE.Orb((tier-1)*6+i))
+      i++
+    return TRUE
+  if(id == ARCANE.Orb((tier-1)*6) && SystemGet(SYS_ITEMSLOT, wstatus_data, 141) == ARCANE.Orb((tier-1)*6+1))
+    shop_on = FALSE
+    SetupShopInventory(wstatus_data, shop_kind)
+    return TRUE
+  SystemSet(SYS_ITEMSLOT, wstatus_data, 140, 359+tier)
+  SystemSet(SYS_ITEMSLOT, wstatus_data, 141, 364+tier)
+  i = 2
+  while(i < 6)
+    SystemSet(SYS_ITEMSLOT, wstatus_data, 140+i, ARCANE.Orb((tier-1)*6+i))
+    i++
+  return TRUE

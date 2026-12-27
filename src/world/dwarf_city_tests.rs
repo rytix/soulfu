@@ -8,56 +8,75 @@ use crate::prelude::*;
 
 #[test]
 fn dwarf_city_native_paths() {
-    let (mut room, player) = super::forest_tests::new_map();
-    let srf = room.file("MINESTN0", SDF_FILE_IS_SRF);
-    let number = (0..room.map.num_map_room as i32)
-        .find(|&n| room.map_get(n, MAP_ROOM_SRF) == Some(srf as i32))
-        .expect("city in campaign");
-    let neighbors = super::forest_tests::neighbors(&room, number);
-    assert_eq!(neighbors.len(), 2, "both original gates");
-    for from in neighbors {
-        room.call("MAPGEN.SETCURRENTROOM", &[from]);
-        room.call("CDOOR.CHANGEROOM", &[number, 0]);
-        let start = room.place(player);
-        let floor = room.room_heightmap_height(room.common.roombuffer, start[X], start[Y]);
-        println!("from {from}: {start:?}, z={}, floor={floor}", room.mem.get(player.z()));
-        assert!((room.mem.get(player.z()) - floor).abs() < 1.0, "spawn floor");
-        room.run(70);
-        let script = room.file("CDOOR", SDF_FILE_IS_RUN);
-        let gate = (0..MAX_CHARACTER as u32)
-            .map(Character::nth)
-            .filter(|&ch| room.is_alive(ch) && room.object.main_character_script_start[ch.number() as usize] == script)
-            .min_by(|&a, &b| {
-                let d = |ch| {
-                    let [x, y] = room.place(ch);
-                    (x - start[X]).hypot(y - start[Y])
-                };
-                d(a).total_cmp(&d(b))
-            })
-            .unwrap();
-        let direction = [-room.mem.get(gate.front_x()), -room.mem.get(gate.front_y())];
-        let gate_position = room.place(gate);
-        let inside = [gate_position[X] - direction[X] * 18.0, gate_position[Y] - direction[Y] * 18.0];
-        // Sample the terrain along the native entrance. It must not abruptly rise.
-        let mut zlast = floor;
-        for t in 0..72 {
-            let f = t as f32 / 71.0;
-            let pt = [start[X] + (inside[X] - start[X]) * f, start[Y] + (inside[Y] - start[Y]) * f];
-            let z = room.room_heightmap_height(room.common.roombuffer, pt[X], pt[Y]);
-            assert!((z - zlast).abs() < 1.5, "blocked entrance at {pt:?} {zlast} -> {z}");
-            zlast = z;
-        }
-        for _ in 0..200 {
-            let [x, y] = room.place(player);
-            let way = [gate_position[X] + direction[X] * 8.0 - x, gate_position[Y] + direction[Y] * 8.0 - y];
-            room.point(way.map(|i| i / way[X].hypot(way[Y])));
-            room.play(1);
-            if room.map_get(0, MAP_ROOM_CURRENT) != Some(number) {
-                break;
+    for seed in [0, 19, 101, 7331] {
+        let mut room = TestRoom::new();
+        room.engine.main_video_frame = seed;
+        room.call("MAPGEN.SETUP", &[]);
+        let player = room.spawn_player([0.0, 0.0], 0);
+        let srf = room.file("MINESTN0", SDF_FILE_IS_SRF);
+        let number = (0..room.map.num_map_room as i32)
+            .find(|&n| room.map_get(n, MAP_ROOM_SRF) == Some(srf as i32))
+            .expect("city in campaign");
+        let neighbors = super::forest_tests::neighbors(&room, number);
+        assert_eq!(neighbors.len(), 2, "both original gates");
+        for from in neighbors {
+            room.call("MAPGEN.SETCURRENTROOM", &[from]);
+            room.call("CDOOR.CHANGEROOM", &[number, 0]);
+            let start = room.place(player);
+            let floor = room.room_heightmap_height(room.common.roombuffer, start[X], start[Y]);
+            println!("from {from}: {start:?}, z={}, floor={floor}", room.mem.get(player.z()));
+            assert!((room.mem.get(player.z()) - floor).abs() < 1.0, "spawn floor");
+            room.run(70);
+            // The approved V33 statue is a native actor, attached to its carved pedestal.
+            let statue_script = room.file("CDWFSTAT", SDF_FILE_IS_RUN);
+            let statues = (0..MAX_CHARACTER as u32)
+                .map(Character::nth)
+                .filter(|ch| {
+                    room.is_alive(*ch) && room.object.main_character_script_start[ch.number() as usize] == statue_script
+                })
+                .collect::<Vec<_>>();
+            assert_eq!(statues.len(), 1, "one Hall sculpture after the native gate transition");
+            assert_eq!(room.model_slot_get_ptr(statues[0].base_model().ptr()), room.file("DWFSTAT", SDF_FILE_IS_RDY));
+            let script = room.file("CDOOR", SDF_FILE_IS_RUN);
+            let gate = (0..MAX_CHARACTER as u32)
+                .map(Character::nth)
+                .filter(|&ch| {
+                    room.is_alive(ch) && room.object.main_character_script_start[ch.number() as usize] == script
+                })
+                .min_by(|&a, &b| {
+                    let d = |ch| {
+                        let [x, y] = room.place(ch);
+                        (x - start[X]).hypot(y - start[Y])
+                    };
+                    d(a).total_cmp(&d(b))
+                })
+                .unwrap();
+            let direction = [-room.mem.get(gate.front_x()), -room.mem.get(gate.front_y())];
+            let gate_position = room.place(gate);
+            let inside = [gate_position[X] - direction[X] * 18.0, gate_position[Y] - direction[Y] * 18.0];
+            // Sample the terrain along the native entrance. It must not abruptly rise.
+            let mut zlast = floor;
+            for t in 0..72 {
+                let f = t as f32 / 71.0;
+                let pt = [start[X] + (inside[X] - start[X]) * f, start[Y] + (inside[Y] - start[Y]) * f];
+                let z = room.room_heightmap_height(room.common.roombuffer, pt[X], pt[Y]);
+                assert!((z - zlast).abs() < 1.5, "blocked entrance at {pt:?} {zlast} -> {z}");
+                zlast = z;
             }
+            for _ in 0..200 {
+                let [x, y] = room.place(player);
+                let way = [gate_position[X] + direction[X] * 8.0 - x, gate_position[Y] + direction[Y] * 8.0 - y];
+                room.point(way.map(|i| i / way[X].hypot(way[Y])));
+                room.play(1);
+                if room.map_get(0, MAP_ROOM_CURRENT) != Some(number) {
+                    break;
+                }
+            }
+            room.point([0.0; 2]);
+            assert_eq!(room.map_get(0, MAP_ROOM_CURRENT), Some(from), "gate return");
+            assert_eq!(room.map.dwarf_siege.stage(), 0);
         }
-        room.point([0.0; 2]);
-        assert_eq!(room.map_get(0, MAP_ROOM_CURRENT), Some(from), "gate return");
+        println!("seed {seed}: both actual fortress entrance/exit paths");
     }
 }
 
@@ -141,6 +160,9 @@ fn dwarf_residents_walk_but_gate_sentries_stay_at_their_posts() {
     let city = (0..room.map.num_map_room as i32)
         .find(|&number| room.map_get(number, MAP_ROOM_SRF) == Some(city as i32))
         .unwrap();
+    for wave in 1..=5 {
+        assert!(room.map.dwarf_siege.advance(wave));
+    }
     room.call("MAPGEN.SETCURRENTROOM", &[city]);
     let resident = room.file("CDWFTOWN", SDF_FILE_IS_RUN);
     let residents = (0..MAX_CHARACTER as u32)

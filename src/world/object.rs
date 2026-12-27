@@ -26,6 +26,7 @@ pub const GLOBAL_SPAWN_CLASS: i32 = 4;
 pub const MAX_WINDOW: u32 = 16; // The maximum number of windows a machine can have open
 pub const WINDOW_SIZE: i32 = 648; // The number of bytes for a window's data
 
+#[derive(Clone)]
 pub struct ObjectState {
     pub global_spawn_owner: u16,
     pub global_spawn_target: u16,
@@ -187,6 +188,7 @@ impl Game {
                     // At this point, i should be the correct index to use for this object...
                     self.character.temp_character_bone_frame[i as usize] = NULL;
                     self.blessing.forget(i);
+                    self.arcane.0[i as usize] = Default::default();
                     self.tame.forget(i);
                     self.shape.forget(i);
                     let floor_z = self.room_heightmap_height_slow(self.common.roombuffer, x, y);

@@ -48,6 +48,12 @@ cargo run --release -- --pack
 + The settings are kept in `.soulfu/CONFIG.DAT`, in your user folder. By default, player 1 uses a gamepad: without one, choose the keyboard in the Controls menu.
 + Add `--features devtool` to have the development tools (hold down the C key in the main menu to see the button).
 
+### Campaign additions
+
+- [Arcane Knowledge](ARCANE.md) explains the Wizard grimoire, staff controls and journal-compatible saves.
+- The Castle Arena is practice: entering creates an in-memory campaign checkpoint; ending, leaving or loading returns the original campaign and does not keep temporary rewards.
+- The Dwarven fortress shelters its residents and closes four shops until the five siege waves are defeated. Save files retain the completed waves and the sentry warning phase.
+
 ### How it's made
 + [AGENTS.md](AGENTS.md) has the rules for changing the code, for AI agents and for people.
 + The game doesn't have any `unsafe` code, and the compiler doesn't accept it (`unsafe_code = "forbid"` in `Cargo.toml`). Please keep it that way.

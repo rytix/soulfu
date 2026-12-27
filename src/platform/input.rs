@@ -473,6 +473,10 @@ impl Game {
         for player in 0..MAX_LOCAL_PLAYER as usize {
             if self.input.player_device_type[player] >= PLAYER_DEVICE_JOYSTICK_1 {
                 let joystick = (self.input.player_device_type[player] - PLAYER_DEVICE_JOYSTICK_1) as usize;
+                let character = self.mem.u16(LOCAL_PLAYER_CHARACTER + player as u32 * 2);
+                let wizard_wheel = character < MAX_CHARACTER
+                    && self.mem[Character::nth(character as u32).class()] == 1
+                    && self.wheel_get(character as i32, 0) == 5;
                 let ways = [
                     PLAYER_DEVICE_BUTTON_MOVE_UP,
                     PLAYER_DEVICE_BUTTON_MOVE_DOWN,
@@ -481,7 +485,9 @@ impl Game {
                 ]
                 .map(|way| {
                     let button = self.input.player_device_button[player][way];
-                    button < MAX_JOYSTICK_BUTTON && self.input.joystick_button_down[joystick][button as usize]
+                    button < MAX_JOYSTICK_BUTTON
+                        && !(wizard_wheel && (20..=23).contains(&button))
+                        && self.input.joystick_button_down[joystick][button as usize]
                 });
                 self.move_camera(Some(player), ways);
             }

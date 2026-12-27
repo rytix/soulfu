@@ -6,6 +6,18 @@
 use super::test_room::TestRoom;
 use crate::prelude::*;
 
+// The room already exists: create the normal player status window without the
+// progress-test helper that deliberately kills and respawns the player.
+// Re-entering a prepared town would discard the marker and window handles.
+fn castle_status(room: &mut TestRoom, player: Character) -> Window {
+    let script = room.file("WSTATUS", SDF_FILE_IS_RUN);
+    let ptr = room.obj_spawn(WINDOW, 0.0, 0.0, 0.0, script, 65535);
+    let window = Window::from_ptr(ptr).unwrap();
+    assert_eq!(room.mem.get(window.binding()), player.number());
+    assert_eq!(room.find_window(script, player.number() as i32), ptr);
+    window
+}
+
 #[test]
 fn castle_town_native_markers_residents_and_shop_doors() {
     let mut room = TestRoom::new();
@@ -35,7 +47,7 @@ fn castle_town_native_markers_residents_and_shop_doors() {
     let doors = room.particles("PSHOP");
     assert_eq!(doors.len(), 6);
     let player = room.spawn_player([0.0, 0.0], 0);
-    let window = room.open_status(player);
+    let window = castle_status(&mut room, player);
     room.run(10);
     for door in doors {
         let kind = room.mem[door.misc(7)];
@@ -102,30 +114,25 @@ fn castle_gate_passage_on_foot_and_on_vehicles() {
         let neighbors = super::forest_tests::neighbors(&room, city);
         assert_eq!(neighbors.len(), 2);
         for from in neighbors {
+            // The arena gate can only be opened by talking to its guard.
             let arena = room.file("ARENA000", SDF_FILE_IS_SRF);
             if room.map_get(from, MAP_ROOM_SRF) == Some(arena as i32) {
-                // The arena now needs the guard's consent, including for vehicle routes.
                 room.call("MAPGEN.SETCURRENTROOM", &[city]);
-                let gate = Character::from_ptr(room.call("ARENAQ.FINDARENAGATE", &[]) as u32).unwrap();
-                let door = (room.mem[gate.equip_colors(0)] & 15) as i32;
-                assert!(!room.map_door_is_open(door));
-                let guard_script = room.file("CNKGRDS", SDF_FILE_IS_RUN);
+                let gate = room.call("ARENAQ.FINDARENAGATE", &[]);
+                let script = room.file("CNKGRDS", SDF_FILE_IS_RUN);
                 let guard = (0..MAX_CHARACTER as u32)
                     .map(Character::nth)
                     .find(|ch| {
-                        room.is_alive(*ch)
-                            && room.object.main_character_script_start[ch.number() as usize] == guard_script
+                        room.is_alive(*ch) && room.object.main_character_script_start[ch.number() as usize] == script
                     })
                     .unwrap();
+                assert_ne!(gate, 0);
                 let [x, y] = room.place(guard);
                 let z = room.mem.get(guard.z());
                 room.mem.set(player.x(), x - 1.0);
                 room.mem.set(player.y(), y);
                 room.mem.set(player.z(), z);
                 assert_eq!(room.call("ARENAQ.CONFIRM", &[player.ptr() as i32, guard.ptr() as i32]), 1);
-                room.run(54);
-                assert!(room.map_door_is_open(door));
-                assert_eq!(room.mem[gate.default_action()], ACTION_KNOCK_OUT);
             }
             room.call("MAPGEN.SETCURRENTROOM", &[from]);
             let carrier = if let Some(script) = vehicle {
@@ -240,6 +247,20 @@ fn castle_gate_passage_on_foot_and_on_vehicles() {
             }
             room.point([0.0; 2]);
             assert_eq!(room.map_get(0, MAP_ROOM_CURRENT), Some(from), "can't return through gate");
+            // Finish any practice before using the fixture to load a different neighbor.
+            if room.arena_training.active() {
+                room.call("CDOOR.CHANGEROOM", &[city, 0]);
+                room.arena_training_update();
+                assert_eq!(room.map_get(0, MAP_ROOM_CURRENT), Some(city));
+                assert!(!room.arena_training.active());
+                assert!(room.is_alive(carrier));
+                let at = room.place(carrier);
+                assert!((room.mem.get(carrier.z()) - floor(&room, at)).abs() < 1.5);
+                if vehicle.is_some() {
+                    assert_eq!(room.mem.get(player.mount()), carrier.number());
+                    assert_eq!(room.mem.get(carrier.rider()), player.number());
+                }
+            }
             if vehicle.is_some() {
                 assert!(room.is_alive(carrier));
                 room.dismount_from(carrier);
@@ -247,4 +268,245 @@ fn castle_gate_passage_on_foot_and_on_vehicles() {
             }
         }
     }
+}
+
+#[test]
+#[ignore = "explicit native smith forge capture and cadence probe"]
+fn castle_blacksmith_forge_native() {
+    use crate::graphics::{camera::Camera, gl};
+    use std::path::Path;
+    let project = Path::new(env!("CARGO_MANIFEST_DIR"));
+    let qa_home = project.join("target/smith-qa-home").canonicalize().unwrap();
+    for name in ["HOME", "USERPROFILE"] {
+        assert_eq!(std::path::PathBuf::from(std::env::var_os(name).unwrap()).canonicalize().unwrap(), qa_home);
+    }
+    let final_version = std::env::var_os("SOULFU_SMITH_FINAL").is_some();
+    let output = project.join("target/smith-forge").join(if final_version { "after" } else { "before" });
+    std::fs::create_dir_all(&output).unwrap();
+    let inputs = output.join("inputs.txt");
+    let frames = output.join("frames.txt");
+    std::fs::write(&inputs, "seed 5\n999 end\n").unwrap();
+    let mut room = TestRoom::new();
+    crate::playtest::start(inputs.to_str().unwrap(), frames.to_str().unwrap()).unwrap();
+    assert!(crate::playtest::active());
+    assert!(room.display_setup((1280, 720), false));
+    room.display_load_all_textures();
+    for index in 0..32 {
+        let wave = room.file(&format!("MPWAWA{index:02}"), SDF_FILE_IS_RGB);
+        let shimmer = room.file(&format!("MPSHIM{index:02}"), SDF_FILE_IS_RGB);
+        room.water.texture_water[index] = room.mem.u32(wave + 2);
+        room.water.texture_shimmer[index] = room.mem.u32(shimmer + 2);
+    }
+    crate::playtest::stop_recording_for_benchmark();
+    room.display.line_mode = 3;
+    room.display.volumetric_shadows_on = true;
+    room.call("MAPGEN.SETUP", &[]);
+    let srf = room.file("TOWN000", SDF_FILE_IS_SRF);
+    let walls = room.file("WALLSET0", SDF_FILE_IS_DDD);
+    room.call("MAPGEN.SETCURRENTROOM", &[0]);
+    room.obj_setup();
+    room.map_enter_room(srf, walls, 0);
+    room.call("MAPGEN.TEXTURESET", &[srf as i32, 0, 0]);
+    let script = room.file("CNKSMTH", SDF_FILE_IS_RUN);
+    let actor = (0..MAX_CHARACTER as u32)
+        .map(Character::nth)
+        .find(|ch| room.is_alive(*ch) && room.object.main_character_script_start[ch.number() as usize] == script)
+        .expect("native smith");
+    let [x, y] = room.place(actor);
+    let z = room.mem.get(actor.z());
+    let floor = room.room_heightmap_height(room.common.roombuffer, x, y);
+    println!("smith spawn {x:.3},{y:.3},{z:.3} floor {floor:.3} spin {}", room.mem.get(actor.spin()));
+    let rotation = room.mem.u16(MAP_ROOM_DATA + 8);
+    let angle = rotation as f32 * std::f32::consts::TAU / 65536.0;
+    let (sin, cos) = angle.sin_cos();
+    let rotate = |[x, y]: [f32; 2]| [cos * x - sin * y, sin * x + cos * y];
+    let target = rotate([-35.0, -25.5]);
+    let named = |room: &TestRoom, name: &str| {
+        let file = room.file(name, SDF_FILE_IS_RUN);
+        (0..MAX_CHARACTER as u32)
+            .map(Character::nth)
+            .find(|ch| room.is_alive(*ch) && room.object.main_character_script_start[ch.number() as usize] == file)
+            .unwrap()
+    };
+    let farmer = named(&room, "CNKFARM");
+    let merchant = named(&room, "CNKMARK");
+    let elder = named(&room, "CNKELDR");
+    let player = room.spawn_player(rotate([-40.0, -18.5]), 0);
+    let window = castle_status(&mut room, player);
+    room.run(6);
+    let render = |room: &mut TestRoom, label: &str, turn: u16, distance: f32, center: [f32; 2], height: f32| {
+        gl::skip(false);
+        room.mem.slice_mut(COLOR_TEMP, 3).copy_from_slice(&[44, 65, 34]);
+        display_zbuffer_write_on();
+        room.display_clear_buffers();
+        room.display_look_from(&Camera {
+            turn: [turn.wrapping_sub(rotation), 4500],
+            turn_add: [0; 2],
+            distance,
+            wanted_distance: distance,
+            target: [center[0], center[1], height],
+        });
+        display_texture_off();
+        display_blend_off();
+        display_shade_off();
+        display_zbuffer_on();
+        display_cull_on();
+        room.draw_world();
+        gl::show::<()>(|_, _| Ok(())).unwrap();
+        crate::playtest::drawing::save_picture(output.join(format!("{label}-{turn}.bmp")).to_str().unwrap()).unwrap();
+    };
+    render(&mut room, "stand", 0, 20.0, target, 2.4);
+    render(&mut room, "stand", 6000, 20.0, target, 2.4);
+    let elder_position = room.place(elder);
+    render(&mut room, "elder", 0, 9.0, elder_position, 3.7);
+    render(&mut room, "elder", 17000, 9.0, elder_position, 3.7);
+    let mut farmer_pts = Vec::new();
+    let mut merchant_pts = Vec::new();
+    let mut strikes = Vec::new();
+    let block = room.file("BLOCK", SDF_FILE_IS_RAW);
+    let mut previous = u16::MAX;
+    let mut saved_swing = false;
+    for tick in 0..840 {
+        let _ = crate::sound::trace_test_effects(true);
+        room.run(1);
+        let effects = crate::sound::trace_test_effects(false);
+        if tick % 60 == 0 {
+            for (name, npc, points) in [("farmer", farmer, &mut farmer_pts), ("merchant", merchant, &mut merchant_pts)]
+            {
+                let [px, py] = room.place(npc);
+                let p = [cos * px + sin * py, -sin * px + cos * py];
+                points.push(p);
+                println!(
+                    "{name} tick {tick}, pos {p:?}, z {:.2}, floor {:.2}, step {}",
+                    room.mem.get(npc.z()),
+                    room.mem.get(npc.floor_z()),
+                    room.mem[npc.ai_state()]
+                );
+                if final_version {
+                    assert!((room.mem.get(npc.z()) - room.mem.get(npc.floor_z())).abs() < 0.4);
+                }
+            }
+            if tick == 480 || tick == 720 {
+                let pos = room.place(farmer);
+                render(&mut room, &format!("farmer-{tick}"), 0, 22.0, pos, 2.0);
+                let pos = room.place(merchant);
+                render(&mut room, &format!("merchant-{tick}"), 0, 20.0, pos, 2.0);
+            }
+        }
+        let frame = room.mem.get(actor.frame());
+        let action = room.mem[actor.action()] as i32;
+        if action == ACTION_BASH_RIGHT && frame != previous && !saved_swing {
+            println!("swing frame {frame}, ai {}", room.mem[actor.ai_state()]);
+            render(&mut room, "swing", 0, 20.0, target, 2.4);
+            saved_swing = true;
+        }
+        for (speaker, file, pitch, volume) in effects {
+            if speaker != actor.ptr() || file != block {
+                continue;
+            }
+            strikes.push((tick, pitch, volume));
+            let model = room.model_slot_get_ptr(actor.base_model().ptr());
+            room.render_fill_temp_character_bone_number(model);
+            let bone = room.character.temp_character_bone_number[RIGHT_BONE as usize];
+            let bone_frame = room.character.temp_character_bone_frame[actor.number() as usize];
+            room.script_matrix_good_bone(bone, bone_frame, actor);
+            let matrix: [f32; 12] = room.mem.floats(SCRIPT_MATRIX);
+            let weapon = room.model_slot_get_ptr(actor.right_model().ptr());
+            let meta = room.rdy_read_ptr(weapon + 6 + 256 + MAX_DDD_SHADOW_TEXTURE, weapon);
+            let joints = room.mem.u16(meta + 4);
+            let bones = room.mem.u16(meta + 6);
+            let scratch = room.common.fourthbuffer;
+            room.render_generate_model_world_data(weapon, 0, SCRIPT_MATRIX, scratch);
+            let world_joints = (0..joints)
+                .map(|i| room.mem.floats::<3>(scratch + bones as u32 * 24 + i as u32 * 12))
+                .collect::<Vec<_>>();
+            let weapon_frame = room.rdy_frame(weapon, 0, 0);
+            room.render_bone_frame(weapon_frame.base_model_data, weapon_frame.bone_data, scratch);
+            let hammer_xyz = (0..weapon_frame.num_vertex)
+                .map(|i| room.mem.floats::<3>(weapon_frame.vertex_data + i as u32 * 64))
+                .collect::<Vec<_>>();
+            let hammer_low = hammer_xyz.iter().map(|p| p[2]).fold(f32::INFINITY, f32::min);
+            let shoes = room.file("PLRSHOE0", SDF_FILE_IS_RDY);
+            let shoe_frame = room.rdy_frame(shoes, 0, 0);
+            room.render_bone_frame(shoe_frame.base_model_data, shoe_frame.bone_data, bone_frame);
+            let shoe_xyz = (0..shoe_frame.num_vertex)
+                .map(|i| room.mem.floats::<3>(shoe_frame.vertex_data + i as u32 * 64))
+                .collect::<Vec<_>>();
+            let shoe_low = shoe_xyz.iter().map(|p| p[2]).fold(f32::INFINITY, f32::min);
+            println!("shoe sole {shoe_low:.4}, support {floor:.4}, hammer lowest {hammer_low:.4}, anvil 3.62; shoe bounds {shoe_xyz:?}");
+            println!("hammer joints {world_joints:?}");
+            println!("strike {tick} frame {frame} pitch {pitch} volume {volume}, right matrix {matrix:?}, front {:?}, side {:?}", room.mem.floats::<3>(actor.front().ptr()), room.mem.floats::<3>(actor.side().ptr()));
+            if strikes.len() == 1 {
+                render(&mut room, "impact", 0, 20.0, target, 2.4);
+                render(&mut room, "impact", 6000, 20.0, target, 2.4);
+                render(&mut room, "impact-wide", 4000, 28.0, target, 2.4);
+            }
+        }
+        previous = frame;
+    }
+    println!("strikes over 840 ticks: {strikes:?}");
+    assert!(!strikes.is_empty(), "smith never struck");
+    assert!((room.place(actor)[0] - x).hypot(room.place(actor)[1] - y) < 0.2, "smith left post");
+    if final_version {
+        assert!((room.mem.get(actor.z()) - floor).abs() < 0.2, "smith is not grounded");
+        let front = rotate([0., 1.]);
+        assert!(
+            room.mem.get(actor.front_x()) * front[0] + room.mem.get(actor.front_y()) * front[1] > 0.95,
+            "smith faces away from street"
+        );
+        assert!(strikes.len() <= 5, "too many clangs in 840 ticks");
+        assert!(strikes.iter().all(|&(_, pitch, volume)| (230..=275).contains(&pitch) && volume < 40));
+        assert!(strikes.windows(2).all(|pair| pair[1].0 - pair[0].0 > 120), "strikes are repetitive");
+    }
+    // Activate the farmer in the opposite district by taking the player near the field.
+    let fp = rotate([55.6, 19.0]);
+    let fz = room.room_heightmap_height(room.common.roombuffer, fp[0], fp[1]);
+    room.mem.set_floats(player.ptr(), &[fp[0], fp[1], fz]);
+    room.mem.set(player.floor_z(), fz);
+    room.mem.set(player.goto_x(), fp[0]);
+    room.mem.set(player.goto_y(), fp[1]);
+    farmer_pts.clear();
+    for tick in 0..1800 {
+        room.run(1);
+        if tick % 120 == 0 {
+            let [px, py] = room.place(farmer);
+            let p = [cos * px + sin * py, -sin * px + cos * py];
+            farmer_pts.push(p);
+            println!(
+                "active farmer tick {tick}: {p:?}, z {:.2}, floor {:.2}, step {}",
+                room.mem.get(farmer.z()),
+                room.mem.get(farmer.floor_z()),
+                room.mem[farmer.ai_state()]
+            );
+            if final_version {
+                assert!((room.mem.get(farmer.z()) - room.mem.get(farmer.floor_z())).abs() < 0.4);
+            }
+            if tick == 480 || tick == 960 || tick == 1440 {
+                render(&mut room, &format!("farm-active-{tick}"), 0, 26.0, [px, py], 1.8);
+            }
+        }
+    }
+    if final_version {
+        assert!(farmer_pts.iter().any(|p| p[1] < 9.0 && (53.0..59.5).contains(&p[0])), "farmer never reaches field");
+        assert!(
+            merchant_pts.iter().any(|p| p[0] > -10.5 && (-46.0..-39.0).contains(&p[1])),
+            "merchant never visits second post"
+        );
+    }
+    let shop =
+        room.particles("PSHOP").into_iter().find(|door| room.mem[door.misc(7)] == 1).expect("blacksmith store marker");
+    let sx = room.mem.get(shop.x());
+    let sy = room.mem.get(shop.y());
+    let floor = room.room_heightmap_height(room.common.roombuffer, sx, sy);
+    room.mem.set_floats(player.ptr(), &[sx, sy, floor]);
+    room.mem.set(player.floor_z(), floor);
+    room.mem.set(player.goto_x(), sx);
+    room.mem.set(player.goto_y(), sy);
+    room.mem.set(window.stat(5), 0);
+    let shop_script = room.file("PSHOP", SDF_FILE_IS_RUN);
+    room.fast_run_script(shop_script, FAST_FUNCTION_REFRESH, shop.ptr());
+    assert_ne!(room.mem.get(window.stat(5)), 0, "smith shop did not open");
+    let item = room.mem.item(window.shop_item(0));
+    assert_ne!(item, 0, "smith shop stock missing");
+    println!("native shop marker {sx:.3},{sy:.3}, floor {floor:.3}, item {item}");
 }

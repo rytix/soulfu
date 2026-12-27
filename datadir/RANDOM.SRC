@@ -122,6 +122,19 @@ int Treasure(int level)
     level = 6
   if(level == 0)
     level = RollDice(1, 6)
+  if(LocalPlayerIsClass(CLASS_WIZARD))
+    family = MAPGEN.GetCurrentArea()
+    if(RollDice(1, 32) == 1)
+      if(family == AREA_CELLAR || family == AREA_SEWERS)
+        return 360
+      if(family == AREA_FOREST)
+        return 361
+      if(family == AREA_CAVES || family == AREA_UPPER)
+        return 362
+      if(family == AREA_LOWER || family == AREA_MINES)
+        return 363
+      if(family == AREA_ABYSS_1)
+        return 364
   level--
   chance = 6
   if(level > 0)

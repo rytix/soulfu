@@ -590,6 +590,8 @@ int SpellEffect(int self, int mana_cost, int mana_tap)
       if(self.int >= min_int && MagicWillWork(self.manamax, self.mana, mana_cost))
         if(STANDARD.ItemReload(self))
           self.mana = self.mana-mana_cost
+          if(self.class == CLASS_WIZARD)
+            SystemSet(SYS_ARCANE, FindIndex(self), 6, mana_cost)
           self.manatap = self.manatap+mana_tap
           self.action = ACTION_MAGIC
           self.daction = ACTION_STAND
@@ -2609,7 +2611,7 @@ int FrameEvent()
     // Spawn an attack particle...
     if(self.action == ACTION_SLASH_LEFT || self.action == ACTION_BASH_LEFT || self.action == ACTION_THRUST_LEFT || self.action == ACTION_BOW_LEFT || self.action == ACTION_BOW_LEFT_ARC)
       ItemFrameEvent(MODEL_LEFT_FILE)
-    if(self.action == ACTION_SLASH_RIGHT || self.action == ACTION_BASH_RIGHT || self.action == ACTION_THRUST_RIGHT || self.action == ACTION_GONNE_RIGHT)
+    if(self.action == ACTION_SLASH_RIGHT || self.action == ACTION_BASH_RIGHT || self.action == ACTION_THRUST_RIGHT || self.action == ACTION_GONNE_RIGHT || self.action == ACTION_STAFF_RIGHT)
       ItemFrameEvent(MODEL_RIGHT_FILE)
 
 //-----------------------------------------------------------------------

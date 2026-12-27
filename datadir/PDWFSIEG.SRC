@@ -1,0 +1,180 @@
+// SoulFu - 3D Rogue-like dungeon crawler
+// Copyright (C) 2007 Aaron Bishop
+// Free software under the GNU General Public License, version 3 or later.  See main.rs.
+
+// A single, invisible controller in the dwarven fortress. Its unfinished
+// wave is rebuilt on re-entry; completed waves remain in the campaign.
+#define WAITING 0
+#define ARRIVAL 1
+#define FIGHTING 2
+#define RESTING 3
+
+int Spawn()
+  int self
+  self = FindSelf()
+  self.flags = 0
+  self.image = NULL
+  self.misc4 = FALSE
+  self.misc5 = WAITING
+  self.misc6 = 0
+  self.misc7 = 0
+  self.timer = 20
+  return TRUE
+
+StartWave()
+  int self, wave, living
+  self = FindSelf()
+  wave = SystemGet(SYS_DWARFSIEGE, 0, 0)+1
+  living = DWFQUEST.Living()
+  if(living < 1)
+    living = 1
+  DWFQUEST.Tell(TEXT_DWARF_SIEGE_WAVES+wave-1)
+  self.misc5 = ARRIVAL
+  self.misc6 = 0
+  self.misc7 = 2+wave+living-1
+  self.timer = 120
+
+// Each wave attacks through a different gate, or both gates from wave four.
+// Spawn one at a time, with room to move; don't mark the wave until all appear.
+int Attacker(int wave, int n)
+  int file, subtype, side, target, i, row
+  float x, y, z, lx, ly, angle, cosine, sine
+  file = "FILE:CPORC.RUN"
+  subtype = 0
+  side = 1
+  if((wave & 1) == 0)
+    side = -1
+  if(wave >= 4 && (n & 1))
+    side = -side
+  if(wave == 1 && (n & 1))
+    file = "FILE:CWUFF.RUN"
+  if(wave == 2)
+    file = "FILE:CWUFF.RUN"
+    if(n & 1)
+      file = "FILE:CTRANCH.RUN"
+  if(wave == 3)
+    subtype = 1
+    if(n & 1)
+      file = "FILE:CLUMPKIN.RUN"
+  if(wave == 4)
+    subtype = 2
+    if(n & 1)
+      file = "FILE:CTRANCH.RUN"
+      subtype = 1
+  if(wave == 5)
+    subtype = 1
+    if(n == 0)
+      file = "FILE:CDWBRUTE.RUN"
+      subtype = 0
+    if(n & 1)
+      file = "FILE:CWUFF.RUN"
+  lx = 4.5+(n%3)*2.5
+  row = n%2
+  ly = side*(24.0+row*4.0)
+  angle = DWFQUEST.Rotation()*360.0/65536.0
+  cosine = sin(angle+90.0)
+  sine = sin(angle)
+  x = lx*cosine-ly*sine
+  y = lx*sine+ly*cosine
+  z = RoomHeightXY(x,y)
+  SystemSet(SYS_GLOBALSPAWN, 0, GLOBAL_SPAWN_TEAM, TEAM_MONSTER)
+  SystemSet(SYS_GLOBALSPAWN, 0, GLOBAL_SPAWN_SUBTYPE, subtype<<6)
+  target = Spawn(CHARACTER, x,y,z, file)
+  if(!target)
+    return FALSE
+  target.z = z
+  target.floorz = z
+  target.spin = 16384+DWFQUEST.Rotation()
+  if(side > 0)
+    target.spin = 49152+DWFQUEST.Rotation()
+  if(file == "FILE:CWUFF.RUN")
+    target.aistate = STANDARD_AISTATE_ATTACK
+  target.expgive = 0
+  target.money = 0
+  target.keys = 0
+  target.oflags = target.oflags | OTHER_FLAG_NO_HEARTS
+  i = 0
+  while(i < 16)
+    SystemSet(SYS_ITEMSLOT, target, 224+i, ITEM_NONE)
+    i++
+  return TRUE
+
+// If the whole party is down, retry the unfinished wave on the next visit.
+ClearAttackers()
+  int self, i, target
+  self = FindSelf()
+  i = 0
+  while(i < MAX_CHARACTER)
+    target = FindByIndex(i)
+    if(target)
+      if(target.team == TEAM_MONSTER)
+        self.target = i
+        GoPoof(POOF_TARGET)
+    i++
+
+// Reinforcements march into the courtyard before native creature AI takes over.
+// Do not override the attacking state once the enemy reaches the combat area.
+March()
+  int self, target, i
+  float x, y
+  self = FindSelf()
+  i = 0
+  while(i < MAX_CHARACTER)
+    target = FindByIndex(i)
+    if(target)
+      if(target.team == TEAM_MONSTER && target.hits > 0 && (CharacterScriptFile(i) != "FILE:CDWBRUTE.RUN" || (target.charge != 1 && target.aistate != 3 && target.action != ACTION_SPECIAL_6)))
+        x = self.x-target.x
+        y = self.y-target.y
+        if(x*x+y*y > 324.0)
+          target.gotox = self.x
+          target.gotoy = self.y
+          target.aitimer = 24
+    i++
+int Refresh()
+  int self, wave, state, hero
+  self = FindSelf()
+  if(!DWFQUEST.IsTown() || DWFQUEST.Complete())
+    GoPoof(POOF_SELF)
+    return TRUE
+  self.timer = 20
+  if(DWFQUEST.Living() == 0)
+    if(self.misc5 != WAITING)
+      ClearAttackers()
+      self.misc5 = WAITING
+      self.misc4 = FALSE
+    return TRUE
+  state = self.misc5
+  wave = SystemGet(SYS_DWARFSIEGE, 0, 0)+1
+  if(state == WAITING)
+    if(SystemGet(SYS_DWARFSIEGE,0,3) < 2)
+      if(DWFQUEST.Enemies() == 0)
+        DWFQUEST.Sentinel()
+      return TRUE
+    StartWave()
+    return TRUE
+  if(state == RESTING)
+    StartWave()
+    return TRUE
+  if(state == ARRIVAL)
+    March()
+    if(Attacker(wave, self.misc6))
+      self.misc6++
+    self.timer = 10
+    if(self.misc6 >= self.misc7)
+      self.misc5 = FIGHTING
+    return TRUE
+  if(state == FIGHTING)
+    March()
+  if(state == FIGHTING && DWFQUEST.Enemies() == 0)
+    if(SystemSet(SYS_DWARFSIEGE, 0, 0, wave))
+      DWFQUEST.Reward(wave)
+    if(DWFQUEST.Complete())
+      DWFQUEST.Doors()
+      SystemSet(SYS_MAPROOM, 0, MAP_ROOM_LAST_TOWN, MAPGEN.GetCurrentRoom())
+      DWFQUEST.Tell(TEXT_DWARF_SIEGE_VICTORY)
+      GoPoof(POOF_SELF)
+      return TRUE
+    DWFQUEST.Tell(TEXT_DWARF_SIEGE_REST)
+    self.misc5 = RESTING
+    self.timer = 180
+  return TRUE

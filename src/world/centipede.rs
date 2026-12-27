@@ -46,6 +46,7 @@ fn turn([x, y]: [f32; 2], from: [f32; 2], to: [f32; 2]) -> [f32; 2] {
 }
 
 /// Where the head was, with the newest place first.
+#[derive(Clone)]
 struct Trail {
     middle: [f32; 2],
     points: VecDeque<[f32; 2]>,
@@ -108,7 +109,7 @@ fn part_of_bone(bone: usize) -> usize {
     }
 }
 
-#[derive(Default)]
+#[derive(Clone, Default)]
 pub struct CentipedeState {
     /// By the number of the character
     trails: Vec<Option<Trail>>,
