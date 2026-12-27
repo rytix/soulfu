@@ -190,7 +190,7 @@ impl Game {
             return false;
         };
         // Apprentices can still fire a Gonne they already carry, but cannot receive new stacks.
-        if self.mem[ch.class()] != GNOME && !(operation == 1 && self.character_family(ch.number()) == b"CSQUIRE") {
+        if self.mem[ch.class()] != GNOME && !(operation == 1 && self.character_family(ch.number()) == b"CSQUIRE\0") {
             return false;
         }
         match operation {
