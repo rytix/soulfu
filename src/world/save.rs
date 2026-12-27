@@ -89,6 +89,17 @@ impl Game {
         self.save_quest(file);
         AMMO_TAG.iter().for_each(|byte| self.files.put(*byte, file));
         self.script.saved_bytes += AMMO_TAG.len() as i32;
+        if self.arcane.0.iter().any(|j| j.encode() != [0; 18]) {
+            for byte in *b"ARC1" {
+                self.files.put(byte, file);
+            }
+            for journal in self.arcane.0 {
+                for byte in journal.encode() {
+                    self.files.put(byte, file);
+                }
+            }
+            self.script.saved_bytes += 4 + 18 * MAX_CHARACTER as i32;
+        }
 
         // The End
         self.files.close(file);
@@ -329,6 +340,21 @@ impl Game {
             + ForestQuest::SAVED_BYTES as i32;
         self.files.seek(file, at, SEEK_SET);
         let found = AMMO_TAG.iter().all(|letter| self.files.get(file) == *letter as i32);
+        self.arcane = Default::default();
+        if found && b"ARC1".iter().all(|b| self.files.get(file) == *b as i32) {
+            for j in &mut self.arcane.0 {
+                let mut bytes = [0; 18];
+                for b in &mut bytes {
+                    let n = self.files.get(file);
+                    if n < 0 {
+                        self.files.seek(file, 0, SEEK_SET);
+                        return found;
+                    }
+                    *b = n as u8;
+                }
+                *j = crate::world::arcane::Journal::decode(bytes);
+            }
+        }
         self.files.seek(file, 0, SEEK_SET);
         found
     }

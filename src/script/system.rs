@@ -257,6 +257,7 @@ pub const SYS_VIEW: i32 = 246;
 pub const SYS_SEETHROUGH: i32 = 247;
 pub const SYS_HINTS: i32 = 248;
 pub const SYS_FORESTQUEST: i32 = 249;
+pub const SYS_ARCANE: i32 = 253;
 pub const SYS_AMMO: i32 = 250;
 pub const SYS_MODELCHECKHACK: i32 = 255;
 // What to do with SYS_MODELSELECT and SYS_ROOMSELECT...
@@ -424,6 +425,19 @@ impl Game {
 
             // Items
             SYS_ITEMSLOT => return self.put_item(number.wrapping_add(sub_number) as u32, value),
+            SYS_ARCANE if sub_number == 20 || sub_number == 21 => {
+                if self.current_character().is_some_and(|ch| ch.number() as i32 == number) && (15..=18).contains(&value)
+                {
+                    let spell = self.arcane_get(number, value);
+                    if spell != 0 {
+                        self.item_run_function(
+                            spell as u16,
+                            if sub_number == 20 { FAST_FUNCTION_EVENT } else { FAST_FUNCTION_UNPRESSED },
+                        );
+                    }
+                }
+            }
+            SYS_ARCANE => return self.arcane_set(number, sub_number, value),
             SYS_AMMO => return self.ammo_set(number, sub_number, value),
             SYS_ITEMFAMILY => self.item_join_family(number, sub_number, value),
             SYS_ITEMREGISTRYCLEAR => self.item.types.clear(),
@@ -704,6 +718,7 @@ impl Game {
 
             // Items
             SYS_ITEMSLOT => self.item_at(number.wrapping_add(sub_number) as u32) as i32,
+            SYS_ARCANE => self.arcane_get(number, sub_number),
             SYS_AMMO => self.ammo_get(number, sub_number),
             SYS_ITEMFAMILY => self.item.types.family(number) as i32,
             SYS_ITEMVARIANT => self.item.types.variant(number, sub_number) as i32,

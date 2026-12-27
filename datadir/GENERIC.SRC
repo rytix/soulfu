@@ -463,6 +463,9 @@ int GiveItemToCharacter(int target, int item)
   // Reject before changing any existing stack or item slot. A drop/sender keeps the whole item.
   if(!CLASSES.CanCarry(target, item))
     return FALSE
+  if(target.class == CLASS_WIZARD)
+    if(SystemSet(SYS_ARCANE, FindIndex(target), 0, item))
+      return TRUE
   quantity = SystemGet(SYS_AMMO, item, AMMO_QUANTITY)
   if(quantity)
     return SystemSet(SYS_AMMO, target, AMMO_ADD, quantity)

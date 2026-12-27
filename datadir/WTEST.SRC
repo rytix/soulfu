@@ -239,7 +239,12 @@ Equip(int hero)
     hero.eqlegs = ITEM_LEGS_1+armor
 
   if(hero.class == CLASS_WIZARD)
-    hero.eqleft = ITEM_SPELL_FIREBALL
+    hero.eqleft = 369
+    hero.eqright = 364
+    hero.int = 55
+    hero.manamax = 50
+    hero.mana = 50
+    ARCANE.TestPages(hero)
     hero.item05 = ITEM_SPELL_ICEBALL
     hero.item06 = ITEM_SPELL_LIGHTNING_BOLT
     hero.item07 = ITEM_SPELL_FLAME_WALL

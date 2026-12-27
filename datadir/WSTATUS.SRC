@@ -1738,6 +1738,13 @@ Refresh()
             BuzzerSound()
 
 
+        if(binding.class == CLASS_WIZARD && bag_step == STEP_BROWSE)
+          temp = PSHOP.ArcaneTier(shop_kind, MAPGEN.GetCurrentArea())
+          if(temp)
+            if(ButtonImage(0, 7.0, 0.8, 10.0, 1.3, StringLanguage(TEXT_ARCANE_LABELS+21)) == 255)
+              PSHOP.Shelf(self, temp)
+              ButtonSound()
+
         // Some merchants have something to ask...
         if(PSHOP.FavorName(shop_kind))
           x = StringLength(StringLanguage(TEXT_STATUS_SHOP))+0.5
@@ -2007,7 +2014,7 @@ Refresh()
             BuzzerSound()
         if(button3 == 255 && binding.statpts > 0)
           button3 = 252
-          if(binding.manamax < statmax && binding.class != CLASS_DRUID)
+          if(binding.manamax-SystemGet(SYS_ARCANE, self.binding, 9) < statmax && binding.class != CLASS_DRUID)
             binding.statpts--
             if(binding.manamax == 0 && binding.manacst > 1)
               binding.manacst--
@@ -2272,6 +2279,12 @@ Refresh()
 
     // What to tinker, or which rite or shape...
     sectors = SystemGet(SYS_WHEEL, self.binding, WHEEL_SECTORS)
+    if(binding.class == CLASS_WIZARD)
+      if(!is_open && !gem3 && !sectors)
+        WARC.Hud(binding, player)
+      if(sectors == 5)
+        WARC.Radial(self, binding)
+        sectors = 99
     if(sectors && !SystemGet(SYS_WHEEL, self.binding, WHEEL_HIDDEN))
       if(sectors == INVENTION_LAST)
         WTINKER.Draw(self, binding, player)

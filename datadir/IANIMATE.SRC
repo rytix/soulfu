@@ -40,6 +40,8 @@ int Effect(int self)
                 child.level = 1
                 child.item00 = ITEM_NONE
               self.mana = self.mana-MANA_COST
+              if(self.class == CLASS_WIZARD)
+                SystemSet(SYS_ARCANE, FindIndex(self), 6, MANA_COST)
               self.manatap = self.manatap+MANA_TAP
               ExperienceFunction(FindIndex(self), EXPERIENCE_VIRTUE_FAITH, -25, FALSE)
               self.action = ACTION_MAGIC

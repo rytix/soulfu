@@ -1121,10 +1121,12 @@ impl Game {
                     let ch = Character::nth(character as u32);
                     if self.input.player_device_controls_active[i as usize] != 0 && !self.menu.is_busy(i as usize) {
                         // Somebody who points a wheel or aims doesn't walk...
+                        self.arcane_controls(i as usize, ch);
                         let is_busy = self.wheel_update(i as usize, ch)
                             | self.aim_update(i as usize, ch)
                             | self.tame_player(i as usize, ch)
                             | self.shape_player(i as usize, ch);
+                        self.arcane_bind(i as usize, ch);
                         let direction = if is_busy { [0.0; 2] } else { self.input.player_device_xy[i as usize] };
 
                         // Generate gotoxy, based on camera rotation...  Map_side_xy shouldn't have gotten corrupted

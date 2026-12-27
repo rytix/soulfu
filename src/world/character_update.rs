@@ -101,6 +101,7 @@ impl Game {
     }
 
     fn character_update(&mut self, ch: Character) {
+        self.arcane_tick(ch);
         self.character_update_eyes(ch);
         self.character_update_mouth(ch);
         let now = self.character_now(ch);

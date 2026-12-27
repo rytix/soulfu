@@ -146,7 +146,7 @@ impl Game {
         if frame >= wheel.shown_at {
             wheel.aim(aim, frame);
         }
-        if self.input.player_device_button_unpressed[player][wheel.button as usize] {
+        if self.mem[ch.class()] != 1 && self.input.player_device_button_unpressed[player][wheel.button as usize] {
             wheel.let_go = wheel.let_go.or(Some(frame));
         }
         self.wheel.wheels[player] = Some(wheel);

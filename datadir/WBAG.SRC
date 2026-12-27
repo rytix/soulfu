@@ -284,6 +284,8 @@ int UseItem(int slot)
   int self, item, item_script
   self = FindSelf()
   item = ItemIn(slot)
+  if(ARCANE.IsPage(FindBinding(), item))
+    return FALSE
   if(!CLASSES.CanCarry(FindBinding(), item))
     return Refuse(TEXT_BAG_NOT_FOR_CLASS)
   SystemSet(SYS_ITEMINDEX, 0, 0, item)
@@ -567,6 +569,8 @@ int Quick(int slot, int direct)
     BuzzerSound()
     return FALSE
   bag_step = STEP_BROWSE
+  if(item >= 365 && item <= 369 && slot == 242)
+    return UseItem(slot)
   if(slot >= 242)
     target = FreeSlot(binding)
     if(!target)
@@ -1131,8 +1135,11 @@ DrawDetails(float y)
     return 0
   SystemGet(SYS_ITEMREGISTRYNAME, item, 0)
   DrawName(binding, item)
-  if(SystemGet(SYS_ITEMINFO, ITEM_INFO_TYPE, 0) <= DAMAGE_WOUND)
-    DrawWeapon(binding, item, slot)
+  if(item >= 360 && item <= 364)
+    WARC.Compare(binding, item-359)
+  else
+    if(SystemGet(SYS_ITEMINFO, ITEM_INFO_TYPE, 0) <= DAMAGE_WOUND)
+      DrawWeapon(binding, item, slot)
   if(ArmorSlot(item) && slot < 240)
     if(HasSlot(binding, ArmorSlot(item)))
       DrawArmor(binding, item, ArmorSlot(item))

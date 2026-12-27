@@ -882,6 +882,10 @@ int ButtonEvent()
   if(SHAPES.IsAnimal(self))
     if(!SHAPES.CheckButton(self))
       return FALSE
+  if(self.class == CLASS_WIZARD)
+    if(ARCANE.Input(self))
+      ButtonHandled()
+      return 0
   if(CLASSES.CheckButton(self))
     STANDARD.ButtonEvent()
 
@@ -1000,6 +1004,8 @@ int Refresh()
   int self, wait
   self = FindSelf()
   CLASSES.GiveSkill(self)
+  if(self.class == CLASS_WIZARD)
+    ARCANE.RefreshWizard(self)
   if(self.class == CLASS_DRUID)
     // They never have any...
     self.manamax = 0
@@ -1135,6 +1141,11 @@ int Spawn()
         self.item01 = RANDOM.SpellOrb(1)
       i++
     self.item02 = RANDOM.SpellOrb(2)
+    ARCANE.Start(self)
+    self.eqleft = 365
+    self.eqright = 360
+    self.item01 = ITEM_NONE
+    self.item02 = ITEM_NONE
     self.item03 = ITEM_MANA
     self.item04 = ITEM_MANA
     self.item05 = ITEM_MANA

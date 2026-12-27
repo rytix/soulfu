@@ -129,6 +129,8 @@ int EnchantUsage()
     if(worked)
       SystemSet(SYS_ITEMSLOT, target, target_item, new_item_type)
       self.mana = self.mana-mana_cost
+      if(self.class == CLASS_WIZARD)
+        SystemSet(SYS_ARCANE, FindIndex(self), 6, mana_cost)
       self.manatap = self.manatap+mana_tap
       if(self.action != ACTION_RIDE && self.daction != ACTION_KNOCK_OUT)
         self.action = ACTION_MAGIC

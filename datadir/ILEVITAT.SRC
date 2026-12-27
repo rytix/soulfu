@@ -61,6 +61,8 @@ int EnchantUsage()
                 worked = TRUE
     if(worked)
       self.mana = self.mana-MANA_COST
+      if(self.class == CLASS_WIZARD)
+        SystemSet(SYS_ARCANE, FindIndex(self), 6, MANA_COST)
       self.manatap = self.manatap+MANA_TAP
       if(self.action != ACTION_RIDE)
         self.action = ACTION_MAGIC

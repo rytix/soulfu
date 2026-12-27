@@ -1,0 +1,55 @@
+// SoulFu - 3D Rogue-like dungeon crawler
+// Copyright (C) 2007 Aaron Bishop
+// Free software under the GNU General Public License, version 3 or later.  See main.rs.
+
+int Refresh()
+  int field, hero, foe, i, kind, sprite
+  float dx, dy, d, a, x, y
+  field = FindSelf()
+  hero = FindOwner()
+  if(!hero || !field.misc6)
+    GoPoof(POOF_SELF)
+    return 0
+  kind = field.misc7
+  field.timer = 5
+  sprite = "FILE:=MPDUST.RGB"
+  if(kind == 0)
+    field.timer = 30
+    sprite = "FILE:FIRE0.RGB"
+    PFLASH.BlossomEffect(field.x, field.y, field.z, 1.1, sprite, 14)
+    PEMBER.Effect(field.x+2.0, field.y, field.z+12.0, -0.2, 0.0, -1.2, 3.5, 255, 20, sprite)
+  if(kind == 1)
+    field.timer = 10
+    sprite = "FILE:ICE1.RGB"
+  i = 0
+  while(i < 14)
+    a = i*25.714+field.misc6*9.0
+    x = sin(a)*8.0
+    y = sin(90.0+a)*8.0
+    if(kind == 1)
+      PEMBER.Effect(field.x+x, field.y+y, field.z+4.0, 0.0, 0.0, -0.19, 0.85, 220, 11, sprite)
+    else
+      PEMBER.Effect(field.x+x, field.y+y, field.z, 0.0-x*0.04, 0.0-y*0.04, 0.05, 1.3, 215, 10, sprite)
+    i++
+  i = 0
+  while(i < MAX_CHARACTER)
+    foe = FindByIndex(i)
+    if(IARC.Enemy(foe))
+      dx = field.x-foe.x
+      dy = field.y-foe.y
+      d = dx*dx+dy*dy
+      if(d < 64.0 && foe.z < field.z+6.0 && foe.z > field.z-4.0)
+        if(CGNWORK.RouteClear(foe, field.x, field.y))
+          if(kind == 0)
+            SystemSet(SYS_DAMAGECHARACTER, i, (DAMAGE_FIRE<<16)|(3<<8), field.owner)
+          if(kind == 1 && field.misc6%6 == 0)
+            SystemSet(SYS_DAMAGECHARACTER, i, (DAMAGE_ICE<<16)|(2<<8), field.owner)
+          if(!(foe.oflags & OTHER_FLAG_NO_MORPH) && !(foe.sflags & SCRIPT_NO_KNOCK_OUT))
+            if(kind == 1 && foe.defice < 2)
+              foe.vx = foe.vx*0.4
+              foe.vy = foe.vy*0.4
+            if(kind == 3)
+              foe.vx = foe.vx*0.65+dx*0.016
+              foe.vy = foe.vy*0.65+dy*0.016
+    i++
+  field.misc6--

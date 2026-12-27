@@ -1,0 +1,209 @@
+// SoulFu - 3D Rogue-like dungeon crawler
+// Copyright (C) 2007 Aaron Bishop
+// Free software under the GNU General Public License, version 3 or later.  See main.rs.
+
+// The same icons appear in the book, the combat strip and the wheel.
+int Tint(int hero, int id)
+  if(!id)
+    return 5263440
+  if(hero.mana < ARCANE.Cost(id) || hero.int < SystemGet(SYS_ITEMREGISTRYINT, id, 0))
+    return 6710886
+  return WHITE
+
+int Number(int value)
+  StringClear(String(3))
+  StringAppendNumber(String(3), value, 32)
+  return String(3)
+
+int SlotName(int n, int slot)
+  int id
+  id = SystemGet(SYS_ARCANE, n, slot)
+  if(id)
+    return StringLanguage(TEXT_ARCANE_PAGES+ARCANE.Page(id))
+  return StringLanguage(TEXT_ARCANE_LABELS)
+
+int Hud(int hero, int player)
+  int i, n, id
+  float x
+  n = FindIndex(hero)
+  i = 0
+  while(i < 4)
+    id = SystemGet(SYS_ARCANE, n, 15+i)
+    if(id)
+      x = 2.0 + (i*4.0)
+      WWHEEL.Picture(ARCANE.Icon(id), x, -4.25, 1.15, Tint(hero, id))
+      StringClear(String(2))
+      KEYNAMES.Button(String(2), player, i)
+      WindowString(WHITE, x-1.0, -3.1, String(2))
+      WindowString(16768128, x+0.4, -3.1, Number(ARCANE.Cost(id)))
+    i++
+
+int Radial(int panel, int hero)
+  int n, pick, before, i, id, shade
+  float a, x, y
+  n = FindIndex(hero)
+  pick = SystemGet(SYS_WHEEL, n, WHEEL_PICKED)
+  before = WWHEEL.Begin(panel, n)
+  WWHEEL.Picture("FILE:=ARCWHL.RGB", 0.0, 0.0, 12.0, WHITE)
+  i = 1
+  while(i <= 5)
+    id = SystemGet(SYS_ARCANE, n, 9+i)
+    a = (i-1)*72.0
+    x = sin(a)*8.5
+    y = 0.0-sin(90.0+a)*8.5
+    shade = Tint(hero, id)
+    if(pick == i)
+      WWHEEL.Caption(16768128, -2.0, SlotName(n, 9+i))
+      if(id)
+        WWHEEL.Caption(WHITE, 0.0, Number(ARCANE.Cost(id)))
+    if(id)
+      if(pick == i)
+        WWHEEL.Picture(ARCANE.Icon(id), x, y, 3.0, shade)
+      else
+        WWHEEL.Picture(ARCANE.Icon(id), x, y, 2.1, shade)
+    else
+      WindowString(shade, x, y, Number(i))
+    i++
+  if(pick)
+    id = SystemGet(SYS_ARCANE, n, 9+pick)
+    i = 0
+    while(i < 4)
+      if(id && SystemGet(SYS_ARCANE, n, 15+i) == id)
+        WWHEEL.Caption(WHITE, 1.4+i*1.1, StringLanguage(TEXT_ARCANE_LABELS+8+i))
+      i++
+  WWHEEL.Caption(WHITE, 12.5, StringLanguage(TEXT_ARCANE_LABELS+16))
+  SystemSet(SYS_WINDOWSCALE, 0, 0, before)
+
+int CountLabel(int label, int value, float x, float y)
+  StringClear(String(2))
+  StringAppend(String(2), StringLanguage(TEXT_ARCANE_LABELS+label), 32)
+  StringAppend(String(2), " ", 32)
+  StringAppendNumber(String(2), value, 32)
+  WindowString(3350804, x, y, String(2))
+
+int Rows(int panel, int hero, int n)
+  int i, p, id, state, shade
+  float y
+  i = 0
+  while(i < 6)
+    p = panel.stat01l*6+i
+    id = ARCANE.Orb(p)
+    state = SystemGet(SYS_ARCANE, n, 100+p)
+    y = 4.0 + i*2.7
+    shade = WHITE
+    if(state < 2)
+      shade = 7895160
+    WWHEEL.Picture(ARCANE.Icon(id), 2.0, y+0.8, 1.15, shade)
+    if(ButtonImage(0, 3.6, y, 16.0, 1.8, StringLanguage(TEXT_ARCANE_PAGES+p)) == 255)
+      panel.stat02l = i
+      PlayCenterSound("FILE:ARCS11.RAW", 256, 170)
+    i++
+
+int Detail(int panel, int hero, int n)
+  int p, id, state, i, slot, req, label
+  float x, y
+  p = panel.stat01l*6+panel.stat02l
+  id = ARCANE.Orb(p)
+  state = SystemGet(SYS_ARCANE, n, 100+p)
+  WindowString(3350804, 22.0, 3.5, StringLanguage(TEXT_ARCANE_PAGES+p))
+  WindowString(3350804, 22.0, 5.0, StringLanguage(TEXT_ARCANE_USES+p))
+  CountLabel(14, ARCANE.Cost(id), 22.0, 6.5)
+  req = SystemGet(SYS_ITEMREGISTRYINT, id, 0)
+  CountLabel(15, req, 33.0, 6.5)
+  if(hero.int < req)
+    WindowString(11730944, 40.0, 6.5, "!")
+  if(state == 2)
+    if(ButtonImage(0, 22.0, 8.0, 16.0, 1.8, StringLanguage(TEXT_ARCANE_LABELS+2)) == 255)
+      SystemSet(SYS_ARCANE, n, 1, id)
+      PlayCenterSound("FILE:ARCS09.RAW", 256, 170)
+  else
+    WindowString(3350804, 22.0, 8.0, StringLanguage(TEXT_ARCANE_LABELS+state))
+  if(state == 1)
+    WindowString(9895950, 22.0, 9.4, StringLanguage(TEXT_ARCANE_GEAR+5+panel.stat01l))
+  if(state == 3)
+    i = 0
+    while(i < 9)
+      slot = 10+i
+      if(i < 5)
+        x = 22.0+i*4.0
+        if(ButtonImage(0, x, 11.0, 3.4, 1.8, Number(i+1)) == 255)
+          SystemSet(SYS_ARCANE, n, slot, id)
+          PlayCenterSound("FILE:ARCS11.RAW", 256, 170)
+        label = SystemGet(SYS_ARCANE, n, slot)
+        if(label)
+          WWHEEL.Picture(ARCANE.Icon(label), x+1.6, 13.9, 0.95, WHITE)
+      else
+        y = 15.2+(i-5)*1.85
+        if(ButtonImage(0, 22.0, y, 9.0, 1.7, StringLanguage(TEXT_ARCANE_LABELS+3+i)) == 255)
+          if(SystemGet(SYS_ARCANE, n, slot) == id)
+            SystemSet(SYS_ARCANE, n, 7, slot)
+          else
+            SystemSet(SYS_ARCANE, n, slot, id)
+          PlayCenterSound("FILE:ARCS11.RAW", 256, 170)
+        label = SystemGet(SYS_ARCANE, n, slot)
+        if(label)
+          WWHEEL.Picture(ARCANE.Icon(label), 33.0, y+0.8, 0.86, WHITE)
+      i++
+
+int Refresh()
+  int panel, hero, n, player, i, sealed
+  panel = FindSelf()
+  n = panel.binding
+  hero = FindBinding()
+  if(!hero)
+    GoPoof(POOF_SELF)
+    return 0
+  player = WSTATUS.PlayerOf(n)
+  WSTATUS.BeginView(player, 44.0, 27.0)
+  SystemSet(SYS_MENU, MENU_USER, 0, player)
+  SystemSet(SYS_MENU, MENU_STAY, 0, TRUE)
+  panel.x = SystemGet(SYS_SCREENPARAMS, 0, 2)*0.5
+  panel.y = WSTATUS.ViewHeight()*0.5
+  WindowBorder(FALSE, -21.0, -12.0, 42, 24, BORDER_BOX)
+  WindowMegaImage(0.0, 0.0, 42.0, 0.0, 42.0, 24.0, 0.0, 24.0, 0.0, 0.0, 1.0, 1.0, 15780530, ALPHA_NONE, NULL)
+  WindowMegaImage(20.7, 0.0, 21.2, 0.0, 21.2, 24.0, 20.7, 24.0, 0.0, 0.0, 1.0, 1.0, 7951925, ALPHA_NONE, NULL)
+  i = 0
+  while(i < 5)
+    if(ButtonImage(0, 1.0+i*4.0, 0.8, 3.5, 2.0, StringLanguage(TEXT_ARCANE_TIERS+i)) == 255)
+      panel.stat01l = i
+      PlayCenterSound("FILE:ARCS11.RAW", 256, 170)
+    i++
+  CountLabel(7, SystemGet(SYS_ARCANE, n, 0), 22.0, 1.0)
+  Rows(panel, hero, n)
+  Detail(panel, hero, n)
+  sealed = 0
+  i = 0
+  while(i < 30)
+    if(SystemGet(SYS_ARCANE, n, 100+i) == 1)
+      sealed++
+    i++
+  CountLabel(4, SystemGet(SYS_ARCANE, n, 2), 1.0, 21.0)
+  CountLabel(5, SystemGet(SYS_ARCANE, n, 3), 11.0, 21.0)
+  CountLabel(6, sealed, 1.0, 22.5)
+  if(ButtonImage(0, 34.0, 0.5, 7.0, 1.8, StringLanguage(TEXT_BUTTONS_CANCEL)) == 255 || SystemGet(SYS_MENU, MENU_TAKE, ACT_BACK))
+    PlayCenterSound("FILE:ARCS08.RAW", 193, 170)
+    GoPoof(POOF_SELF)
+
+int Compare(int hero, int tier)
+  int current, saving
+  current = SystemGet(SYS_ARCANE, FindIndex(hero), 1)
+  if(!current)
+    current = 1
+  saving = 0
+  if(tier > 2)
+    saving = (tier-2)*5
+  WindowString(16768128, 0.0, 2.0, StringLanguage(TEXT_ARCANE_TIERS+tier-1))
+  WindowString(WHITE, 3.0, 2.0, StringLanguage(TEXT_ARCANE_LABELS+14))
+  WindowString(WHITE, 8.0, 2.0, StringLanguage(TEXT_ARCANE_LABELS+20))
+  StringClear(String(2))
+  StringAppendNumber(String(2), (current-1)*10, 32)
+  StringAppend(String(2), "% > ", 32)
+  StringAppendNumber(String(2), (tier-1)*10, 32)
+  StringAppend(String(2), "%", 32)
+  WindowString(WHITE, 3.0, 3.0, String(2))
+  WindowString(WHITE, 0.0, 4.0, StringLanguage(TEXT_ARCANE_LABELS+22))
+  WindowString(WHITE, 5.0, 4.0, Number(saving))
+  WindowString(WHITE, 7.0, 4.0, "%")
+  if(tier == 5)
+    WindowString(WHITE, 9.0, 4.0, StringLanguage(TEXT_ARCANE_LABELS+23))
+    WindowString(WHITE, 14.0, 4.0, "3%")

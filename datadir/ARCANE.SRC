@@ -1,0 +1,111 @@
+// SoulFu - 3D Rogue-like dungeon crawler
+// Copyright (C) 2007 Aaron Bishop
+// Free software under the GNU General Public License, version 3 or later.  See main.rs.
+
+// One copy of each page per Wizard. Starter spells are already learned.
+int Start(int hero)
+  int n
+  n = FindIndex(hero)
+  SystemSet(SYS_ARCANE, n, 3, 0)
+  SystemSet(SYS_ARCANE, n, 2, hero.eqleft)
+  SystemSet(SYS_ARCANE, n, 2, hero.item01)
+  SystemSet(SYS_ARCANE, n, 2, hero.item02)
+  SystemSet(SYS_ARCANE, n, 10, hero.eqleft)
+  SystemSet(SYS_ARCANE, n, 11, hero.item01)
+  SystemSet(SYS_ARCANE, n, 12, hero.item02)
+  SystemSet(SYS_ARCANE, n, 15, hero.eqleft)
+
+int Input(int hero)
+  int n, btn, op, grip
+  n = FindIndex(hero)
+  btn = hero.event & 3
+  if(SystemGet(SYS_WHEEL, n, WHEEL_SECTORS) == 5)
+    return TRUE
+  if(btn == 1 && SystemGet(SYS_ARCANE, n, 5))
+    SystemSet(SYS_ARCANE, n, 5, 0)
+    return FALSE
+  if(!SystemGet(SYS_ARCANE, n, 15+btn))
+    return FALSE
+  grip = MODEL_LEFT_FILE + (24*btn)
+  SystemSet(SYS_WEAPONGRIP, 0, 0, grip)
+  op = 20
+  if(hero.event & 8)
+    op = 21
+  SystemSet(SYS_ARCANE, n, op, 15+btn)
+  return TRUE
+
+int Page(int id)
+  if(id >= 370)
+    return (id-346)
+  return (id-232)
+
+int Orb(int p)
+  if(p >= 24)
+    return (p+346)
+  return (p+232)
+
+int Cost(int id)
+  if(id == ITEM_SPELL_DISENCHANT)
+    return 0
+  if(id >= 370)
+    return IARC.Cost(id)
+  return SystemGet(SYS_ITEMREGISTRYMANA, id, 0)
+
+int Icon(int id)
+  if(id >= 370)
+    return SystemGet(SYS_ITEMREGISTRYICON, id, 0)
+  return SystemGet(SYS_ITEMREGISTRYOVERLAY, id, 0)
+
+// Notices are drained one at a time so a shop or chest can deliver several pages.
+int RefreshWizard(int hero)
+  int n, p, label, op
+  n = FindIndex(hero)
+  if(SystemGet(SYS_ARCANE, n, 8))
+    SystemSet(SYS_ARCANE, n, 22, 0)
+    PlayCenterSound("FILE:ARCS11.RAW", 256, 200)
+  if(SystemGet(SYS_ARCANE, n, 4))
+    PFLASH.Effect(hero, "FILE:=MPDUST.RGB", 5352959, FALSE, 1.12)
+  if(!IndexIsLocalPlayer(n))
+    return 0
+  p = SystemGet(SYS_ARCANE, n, 6)
+  label = 17
+  op = 8
+  if(!p)
+    p = SystemGet(SYS_ARCANE, n, 7)
+    label = 18
+    op = 9
+  if(!p)
+    return 0
+  SystemSet(SYS_ARCANE, n, op, 0)
+  p--
+  StringClear(String(2))
+  StringAppend(String(2), StringLanguage(TEXT_ARCANE_PAGES+p), 128)
+  if(SystemGet(SYS_ARCANE, n, 100+p) == 1)
+    StringAppend(String(2), " - ", 128)
+    StringAppend(String(2), StringLanguage(TEXT_ARCANE_LABELS+13), 128)
+    StringAppend(String(2), " ", 128)
+    StringAppend(String(2), StringLanguage(TEXT_ARCANE_GEAR+5+(p/6)), 128)
+    StringAppend(String(2), " ", 128)
+    StringAppend(String(2), StringLanguage(TEXT_ARCANE_TIERS+(p/6)), 128)
+  LocalMessage(StringLanguage(TEXT_ARCANE_LABELS+label), String(2))
+  PlayCenterSound("FILE:ARCS09.RAW", 212, 185)
+  WMESSAGE.Show()
+
+int IsPage(int hero, int id)
+  if(hero.class != CLASS_WIZARD)
+    return FALSE
+  return ((id >= 232 && id <= 255) || (id >= 370 && id <= 375))
+
+// Only WTEST gives the entire catalogue for a practice room.
+int TestPages(int hero)
+  int n, i
+  n = FindIndex(hero)
+  i = 0
+  while(i < 30)
+    SystemSet(SYS_ARCANE, n, 2, Orb(i))
+    i++
+  i = 0
+  while(i < 5)
+    SystemSet(SYS_ARCANE, n, 10+i, 370+i)
+    i++
+  SystemSet(SYS_ARCANE, n, 15, ITEM_SPELL_FIREBALL)

@@ -5,6 +5,7 @@
 //! What's in the dungeon, and its rules.
 
 pub mod ammo;
+pub mod arcane;
 
 #[cfg(test)]
 mod arena_tests;

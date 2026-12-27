@@ -624,6 +624,7 @@
 #define SYS_FORESTQUEST             249 // How far the players are with the quest of the Forest, see FORESTQ.SRC and src/world/forest_quest.rs...  Needs one of these, or the number of a core (0 to 2)...
 #define   FOREST_GUARDIAN             3
 #define   FOREST_JAGUAR               4
+#define SYS_ARCANE 253
 #define SYS_AMMO                   250 // Shared ammunition; see src/world/ammo.rs
 #define   AMMO_COUNT                  0
 #define   AMMO_CAPACITY               1

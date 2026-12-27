@@ -1,0 +1,44 @@
+// SoulFu - 3D Rogue-like dungeon crawler
+// Copyright (C) 2007 Aaron Bishop
+// Free software under the GNU General Public License, version 3 or later.  See main.rs.
+
+int GetName()
+  STANDARD.ItemName(StringLanguage(TEXT_ARCANE_GEAR+SystemGet(SYS_ITEMINDEX, 0, 0)-360), NULL, 255, 0, 0, 0, 0)
+
+
+int DirectUsage()
+  int hero, panel, n
+  hero = FindBinding()
+  if(hero)
+    n = FindIndex(hero)
+    if(!FindWindow(n, "FILE:WARC.RUN"))
+      panel = Spawn(WINDOW, 0.0, 0.0, 1.0, "FILE:WARC.RUN")
+      if(panel)
+        panel.binding = n
+        SystemSet(SYS_MENU, MENU_HERE, 0, panel)
+        PlayCenterSound("FILE:ARCS08.RAW", 256, 195)
+
+int Event()
+  ButtonHandled()
+
+int ModelSetup()
+  int self, grip, id
+  self = FindSelf()
+  grip = SystemGet(SYS_WEAPONGRIP, 0, 0)
+  id = SystemGet(SYS_ITEMINDEX, 0, 0)
+  if(id == 365)
+    ModelAssign(self+grip, "FILE:ARCG5.RDY")
+    ModelAssign(self+grip+4, "FILE:ATEX5.RGB")
+  if(id == 366)
+    ModelAssign(self+grip, "FILE:ARCG6.RDY")
+    ModelAssign(self+grip+4, "FILE:ATEX6.RGB")
+  if(id == 367)
+    ModelAssign(self+grip, "FILE:ARCG7.RDY")
+    ModelAssign(self+grip+4, "FILE:ATEX7.RGB")
+  if(id == 368)
+    ModelAssign(self+grip, "FILE:ARCG8.RDY")
+    ModelAssign(self+grip+4, "FILE:ATEX8.RGB")
+  if(id == 369)
+    ModelAssign(self+grip, "FILE:ARCG9.RDY")
+    ModelAssign(self+grip+4, "FILE:ATEX9.RGB")
+  ModelAssign(self+grip+20, WHITE)
