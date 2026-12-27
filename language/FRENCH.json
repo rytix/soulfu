@@ -820,6 +820,14 @@
     "168 Le coffre est fermé à clé."
   ],
   "castle_town": {
+    "arena_guard": "Garde de l’arène",
+    "arena_line1": "Voici les arènes de la ville.",
+    "arena_line2": "Les règles de combat habituelles.",
+    "arena_question": "Dois-je ouvrir la porte ?",
+    "arena_no": "Pas encore",
+    "arena_yes": "Ouvrir la porte",
+    "arena_open": "La porte est ouverte. Bon combat !",
+    "arena_locked": "Parlez au garde avant d’entrer.",
     "cnkarmor_name": "Armurier",
     "cnkarmor_talk": "Je vérifie chaque pièce d'armure avant de l'exposer.",
     "cnkeldr_name": "Ancien de la ville",

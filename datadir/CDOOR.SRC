@@ -175,6 +175,19 @@ int ChangeRoom(int next_room, int respawn)
 int UnlockEffect(int self, int target, int cost_key)
   int subtype, door, unlock_okay
 
+  if(ARENAQ.IsGate(self))
+    if(!ARENAQ.IsOpen(self))
+      return FALSE
+    // Play the existing SHUTDOOR lift at half speed.  BONING holds the
+    // requested frame, and the default action keeps the passage locked.
+    if(self.action == ACTION_BONING || self.daction == ACTION_KNOCK_OUT)
+      return TRUE
+    self.action = ACTION_BONING
+    self.daction = ACTION_STAND
+    self.frame = 2
+    self.charge = 0
+    self.evtimer = 0
+    return TRUE
   subtype = self.eqcol01>>6
   unlock_okay = TRUE
   if(target)
@@ -225,6 +238,20 @@ int Event()
   subtype = self.eqcol01>>6
 
 
+  if(ARENAQ.IsGate(self) && !ARENAQ.IsOpen(self))
+    // Keys, spells and bumping cannot open this gate.
+    self.action = ACTION_STAND
+    self.daction = ACTION_STAND
+    self.hits = self.hitsmax
+    self.hitstap = 0
+    self.combo = 0
+    if(self.event == EVENT_HIT_CHARACTER && self.rrtimer == 0)
+      target_index = SystemGet(SYS_COLLISIONCHAR, 0, 0)
+      if(IndexIsLocalPlayer(target_index))
+        LocalMessage(StringLanguage(TEXT_CASTLE_TOWN_ARENA_GUARD), StringLanguage(TEXT_CASTLE_TOWN_ARENA_LOCKED))
+        self.rrtimer = 240
+    return TRUE
+
   if(self.event == EVENT_HIT_CHARACTER && self.daction == ACTION_KNOCK_OUT)
     door = self.eqcol01 & 15
     if(door < 5)
@@ -244,6 +271,12 @@ int Event()
                 GoPoof(POOF_SELF)
 
 
+
+  if(ARENAQ.IsGate(self))
+    self.hits = self.hitsmax
+    self.hitstap = 0
+    self.combo = 0
+    return TRUE
 
   if(subtype == OPEN_DOOR)
     if(self.event == EVENT_HIT_CHARACTER && self.daction != ACTION_KNOCK_OUT)
@@ -350,6 +383,13 @@ int ModelSetup()
 
 
 
+  if(ARENAQ.IsGate(self))
+    ModelAssign(self+MODEL_BASE_FILE, "FILE:SHUTDOOR.RDY")
+    ModelAssign(self+MODEL_BASE_TEX0, "FILE:KZWALL02.RGB")
+    ModelAssign(self+MODEL_BASE_TEX1, "FILE:=MPDOOR1.RGB")
+    ModelAssign(self+MODEL_BASE_TEX2, "FILE:=MPDOOR1.RGB")
+    ModelAssign(self+MODEL_BASE_TEX3, "FILE:WHITE.RGB")
+
   r = RollDice(1, 256)-1
   g = RollDice(1, 256)-1
   b = RollDice(1, 256)-1
@@ -380,8 +420,30 @@ int Refresh()
   self = FindSelf()
   SystemSet(SYS_SEETHROUGH, FindIndex(self), 0, 64)
   self.timer = 1
-  if((self.eqcol01>>6) == OPEN_DOOR)
-    KeepOpen()
+  if(ARENAQ.IsExit(self))
+    // The existing inner shutter must never imprison a party in the arena.
+    self.action = ACTION_KNOCK_OUT
+    self.daction = ACTION_KNOCK_OUT
+    return TRUE
+  if(ARENAQ.IsGate(self))
+    if(!ARENAQ.IsOpen(self))
+      self.action = ACTION_STAND
+      self.daction = ACTION_STAND
+    else
+      if(self.action == ACTION_BONING)
+        self.charge++
+        if(self.charge >= 2)
+          self.charge = 0
+          self.frame++
+          // Frame 28 is SHUTDOOR's fully raised pose.
+          if(self.frame >= 28)
+            self.frame = 28
+            self.action = ACTION_KNOCK_OUT
+            self.daction = ACTION_KNOCK_OUT
+            LocalMessage(StringLanguage(TEXT_CASTLE_TOWN_ARENA_GUARD), StringLanguage(TEXT_CASTLE_TOWN_ARENA_OPEN))
+  else
+    if((self.eqcol01>>6) == OPEN_DOOR)
+      KeepOpen()
 
 //-----------------------------------------------------------------------
 int Spawn()
@@ -418,7 +480,8 @@ int Spawn()
   self.hitsmax = 255
   self.hits = self.hitsmax
   if(subtype == OPEN_DOOR)
-    KeepOpen()
+    if(!ARENAQ.IsGate(self))
+      KeepOpen()
 
 
 
@@ -431,6 +494,9 @@ int Spawn()
         self.daction = ACTION_KNOCK_OUT
 
 
+  if(ARENAQ.IsExit(self))
+    self.action = ACTION_KNOCK_OUT
+    self.daction = ACTION_KNOCK_OUT
   ModelSetup()
 
 

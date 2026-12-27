@@ -102,6 +102,31 @@ fn castle_gate_passage_on_foot_and_on_vehicles() {
         let neighbors = super::forest_tests::neighbors(&room, city);
         assert_eq!(neighbors.len(), 2);
         for from in neighbors {
+            let arena = room.file("ARENA000", SDF_FILE_IS_SRF);
+            if room.map_get(from, MAP_ROOM_SRF) == Some(arena as i32) {
+                // The arena now needs the guard's consent, including for vehicle routes.
+                room.call("MAPGEN.SETCURRENTROOM", &[city]);
+                let gate = Character::from_ptr(room.call("ARENAQ.FINDARENAGATE", &[]) as u32).unwrap();
+                let door = (room.mem[gate.equip_colors(0)] & 15) as i32;
+                assert!(!room.map_door_is_open(door));
+                let guard_script = room.file("CNKGRDS", SDF_FILE_IS_RUN);
+                let guard = (0..MAX_CHARACTER as u32)
+                    .map(Character::nth)
+                    .find(|ch| {
+                        room.is_alive(*ch)
+                            && room.object.main_character_script_start[ch.number() as usize] == guard_script
+                    })
+                    .unwrap();
+                let [x, y] = room.place(guard);
+                let z = room.mem.get(guard.z());
+                room.mem.set(player.x(), x - 1.0);
+                room.mem.set(player.y(), y);
+                room.mem.set(player.z(), z);
+                assert_eq!(room.call("ARENAQ.CONFIRM", &[player.ptr() as i32, guard.ptr() as i32]), 1);
+                room.run(54);
+                assert!(room.map_door_is_open(door));
+                assert_eq!(room.mem[gate.default_action()], ACTION_KNOCK_OUT);
+            }
             room.call("MAPGEN.SETCURRENTROOM", &[from]);
             let carrier = if let Some(script) = vehicle {
                 room.object.global_spawn_owner = player.number();

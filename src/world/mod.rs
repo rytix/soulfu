@@ -7,6 +7,8 @@
 pub mod ammo;
 
 #[cfg(test)]
+mod arena_gate_tests;
+#[cfg(test)]
 mod arena_tests;
 /// What the rites of Priests do for a while
 pub mod blessing;

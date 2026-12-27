@@ -1,0 +1,98 @@
+// SoulFu - 3D Rogue-like dungeon crawler
+// Copyright (C) 2007 Aaron Bishop
+// Free software under the GNU General Public License, version 3 or later.  See main.rs.
+
+// The arena gate is a regular room door, but only the arena guard opens it.
+// The map already remembers open doors on both sides, including in saves.
+
+int IsGate(int gate)
+  int room, door, next_room
+  room = MAPGEN.GetCurrentRoom()
+  if(SystemGet(SYS_MAPROOM, room, MAP_ROOM_SRF) != "FILE:TOWN000.SRF")
+    return FALSE
+  door = gate.eqcol01 & 15
+  if(door >= 5)
+    return FALSE
+  next_room = MAPGEN.GetRoomDoorDestination(room, door)
+  if(next_room >= MAPGEN.GetNumberOfRooms())
+    return FALSE
+  return (SystemGet(SYS_MAPROOM, next_room, MAP_ROOM_SRF) == "FILE:ARENA000.SRF")
+
+int IsExit(int gate)
+  int room, door, next_room
+  room = MAPGEN.GetCurrentRoom()
+  if(SystemGet(SYS_MAPROOM, room, MAP_ROOM_SRF) != "FILE:ARENA000.SRF")
+    return FALSE
+  door = gate.eqcol01 & 15
+  if(door >= 5)
+    return FALSE
+  next_room = MAPGEN.GetRoomDoorDestination(room, door)
+  if(next_room >= MAPGEN.GetNumberOfRooms())
+    return FALSE
+  return (SystemGet(SYS_MAPROOM, next_room, MAP_ROOM_SRF) == "FILE:TOWN000.SRF")
+int IsOpen(int gate)
+  return SystemGet(SYS_MAPDOOROPEN, 0, gate.eqcol01 & 15)
+
+int FindArenaGate()
+  int i, actor
+  i = 0
+  while(i < MAX_CHARACTER)
+    actor = FindByIndex(i)
+    if(actor)
+      if(SystemGet(SYS_CHARACTERSCRIPTFILE, 0, i) == "FILE:CDOOR.RUN")
+        if(IsGate(actor))
+          return actor
+    i++
+  return NULL
+
+// Use the resident stationed at the actual arena gate, even if the room is rotated.
+int IsArenaGuard(int actor, int gate)
+  int script
+  float dx, dy
+  if(!actor || !gate)
+    return FALSE
+  script = SystemGet(SYS_CHARACTERSCRIPTFILE, 0, FindIndex(actor))
+  if(script != "FILE:CNKGRDN.RUN" && script != "FILE:CNKGRDS.RUN")
+    return FALSE
+  dx = actor.x-gate.x
+  dy = actor.y-gate.y
+  return ((dx*dx+dy*dy) < 225.0)
+
+int Nearby(int hero, int guard)
+  float dx, dy, dz
+  if(!hero || !guard)
+    return FALSE
+  if(!IndexIsLocalPlayer(FindIndex(hero)) || hero.hits == 0 || guard.hits == 0)
+    return FALSE
+  dx = hero.x-guard.x
+  dy = hero.y-guard.y
+  dz = hero.z-guard.z
+  return ((dx*dx+dy*dy) < 25.0 && dz > -3.0 && dz < 3.0)
+
+int Talk(int hero, int guard)
+  int gate
+  gate = FindArenaGate()
+  if(!IsArenaGuard(guard, gate))
+    return FALSE
+  if(!Nearby(hero, guard))
+    return FALSE
+  PlaySound("FILE:-SOLDI00.RAW", 256, 120)
+  if(IsOpen(gate))
+    if(gate.daction == ACTION_KNOCK_OUT)
+      LocalMessage(StringLanguage(TEXT_CASTLE_TOWN_ARENA_GUARD), StringLanguage(TEXT_CASTLE_TOWN_ARENA_OPEN))
+  else
+    WARENA.Open(hero, guard)
+  return TRUE
+
+int Confirm(int hero, int guard)
+  int gate
+  gate = FindArenaGate()
+  if(!IsArenaGuard(guard, gate) || !Nearby(hero, guard))
+    return FALSE
+  if(IsOpen(gate))
+    return TRUE
+  // UnlockEffect is also used by Knock spells. It must see this permission first.
+  SystemSet(SYS_MAPDOOROPEN, 0, 0, gate.eqcol01 & 15)
+  CDOOR.UnlockEffect(gate, NULL, FALSE)
+  PlaySound("FILE:-GONG0.RAW", 256, 100)
+  return TRUE
