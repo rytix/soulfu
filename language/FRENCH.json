@@ -171,6 +171,7 @@
     "experience": "Exp:",
     "hits": "Dégât:",
     "mana": "Magie:",
+    "ammo": "Muni.",
     "points": "Ver:",
     "str": "For:",
     "dex": "Vit:",
@@ -360,9 +361,9 @@
     "no_slot": "Ton sac est plein.  Fais de la place pour cette arme.",
     "hat_on": "Tu mets le chapeau : ",
     "hat_off": "Tu enlèves le chapeau.",
-    "sniper_ready": "Le sniper a de nouvelles cartouches.",
+    "sniper_ready": "La boîte de munitions commune a été remplie.",
     "bazooka_ready": "Le bazooka a de nouvelles roquettes.",
-    "sniper_empty": "Plus de cartouches.  Fabriques-en avec Bricolage : Sniper.",
+    "sniper_empty": "Plus de munitions. Fabriques-en avec Bricolage : Munitions.",
     "bazooka_empty": "Plus de roquettes.  Fabriques-en avec Bricolage : Bazooka."
   },
   "classes": {
@@ -402,6 +403,7 @@
     "stronger": "Une bénédiction plus forte est déjà là."
   },
   "tame": {
+    "pet": "Pet",
     "title": "Dresser",
     "no_animal": "Aucun animal ne te suivrait ici.",
     "busy": "Dressage...",

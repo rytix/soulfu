@@ -23,8 +23,23 @@ int SkillOf(int class)
   return ITEM_NONE
 
 //-----------------------------------------------------------------------
+// Only G'nomes may receive these inventions. Arrows, explosives and ordinary equipment remain shared.
+int GnomeOnly(int item)
+  if(item == ITEM_TINKER || item == ITEM_GONNE || item == ITEM_GRONNADE || item == ITEM_FLAMER || item == ITEM_SNIPER || item == ITEM_BAZOOKA)
+    return TRUE
+  return (SystemGet(SYS_AMMO, item, AMMO_QUANTITY) > 0)
+
+//-----------------------------------------------------------------------
+int CanCarry(int self, int item)
+  if(GnomeOnly(item))
+    return (self.class == CLASS_GNOME)
+  return TRUE
+
+//-----------------------------------------------------------------------
 // Whether the class of a character allows an item...
 int IsAllowed(int self, int item)
+  if(!CanCarry(self, item))
+    return FALSE
   if(item == ITEM_RITES || item == ITEM_TAME || item == ITEM_SHAPE)
     return (item == SkillOf(self.class))
   if(self.class == CLASS_PRIEST)

@@ -12,7 +12,7 @@ int Event()
   index = FindIndex(self)
 
 
-  if(CharacterScriptFile(index) != "FILE:CPLAYER.RUN")
+  if(CharacterScriptFile(index) != "FILE:CPLAYER.RUN" || self.class != CLASS_GNOME)
     return FALSE
 
 
@@ -51,7 +51,7 @@ int PickShots(int self, int gun)
   if(!SystemGet(SYS_WHEEL, index, WHEEL_SECTORS) || SystemGet(SYS_WHEEL, index, WHEEL_PICKED))
     return FALSE
   invention = INVENT.InventionOfGun(gun)
-  if(invention == 0)
+  if(invention == 0 || gun == ITEM_SNIPER)
     invention = INVENTION_AMMO
   SystemSet(SYS_WHEEL, index, WHEEL_PICKED, invention)
   return TRUE
@@ -69,7 +69,7 @@ int Unpressed()
   ButtonHandled()
 
 
-  if(CharacterScriptFile(FindIndex(self)) != "FILE:CPLAYER.RUN")
+  if(CharacterScriptFile(FindIndex(self)) != "FILE:CPLAYER.RUN" || self.class != CLASS_GNOME)
     return FALSE
 
 
@@ -109,10 +109,13 @@ int Unpressed()
     // If we're doing an item, make sure we have a free slot before
     // we haul off and explode ourself...
     worked = TRUE
-    if(invention < INVENTION_TANKE)
-      worked = GiveItemToCharacter(self, ITEM_NONE)
+    if(invention == INVENTION_AMMO)
+      worked = (SystemGet(SYS_AMMO, self, AMMO_CAPACITY) >= 10)
     else
-      worked = (ChildCount(self) < MaxHelpers(self, 0))
+      if(invention < INVENTION_TANKE)
+        worked = GiveItemToCharacter(self, ITEM_NONE)
+      else
+        worked = (ChildCount(self) < MaxHelpers(self, 0))
     if(worked)
       // Let's see if we blew ourself up...
       // Use 20 sided die becaue 100 sided gets skew'd results...

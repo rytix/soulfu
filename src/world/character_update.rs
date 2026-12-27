@@ -144,6 +144,32 @@ impl Game {
         self.mem.set(ch.flags(), if is_on { flags | flag } else { flags & !flag });
     }
 
+    /// Stop an already-started attack of the Elf's companion while it waits
+    /// for a new tame. Do not interrupt falling, jumping, damage or death.
+    pub(super) fn character_pause_tame_attack(&mut self, ch: Character) {
+        let attacks = |action: u8| {
+            (ACTION_BASH_LEFT as i32..=ACTION_ATTACK_FAIL).contains(&(action as i32))
+                || (ACTION_MAGIC..=ACTION_SPECIAL_0).contains(&(action as i32))
+        };
+        let action = self.mem[ch.action()];
+        if !attacks(action) && action != ACTION_STAND && action != ACTION_WALK {
+            return;
+        }
+        let file = self.model_slot_get_ptr(ch.base_model().ptr());
+        if file == NULL {
+            return;
+        }
+        let model = ModelFrames::new(&self.mem, file);
+        let frame = self.mem.get(ch.frame());
+        if !attacks(action) && (frame >= model.num || !attacks(self.mem[model.data(&self.mem, frame)])) {
+            return;
+        }
+        let first = model.first(&self.mem, ACTION_STAND);
+        if first != NO_FRAME {
+            self.character_stand(ch);
+            self.mem.set(ch.frame(), first);
+        }
+    }
     fn character_stand(&mut self, ch: Character) {
         self.mem[ch.action()] = ACTION_STAND;
         self.mem[ch.default_action()] = ACTION_STAND;

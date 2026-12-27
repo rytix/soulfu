@@ -203,7 +203,7 @@ int NoAmmo()
 
 //-----------------------------------------------------------------------
 int Refresh()
-  int self, index, owner, item_type, found, i
+  int self, index, owner, found
   float x, y, z, vx, vy, vz
   self = FindSelf()
 
@@ -212,28 +212,11 @@ int Refresh()
     owner = FindOwner()
     // Check owner...
     if(owner)
-      // Look for some ammo to use...
-      found = FALSE
-      i = 224
-      if(shot_kind == SHOT_CARTRIDGE)
-        found = INVENT.UseShot(owner, ITEM_SNIPER)
+      // The Sniper and Gonne both use a round from the shared inventory. Rockets remain separate.
       if(shot_kind == SHOT_ROCKET)
         found = INVENT.UseShot(owner, ITEM_BAZOOKA)
-      if(shot_kind != SHOT_BALL)
-        i = 255
-      while(i < 246)
-        if(i != 240 && i != 241)
-          item_type = SystemGet(SYS_ITEMSLOT, owner, i)
-          if(item_type >= ITEM_AMMO_10 && item_type <= ITEM_AMMO_1)
-            found = TRUE
-            if(item_type == ITEM_AMMO_1)
-              item_type = ITEM_NONE
-            else
-              item_type++
-            SystemSet(SYS_ITEMSLOT, owner, i, item_type)
-            i = 255
-        i++
-
+      else
+        found = SystemSet(SYS_AMMO, owner, AMMO_USE, 0)
 
       if(found)
         // Pop a shell casing...

@@ -119,12 +119,17 @@ int DescribeNeeds(int invention)
 //-----------------------------------------------------------------------
 int DescribeGun(int self, int gun)
   StringAppendNumber(String(0), INVENT.Shots(self, gun), 32)
-  StringAppend(String(0), "/", 32)
-  StringAppendNumber(String(0), INVENT.MaxShots(gun), 32)
+  if(gun != ITEM_SNIPER)
+    StringAppend(String(0), "/", 32)
+    StringAppendNumber(String(0), INVENT.MaxShots(gun), 32)
   if(!INVENT.HasGun(self, gun))
     if(!GiveItemToCharacter(self, ITEM_NONE))
       return TEXT_TINKER_NO_ROOM
     return TEXT_TINKER_BUILD
+  if(gun == ITEM_SNIPER)
+    if(SystemGet(SYS_AMMO, self, AMMO_CAPACITY) < 6)
+      return TEXT_TINKER_NO_ROOM
+    return TEXT_TINKER_REFILL
   if(INVENT.Shots(self, gun) >= INVENT.MaxShots(gun))
     return TEXT_TINKER_FULL
   return TEXT_TINKER_REFILL

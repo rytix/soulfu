@@ -257,6 +257,7 @@ pub const SYS_VIEW: i32 = 246;
 pub const SYS_SEETHROUGH: i32 = 247;
 pub const SYS_HINTS: i32 = 248;
 pub const SYS_FORESTQUEST: i32 = 249;
+pub const SYS_AMMO: i32 = 250;
 pub const SYS_MODELCHECKHACK: i32 = 255;
 // What to do with SYS_MODELSELECT and SYS_ROOMSELECT...
 pub const SELECT_ALL: i32 = 0;
@@ -423,6 +424,7 @@ impl Game {
 
             // Items
             SYS_ITEMSLOT => return self.put_item(number.wrapping_add(sub_number) as u32, value),
+            SYS_AMMO => return self.ammo_set(number, sub_number, value),
             SYS_ITEMFAMILY => self.item_join_family(number, sub_number, value),
             SYS_ITEMREGISTRYCLEAR => self.item.types.clear(),
             SYS_ITEMREGISTRYSCRIPT..=SYS_ITEMREGISTRYAMMO => self.item_registry_set(kind, number, value),
@@ -702,6 +704,7 @@ impl Game {
 
             // Items
             SYS_ITEMSLOT => self.item_at(number.wrapping_add(sub_number) as u32) as i32,
+            SYS_AMMO => self.ammo_get(number, sub_number),
             SYS_ITEMFAMILY => self.item.types.family(number) as i32,
             SYS_ITEMVARIANT => self.item.types.variant(number, sub_number) as i32,
             SYS_WHEEL => self.wheel_get(number, sub_number),

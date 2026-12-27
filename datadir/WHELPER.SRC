@@ -97,6 +97,9 @@ Refresh()
   self = FindSelf()
   binding = FindByIndex(self.binding)
   if(binding)
+    if(binding.hits == 0)
+      GoPoof(POOF_SELF)
+      return 0
     // Make sure binding is either a local player, or one of our pets...
     if(!IndexIsLocalPlayer(self.binding) && !IndexIsLocalPlayer(binding.owner))
       BuzzerSound()

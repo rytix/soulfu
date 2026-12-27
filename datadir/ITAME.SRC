@@ -25,7 +25,7 @@ int Event()
     return FALSE
   if(SystemGet(SYS_AIM, index, AIM_STATE) || SystemGet(SYS_TAME, index, TAME_PROGRESS) == TAME_BUSY)
     return FALSE
-  return AIMING.Start(self, 0, 6.0, 4.0)
+  return AIMING.Start(self, 0, SystemGet(SYS_TAME, index, TAME_REACH)*0.001, 4.0)
 
 //-----------------------------------------------------------------------
 int Unpressed()

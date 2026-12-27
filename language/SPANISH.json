@@ -171,6 +171,7 @@
     "experience": "Exp:",
     "hits": "Impactos",
     "mana": "Mana:",
+    "ammo": "Mun.",
     "points": "Puntos:",
     "str": "Str:",
     "dex": "Dex:",
@@ -360,9 +361,9 @@
     "no_slot": "Tu bolsa está llena.  Haz sitio para esta arma.",
     "hat_on": "Te pones el sombrero: ",
     "hat_off": "Te quitas el sombrero.",
-    "sniper_ready": "El sniper tiene cartuchos nuevos.",
+    "sniper_ready": "Se ha repuesto la munición compartida.",
     "bazooka_ready": "El bazooka tiene cohetes nuevos.",
-    "sniper_empty": "Sin cartuchos.  Hazlos con Inventos: Sniper.",
+    "sniper_empty": "Sin munición. Hazla con Inventos: Munición.",
     "bazooka_empty": "Sin cohetes.  Hazlos con Inventos: Bazooka."
   },
   "classes": {
@@ -402,6 +403,7 @@
     "stronger": "Ya hay una bendición más fuerte."
   },
   "tame": {
+    "pet": "Masc.",
     "title": "Domar",
     "no_animal": "Ningún animal de ahí te seguiría.",
     "busy": "Domando...",

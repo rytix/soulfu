@@ -165,7 +165,7 @@ record! {
         mana_cost: u8 = 217, "manacst";
         /// The hat of those that it's wearing, 0 for none
         hat_worn: u8 = 218, "hatworn";
-        /// Shots that a G'nome has for the sniper and the bazooka
+        /// Legacy Sniper reserve (packed into ammo boxes) and the separate Bazooka rockets
         shots[2]: u8 = 219, "bullets", "rockets";
         /// How long the left and right buttons are held, for weapons that can be thrown, see `ITHROW.SRC`
         throw_state[2]: u8 = 221, "lthrow", "rthrow";

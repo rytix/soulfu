@@ -562,6 +562,9 @@
 #define SYS_TAME                    240 // For Elves, see ITAME.SRC and src/world/tame.rs...  Needs the number of the Elf, and one of these...
 #define   TAME_PROGRESS               0 // 0 for nothing, or one of the TAMEs below...  SystemSet forgets it
 #define   TAME_ANIMAL                 1 // Number of the animal...  SystemSet starts with it
+#define   TAME_COMPANION              2 // Read only: number of the living companion, or MAX_CHARACTER
+#define   TAME_REACH                  3 // Read only: reach in thousandths of a foot
+#define   TAME_HOLDING                4 // Read only: this animal is waiting during a tame
 #define     TAME_BUSY                   1
 #define     TAME_INTERRUPTED            2
 #define     TAME_ASKS_AGAIN             3
@@ -621,6 +624,14 @@
 #define SYS_FORESTQUEST             249 // How far the players are with the quest of the Forest, see FORESTQ.SRC and src/world/forest_quest.rs...  Needs one of these, or the number of a core (0 to 2)...
 #define   FOREST_GUARDIAN             3
 #define   FOREST_JAGUAR               4
+#define SYS_AMMO                   250 // Shared ammunition; see src/world/ammo.rs
+#define   AMMO_COUNT                  0
+#define   AMMO_CAPACITY               1
+#define   AMMO_FIRST                  2
+#define   AMMO_QUANTITY               3
+#define   AMMO_ITEM                   4
+#define   AMMO_ADD                    0
+#define   AMMO_USE                    1
 #define SYS_MODELCHECKHACK          255
 // Stages of a core...
 #define FOREST_CORE_GUARDED         0
@@ -1547,6 +1558,9 @@
 #define ITEM_WILDWOOD_BOW           288
 #define ITEM_SNIPER                 296
 #define ITEM_BAZOOKA                304
+#define ITEM_AMMO_50                312 // 312..351 are the boxes with 50..11 rounds
+#define ITEM_AMMO_11                351
+#define AMMO_STACK_LIMIT             50
 #define ITEM_LAST                   4095
 
 

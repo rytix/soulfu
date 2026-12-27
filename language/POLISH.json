@@ -171,6 +171,7 @@
     "experience": "Dośw.:",
     "hits": "Życie:",
     "mana": "Mana:",
+    "ammo": "Amun.",
     "points": "Punkty:",
     "str": "Sił:",
     "dex": "Zrę:",
@@ -360,9 +361,9 @@
     "no_slot": "Torba jest pełna.  Zrób miejsce na tę broń.",
     "hat_on": "Zakładasz czapkę: ",
     "hat_off": "Zdejmujesz czapkę.",
-    "sniper_ready": "Snajperka ma nowe naboje.",
+    "sniper_ready": "Wspólny zapas amunicji został uzupełniony.",
     "bazooka_ready": "Bazooka ma nowe rakiety.",
-    "sniper_empty": "Brak naboi.  Zrób je: Majsterka, Snajperka.",
+    "sniper_empty": "Brak amunicji. Zrób ją: Majsterka, Amunicja.",
     "bazooka_empty": "Brak rakiet.  Zrób je: Majsterka, Bazooka."
   },
   "classes": {
@@ -402,6 +403,7 @@
     "stronger": "Działa tam już silniejsze błogosławieństwo."
   },
   "tame": {
+    "pet": "Pupil",
     "title": "Oswajanie",
     "no_animal": "Żadne zwierzę tam nie pójdzie za tobą.",
     "busy": "Oswajanie...",

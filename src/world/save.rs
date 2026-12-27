@@ -21,6 +21,8 @@ const SAVED_HIGH_BYTES: i32 = HIGH_BYTES_TAG.len() as i32 + MAX_CHARACTER as i32
 
 /// What's before the quest of the Forest.
 const QUEST_TAG: &[u8; 4] = b"WOOD";
+/// Marker for saves that already use shared ammunition.
+const AMMO_TAG: &[u8; 4] = b"AMMO";
 
 // How many bytes are before that: for each room, and for everything else.  The characters and particles
 // also have the names of their scripts and images, and whether they're there.
@@ -85,6 +87,8 @@ impl Game {
         note!(self, log, "\nCamera Spin: {}\n", self.mem.u16(CAMERA_ROTATION_XY));
         self.save_item_high_bytes(file);
         self.save_quest(file);
+        AMMO_TAG.iter().for_each(|byte| self.files.put(*byte, file));
+        self.script.saved_bytes += AMMO_TAG.len() as i32;
 
         // The End
         self.files.close(file);
@@ -110,8 +114,9 @@ impl Game {
             log!("INFO:   SAVE{slot}.DAT is from before there were more than 256 items");
         }
         self.load_quest(file);
+        let old_ammo = !self.load_ammo_marker(file);
         self.load_map(file, log);
-        self.load_characters(file, log);
+        self.load_characters(file, log, old_ammo);
         self.load_particles(file, log);
 
         // Load Extra Stuff
@@ -234,7 +239,7 @@ impl Game {
         }
     }
 
-    fn load_characters(&mut self, file: u32, log: u32) {
+    fn load_characters(&mut self, file: u32, log: u32, old_ammo: bool) {
         note!(self, log, "\nLoading Characters:\n");
         self.fread(LOCAL_PLAYER_CHARACTER, 2, MAX_LOCAL_PLAYER as u32, file);
         self.note_players(log);
@@ -247,6 +252,14 @@ impl Game {
             self.object.main_character_on[i as usize] = on;
             self.object.main_character_reserve_on[i as usize] = reserve_on;
             self.fread(ch.ptr(), 1, 255, file);
+            // Old saves stored separate Sniper shots and ten-round boxes. Consolidate them only for players.
+            if old_ammo
+                && (on != 0 || reserve_on != 0)
+                && self.mem.str(script_name) == "CPLAYER"
+                && self.mem[ch.class()] == 3
+            {
+                crate::world::ammo::migrate(&mut self.mem, ch);
+            }
             let name = self.mem.str(script_name);
             note!(self, log, "   Character {i}, Script Name: {name}, On: {on}, Reserve: {reserve_on}\n");
 
@@ -305,6 +318,19 @@ impl Game {
             false => ForestQuest::default(),
         };
         self.files.seek(file, 0, SEEK_SET);
+    }
+
+    fn load_ammo_marker(&mut self, file: u32) -> bool {
+        let rooms = self.files.get(file).max(0);
+        let at = rooms * SAVED_ROOM
+            + SAVED_REST
+            + SAVED_HIGH_BYTES
+            + QUEST_TAG.len() as i32
+            + ForestQuest::SAVED_BYTES as i32;
+        self.files.seek(file, at, SEEK_SET);
+        let found = AMMO_TAG.iter().all(|letter| self.files.get(file) == *letter as i32);
+        self.files.seek(file, 0, SEEK_SET);
+        found
     }
 
     /// Writes in the log what a particle is.

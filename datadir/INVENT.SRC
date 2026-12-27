@@ -37,9 +37,7 @@ int NeededLevel(int invention)
 int CanMake(int self, int invention)
   if(self.int < NeededInt(invention) || self.level < NeededLevel(invention))
     return FALSE
-  if(HatOf(invention) || invention == INVENTION_SNIPER || invention == INVENTION_BAZOOKA)
-    return (self.class == CLASS_GNOME)
-  return TRUE
+  return (self.class == CLASS_GNOME)
 
 //-----------------------------------------------------------------------
 int IsHatKnown(int self, int hat)
@@ -332,6 +330,8 @@ int InventionOfGun(int gun)
 //-----------------------------------------------------------------------
 // Only G'nomes who could make them know how to use them...
 int CanUse(int self, int item)
+  if(!CLASSES.CanCarry(self, item))
+    return FALSE
   if(InventionOfGun(item) == 0)
     return TRUE
   if(SystemGet(SYS_CHARACTERSCRIPTFILE, 0, FindIndex(self)) != "FILE:CPLAYER.RUN")
@@ -340,27 +340,27 @@ int CanUse(int self, int item)
 
 //-----------------------------------------------------------------------
 int Shots(int self, int gun)
-  if(gun == ITEM_SNIPER)
-    return self.bullets
+  if(gun == ITEM_SNIPER || gun == ITEM_GONNE)
+    return SystemGet(SYS_AMMO, self, AMMO_COUNT)
   if(gun == ITEM_BAZOOKA)
     return self.rockets
   return 0
 
 //-----------------------------------------------------------------------
 int SetShots(int self, int gun, int amount)
-  if(gun == ITEM_SNIPER)
-    self.bullets = amount
-  else
+  if(gun == ITEM_BAZOOKA)
     self.rockets = amount
 
 //-----------------------------------------------------------------------
 int MaxShots(int gun)
-  if(gun == ITEM_SNIPER)
-    return 12
+  if(gun == ITEM_SNIPER || gun == ITEM_GONNE)
+    return AMMO_STACK_LIMIT
   return 6
 
 //-----------------------------------------------------------------------
 int UseShot(int self, int gun)
+  if(gun == ITEM_SNIPER || gun == ITEM_GONNE)
+    return SystemSet(SYS_AMMO, self, AMMO_USE, 0)
   if(Shots(self, gun) == 0)
     return FALSE
   SetShots(self, gun, Shots(self, gun)-1)
@@ -376,20 +376,26 @@ int HasGun(int self, int gun)
 // Makes one, or only shots for it if there's one already...  Returns FALSE
 // if it didn't work.
 int MakeGun(int self, int gun)
-  int amount
+  int amount, built
   if(!CanUse(self, gun))
     return Tell(self, TEXT_TINKER_GUN_NEEDS)
+  built = FALSE
   if(!HasGun(self, gun))
     if(!GiveItemToCharacter(self, gun))
       return Tell(self, TEXT_TINKER_NO_SLOT)
+    built = TRUE
+  if(gun == ITEM_SNIPER)
+    if(!SystemSet(SYS_AMMO, self, AMMO_ADD, 6))
+      if(built)
+        CharacterHasItem(self, gun, TRUE)
+      return Tell(self, TEXT_TINKER_NO_SLOT)
+    Tell(self, TEXT_TINKER_SNIPER_READY)
+    return TRUE
   amount = Shots(self, gun) + (MaxShots(gun)>>1)
   if(amount > MaxShots(gun))
     amount = MaxShots(gun)
   SetShots(self, gun, amount)
-  if(gun == ITEM_SNIPER)
-    Tell(self, TEXT_TINKER_SNIPER_READY)
-  else
-    Tell(self, TEXT_TINKER_BAZOOKA_READY)
+  Tell(self, TEXT_TINKER_BAZOOKA_READY)
   return TRUE
 
 //-----------------------------------------------------------------------
