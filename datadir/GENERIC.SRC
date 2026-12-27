@@ -418,13 +418,16 @@ int CharacterHasItem(int target, int item, int remove_it)
   int slot, low, high, index
 
 
+  if(item == ITEM_AMMO_10)
+    if(remove_it)
+      return SystemSet(SYS_AMMO, target, AMMO_USE, 0)
+    return (SystemGet(SYS_AMMO, target, AMMO_COUNT) > 0)
+
   // Look for it...
   low = item
   high = item
   if(item == ITEM_QUIVER_10)
     high = ITEM_QUIVER_1
-  if(item == ITEM_AMMO_10)
-    high = ITEM_AMMO_1
   slot = 224
   while(slot < 248)
     if(slot != 240 && slot != 241)
@@ -455,8 +458,14 @@ int CharacterHasItem(int target, int item, int remove_it)
 int GiveItemToCharacter(int target, int item)
   // Character is a pointer, not an index...  Returns TRUE if it worked...
   // Should then spawn PITEM manually to show what it was...
-  int slot, old_item, num_slot
+  int slot, old_item, num_slot, quantity
 
+  // Reject before changing any existing stack or item slot. A drop/sender keeps the whole item.
+  if(!CLASSES.CanCarry(target, item))
+    return FALSE
+  quantity = SystemGet(SYS_AMMO, item, AMMO_QUANTITY)
+  if(quantity)
+    return SystemSet(SYS_AMMO, target, AMMO_ADD, quantity)
 
   // Look for an empty spot in inventory...
   slot = 0

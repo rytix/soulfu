@@ -56,6 +56,7 @@
 #define bag_step  self.stat15h
 #define bag_slot  self.stat16l
 #define look_slot self.stat16h
+#define status_height self.stat17w // Last panel height in quarter letters
 #define look_item self.stat09w
 #define bag_item  self.stat10w
 #define gem4      self.stat18l  // The list of helpers
@@ -162,6 +163,77 @@ DrawStatusBar(float x, float y, int color, int current, int max, int tap, int po
 //  WindowString(color, 17.0-StringLength(String(0)), y+0.1, String(0))
   CenterString(color, 11.75, y+0.1, String(0))
 
+
+//-----------------------------------------------------------------------
+int ArrowAmmo(int binding)
+  int count, item, slot
+  count = 0
+  slot = 224
+  while(slot < 246)
+    if(slot != 240 && slot != 241)
+      item = SystemGet(SYS_ITEMSLOT, binding, slot)
+      if(item >= ITEM_QUIVER_10 && item <= ITEM_QUIVER_1)
+        count = count + ITEM_QUIVER_1 + 1 - item
+    slot++
+  return count
+
+//-----------------------------------------------------------------------
+int HasBow(int binding)
+  return (SystemGet(SYS_ITEMREGISTRYSCRIPT, binding.eqleft, 0) == "FILE:IBOW.RUN")
+
+int GunAmmoType(int binding)
+  if(binding.class != CLASS_GNOME)
+    return 0
+  if(binding.eqright == ITEM_GONNE || binding.eqright == ITEM_SNIPER)
+    return 1
+  if(binding.eqright == ITEM_BAZOOKA)
+    return 2
+  return 0
+
+//-----------------------------------------------------------------------
+int AmmoRows(int binding)
+  int rows
+  rows = 0
+  if(HasBow(binding))
+    rows++
+  if(GunAmmoType(binding))
+    rows++
+  return rows
+
+float AmmoExtra(int binding)
+  int rows
+  rows = AmmoRows(binding)
+  if(binding.manamax > 0)
+    rows++
+  if(rows > 1)
+    return ((rows-1)*1.25)
+  return 0.0
+
+//-----------------------------------------------------------------------
+AmmoLine(float row, int amount, int icon)
+  int color
+  float x
+  color = WHITE
+  if(amount == 0)
+    color = RED
+  WindowString(WHITE, 1.0, row, StringLanguage(TEXT_CHARACTERS_AMMO))
+  x = 6.5 // Align the ammunition icon with the start of the Hits and Mana bars.
+  WindowMegaImage(x,row+0.18, x+0.80,row+0.18, x+0.80,row+0.98, x,row+0.98, 0.0,0.0, 1.0,1.0, WHITE, ALPHA_NONE, icon)
+  StringClear(String(0))
+  StringAppendNumber(String(0), amount, 8)
+  WindowString(color, x+1.5, row+0.1, String(0))
+
+//-----------------------------------------------------------------------
+DrawAmmo(int binding, float row)
+  int gun
+  if(HasBow(binding))
+    AmmoLine(row, ArrowAmmo(binding), "FILE:=IQUIVER.RGB")
+    row = row+1.0
+  gun = GunAmmoType(binding)
+  if(gun == 1)
+    AmmoLine(row, SystemGet(SYS_AMMO, binding, AMMO_COUNT), "FILE:=IAMMO.RGB")
+  if(gun == 2)
+    AmmoLine(row, binding.rockets, "FILE:=IRCKHUD.RGB")
 
 //-----------------------------------------------------------------------
 // !!!BAD!!!
@@ -286,6 +358,7 @@ int IconSwap(int icon1, int icon2)
   int binding, value1, value2, index, self
   int flags1, flags2
   int price1, price2, amount_owed
+  int qty1, qty2, moved
   int from_binding
   int min_str, min_dex, min_int, min_mana
   int no_slot
@@ -385,6 +458,47 @@ int IconSwap(int icon1, int icon2)
 
 
 
+
+  qty1 = SystemGet(SYS_AMMO, value1, AMMO_QUANTITY)
+  qty2 = SystemGet(SYS_AMMO, value2, AMMO_QUANTITY)
+  // Buying or exchanging an exclusive item cannot leave it with another class.
+  // Moving an already-owned legacy item inside the same bag remains possible.
+  if(icon1 < 224 && icon2 >= 224)
+    if(!CLASSES.CanCarry(binding, value1))
+      return WBAG.Refuse(TEXT_BAG_NOT_FOR_CLASS)
+  if(from_binding != binding)
+    if(!CLASSES.CanCarry(binding, value1))
+      return WBAG.Refuse(TEXT_BAG_NOT_FOR_CLASS)
+    // A box merge adds only to the destination; the old owner gets no new item.
+    // A former non-Gnome holder can thus return legacy rounds to a Gnome's box.
+    if(!(icon1 >= 224 && icon1 < 246 && icon2 >= 224 && icon2 < 246 && qty1 > 0 && qty2 > 0))
+      if(!CLASSES.CanCarry(from_binding, value2))
+        return WBAG.Refuse(TEXT_BAG_NOT_FOR_CLASS)
+
+  // Boxes bought from the shop go to the common stack, without selling the selected slot.
+  if(icon1 < 224 && icon2 >= 224 && icon2 < 240 && qty1 > 0)
+    price1 = SystemGet(SYS_ITEMREGISTRYPRICE, value1, 0)
+    if(price1 < 0 || price1 > binding.money)
+      return FALSE
+    if(!SystemSet(SYS_AMMO, binding, AMMO_ADD, qty1))
+      return WBAG.Refuse(TEXT_HINTS_BAG_FULL)
+    binding.money = binding.money-price1
+    ButtonSound()
+    return TRUE
+
+  // Moving two boxes together fills the destination and leaves excess in the source.
+  if(icon1 >= 224 && icon1 < 246 && icon2 >= 224 && icon2 < 246 && qty1 > 0 && qty2 > 0)
+    if(from_binding == binding && icon1 == icon2)
+      return FALSE
+    moved = AMMO_STACK_LIMIT-qty2
+    if(moved > qty1)
+      moved = qty1
+    if(moved == 0)
+      return FALSE
+    SystemSet(SYS_ITEMSLOT, binding, icon2, SystemGet(SYS_AMMO, qty2+moved, AMMO_ITEM))
+    SystemSet(SYS_ITEMSLOT, from_binding, icon1, SystemGet(SYS_AMMO, qty1-moved, AMMO_ITEM))
+    ButtonSound()
+    return TRUE
 
   // Check for transfering unsellable/undroppable items 'tween characters...
   if(from_binding != binding)
@@ -675,7 +789,7 @@ int RowIcon(int icon_index, float x, float y)
 
   // Draw the ammo amount for certain item types...
   item_ammo = SystemGet(SYS_ITEMREGISTRYAMMO, item_type, 0)
-  if(item_type == ITEM_SNIPER || item_type == ITEM_BAZOOKA)
+  if(item_type == ITEM_BAZOOKA)
     item_ammo = INVENT.Shots(binding, item_type)
   if(item_ammo > 0)
     StringClear(String(0))
@@ -837,6 +951,7 @@ Spawn()
   look_item = ITEM_NONE
   self.binding = SystemGet(SYS_LOCALPLAYER, player, 0)
   place = PLACE_NEW
+  status_height = 0
   JustifyVertical(self, TRUE)
 
   shop_pet = FALSE
@@ -884,6 +999,42 @@ FitLetters(float size, float letters)
   if(unit < WindowUnit())
     SystemSet(SYS_WINDOWSCALE, 0, 0, (unit-6.0)*600.0)
 
+// The status and its smaller companion panel share one viewport, not one frame.
+int CompanionCount(int binding)
+  int n
+  if(!binding)
+    return 0
+  n = 0
+  while(n < 5 && WBAG.Helper(binding, n))
+    n++
+  return n
+
+float CompanionColumns(int binding)
+  if(CompanionCount(binding))
+    return 34.0
+  return PANEL_WIDTH
+
+// Keep the pair within the owner's allocated part of the screen. A dragged
+// status window keeps its position unless neither side has room.
+float CompanionSide(int self, float leftedge, float rightedge)
+  float unit
+  unit = WindowUnit()
+  // The border extends past its origin; leave enough room for its gold corners.
+  leftedge = leftedge+1.25*unit
+  rightedge = rightedge-1.25*unit
+  if(self.x+22.2*unit <= rightedge)
+    return 10.7
+  if(self.x-22.2*unit >= leftedge)
+    return -22.2
+  if(self.x < (leftedge+rightedge)*0.5)
+    self.x = rightedge-22.2*unit
+    if(self.x < leftedge+9.5*unit)
+      self.x = leftedge+9.5*unit
+    return 10.7
+  self.x = leftedge+22.2*unit
+  if(self.x > rightedge-9.5*unit)
+    self.x = rightedge-9.5*unit
+  return -22.2
 //-----------------------------------------------------------------------
 int PlayerOf(int index)
   // The local player of a character, or 255...
@@ -910,7 +1061,11 @@ int BeginView(int whose, float columns, float rows)
 float Height(int self)
   // How many letters all panels that are shown need...
   float size
+  int binding
   size = 2.75
+  binding = FindBinding()
+  if(binding && !gem0)
+    size = size+AmmoExtra(binding)
   if(gem0)
     // Text stats window has fixed size...
     size = 8.75
@@ -959,12 +1114,18 @@ JustifyVertical(int self, int force)
 //-----------------------------------------------------------------------
 PutInPlace(int self)
   // At the bottom of the part of the player, or next to the windows of the others...
-  int i, count, before
-  float width
-  if(BeginView(player, PANEL_WIDTH, Height(self)+PANEL_SPACE))
+  int i, count, before, measured, companion_binding
+  float width, columns
+  companion_binding = FindBinding()
+  columns = CompanionColumns(companion_binding)
+  measured = Height(self)*4.0
+  if(BeginView(player, columns, Height(self)+PANEL_SPACE))
     place = PLACE_VIEW
     self.x = SystemGet(SYS_SCREENPARAMS, 0, 2)*0.5
+    if(CompanionCount(companion_binding))
+      CompanionSide(self, 0.0, SystemGet(SYS_SCREENPARAMS, 0, 2))
     JustifyVertical(self, TRUE)
+    status_height = measured
     return 0
 
   count = 0
@@ -980,12 +1141,21 @@ PutInPlace(int self)
     count = 1
   width = SystemGet(SYS_SCREENPARAMS, 0, 2)
   width = width/count
-  FitLetters(width, PANEL_WIDTH)
+  FitLetters(width, columns)
   if(place != PLACE_SHARED)
     if(place == PLACE_VIEW)
       self.x = (before+0.5)*width
     place = PLACE_SHARED
     JustifyVertical(self, TRUE)
+  else
+    if(status_height != measured)
+      if(status_height > 0 && self.y+(status_height*0.25*WindowUnit()) >= ViewHeight()-1.0)
+        JustifyVertical(self, TRUE)
+      else
+        JustifyVertical(self, FALSE)
+  status_height = measured
+  if(CompanionCount(companion_binding))
+    CompanionSide(self, before*width, (before+1)*width)
 
 //-----------------------------------------------------------------------
 int ShowPage(int self, int page)
@@ -1071,32 +1241,141 @@ int UsePanels(int self, int binding)
   return TRUE
 
 //-----------------------------------------------------------------------
-int DrawHelpers(int self, int binding)
-  // The list of helpers...  Their windows open next to this one...
-  int i, target, child
+// Both native shop buttons use this path. The purchased creature gets the
+// customer's owner and team exactly as before.
+int BuyCompanion(int self, int binding, int second)
+  int price, file, child, subtype
+  if(!binding || !shop_pet || !shop_on)
+    return 0
+  price = shop_pet_one_price
+  file = shop_pet_one_file
+  if(second)
+    price = shop_pet_two_price
+    file = shop_pet_two_file
+  if(ChildCount(binding) >= MaxHelpers(binding, 0) || binding.money < price*10)
+    BuzzerSound()
+    return 0
+  SetSpawnTeam(binding.team)
+  SetSpawnOwner(self.binding)
+  subtype = (RollDice(1, 256)&240) | (binding.eqcol23>>4)
+  if(shop_pet_one_file == shop_pet_two_file)
+    subtype = subtype & 127
+    if(second)
+      subtype = subtype | 128
+  SetSpawnSubtype(subtype)
+  child = Spawn(CHARACTER, binding.x, binding.y, binding.z, file)
+  if(!child)
+    BuzzerSound()
+    return 0
+  ButtonSound()
+  binding.money = binding.money - price*10
+  child.spin = binding.spin
+  child.aitimer = 1
+  child.level = 1
+  return child
+int OpenHelper(int self, int binding, int target)
+  int child
   float x
+  if(!binding || !target)
+    return FALSE
+  if(target.owner != FindIndex(binding) || target.hits == 0)
+    return FALSE
+  ButtonSound()
+  child = FindWindow(FindIndex(target), "FILE:WHELPER.RUN")
+  if(child)
+    child.stat00l = 250
+    return TRUE
+  x = self.x + (20.0*WindowUnit())
+  if(x + (9.0*WindowUnit()) > SystemGet(SYS_SCREENPARAMS, 0, 2))
+    x = 10.5*WindowUnit()
+  child = Spawn(WINDOW, x, ViewHeight()-(24.0*WindowUnit()), 0.0, "FILE:WHELPER.RUN")
+  if(child)
+    SystemSet(SYS_MENU, MENU_HERE, 0, child)
+    child.binding = FindIndex(target)
+    child.stat00h = TRUE
+    StringClear(child.string0)
+    StringAppend(child.string0, WBAG.CharacterName(target), 16)
+    return TRUE
+  return FALSE
+
+int DrawHelpers(int self, int binding)
+  int i, target
   i = 0
   while(i < 5)
     target = WBAG.Helper(binding, i)
     if(target)
       SystemSet(SYS_MENU, MENU_FIRST, 0, TRUE)
       if(ButtonImage(0, 1.0, 2.0+(i*1.3), 15.0, 1.3, WBAG.CharacterName(target)) == 255)
-        ButtonSound()
-        child = FindWindow(FindIndex(target), "FILE:WHELPER.RUN")
-        if(child)
-          child.stat00l = 250
-        else
-          x = self.x + (20.0*WindowUnit())
-          if(x + (9.0*WindowUnit()) > 400.0)
-            x = 10.5*WindowUnit()
-          child = Spawn(WINDOW, x, ViewHeight()-(24.0*WindowUnit()), 0.0, "FILE:WHELPER.RUN")
-          if(child)
-            SystemSet(SYS_MENU, MENU_HERE, 0, child)
-            child.binding = FindIndex(target)
-            child.stat00h = TRUE  // Shows everything
-            StringClear(child.string0)
-            StringAppend(child.string0, WBAG.CharacterName(target), 16)
+        OpenHelper(self, binding, target)
     i++
+
+DrawCompanionBar(int target, float y)
+  float percent, endx
+  int color
+  color = HITS_RED
+  if(target.pstimer)
+    color = POISON_GREEN
+  percent = target.hits/ToFloat(target.hitsmax)
+  endx = 0.45+10.6*percent
+  WindowMegaImage(0.35,y, 11.15,y, 11.15,y+0.9, 0.35,y+0.9, 0.0,0.0, 1.0,1.0, WHITE, ALPHA_TRANS | 192, "FILE:STATBAR.RGB")
+  WindowMegaImage(0.45,y+0.1, endx,y+0.1, endx,y+0.8, 0.45,y+0.8, 0.0,0.0, 1.0,1.0, color, ALPHA_NONE, NULL)
+  StringClear(String(0))
+  StringAppendNumber(String(0), target.hits, 256)
+  StringAppend(String(0), "/", 256)
+  StringAppendNumber(String(0), target.hitsmax, 256)
+  CenterString(WHITE, 5.7, y, String(0))
+
+DrawCompanions(int self, int binding)
+  int n, i, target, before, count
+  float width, leftedge, rightedge, sidex, top, y
+  n = CompanionCount(binding)
+  if(!n)
+    return 0
+  leftedge = 0.0
+  rightedge = SystemGet(SYS_SCREENPARAMS, 0, 2)
+  if(place == PLACE_SHARED)
+    count = 0
+    before = 0
+    i = 0
+    while(i < 4)
+      if(SystemGet(SYS_LOCALPLAYER, i, 0) < MAX_CHARACTER)
+        count++
+        if(i < player)
+          before++
+      i++
+    if(count > 0)
+      width = rightedge/count
+      leftedge = before*width
+      rightedge = leftedge+width
+  sidex = CompanionSide(self, leftedge, rightedge)
+  top = 2.0-(n*2.1)
+  if(!gem0)
+    top = top+AmmoExtra(binding)
+  if(self.y + top*WindowUnit() < 0.0)
+    top = -self.y/WindowUnit()
+  WindowBorder(FALSE, sidex, top, 11.5, n*2.1, BORDER_BOX)
+  if(is_open && bag_step == STEP_BROWSE)
+    SystemSet(SYS_MENU, MENU_USER, 0, player)
+  else
+    SystemSet(SYS_MENU, MENU_USER, 0, MENU_NOBODY)
+  SystemSet(SYS_CURRENTITEM, 0, 0, 700)
+  i = 0
+  while(i < n)
+    target = WBAG.Helper(binding, i)
+    y = i*2.1
+    if(target)
+      StringClear(String(2))
+      if(n > 1)
+        StringAppendNumber(String(2), i+1, 10)
+        StringAppend(String(2), " ", 10)
+      StringAppend(String(2), WBAG.CharacterName(target), 10)
+      if(StringLength(String(2)) <= 2)
+        StringAppend(String(2), StringLanguage(TEXT_TAME_PET), 10)
+      if(ButtonImage(0, 0.2, y, 11.0, 1.15, String(2)) == 255)
+        OpenHelper(self, binding, target)
+      DrawCompanionBar(target, y+1.15)
+    i++
+  SystemSet(SYS_MENU, MENU_USER, 0, MENU_NOBODY)
 
 //-----------------------------------------------------------------------
 KeyLabel(float x, float y, int button)
@@ -1432,53 +1711,9 @@ Refresh()
 
 
         if(button1 == 255)
-          // Trying to buy pet type two...
-          if(ChildCount(binding) < MaxHelpers(binding, 0))
-            if(binding.money >= shop_pet_two_price*10)
-              SetSpawnTeam(binding.team)
-              SetSpawnOwner(self.binding)
-              if(shop_pet_one_file == shop_pet_two_file)
-                SetSpawnSubtype((RollDice(1, 256)&112) | 128 | (binding.eqcol23>>4))
-              else
-                SetSpawnSubtype((RollDice(1, 256)&240) | (binding.eqcol23>>4))
-              child = Spawn(CHARACTER, binding.x, binding.y, binding.z, shop_pet_two_file)
-              if(child)
-                ButtonSound()
-                binding.money = binding.money - shop_pet_two_price*10
-                child.spin = binding.spin
-                child.aitimer = 1
-                child.level = 1
-            else
-              BuzzerSound()
-          else
-            // !!!BAD!!!
-            // !!!BAD!!! Need a "You've got too many helpers" voice...
-            // !!!BAD!!!
-            BuzzerSound()
+          BuyCompanion(self, binding, TRUE)
         if(button7 == 255)
-          // Trying to buy pet type one...
-          if(ChildCount(binding) < MaxHelpers(binding, 0))
-            if(binding.money >= shop_pet_one_price*10)
-              SetSpawnTeam(binding.team)
-              SetSpawnOwner(self.binding)
-              if(shop_pet_one_file == shop_pet_two_file)
-                SetSpawnSubtype((RollDice(1, 256)&112) | (binding.eqcol23>>4))
-              else
-                SetSpawnSubtype((RollDice(1, 256)&240) | (binding.eqcol23>>4))
-              child = Spawn(CHARACTER, binding.x, binding.y, binding.z, shop_pet_one_file)
-              if(child)
-                ButtonSound()
-                binding.money = binding.money - shop_pet_one_price*10
-                child.spin = binding.spin
-                child.aitimer = 1
-                child.level = 1
-            else
-              BuzzerSound()
-          else
-            // !!!BAD!!!
-            // !!!BAD!!! Need a "You've got too many helpers" voice...
-            // !!!BAD!!!
-            BuzzerSound()
+          BuyCompanion(self, binding, FALSE)
       else
         // We're selling keys, so draw the special key button...
         button1 = ButtonImage(button1, 0.0, 5.2, 17, 2.0, StringLanguage(TEXT_STATUS_BUY))
@@ -1828,7 +2063,7 @@ Refresh()
         button6 = 0
     else
       // Normal bubble stats window...
-      WindowBorder(FALSE, -8.5, 0.0, 17, 2, BORDER_BOX)
+      WindowBorder(FALSE, -8.5, 0.0, 17, 2+AmmoExtra(binding), BORDER_BOX)
 
 
       // Hits
@@ -1840,6 +2075,12 @@ Refresh()
       if(binding.manamax > 0)
         WindowString(WHITE, 1.0, 1.0, StringLanguage(TEXT_CHARACTERS_MANA))
         WSTATUS.DrawStatusBar(6.5, 1.0, MANA_BLUE, binding.mana, binding.manamax, binding.manatap, FALSE)
+
+      // These counters belong to the equipped ranged weapons of this player only.
+      if(binding.manamax > 0)
+        DrawAmmo(binding, 2.0)
+      else
+        DrawAmmo(binding, 1.0)
 
 
 
@@ -2040,6 +2281,8 @@ Refresh()
         WSHAPES.Draw(self, binding, player)
 
 
+    if(!sectors)
+      DrawCompanions(self, binding)
     timer = timer + SystemGet(SYS_MAINFRAMESKIP, 0, 0)*900
 
 //-----------------------------------------------------------------------

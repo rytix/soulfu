@@ -365,7 +365,7 @@ fn a_kitten_does_not_drown() {
 // ---- weapons
 
 #[test]
-fn an_apprentice_shoots_with_the_gonne() {
+fn an_apprentice_preserves_but_cannot_use_a_legacy_gonne() {
     let mut room = TestRoom::new();
     let apprentice = room.spawn("CSQUIRE", [0.0, 0.0], TEAM_GOOD, APPRENTICE);
     room.enemy([0.0, 30.0]);
@@ -375,7 +375,12 @@ fn an_apprentice_shoots_with_the_gonne() {
     room.order(apprentice, ATTACK_FOLLOW, NOBODY);
     room.mem.set(apprentice.ai_timer(), 1);
     room.run(60);
-    assert!((0..16).all(|i| room.mem.item(apprentice.item(i)) != AMMO_10));
+    // A legacy character may still own the gun and cartridges, but only G'nomes can use them.
+    assert!((0..16).any(|i| room.mem.item(apprentice.item(i)) == AMMO_10));
+    assert!(
+        (0..4).any(|i| room.mem.item(apprentice.weapon(i)) == GONNE)
+            || (0..16).any(|i| room.mem.item(apprentice.item(i)) == GONNE)
+    );
 }
 
 #[test]

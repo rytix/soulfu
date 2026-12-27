@@ -17,13 +17,14 @@ const RETRY_FRAMES: u32 = 54;
 const SWITCH_FRAMES: u32 = 180;
 /// The animal stays calm for a moment, to make that possible.
 const CALM_FRAMES: u16 = 75;
-const RANGE: f32 = 6.0;
+const RANGE: f32 = 12.0;
 /// How much higher or lower the animal can be.
 const HEIGHT: f32 = 1.3;
 const FLYING_HEIGHT: f32 = 6.0;
 /// An animal that fights somebody else this close isn't taken away from them.
 const FIGHT_RANGE: f32 = 10.0;
 
+const CLASS_ELF: u8 = 4;
 const CLASS_NONE: u8 = 255;
 const ITEM_TAME: u16 = 133;
 // The same as in DEFINE.TXT
@@ -139,7 +140,11 @@ impl Game {
         let deciding = self.tame.switches.iter().map(|&(elf, ..)| elf);
         let elves: Vec<Character> = busy.chain(deciding).chain(self.aim_users(ITEM_TAME)).collect();
         let waiting: Vec<Character> = elves.into_iter().flat_map(|elf| self.companions_of(elf)).collect();
-        waiting.into_iter().for_each(|animal| self.tame_hold(animal));
+        for animal in waiting {
+            self.tame_hold(animal);
+            self.mem.set(animal.target(), MAX_CHARACTER);
+            self.character_pause_tame_attack(animal);
+        }
 
         for i in 0..MAX_CHARACTER {
             let animal = Character::nth(i as u32);
@@ -290,6 +295,26 @@ impl Game {
             && self.is_in_reach(elf, animal)
     }
 
+    /// Animals waiting during taming do not attack through incidental contact.
+    fn tame_holding(&self, animal: Character) -> bool {
+        if self.object.main_character_on[animal.number() as usize] == 0 || self.mem[animal.hits()] == 0 {
+            return false;
+        }
+        if self.tame.tamings.iter().any(|t| t.animal == animal && t.progress == Progress::Taming) {
+            return true;
+        }
+        if !self.is_tamed(animal) {
+            return false;
+        }
+        let owner = self.mem.get(animal.owner());
+        if owner >= MAX_CHARACTER || self.object.main_character_on[owner as usize] == 0 {
+            return false;
+        }
+        let elf = Character::nth(owner as u32);
+        self.tame.is_busy(elf)
+            || self.tame.switches.iter().any(|&(e, _, until)| e == elf && self.engine.main_game_frame < until)
+            || self.aim_users(ITEM_TAME).any(|e| e == elf)
+    }
     /// Whether it's an animal that listens to this Elf, and that isn't busy.
     fn is_tamable(&self, animal: Character, elf: Character) -> bool {
         let name = self.mem.slice(MAIN_CHARACTER_SCRIPT_NAME + animal.number() as u32 * 8, 8);
@@ -348,7 +373,11 @@ impl Game {
 
     fn has_no_wall_between(&self, from: Character, to: Character) -> bool {
         let [from, to] = [from, to].map(|ch| [ch.x(), ch.y(), ch.z()].map(|field| self.mem.get(field)));
-        [0.25, 0.5, 0.75].into_iter().all(|part| {
+        // Keep the samples close enough for the longer reach, instead of skipping over a wall.
+        let distance = (to[X] - from[X]).hypot(to[Y] - from[Y]);
+        let steps = (distance * ROOM_HEIGHTMAP_PRECISION).ceil().max(4.0) as u32;
+        (1..steps).all(|step| {
+            let part = step as f32 / steps as f32;
             let [x, y, z] = [X, Y, Z].map(|i| from[i] + (to[i] - from[i]) * part);
             self.room_heightmap_height_slow(self.common.roombuffer, x, y) <= z + HEIGHT
         })
@@ -386,12 +415,15 @@ impl Game {
 
 const TAME_PROGRESS: i32 = 0;
 const TAME_ANIMAL: i32 = 1;
+const TAME_COMPANION: i32 = 2;
+const TAME_REACH: i32 = 3;
+const TAME_HOLDING: i32 = 4;
 
 impl Game {
     /// `TAME_ANIMAL` starts with an animal, and `TAME_PROGRESS` forgets how it ended.
     pub fn tame_set(&mut self, elf: i32, what: i32, value: i32) {
         let numbers = 0..MAX_CHARACTER as i32;
-        if !numbers.contains(&elf) {
+        if !numbers.contains(&elf) || !matches!(what, TAME_PROGRESS | TAME_ANIMAL) {
             return;
         }
         let elf = Character::nth(elf as u32);
@@ -410,6 +442,22 @@ impl Game {
     }
 
     pub fn tame_get(&self, elf: i32, what: i32) -> i32 {
+        if what == TAME_HOLDING {
+            return ((0..MAX_CHARACTER as i32).contains(&elf) && self.tame_holding(Character::nth(elf as u32))) as i32;
+        }
+        if what == TAME_REACH {
+            return (RANGE * 1000.0) as i32;
+        }
+        if what == TAME_COMPANION {
+            if !(0..MAX_CHARACTER as i32).contains(&elf) || self.object.main_character_on[elf as usize] == 0 {
+                return MAX_CHARACTER as i32;
+            }
+            let elf = Character::nth(elf as u32);
+            if self.mem[elf.class()] != CLASS_ELF || self.mem[elf.hits()] == 0 {
+                return MAX_CHARACTER as i32;
+            }
+            return self.companions_of(elf).next().map_or(MAX_CHARACTER as i32, |pet| pet.number() as i32);
+        }
         let Some(taming) = self.tame.tamings.iter().find(|taming| taming.elf.number() as i32 == elf) else { return 0 };
         match what {
             TAME_PROGRESS => taming.progress as i32,

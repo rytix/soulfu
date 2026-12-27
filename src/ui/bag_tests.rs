@@ -609,3 +609,56 @@ fn floating_picker_uses_independent_native_viewports() {
     assert_eq!(item(&room, first, RIGHT), SHORT_SWORD);
     assert_eq!(item(&room, second, 245), ICE_BRAND);
 }
+
+#[test]
+fn item_in_only_reads_real_slots_and_bound_characters() {
+    use crate::world::item::take_invalid_item_reads;
+
+    for count in [1u32, 2, 4] {
+        let mut room = TestRoom::new();
+        let script = room.file("WSTATUS", SDF_FILE_IS_RUN);
+        let mut players = Vec::new();
+        for p in 0..count {
+            let player = room.spawn("CPLAYER", [p as f32 * 5.0, 0.0], TEAM_GOOD, 0);
+            room.mem.set_u16(LOCAL_PLAYER_CHARACTER + p * 2, player.number());
+            players.push(player);
+        }
+        for (p, player) in players.into_iter().enumerate() {
+            let window = Window::from_ptr(room.obj_spawn(WINDOW, 0.0, 0.0, p as f32, script, 65535)).unwrap();
+            room.mem.set(window.binding(), player.number());
+            for offset in 0..6 {
+                room.mem.set_item(window.shop_item(offset), HEAL + offset as u16);
+            }
+            for offset in 0..16 {
+                room.mem.set_item(player.item(offset), SHORT_SWORD + offset as u16);
+            }
+            for offset in 0..4 {
+                room.mem.set_item(player.weapon(offset), SHORT_SWORD + offset as u16);
+            }
+            for slot in [player.helmet(), player.body_armor(), player.leg_armor()] {
+                room.mem.set_item(slot, HEAL);
+            }
+            take_invalid_item_reads();
+            for offset in 0..6 {
+                assert_eq!(room.call_as(window.ptr(), "WBAG.ITEMIN", &[140 + offset]), (HEAL as i32) + offset);
+            }
+            for offset in 0..16 {
+                assert_eq!(room.call_as(window.ptr(), "WBAG.ITEMIN", &[224 + offset]), (SHORT_SWORD as i32) + offset);
+            }
+            for offset in 0..4 {
+                assert_eq!(room.call_as(window.ptr(), "WBAG.ITEMIN", &[242 + offset]), (SHORT_SWORD as i32) + offset);
+            }
+            for offset in 246..249 {
+                assert_eq!(room.call_as(window.ptr(), "WBAG.ITEMIN", &[offset]), HEAL as i32);
+            }
+            for sentinel in [-1, 0, 139, 146, 223, 240, 241, 249, 250, 251, 252, 253, 254, 255, 256] {
+                assert_eq!(room.call_as(window.ptr(), "WBAG.ITEMIN", &[sentinel]), 0);
+            }
+            room.mem.set(window.binding(), 65535);
+            for slot in [224, 239, 242, 248] {
+                assert_eq!(room.call_as(window.ptr(), "WBAG.ITEMIN", &[slot]), 0);
+            }
+            assert_eq!(take_invalid_item_reads(), 0, "player {p} of {count}: invalid item address read");
+        }
+    }
+}

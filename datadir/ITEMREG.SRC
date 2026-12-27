@@ -46,6 +46,7 @@ int RegisterWeapon(int index, int script, int icon, int overlay, int price, int 
 
 //-----------------------------------------------------------------------
 int Setup()
+  int stack_id, rounds_left
   // Start by clearing the item list...
   SystemSet(SYS_ITEMREGISTRYCLEAR, 0, 0, 0)
 
@@ -63,6 +64,13 @@ int Setup()
   RegisterItem(ITEM_GRONNADE,        "FILE:IGRON.RUN",   "FILE:=IGRON.RGB",    NULL,      0, ITEM_FLAG_ITEM, 0, 0, 20, 0, 0)
   RegisterAmmo(ITEM_QUIVER_10,       "FILE:IQUIVER.RUN", "FILE:=IQUIVER.RGB",  NULL,      2, ITEM_FLAG_ITEM, 0, 0, 0, 0, 10, TRUE)
   RegisterAmmo(ITEM_AMMO_10,         "FILE:IAMMO.RUN",   "FILE:=IAMMO.RGB",    NULL,      0, ITEM_FLAG_ITEM, 0, 0, 0, 0, 10, TRUE)
+  stack_id = ITEM_AMMO_50
+  rounds_left = AMMO_STACK_LIMIT
+  while(stack_id <= ITEM_AMMO_11)
+    RegisterItem(stack_id, "FILE:IAMMO.RUN", "FILE:=IAMMO.RGB", NULL, 0, ITEM_FLAG_ITEM, 0, 0, 0, 0, rounds_left)
+    SystemSet(SYS_ITEMFAMILY, stack_id, 1, ITEM_AMMO_10)
+    stack_id++
+    rounds_left--
   RegisterItem(ITEM_LETTER,          "FILE:ILETTER.RUN", "FILE:=ILETTER.RGB",  NULL,      0, ITEM_FLAG_ITEM, 0, 0, 0, 0, 0)
   RegisterItem(ITEM_HORN,            "FILE:IHORN.RUN",   "FILE:=IHORN.RGB",    NULL,      0, ITEM_FLAG_ITEM, 0, 0, 0, 0, 0)
   RegisterItem(ITEM_DOLL,            "FILE:IDOLL.RUN",   "FILE:=IDOLL.RGB",    NULL,      0, ITEM_FLAG_ITEM, 0, 0, 0, 0, 0)

@@ -4,6 +4,8 @@
 
 //! What's in the dungeon, and its rules.
 
+pub mod ammo;
+
 #[cfg(test)]
 mod arena_tests;
 /// What the rites of Priests do for a while

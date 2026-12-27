@@ -1092,7 +1092,7 @@ int Pushable()
 //-----------------------------------------------------------------------
 // Used to make potions & ammo automatically refill from inventory...
 int AutoReload(int self, int grip)
-  int offset, item_type, item_low, item_high, i
+  int offset, item_type, item_low, item_high, i, is_ammo
 
   offset = 242
   if(grip == MODEL_RIGHT_FILE)
@@ -1113,9 +1113,7 @@ int AutoReload(int self, int grip)
   if(item_type >= ITEM_QUIVER_10 && item_type <= ITEM_QUIVER_1)
     item_low = ITEM_QUIVER_10
     item_high = ITEM_QUIVER_1
-  if(item_type >= ITEM_AMMO_10 && item_type <= ITEM_AMMO_1)
-    item_low = ITEM_AMMO_10
-    item_high = ITEM_AMMO_1
+  is_ammo = SystemGet(SYS_AMMO, item_type, AMMO_QUANTITY)
 
 
 
@@ -1123,7 +1121,7 @@ int AutoReload(int self, int grip)
   i = 224
   while(i < 240)
     item_type = SystemGet(SYS_ITEMSLOT, self, i)
-    if(item_type >= item_low && item_type <= item_high)
+    if((!is_ammo && item_type >= item_low && item_type <= item_high) || (is_ammo && SystemGet(SYS_AMMO, item_type, AMMO_QUANTITY)))
       // We found a matching item in the inventory...
       SystemSet(SYS_ITEMSLOT, self, i, ITEM_NONE)
       SystemSet(SYS_ITEMSLOT, self, offset, item_type)
@@ -1187,6 +1185,9 @@ int BumpDamageEvent(int damage_type, int damage_amount, int wound_amount, int kn
 
   self = FindSelf()
   if(self.event == EVENT_HIT_CHARACTER && self.rltimer == 0 && self.daction != ACTION_KNOCK_OUT && self.daction != ACTION_STUN && self.pttimer == 0)
+    // Waiting companions and animals being tamed do not attack by touching somebody.
+    if(SystemGet(SYS_TAME, FindIndex(self), TAME_HOLDING))
+      return FALSE
     oldtarget = self.target
     self.target = SystemGet(SYS_COLLISIONCHAR, 0, 0)
     target = FindTarget()

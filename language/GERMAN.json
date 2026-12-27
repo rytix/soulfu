@@ -171,6 +171,7 @@
     "experience": "Exp:",
     "hits": "Leben:",
     "mana": "Mana:",
+    "ammo": "Muni.",
     "points": "Punkte:",
     "str": "Str:",
     "dex": "Ges:",
@@ -360,9 +361,9 @@
     "no_slot": "Dein Beutel ist voll.  Mach Platz für diese Waffe.",
     "hat_on": "Du setzt den Hut auf: ",
     "hat_off": "Du nimmst den Hut ab.",
-    "sniper_ready": "Die Sniper hat neue Patronen.",
+    "sniper_ready": "Der gemeinsame Munitionsvorrat wurde aufgefüllt.",
     "bazooka_ready": "Die Bazooka hat neue Raketen.",
-    "sniper_empty": "Keine Patronen.  Mach welche mit Basteln: Sniper.",
+    "sniper_empty": "Keine Munition. Mach welche mit Basteln: Munition.",
     "bazooka_empty": "Keine Raketen.  Mach welche mit Basteln: Bazooka."
   },
   "classes": {
@@ -402,6 +403,7 @@
     "stronger": "Dort wirkt schon ein stärkerer Segen."
   },
   "tame": {
+    "pet": "Tier",
     "title": "Zähmen",
     "no_animal": "Kein Tier dort würde dir folgen.",
     "busy": "Zähmen...",

@@ -253,11 +253,10 @@ Equip(int hero)
   if(hero.class == CLASS_GNOME)
     hero.eqleft = HammerFor(hero)
     hero.eqright = ITEM_SNIPER
-    INVENT.SetShots(hero, ITEM_SNIPER, INVENT.MaxShots(ITEM_SNIPER))
+    SystemSet(SYS_AMMO, hero, AMMO_ADD, 50)
     hero.eqspec2 = ITEM_TINKER
     hero.item05 = ITEM_GONNE
-    hero.item06 = ITEM_AMMO_10
-    hero.item07 = ITEM_AMMO_10
+    SystemSet(SYS_AMMO, hero, AMMO_ADD, 20)
     hero.item08 = ITEM_GRONNADE
     hero.item09 = ITEM_GRONNADE
     hero.item10 = ITEM_EXPLOSIVES

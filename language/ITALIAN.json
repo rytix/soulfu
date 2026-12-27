@@ -171,6 +171,7 @@
     "experience": "Exp:",
     "hits": "Colpi:",
     "mana": "Mana:",
+    "ammo": "Mun.",
     "points": "Punti:",
     "str": "Str:",
     "dex": "Dex:",
@@ -360,9 +361,9 @@
     "no_slot": "La borsa è piena.  Fai spazio per quest'arma.",
     "hat_on": "Indossi il cappello: ",
     "hat_off": "Togli il cappello.",
-    "sniper_ready": "Lo sniper ha nuove cartucce.",
+    "sniper_ready": "La scorta di munizioni comune è stata rifornita.",
     "bazooka_ready": "Il bazooka ha nuovi razzi.",
-    "sniper_empty": "Niente cartucce.  Creale con Invenzioni: Sniper.",
+    "sniper_empty": "Niente munizioni. Creale con Invenzioni: Munizioni.",
     "bazooka_empty": "Niente razzi.  Creali con Invenzioni: Bazooka."
   },
   "classes": {
@@ -402,6 +403,7 @@
     "stronger": "C'è già una benedizione più forte."
   },
   "tame": {
+    "pet": "Pet",
     "title": "Doma",
     "no_animal": "Nessun animale lì ti seguirebbe.",
     "busy": "Stai domando...",

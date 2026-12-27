@@ -171,6 +171,7 @@
     "experience": "Exp:",
     "hits": "Hits:",
     "mana": "Mana:",
+    "ammo": "Ammo",
     "points": "Points:",
     "str": "Str:",
     "dex": "Dex:",
@@ -360,9 +361,9 @@
     "no_slot": "Your bag is full.  Make some room for this gun.",
     "hat_on": "You put on the hat: ",
     "hat_off": "You take off the hat.",
-    "sniper_ready": "The sniper has new cartridges.",
+    "sniper_ready": "The shared ammo box has new rounds.",
     "bazooka_ready": "The bazooka has new rockets.",
-    "sniper_empty": "No cartridges.  Make some with Tinker: Sniper.",
+    "sniper_empty": "No ammunition. Make some with Tinker: Ammo.",
     "bazooka_empty": "No rockets.  Make some with Tinker: Bazooka."
   },
   "classes": {
@@ -402,6 +403,7 @@
     "stronger": "A stronger blessing is already there."
   },
   "tame": {
+    "pet": "Pet",
     "title": "Tame",
     "no_animal": "No animal there would follow you.",
     "busy": "Taming...",

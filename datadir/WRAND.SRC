@@ -65,6 +65,8 @@ RowIcon(float x, float y, int offset, int high, int openfile, int allow_copy, in
       if(item >= ITEM_QUIVER_10 && item <= ITEM_AMMO_1)
         // Item is ammo of some sort
         item = item - ((item-ITEM_QUIVER_10) % 10)
+      if(item >= ITEM_AMMO_50 && item <= ITEM_AMMO_11)
+        item = ITEM_AMMO_50
       family = SystemGet(SYS_ITEMFAMILY, item, 0)
       if(family >= ITEM_DAGGER && family <= (ITEM_WAR_HAMMER+7))
         // Item is a weapon
@@ -86,6 +88,8 @@ RowIcon(float x, float y, int offset, int high, int openfile, int allow_copy, in
         // Item is ammo of some sort
         if(((item - ITEM_QUIVER_10) % 10) > 0)
           item = item - ((item-ITEM_QUIVER_10) % 10) + 10
+      if(item > ITEM_AMMO_50 && item <= ITEM_AMMO_11)
+        item = KnownItem(ITEM_AMMO_11+1, 1)
       family = SystemGet(SYS_ITEMFAMILY, item, 0)
       if(family >= ITEM_DAGGER && family <= (ITEM_WAR_HAMMER+7))
         // Item is a weapon

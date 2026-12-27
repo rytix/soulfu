@@ -72,7 +72,7 @@ int FrameEvent()
 //-----------------------------------------------------------------------
 // Called when item is first used, to start proper animation
 int Event()
-  int self, grip, reload_time, i, found, item_type, gun
+  int self, grip, reload_time, rounds, gun
 
   // Modify reload time by dexterity...
   self = FindSelf()
@@ -94,20 +94,10 @@ int Event()
       if(self.rrtimer == 0)
 
 
-        // Check for ammo in inventory...
-        found = FALSE
-        i = 224
-        while(i < 246)
-          if(i != 240 && i != 241)
-            item_type = SystemGet(SYS_ITEMSLOT, self, i)
-            if(item_type >= ITEM_AMMO_10 && item_type <= ITEM_AMMO_1)
-              found = TRUE
-              // Long reload on odd shots
-              if(item_type & 1)
-                self.rrtimer = reload_time
-              i = 255
-          i++
-
+        // The Gonne and Sniper use the same ammunition. Preserve the Gonne reload rhythm.
+        rounds = SystemGet(SYS_AMMO, self, AMMO_FIRST)
+        if(rounds & 1)
+          self.rrtimer = reload_time
 
         if(gun == ITEM_SNIPER)
           self.rrtimer = 32 + reload_time - (6*INVENT.Mastery(self, gun))

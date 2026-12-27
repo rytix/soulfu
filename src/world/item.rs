@@ -9,6 +9,15 @@ use crate::script::system::*;
 use crate::world::item_slot::is_item_slot;
 use crate::world::item_types::ItemTypes;
 
+#[cfg(test)]
+thread_local! {
+    static INVALID_ITEM_READS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+}
+
+#[cfg(test)]
+pub(crate) fn take_invalid_item_reads() -> usize {
+    INVALID_ITEM_READS.with(|count| count.replace(0))
+}
 #[derive(Default)]
 pub struct ItemState {
     pub types: ItemTypes,
@@ -216,6 +225,8 @@ impl Game {
     /// The number of the item at some address.
     pub fn item_at(&self, slot: Ptr) -> u16 {
         if !is_item_slot(slot) {
+            #[cfg(test)]
+            INVALID_ITEM_READS.with(|count| count.set(count.get() + 1));
             log!("ERROR:  A script looked for an item where there can't be one");
         }
         self.mem.item(Field::new(slot))
