@@ -31,20 +31,21 @@ int Refresh()
   color = 5843069
   if(kind == 0)
     field.timer = 30
-    color = 16744222
+    color = WHITE
     sprite = "FILE:FIRE0.RGB"
     PFLASH.BlossomEffect(field.x, field.y, field.z, 1.1, sprite, 14)
+    sprite = "FILE:=ARCFXF.RGB"
     IARC.Spark(field.x+2.0, field.y, field.z+12.0, -0.2, 0.0, -1.2, 3.5, 255, 14, sprite, color)
   if(kind == 1)
     field.timer = 10
-    sprite = "FILE:ICE1.RGB"
+    sprite = "FILE:=ARCFXI.RGB"
   i = 0
   while(i < 14)
     a = i*25.714+field.misc6*9.0
     x = sin(a)*8.0
     y = sin(90.0+a)*8.0
     if(kind == 1)
-      IARC.Spark(field.x+x, field.y+y, field.z+4.0, y*0.018, 0.0-x*0.018, -0.19, 1.15, 240, 11, sprite, 2276607)
+      IARC.Spark(field.x+x, field.y+y, field.z+4.0, y*0.018, 0.0-x*0.018, -0.19, 1.15, 240, 11, sprite, WHITE)
     else
       IARC.Spark(field.x+x, field.y+y, field.z, 0.0-x*0.04, 0.0-y*0.04, 0.05, 1.3, 215, 10, sprite, color)
     i++
