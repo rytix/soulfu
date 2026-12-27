@@ -820,6 +820,14 @@
     "168 El cofre está cerrado"
   ],
   "castle_town": {
+    "arena_guard": "Guardia de la arena",
+    "arena_line1": "Esta arena es para combates amistosos.",
+    "arena_line2": "Prueba tus habilidades aquí.",
+    "arena_question": "¿Abro la puerta?",
+    "arena_no": "Todavía no",
+    "arena_yes": "Abrir la puerta",
+    "arena_open": "La puerta está abierta. ¡Buen combate!",
+    "arena_locked": "Habla con el guardia antes de entrar.",
     "cnkarmor_name": "Armero",
     "cnkarmor_talk": "Reviso cada pieza de armadura antes de exponerla.",
     "cnkeldr_name": "Anciano del pueblo",

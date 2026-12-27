@@ -223,6 +223,8 @@ int TalkNearest(int hero)
           index = i
     i++
   if(best)
+    if(ARENAQ.Talk(hero, best))
+      return TRUE
     SystemSet(SYS_CHARFASTFUNCTION, index, 0, FAST_FUNCTION_SETUP)
     return TRUE
   return FALSE

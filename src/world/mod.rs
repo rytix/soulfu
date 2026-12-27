@@ -88,6 +88,8 @@ mod weapon_tests;
 mod workshop_tests;
 
 #[cfg(test)]
+mod arena_gate_tests;
+#[cfg(test)]
 mod castle_port_tests;
 #[cfg(test)]
 mod dwarf_city_tests;

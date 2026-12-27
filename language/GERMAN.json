@@ -820,6 +820,14 @@
     "168 Die Truhe ist verschlossen"
   ],
   "castle_town": {
+    "arena_guard": "Arenawache",
+    "arena_line1": "Diese Arena dient freundlichen Kämpfen.",
+    "arena_line2": "Hier könnt ihr euer Können prüfen.",
+    "arena_question": "Soll ich das Tor öffnen?",
+    "arena_no": "Noch nicht",
+    "arena_yes": "Tor öffnen",
+    "arena_open": "Das Tor ist offen. Kämpft gut!",
+    "arena_locked": "Sprecht zuerst mit der Arenawache.",
     "cnkarmor_name": "Rüstungsschmied",
     "cnkarmor_talk": "Ich prüfe jedes Rüstungsteil, bevor es ausgestellt wird.",
     "cnkeldr_name": "Stadtältester",

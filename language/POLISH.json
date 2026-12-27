@@ -820,6 +820,14 @@
     "168 The chest is locked"
   ],
   "castle_town": {
+    "arena_guard": "Strażnik areny",
+    "arena_line1": "Arena służy do przyjaznych walk.",
+    "arena_line2": "Tu sprawdzisz swoje umiejętności.",
+    "arena_question": "Czy otworzyć bramę?",
+    "arena_no": "Jeszcze nie",
+    "arena_yes": "Otwórz bramę",
+    "arena_open": "Brama otwarta. Walcz dzielnie!",
+    "arena_locked": "Najpierw porozmawiaj ze strażnikiem.",
     "cnkarmor_name": "Płatnerz",
     "cnkarmor_talk": "Sprawdzam każdą część zbroi, zanim trafi na wystawę.",
     "cnkeldr_name": "Starszy miasta",

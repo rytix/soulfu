@@ -820,6 +820,14 @@
     "168 Il forziere è chiuso a chiave"
   ],
   "castle_town": {
+    "arena_guard": "Guardia dell’arena",
+    "arena_line1": "L’arena è per duelli amichevoli.",
+    "arena_line2": "Qui puoi mettere alla prova le tue abilità.",
+    "arena_question": "Devo aprire il cancello?",
+    "arena_no": "Non ancora",
+    "arena_yes": "Apri il cancello",
+    "arena_open": "Il cancello è aperto. Buon combattimento!",
+    "arena_locked": "Parla prima con la guardia.",
     "cnkarmor_name": "Armaiolo",
     "cnkarmor_talk": "Controllo ogni pezzo d'armatura prima di esporlo.",
     "cnkeldr_name": "Anziano della città",

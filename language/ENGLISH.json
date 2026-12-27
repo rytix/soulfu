@@ -786,6 +786,14 @@
     "168 The chest is locked"
   ],
   "castle_town": {
+    "arena_guard": "Arena Guard",
+    "arena_line1": "This arena is for friendly combat.",
+    "arena_line2": "You may test your skills inside.",
+    "arena_question": "Shall I open the gate?",
+    "arena_no": "Not yet",
+    "arena_yes": "Open the gate",
+    "arena_open": "The gate is open. Fight well!",
+    "arena_locked": "Speak to the guard before entering.",
     "cnkarmor_name": "Armorer",
     "cnkarmor_talk": "I check every piece of armor before it goes on display.",
     "cnkeldr_name": "Town Elder",

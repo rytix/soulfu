@@ -102,6 +102,26 @@ fn castle_gate_passage_on_foot_and_on_vehicles() {
         let neighbors = super::forest_tests::neighbors(&room, city);
         assert_eq!(neighbors.len(), 2);
         for from in neighbors {
+            // The arena gate can only be opened by talking to its guard.
+            let arena = room.file("ARENA000", SDF_FILE_IS_SRF);
+            if room.map_get(from, MAP_ROOM_SRF) == Some(arena as i32) {
+                room.call("MAPGEN.SETCURRENTROOM", &[city]);
+                let gate = room.call("ARENAQ.FINDARENAGATE", &[]);
+                let script = room.file("CNKGRDS", SDF_FILE_IS_RUN);
+                let guard = (0..MAX_CHARACTER as u32)
+                    .map(Character::nth)
+                    .find(|ch| {
+                        room.is_alive(*ch) && room.object.main_character_script_start[ch.number() as usize] == script
+                    })
+                    .unwrap();
+                assert_ne!(gate, 0);
+                let [x, y] = room.place(guard);
+                let z = room.mem.get(guard.z());
+                room.mem.set(player.x(), x - 1.0);
+                room.mem.set(player.y(), y);
+                room.mem.set(player.z(), z);
+                assert_eq!(room.call("ARENAQ.CONFIRM", &[player.ptr() as i32, guard.ptr() as i32]), 1);
+            }
             room.call("MAPGEN.SETCURRENTROOM", &[from]);
             let carrier = if let Some(script) = vehicle {
                 room.object.global_spawn_owner = player.number();
