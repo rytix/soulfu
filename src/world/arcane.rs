@@ -2,6 +2,7 @@
 // Copyright (C) 2007 Aaron Bishop
 // Free software under the GNU General Public License, version 3 or later.  See main.rs.
 //! Permanent Wizard knowledge. Bindings point to pages, never to sellable items.
+use crate::base::mem::Mem;
 use crate::prelude::*;
 
 #[derive(Clone, Copy, Default, Debug, PartialEq)]
@@ -41,6 +42,33 @@ fn tier(id: u16, first: u16) -> u8 {
     }
 }
 impl Journal {
+    /// An orb owned before the journal was introduced was already usable.
+    /// Keep the original action and never displace unrelated equipment.
+    pub fn migrate(&mut self, mem: &mut Mem, ch: Character) {
+        let mut favorite = 0;
+        for (i, slot) in (0..4).map(|i| ch.weapon(i)).chain((0..16).map(|i| ch.item(i))).enumerate() {
+            let Some(p) = page(mem.item(slot)) else { continue };
+            if self.status(p, 0) == 0 {
+                self.write(2, p, 0);
+                if favorite < 5 {
+                    self.slots[favorite] = p + 1;
+                    favorite += 1;
+                }
+            } else if i >= 4 {
+                continue;
+            }
+            if i < 4 {
+                self.slots[5 + i] = p + 1;
+            }
+            mem.set_item(slot, 0);
+        }
+        if mem.item(ch.weapon(0)) == 0 {
+            mem.set_item(ch.weapon(0), 365);
+        } else if let Some(slot) = (0..16).map(|i| ch.item(i)).find(|&slot| mem.item(slot) == 0) {
+            mem.set_item(slot, 365);
+        }
+    }
+
     fn status(&self, p: u8, book: u8) -> i32 {
         if self.seen & (1 << p) == 0 {
             0
@@ -361,7 +389,7 @@ mod tests {
             room.arcane_set(n, 10 + i, 370 + i % 5);
         }
         let mut book = NULL;
-        for k in 0..16 {
+        for k in (0..5).chain(14..16).chain(5..14) {
             if k == 0 {
                 room.run(50);
             }
@@ -370,16 +398,18 @@ mod tests {
                 room.equip(h, 0, 365 + k);
             }
             if k == 5 {
+                room.release(h, 1);
+                room.run(50);
+                room.arcane_set(n, 16, 371);
                 room.wheel_set(n, 0, 5);
                 room.wheel_set(n, 1, 2);
             }
             if k == 6 {
                 room.wheel_close(0);
                 let file = room.file("WARC", SDF_FILE_IS_RUN);
-                let ptr = room.obj_spawn(WINDOW, 0., 0., 0., file, 65535);
-                book = ptr;
-                let w = Window::from_ptr(ptr).unwrap();
-                room.mem.set(w.binding(), h.number());
+                assert_ne!(room.call_as(status, "WBAG.QUICK", &[242, 1]), 0);
+                book = room.find_window(file, n);
+                let w = Window::from_ptr(book).expect("quick use opens the equipped grimoire");
                 room.mem.set(w.stat(1), 4 << 8);
             }
             if k == 7 {
@@ -411,12 +441,17 @@ mod tests {
                 room.press(h, 2);
                 room.release(h, 2);
             }
-            room.run(if k == 10 { 1 } else { 5 });
+            room.run(match k {
+                10 => 1,
+                12 => 30,
+                13 => 16,
+                _ => 5,
+            });
             room.character_bone_frame_all();
             let cam = Camera {
                 turn: [8000, 3900],
                 turn_add: [0; 2],
-                distance: if k < 8 { 14. } else { 30. },
+                distance: if (8..14).contains(&k) { 30. } else { 14. },
                 wanted_distance: 16.,
                 target: [0., 0., 3.],
             };
@@ -463,6 +498,110 @@ mod tests {
             }
         }
         assert_eq!(room.call("PSHOP.ARCANETIER", &[9, 0]), 0);
+    }
+    #[test]
+    fn legacy_orbs_retain_their_buttons_and_duplicates() {
+        let mut room = TestRoom::new();
+        let h = room.spawn_player([0., 0.], 1);
+        room.mem.set_item(h.weapon(0), 232);
+        room.mem.set_item(h.weapon(1), 33);
+        room.mem.set_item(h.item(0), 255);
+        room.mem.set_item(h.item(1), 255);
+        let mut j = Journal::default();
+        j.migrate(&mut room.mem, h);
+        assert_eq!(j.status(23, 1), 3);
+        assert_eq!(j.slots[5], 1);
+        assert_eq!(room.mem.item(h.weapon(0)), 365);
+        assert_eq!(room.mem.item(h.weapon(1)), 33);
+        assert_eq!(room.mem.item(h.item(0)), 0);
+        assert_eq!(room.mem.item(h.item(1)), 255);
+    }
+    #[test]
+    fn a_purchase_never_trades_away_a_full_bag_for_a_sealed_page() {
+        let mut room = TestRoom::new();
+        let h = room.spawn_player([0., 0.], 1);
+        let w = room.open_status(h);
+        for i in 0..16 {
+            room.mem.set_item(h.item(i), 360);
+        }
+        room.mem.set_item(w.shop_item(0), 375);
+        room.mem.set(h.money(), 849);
+        assert_eq!(room.call_as(w.ptr(), "WSTATUS.ICONSWAP", &[140, 224]), 0);
+        assert_eq!(room.arcane_get(h.number() as i32, 129), 0);
+        room.mem.set(h.money(), 1000);
+        assert_ne!(room.call_as(w.ptr(), "WSTATUS.ICONSWAP", &[140, 224]), 0);
+        assert_eq!(room.mem.get(h.money()), 150);
+        assert_eq!(room.arcane_get(h.number() as i32, 129), 1);
+        for i in 0..16 {
+            assert_eq!(room.mem.item(h.item(i)), 360);
+        }
+    }
+    #[test]
+    fn each_shop_sells_and_buys_back_both_pieces_at_the_registered_price() {
+        let mut room = TestRoom::new();
+        let h = room.spawn_player([0., 0.], 1);
+        let w = room.open_status(h);
+        for (i, price) in [60, 150, 350, 650, 900].into_iter().enumerate() {
+            room.call_as(w.ptr(), "PSHOP.SHELF", &[w.ptr() as i32, 1 + i as i32]);
+            for slot in 0..2 {
+                room.mem.set_item(h.item(0), 0);
+                room.mem.set(h.money(), 1000);
+                room.call_as(w.ptr(), "WSTATUS.ICONSWAP", &[140 + slot, 224]);
+                assert_eq!(room.mem.item(h.item(0)), 360 + i as u16 + slot as u16 * 5);
+                assert_eq!(room.mem.get(h.money()), 1000 - price);
+                room.call_as(w.ptr(), "WSTATUS.ICONSWAP", &[224, 140]);
+                assert_eq!(room.mem.item(h.item(0)), 0);
+                assert_eq!(room.mem.get(h.money()), 1000 - price / 2);
+            }
+        }
+    }
+    #[test]
+    fn original_pages_point_to_their_own_scripts_even_with_the_first_book() {
+        let mut room = TestRoom::new();
+        let h = room.spawn_player([0., 0.], 1);
+        let n = h.number() as i32;
+        for (index, cost) in
+            [1, 1, 4, 1, 0, 1, 1, 1, 1, 4, 2, 1, 2, 2, 6, 2, 6, 4, 3, 6, 6, 6, 6, 6].into_iter().enumerate()
+        {
+            let id = 232 + index as i32;
+            assert_eq!(room.call("ARCANE.COST", &[id]), cost, "{id}");
+            assert_ne!(room.call("ARCANE.ICON", &[id]), 0, "{id}");
+            assert!(room.arcane_set(n, 2, id));
+            let button = (index % 4) as i32;
+            assert!(room.arcane_set(n, 15 + button, id));
+            assert_eq!(room.arcane_get(n, 15 + button), id);
+            room.mem[h.intelligence()] = 50;
+            room.mem[h.mana_max()] = 50;
+            room.mem[h.mana()] = 50;
+            room.mem[h.action()] = ACTION_STAND;
+            room.press(h, button as u8);
+            room.release(h, button as u8);
+            room.run(90);
+            assert_eq!(room.arcane_get(n, 100 + index as i32), 3);
+        }
+    }
+    #[test]
+    fn gamepad_wheel_only_reassigns_the_pressed_button() {
+        let mut room = TestRoom::new();
+        let h = room.spawn_player([0., 0.], 1);
+        let n = h.number() as i32;
+        room.input.player_device_type[0] = PLAYER_DEVICE_JOYSTICK_1;
+        room.input.joystick_button_down[0][9] = true;
+        room.arcane_controls(0, h);
+        assert_eq!(room.wheel_get(n, 0), 5);
+        room.wheel_set(n, 1, 2);
+        room.input.player_device_button_pressed[0][3] = true;
+        room.arcane_bind(0, h);
+        room.input.joystick_button_down[0][9] = false;
+        room.arcane_controls(0, h);
+        assert_eq!(room.wheel_get(n, 0), 0);
+        assert_eq!(room.arcane_get(n, 18), room.arcane_get(n, 11));
+        assert_eq!(room.arcane_get(n, 15), room.arcane_get(n, 10));
+        assert_eq!(room.arcane_get(n, 16), 0);
+        assert_eq!(room.arcane_get(n, 17), 0);
+        room.input.joystick_button_pressed[0][10] = true;
+        room.arcane_controls(0, h);
+        assert_eq!(room.arcane_get(n, 5), 1);
     }
     #[test]
     fn wheel_binds_all_four_actions_without_spending_mana() {

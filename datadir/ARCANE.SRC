@@ -63,8 +63,6 @@ int RefreshWizard(int hero)
   if(SystemGet(SYS_ARCANE, n, 8))
     SystemSet(SYS_ARCANE, n, 22, 0)
     PlayCenterSound("FILE:ARCS11.RAW", 256, 200)
-  if(SystemGet(SYS_ARCANE, n, 4))
-    PFLASH.Effect(hero, "FILE:=MPDUST.RGB", 5352959, FALSE, 1.12)
   if(!IndexIsLocalPlayer(n))
     return 0
   p = SystemGet(SYS_ARCANE, n, 6)

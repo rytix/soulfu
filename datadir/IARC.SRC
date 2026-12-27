@@ -21,6 +21,17 @@ int Enemy(int foe)
     return (foe.team == TEAM_MONSTER && foe.hits > 0 && foe.hitsmax < 255 && foe.intimer == 0)
   return FALSE
 
+// Use normal alpha so the silhouette also reads on bright floors.
+int Spark(float x, float y, float z, float vx, float vy, float vz, float size, int alpha, int fade, int image, int color)
+  int child
+  child = PEMBER.Effect(x, y, z, vx, vy, vz, size, alpha, fade, image)
+  if(child)
+    child.flags = PART_SPIN_ON
+    child.red = color>>16
+    child.green = color>>8
+    child.blue = color
+  return child
+
 int Chain(int hero)
   int i, j, foe, best, first, second, third, fourth, hop
   float x, y, dx, dy, range2, dist, f
@@ -55,7 +66,7 @@ int Chain(int hero)
     j = 0
     while(j < 16)
       f = j*0.0625
-      PEMBER.Effect(x+(foe.x-x)*f, y+(foe.y-y)*f, foe.z+2.0+sin(j*126.0)*0.5, 0.0, 0.0, 0.0, 1.0, 255, 15, "FILE:LITESPRK.RGB")
+      Spark(x+(foe.x-x)*f, y+(foe.y-y)*f, foe.z+2.0+sin(j*126.0)*0.5, 0.0, 0.0, 0.0, 0.75, 255, 15, "FILE:LITESPRK.RGB", 4216831)
       j++
     x = foe.x
     y = foe.y
@@ -105,6 +116,16 @@ int Event()
     if(!Chain(hero))
       return FALSE
   if(id == 374)
+    if(!SystemGet(SYS_ARCANE, n, 4))
+      child = Spawn(PARTICLE, hero.x, hero.y, hero.z, "FILE:PARC.RUN")
+      if(!child)
+        return FALSE
+      child.owner = n
+      child.flags = PART_SPIN_ON
+      child.image = NULL
+      child.misc7 = 4
+      child.misc6 = 1
+      child.timer = 1
     SystemSet(SYS_ARCANE, n, 4, 1)
   if(id == 370 || id == 371 || id == 373)
     if(!CGNWORK.RouteClear(hero, x, y))
@@ -126,7 +147,7 @@ int Event()
   SystemSet(SYS_ARCANE, n, 6, price)
   hero.action = ACTION_MAGIC
   hero.daction = ACTION_STAND
-  PFLASH.Effect(hero, "FILE:LITESPRK.RGB", WHITE, TRUE, 0.8)
+  PFLASH.Effect(hero, "FILE:LITESPRK.RGB", WHITE, TRUE, 0.45)
   if(id == 370)
     PlaySound("FILE:ARCS00.RAW", 256, 205)
   if(id == 371)

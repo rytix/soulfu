@@ -475,6 +475,18 @@ int IconSwap(int icon1, int icon2)
       if(!CLASSES.CanCarry(from_binding, value2))
         return WBAG.Refuse(TEXT_BAG_NOT_FOR_CLASS)
 
+  // A new page goes directly into the journal, even with a full backpack.
+  if(icon1 < 224 && icon2 >= 224 && icon2 < 240 && ARCANE.IsPage(binding, value1))
+    if(!SystemGet(SYS_ARCANE, FindIndex(binding), 100+ARCANE.Page(value1)))
+      price1 = SystemGet(SYS_ITEMREGISTRYPRICE, value1, 0)
+      if(price1 < 0 || price1 > binding.money)
+        return FALSE
+      if(!SystemSet(SYS_ARCANE, FindIndex(binding), 0, value1))
+        return FALSE
+      binding.money = binding.money-price1
+      ButtonSound()
+      return TRUE
+
   // Boxes bought from the shop go to the common stack, without selling the selected slot.
   if(icon1 < 224 && icon2 >= 224 && icon2 < 240 && qty1 > 0)
     price1 = SystemGet(SYS_ITEMREGISTRYPRICE, value1, 0)
@@ -684,6 +696,13 @@ int RowIcon(int icon_index, float x, float y)
     if(!WBAG.HasSlot(binding, WBAG.ArmorSlot(item_type)))
       color = DARK_RED
   overlay_file=SystemGet(SYS_ITEMREGISTRYOVERLAY, item_type, 0)
+  // Wizards collect pages. The level of the book, not a weapon slot, controls learning.
+  if(ARCANE.IsPage(binding, item_type))
+    image_file = "FILE:=PAPER0.RGB"
+    overlay_file = ARCANE.Icon(item_type)
+    color = WHITE
+    if(SystemGet(SYS_ARCANE, FindIndex(binding), 0) <= ARCANE.Page(item_type)/6)
+      color = 10526880
   if(item_type == ITEM_NONE && icon_index > 245)
     image_file = "FILE:=IGNONE.RGB"
     if(icon_index == 254)

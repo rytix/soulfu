@@ -125,9 +125,9 @@ impl Game {
             log!("INFO:   SAVE{slot}.DAT is from before there were more than 256 items");
         }
         self.load_quest(file);
-        let old_ammo = !self.load_ammo_marker(file);
+        let (ammo, journals) = self.load_extensions(file);
         self.load_map(file, log);
-        self.load_characters(file, log, old_ammo);
+        self.load_characters(file, log, !ammo, !journals);
         self.load_particles(file, log);
 
         // Load Extra Stuff
@@ -250,7 +250,7 @@ impl Game {
         }
     }
 
-    fn load_characters(&mut self, file: u32, log: u32, old_ammo: bool) {
+    fn load_characters(&mut self, file: u32, log: u32, old_ammo: bool, old_orbs: bool) {
         note!(self, log, "\nLoading Characters:\n");
         self.fread(LOCAL_PLAYER_CHARACTER, 2, MAX_LOCAL_PLAYER as u32, file);
         self.note_players(log);
@@ -263,6 +263,13 @@ impl Game {
             self.object.main_character_on[i as usize] = on;
             self.object.main_character_reserve_on[i as usize] = reserve_on;
             self.fread(ch.ptr(), 1, 255, file);
+            if old_orbs
+                && (on != 0 || reserve_on != 0)
+                && self.mem.str(script_name) == "CPLAYER"
+                && self.mem[ch.class()] == 1
+            {
+                self.arcane.0[i as usize].migrate(&mut self.mem, ch);
+            }
             // Old saves stored separate Sniper shots and ten-round boxes. Consolidate them only for players.
             if old_ammo
                 && (on != 0 || reserve_on != 0)
@@ -331,7 +338,7 @@ impl Game {
         self.files.seek(file, 0, SEEK_SET);
     }
 
-    fn load_ammo_marker(&mut self, file: u32) -> bool {
+    fn load_extensions(&mut self, file: u32) -> (bool, bool) {
         let rooms = self.files.get(file).max(0);
         let at = rooms * SAVED_ROOM
             + SAVED_REST
@@ -341,14 +348,16 @@ impl Game {
         self.files.seek(file, at, SEEK_SET);
         let found = AMMO_TAG.iter().all(|letter| self.files.get(file) == *letter as i32);
         self.arcane = Default::default();
-        if found && b"ARC1".iter().all(|b| self.files.get(file) == *b as i32) {
+        let journals = found && b"ARC1".iter().all(|b| self.files.get(file) == *b as i32);
+        if journals {
             for j in &mut self.arcane.0 {
                 let mut bytes = [0; 18];
                 for b in &mut bytes {
                     let n = self.files.get(file);
                     if n < 0 {
                         self.files.seek(file, 0, SEEK_SET);
-                        return found;
+                        self.arcane = Default::default();
+                        return (found, false);
                     }
                     *b = n as u8;
                 }
@@ -356,7 +365,7 @@ impl Game {
             }
         }
         self.files.seek(file, 0, SEEK_SET);
-        found
+        (found, journals)
     }
 
     /// Writes in the log what a particle is.
