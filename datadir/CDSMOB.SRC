@@ -1,0 +1,338 @@
+// SoulFu - 3D Rogue-like dungeon crawler
+// Copyright (C) 2007 Aaron Bishop
+// Free software under the GNU General Public License, version 3 or later.  See main.rs.
+
+// Desert creatures use approved meshes and their native animation clips.
+#define DSTYPE self.eqcol23
+#define DSTATE self.aistate
+int ModelSetup()
+  int self
+  self = FindSelf()
+  if(DSTYPE == 0)
+    CFOREST.ModelSetup("FILE:DSCORP.RDY", "FILE:DSCORP.RGB")
+  if(DSTYPE == 1)
+    CFOREST.ModelSetup("FILE:DSCARAB.RDY", "FILE:DSCARAB.RGB")
+  if(DSTYPE == 2)
+    CFOREST.ModelSetup("FILE:DNAJA.RDY", "FILE:DNAJA.RGB")
+  if(DSTYPE == 3)
+    CFOREST.ModelSetup("FILE:DFENNEC.RDY", "FILE:DFENNEC.RGB")
+  if(DSTYPE == 4)
+    CFOREST.ModelSetup("FILE:DVULTUR.RDY", "FILE:DVULTUR.RGB")
+  if(DSTYPE == 5)
+    CFOREST.ModelSetup("FILE:DANTLION.RDY", "FILE:DANTLION.RGB")
+  if(DSTYPE == 6)
+    CFOREST.ModelSetup("FILE:DMUMMY.RDY", "FILE:DMUMMY.RGB")
+  if(DSTYPE == 7)
+    CFOREST.ModelSetup("FILE:DSPIRIT.RDY", "FILE:DSPIRIT.RGB")
+
+int GetName()
+  int self
+  self = FindSelf()
+  if(DSTYPE == 0)
+    CFOREST.GetName(TEXT_NAMES_DESERT_0)
+  if(DSTYPE == 1)
+    CFOREST.GetName(TEXT_NAMES_DESERT_1)
+  if(DSTYPE == 2)
+    CFOREST.GetName(TEXT_NAMES_DESERT_2)
+  if(DSTYPE == 3)
+    CFOREST.GetName(TEXT_NAMES_DESERT_3)
+  if(DSTYPE == 4)
+    CFOREST.GetName(TEXT_NAMES_DESERT_4)
+  if(DSTYPE == 5)
+    CFOREST.GetName(TEXT_NAMES_DESERT_5)
+  if(DSTYPE == 6)
+    CFOREST.GetName(TEXT_NAMES_DESERT_6)
+  if(DSTYPE == 7)
+    CFOREST.GetName(TEXT_NAMES_DESERT_7)
+
+int Spawn()
+  int self, kind
+  self = FindSelf()
+  kind = self.eqcol01 >> 5
+  DSTYPE = kind
+  if(kind == 0)
+    CFOREST.Setup(1.2, 2, 13, 8, 2.2, ITEM_NONE)
+  if(kind == 1)
+    CFOREST.Setup(1.3, 2, 16, 10, 2.2, ITEM_NONE)
+  if(kind == 2)
+    CFOREST.Setup(1.0, 2, 12, 9, 2.2, ITEM_NONE)
+  if(kind == 3)
+    CFOREST.Setup(0.9, 2, 11, 8, 2.2, ITEM_NONE)
+  if(kind == 4)
+    CFOREST.Setup(1.2, 2, 14, 10, 2.2, ITEM_NONE)
+  if(kind == 5)
+    CFOREST.Setup(1.4, 2, 16, 10, 2.2, ITEM_NONE)
+  if(kind == 6)
+    CFOREST.Setup(1.1, 3, 19, 11, 2.2, ITEM_NONE)
+  if(kind == 7)
+    CFOREST.Setup(1.1, 3, 15, 11, 2.2, ITEM_NONE)
+  // The extra floor must not pay twice the Upper Dungeon per room.
+  STANDARD.TreasureSetup(1.8, self.expgive, 0.55, ITEM_NONE, ITEM_NONE)
+  if(RollDice(1,12) == 1)
+    self.item00 = DLOOT.RegionItem(RollDice(1,14)-1)
+    self.money = 0
+    self.keys = 0
+  self.flags = CHAR_GRAVITY_ON | CHAR_FINISH_ACTION
+  self.sflags = SCRIPT_NO_KNOCK_OUT
+  self.str = 17
+  self.dex = 13
+  self.int = 9
+  self.setimer = 0
+  self.vspin = 1200
+  if(kind == 5)
+    self.alpha = 0
+    self.flags = self.flags | CHAR_NO_COLLISION
+  if(kind == 4)
+    self.flags = CHAR_HOVER_ON | CHAR_FINISH_ACTION
+    self.z = RoomHeightXY(self.x,self.y) + 15.5
+    self.hoverz = self.z
+  ModelSetup()
+  DefenseRating()
+
+int DefenseRating()
+  int self
+  self = FindSelf()
+  self.defedge = 0
+  self.defbash = 0
+  if(DSTYPE == 0 || DSTYPE == 5 || DSTYPE == 6)
+    self.defedge = 1
+  if(DSTYPE == 1)
+    self.defedge = 2
+    self.defbash = 1
+  if(DSTYPE == 7)
+    self.defbash = 1
+
+int ButtonEvent()
+  ButtonHandled()
+
+int Wander()
+  int self
+  float ang
+  self = FindSelf()
+  if(self.tetimer)
+    return TRUE
+  self.tetimer = 75+RollDice(1,100)
+  ang = RollDice(1,360)
+  self.gotox = self.x + sin(ang)*6.0
+  self.gotoy = self.y + sin(ang+90.0)*6.0
+  if(FindPath() && CFOREST.CanGo(2.5))
+    return TRUE
+  CFOREST.Stop()
+  return FALSE
+
+int AIScript()
+  int self, target, kind, attack, owner
+  float reach, dx, dy
+  self = FindSelf()
+  kind = DSTYPE
+  self.aitimer = 10
+  if(!CFOREST.CanThink())
+    return FALSE
+  target = CFOREST.FindPrey(15.0)
+  if(!target)
+    if(self.team == TEAM_GOOD)
+      owner = FindByIndex(self.owner)
+      if(owner)
+        dx = owner.x-self.x
+        dy = owner.y-self.y
+        if(dx*dx+dy*dy > 16.0)
+          return CFOREST.GoTo(owner,2.5)
+        CFOREST.Stop()
+        return FALSE
+    if(kind == 5 && DSTATE == 0)
+      return FALSE
+    return Wander()
+  if(!CFOREST.Sees(target))
+    return Wander()
+  if(kind == 5 && DSTATE == 0)
+    DSTATE = 1
+    PlaySound("FILE:DS5EMERG.RAW",256,155)
+    self.alpha = 255
+    self.flags = self.flags & (65535-CHAR_NO_COLLISION)
+    return CFOREST.Attack(ACTION_SPECIAL_0, 56)
+  reach = 2.0
+  if(kind == 2 || kind == 7)
+    reach = 6.0
+  if(kind == 4 && DSTATE == 0)
+    reach = 5.0
+  if(kind == 1)
+    reach = 4.0
+  if(CFOREST.IsAhead(target, reach, 0.70))
+    attack = ACTION_BASH_LEFT
+    if(kind == 4 || kind == 5)
+      attack = ACTION_BASH_RIGHT
+    if(kind == 7)
+      attack = ACTION_MAGIC
+    if(kind < 4 || kind == 6)
+      if(RollDice(1,2) == 2)
+        attack = ACTION_BASH_RIGHT
+    if(kind == 4 && DSTATE == 1)
+      attack = ACTION_THRUST_RIGHT
+    if(CFOREST.Attack(attack, 100))
+      if(kind == 4 && DSTATE == 0)
+        DSTATE = 2
+      return TRUE
+  return CFOREST.GoTo(target, 2.5)
+
+int Refresh()
+  int self, kind, hitframe, attack, damage, dtype
+  float speed, reach
+  self = FindSelf()
+  if(CFOREST.IsDying())
+    CFOREST.FinishDeath()
+    return TRUE
+  self.timer = 1
+  kind = DSTYPE
+  attack = self.action
+  hitframe = 65535
+  damage = 3
+  dtype = DAMAGE_EDGE
+  reach = 2.8
+  speed = 0.12
+  if(kind == 0)
+    speed = 0.12
+    if(attack == 10)
+      hitframe = 156
+    if(attack == 11)
+      hitframe = 192
+  if(kind == 1)
+    speed = 0.08
+    if(attack == 10)
+      hitframe = 167
+    if(attack == 11)
+      hitframe = 208
+  if(kind == 2)
+    speed = 0.13
+    if(attack == 10)
+      hitframe = 168
+    if(attack == 11)
+      hitframe = 208
+  if(kind == 3)
+    speed = 0.2
+    if(attack == 10)
+      hitframe = 154
+    if(attack == 11)
+      hitframe = 188
+  if(kind == 4)
+    speed = 0.18
+    if(attack == 11)
+      hitframe = 112
+    if(attack == 13)
+      hitframe = 144
+  if(kind == 5)
+    speed = 0.13
+    if(attack == 11)
+      hitframe = 100
+  if(kind == 6)
+    speed = 0.09
+    if(attack == 10)
+      hitframe = 117
+    if(attack == 11)
+      hitframe = 160
+  if(kind == 7)
+    speed = 0.14
+    if(attack == 26)
+      hitframe = 118
+  if(kind == 1 && attack == ACTION_BASH_LEFT && self.frame < hitframe)
+    if(CFOREST.CanGo(2.0))
+      self.vx = self.frontx*0.24
+      self.vy = self.fronty*0.24
+  if(kind == 4)
+    // A tamed Vulture fights on the ground and stays reachable by its owner.
+    if(DSTATE > 2 || self.team == TEAM_GOOD)
+      DSTATE = 1
+      self.rrtimer = 120
+      self.flags = CHAR_GRAVITY_ON | CHAR_FINISH_ACTION
+    if(DSTATE == 2)
+      self.hoverz = self.floorz+0.2
+      if(attack == ACTION_STAND || attack == ACTION_WALK)
+        DSTATE = 1
+        self.rrtimer = 120
+        self.flags = CHAR_GRAVITY_ON | CHAR_FINISH_ACTION
+    else
+      if(DSTATE == 1)
+        if(self.rrtimer == 0)
+          DSTATE = 0
+          self.flags = CHAR_HOVER_ON | CHAR_FINISH_ACTION
+      if(DSTATE == 0)
+        self.hoverz = self.floorz+15.5
+  if(kind == 2 && attack == ACTION_BASH_RIGHT)
+    reach = 7.0
+    dtype = DAMAGE_ACID
+  if(kind == 7)
+    reach = 7.0
+    dtype = DAMAGE_BASH
+  if(kind == 6 || kind == 1)
+    damage = 4
+  if(self.frame >= hitframe && CFOREST.Contact(attack))
+    if(kind == 2 && attack == ACTION_BASH_RIGHT)
+      PFRGSPIT.ShotEffect(self.x+self.frontx*0.9,self.y+self.fronty*0.9,self.z+0.8,self.frontx,self.fronty,FindIndex(self))
+    else
+      CFOREST.Strike(reach, 0.4, dtype, damage)
+    PSPARK.Effect(self.x+self.frontx, self.y+self.fronty, self.z+0.7, 6, 3)
+    AttackSound(kind, attack)
+  // Desert locomotion is quiet. Combat, emergence and damage cues remain.
+  CFOREST.Walk(speed)
+  return TRUE
+
+int AttackSound(int kind, int attack)
+  if(kind == 0)
+    if(attack == ACTION_BASH_LEFT)
+      PlaySound("FILE:DS0CLAW.RAW",256,175)
+    else
+      PlaySound("FILE:DS0STING.RAW",256,175)
+  if(kind == 1)
+    if(attack == ACTION_BASH_LEFT)
+      PlaySound("FILE:DS1CHARG.RAW",256,175)
+    else
+      PlaySound("FILE:DS1SHELL.RAW",256,175)
+  if(kind == 2)
+    if(attack == ACTION_BASH_LEFT)
+      PlaySound("FILE:DS2BITE.RAW",256,175)
+    else
+      PlaySound("FILE:DS2SPIT.RAW",256,175)
+  if(kind == 3)
+    if(attack == ACTION_BASH_LEFT)
+      PlaySound("FILE:DS3BITE.RAW",256,175)
+    else
+      PlaySound("FILE:DS3BITE.RAW",256,175)
+  if(kind == 4)
+    if(attack == ACTION_BASH_LEFT)
+      PlaySound("FILE:DS4DIVE.RAW",256,175)
+    else
+      PlaySound("FILE:DS4PECK.RAW",256,175)
+  if(kind == 5)
+    if(attack == ACTION_BASH_LEFT)
+      PlaySound("FILE:DS5SNAP.RAW",256,175)
+    else
+      PlaySound("FILE:DS5SNAP.RAW",256,175)
+  if(kind == 6)
+    if(attack == ACTION_BASH_LEFT)
+      PlaySound("FILE:DS6ATK.RAW",256,175)
+    else
+      PlaySound("FILE:DS6ATK.RAW",256,175)
+  if(kind == 7)
+    if(attack == ACTION_BASH_LEFT)
+      PlaySound("FILE:DS7BLAST.RAW",256,175)
+    else
+      PlaySound("FILE:DS7BLAST.RAW",256,175)
+
+int Event()
+  int self
+  self = FindSelf()
+  if(DSTYPE == 0)
+    return CFOREST.EventInPlace("FILE:DS0HURT.RAW","FILE:DS0DEAD.RAW",65)
+  if(DSTYPE == 1)
+    return CFOREST.EventInPlace("FILE:DS1HURT.RAW","FILE:DS1DEAD.RAW",65)
+  if(DSTYPE == 2)
+    return CFOREST.EventInPlace("FILE:DS2HURT.RAW","FILE:DS2DEAD.RAW",65)
+  if(DSTYPE == 3)
+    return CFOREST.EventInPlace("FILE:DS3HURT.RAW","FILE:DS3DEAD.RAW",65)
+  if(DSTYPE == 4)
+    return CFOREST.EventInPlace("FILE:DS4HURT.RAW","FILE:DS4DEAD.RAW",65)
+  if(DSTYPE == 5)
+    return CFOREST.EventInPlace("FILE:DS5HURT.RAW","FILE:DS5DEAD.RAW",65)
+  if(DSTYPE == 6)
+    return CFOREST.EventInPlace("FILE:DS6HURT.RAW","FILE:DS6DEAD.RAW",65)
+  if(DSTYPE == 7)
+    return CFOREST.EventInPlace("FILE:DS7HURT.RAW","FILE:DS7DEAD.RAW",65)

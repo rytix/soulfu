@@ -26,7 +26,8 @@ int SpellIcon(int hero, int id, float x, float y, float radius)
   int shade
   shade = Tint(hero, id)
   WWHEEL.Picture(SystemGet(SYS_ITEMREGISTRYICON, id, 0), x, y, radius, shade)
-  WWHEEL.Picture(ARCANE.Icon(id), x, y, radius*0.78, shade)
+  if(!ARCANE.Regional(id))
+    WWHEEL.Picture(ARCANE.Icon(id), x, y, radius*0.78, shade)
 
 int InventoryEntry(int hero, int player)
   SystemSet(SYS_MENU, MENU_USER, 0, player)
@@ -160,10 +161,13 @@ int BookButton(int id, float x, float y, float w, float h, int caption, int pick
   return (click == 255)
 
 int Rows(int panel, int hero, int n)
-  int i, p, id, state, click, focused
+  int i, p, id, state, click, focused, rows
   float y
   i = 0
-  while(i < 6)
+  rows = 6
+  if(panel.stat01l == 5)
+    rows = 3
+  while(i < rows)
     p = panel.stat01l*6+i
     id = ARCANE.Orb(p)
     state = SystemGet(SYS_ARCANE, n, 100+p)
@@ -205,6 +209,8 @@ int PowerLine(int hero, int id)
     if(charge > 255)
       charge = 255
   power = -1
+  if(id == 356)
+    power = -2
   if(id == 233 || id == 237 || id == 241 || id == 254 || id == 255 || id == 375)
     power = -2
   if(id == 238)
@@ -220,6 +226,10 @@ int PowerLine(int hero, int id)
   StringClear(String(2))
   StringAppend(String(2), StringLanguage(TEXT_ARCANE_LABELS+30), 64)
   StringAppend(String(2), ": ", 64)
+  if(id == 355 || id == 357)
+    StringAppend(String(2), "4-6", 64)
+    WindowString(BLACK, 23.2, 6.8, String(2))
+    return TRUE
   if(id == 232)
     StringAppend(String(2), "0-2", 64)
   else
@@ -379,7 +389,7 @@ int Detail(int panel, int hero, int n)
     else
       WindowString(BLACK,23.2,8.05,StringLanguage(TEXT_ARCANE_LABELS+state))
     if(state == 1)
-      WindowString(BLACK,30.7,8.05,StringLanguage(TEXT_ARCANE_GEAR+5+panel.stat01l))
+      WindowString(BLACK,30.7,8.05,StringLanguage(TEXT_ARCANE_GEAR+4+ARCANE.BookTier(p)))
   if(panel.stat03l != p+1 || state != 3)
     panel.stat03l = 0
   armed = (panel.stat03l == p+1 && state == 3)
@@ -559,7 +569,7 @@ int Navigate(int panel, int n, int tiers)
   return 0
 
 int Refresh()
-  int panel, hero, n, player, i, sealed
+  int panel, hero, n, player, i, sealed, label
   panel = FindSelf()
   n = panel.binding
   hero = FindBinding()
@@ -570,7 +580,7 @@ int Refresh()
   WSTATUS.BeginView(player, 47.0, 29.0)
   SystemSet(SYS_MENU, MENU_USER, 0, player)
   SystemSet(SYS_MENU, MENU_LAYER, 0, 2)
-  Navigate(panel,n,5)
+  Navigate(panel,n,6)
   if(!panel.stat04l)
     panel.stat04l = 1
     SystemSet(SYS_MENU, MENU_HERE, 0, panel)
@@ -585,10 +595,15 @@ int Refresh()
   WindowMegaImage(22.0,0.45,43.3,0.45,43.3,25.8,22.0,25.8, 0.0,0.0,1.0,1.0, WHITE,ALPHA_NONE,"FILE:=PAPER1.RGB")
   WindowMegaImage(21.78,0.45,22.22,0.45,22.22,25.8,21.78,25.8, 0.0,0.0,1.0,1.0, 9927783,ALPHA_TRANS | 90,NULL)
   i = 0
-  while(i < 5)
-    if(BookButton(10+i,1.7+i*4.0,1.35,3.6,1.7,StringLanguage(TEXT_ARCANE_TIERS+i),(panel.stat01l == i)))
+  while(i < 6)
+    label = TEXT_ARCANE_TIERS+i
+    if(i == 5)
+      label = TEXT_ARCANE_REGIONAL_TIER
+    if(BookButton(10+i,1.7+i*3.25,1.35,3.05,1.7,StringLanguage(label),(panel.stat01l == i)))
       panel.stat01l = i
       panel.stat03l = 0
+      if(i == 5 && panel.stat02l > 2)
+        panel.stat02l = 0
       ReturnToPage(panel,n)
       PlayCenterSound("FILE:ARCS11.RAW", 256, 170)
     i++
@@ -597,7 +612,7 @@ int Refresh()
   Detail(panel, hero, n)
   sealed = 0
   i = 0
-  while(i < 30)
+  while(i < 33)
     if(SystemGet(SYS_ARCANE, n, 100+i) == 1)
       sealed++
     i++

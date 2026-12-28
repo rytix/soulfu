@@ -425,7 +425,7 @@ int SubtypeModifyLevel(int mimic)
 
   self = FindSelf()
   subtype = self.eqcol01 >> 6
-  map_level = MAPGEN.GetCurrentLevel()
+  map_level = MAPGEN.GetCurrentProgressionLevel()
   level = (map_level+RollDice(1,2)) >> 1
   if(level < 1)
     level = 1

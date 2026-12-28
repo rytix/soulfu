@@ -40,6 +40,7 @@
 #define AREA_ABYSS_3 9
 #define AREA_ABYSS_4 10
 #define AREA_FOREST  11
+#define AREA_DESERT  12
 
 
 // For ButtonPress()...
@@ -624,6 +625,7 @@
 #define   HINT_BUTTON                 1 // SystemGet is a key that needs a name, or 256 and a button of a gamepad, or 0...  SystemSet(SYS_HINTS, HINT_BUTTON, 0, text) gives it
 #define   HINT_PANELS                 2 // SystemGet(SYS_HINTS, HINT_PANELS, player) is TRUE if the corner has the buttons for the inventory...  SystemSet(SYS_HINTS, HINT_PANELS, player, number of a text) tells what picking does there in the next frame
 #define SYS_FORESTQUEST             249 // How far the players are with the quest of the Forest, see FORESTQ.SRC and src/world/forest_quest.rs...  Needs one of these, or the number of a core (0 to 2)...
+#define SYS_SAVESETTINGS            252 // Save the confirmed settings to CONFIG.DAT.
 #define   FOREST_GUARDIAN             3
 #define   FOREST_JAGUAR               4
 #define SYS_ARCANE 253
@@ -689,6 +691,7 @@
 #define MAP_ROOM_FLAG_BOSS        16
 #define MAP_ROOM_FLAG_VIRTUE      8
 #define MAP_ROOM_FLAG_OUTSIDE     4
+#define MAP_ROOM_FLAG_DESERT_REWARD 1
 #define MAP_ROOM_FLAG_VISITED     2   // FOUND rooms can also come from a map
 
 
@@ -715,7 +718,11 @@
 #define MAP_ROOM_DOOR_PUSHBACK       19
 #define MAP_ROOM_DOOR_SPIN           20
 #define MAP_ROOM_LAST_TOWN           21
+#define MAP_ROOM_DESERT_SEALS        22
+#define MAP_ROOM_DESERT_CLAIM        23
+#define MAP_ROOM_DESERT_CONSUME      24
 #define MAP_ROOM_REMOVE             128
+#define MAP_ROOM_ADD_DESERT         252
 #define MAP_ROOM_ADD_FOREST         253
 #define MAP_ROOM_UPDATE_FLAGS       254
 #define MAP_ROOM_ADD                255
@@ -1578,3 +1585,21 @@
 #define ITEM_GOODIES_COINS    4
 #define ITEM_GOODIES_BADDIES  8
 #define ITEM_GOODIES_ALL      255
+
+// Desert equipment and spells; plain variants only.
+#define ITEM_DESERT_HELM                 1664
+#define ITEM_DESERT_BODY                 1668
+#define ITEM_DESERT_LEGS                 1672
+#define ITEM_DESERT_FANG                 1680
+#define ITEM_DESERT_SWORD                1688
+#define ITEM_DESERT_AXE                  1696
+#define ITEM_DESERT_MACE                 1704
+#define ITEM_DESERT_SPEAR                1712
+#define ITEM_DESERT_BOW                  1720
+#define ITEM_DESERT_HATCHET              1728
+#define ITEM_DESERT_SHIELD               1736
+#define ITEM_DESERT_SAND                 355
+#define ITEM_DESERT_MIRAGE               356
+#define ITEM_DESERT_SUNSEAL              357
+#define ITEM_QUEST_MIRAGE_SEAL           376
+#define ITEM_QUEST_SUN_SEAL              377

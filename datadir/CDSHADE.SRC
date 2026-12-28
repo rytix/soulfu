@@ -1,0 +1,44 @@
+// SoulFu - 3D Rogue-like dungeon crawler
+// Copyright (C) 2007 Aaron Bishop
+// Free software under the GNU General Public License, version 3 or later.  See main.rs.
+
+// Decorative short-lived desert boss effects. Never block, damage or grant loot.
+int Effect(int model,int tex,float x,float y,float z,int alpha,int frame,int life,int angle)
+  int child
+  SetSpawnTeam(TEAM_NEUTRAL)
+  child = Spawn(CHARACTER,x,y,z,0)
+  if(child)
+    ModelAssign(child+MODEL_BASE_FILE,model)
+    ModelAssign(child+MODEL_BASE_TEX0,tex)
+    ModelAssign(child+MODEL_BASE_TEX1,tex)
+    ModelAssign(child+MODEL_BASE_TEX2,tex)
+    ModelAssign(child+MODEL_BASE_TEX3,tex)
+    ModelAssign(child+MODEL_BASE_COLOR,WHITE)
+    child.alpha = alpha
+    child.frame = frame
+    child.spin = angle
+    child.timer = life
+  return child
+
+int Spawn()
+  int self
+  self = FindSelf()
+  self.flags = CHAR_NO_COLLISION | CHAR_NO_BACKSTAB | CHAR_FINISH_ACTION
+  self.sflags = SCRIPT_NO_POISON | SCRIPT_NO_PETRIFY | SCRIPT_NO_KNOCK_OUT
+  self.oflags = OTHER_FLAG_NO_MORPH | OTHER_FLAG_NO_HEARTS
+  self.hits = 1
+  self.hitsmax = 1
+  self.intimer = 65535
+  self.vspin = 0
+  self.aitimer = 0
+  self.boxsize = 0.1
+  self.height = 1
+  self.timer = 1
+  self.expgive = 0
+  self.money = 0
+
+int Event()
+  return TRUE
+
+int Refresh()
+  GoPoof(POOF_SELF)

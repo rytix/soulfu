@@ -257,6 +257,7 @@ pub const SYS_VIEW: i32 = 246;
 pub const SYS_SEETHROUGH: i32 = 247;
 pub const SYS_HINTS: i32 = 248;
 pub const SYS_FORESTQUEST: i32 = 249;
+pub const SYS_SAVESETTINGS: i32 = 252;
 pub const SYS_ARCANE: i32 = 253;
 pub const SYS_AMMO: i32 = 250;
 pub const SYS_ARENATRAINING: i32 = 254;
@@ -313,6 +314,7 @@ impl Game {
                 }
             }
             SYS_QUITGAME => self.engine.quitgame = value as u8,
+            SYS_SAVESETTINGS => return self.persist_config(),
             SYS_STARTGAME => self.start_game(),
             SYS_LEAVEGAME => {
                 self.arena_training = Default::default();
@@ -535,7 +537,9 @@ impl Game {
                 // value is the character to remove from map...  Usually not needed, unless it's to be
                 // removed without poofing (or poof comes later)...
                 if (0..MAX_CHARACTER as i32).contains(&value) {
-                    self.mem[Character::nth(value as u32).room_object()] = 255;
+                    let character = Character::nth(value as u32);
+                    self.map_record_desert_boss_defeat(character);
+                    self.mem[character.room_object()] = 255;
                 }
             }
             SYS_MAPDOOROPEN => self.map_open_door(value),

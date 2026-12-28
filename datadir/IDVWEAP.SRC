@@ -1,0 +1,87 @@
+// SoulFu - 3D Rogue-like dungeon crawler
+// Copyright (C) 2007 Aaron Bishop
+// Free software under the GNU General Public License, version 3 or later.  See main.rs.
+
+// Native attached attack particles and stock animation for Desert melee.
+int IsMelee(int item)
+  return (item == ITEM_DESERT_FANG || item == ITEM_DESERT_SWORD || item == ITEM_DESERT_AXE || item == ITEM_DESERT_MACE)
+
+int Low(int item)
+  if(item == ITEM_DESERT_MACE)
+    return 3
+  return 2
+
+int High(int item)
+  if(item == ITEM_DESERT_MACE)
+    return 5
+  if(item == ITEM_DESERT_SWORD)
+    return 4
+  return 3
+
+int Kind(int item)
+  if(item == ITEM_DESERT_MACE)
+    return DAMAGE_BASH
+  return DAMAGE_EDGE
+
+int GetName()
+  int item, name
+  item = SystemGet(SYS_ITEMINDEX, 0, 0)
+  name = StringLanguage(TEXT_ITEMS_DESERT_FANG)
+  if(item == ITEM_DESERT_SWORD)
+    name = StringLanguage(TEXT_ITEMS_DESERT_SWORD)
+  if(item == ITEM_DESERT_AXE)
+    name = StringLanguage(TEXT_ITEMS_DESERT_AXE)
+  if(item == ITEM_DESERT_MACE)
+    name = StringLanguage(TEXT_ITEMS_DESERT_MACE)
+  STANDARD.ItemName(name, NULL, Kind(item), Low(item), High(item), 1, 1)
+
+int FrameEvent()
+  int item, grip, damage
+  item = SystemGet(SYS_ITEMINDEX, 0, 0)
+  grip = SystemGet(SYS_WEAPONGRIP, 0, 0)
+  damage = Low(item) + RollDice(1, High(item)-Low(item)+1)-1
+  if(item == ITEM_DESERT_FANG)
+    PATTACK.FrameEvent(DAMAGE_EDGE, damage, 1, grip, WEAPON_RANGE_EXTRA_SHORT, WEAPON_RADIUS_MEDIUM, SPECIAL_FLAG_BACKSTAB, 0)
+  else
+    if(item == ITEM_DESERT_SWORD)
+      PATTACK.FrameEvent(DAMAGE_EDGE, damage, 1, grip, WEAPON_RANGE_MEDIUM, WEAPON_RADIUS_LARGE, SPECIAL_FLAG_CHOP_THROUGH, 0)
+    else
+      PATTACK.FrameEvent(Kind(item), damage, 1, grip, WEAPON_RANGE_SHORT, WEAPON_RADIUS_LARGE, 0, 0)
+  PlaySound("FILE:SWIPE.RAW", 225 + RollDice(1, 50), 255)
+
+int Event()
+  int item
+  item = SystemGet(SYS_ITEMINDEX, 0, 0)
+  if(item == ITEM_DESERT_FANG)
+    STANDARD.WeaponAttackStart(WEAPON_RELOAD_SHORT, WEAPON_ATTACK_THRUST)
+  else
+    if(item == ITEM_DESERT_SWORD)
+      STANDARD.WeaponAttackStart(WEAPON_RELOAD_MEDIUM, WEAPON_ATTACK_SLASH)
+    else
+      STANDARD.WeaponAttackStart(WEAPON_RELOAD_MEDIUM, WEAPON_ATTACK_BASH)
+
+int ModelSetup()
+  int self, grip, item, model, tex
+  grip = SystemGet(SYS_WEAPONGRIP, 0, 0)
+  if(grip != MODEL_LEFT_FILE && grip != MODEL_RIGHT_FILE)
+    return FALSE
+  self = FindSelf()
+  item = SystemGet(SYS_ITEMINDEX, 0, 0)
+  model = "FILE:DVFANG.RDY"
+  tex = "FILE:DVALLOY.RGB"
+  if(item == ITEM_DESERT_SWORD)
+    model = "FILE:DVKHOP.RDY"
+    tex = "FILE:DVALLOY.RGB"
+  if(item == ITEM_DESERT_AXE)
+    model = "FILE:DVAXE.RDY"
+    tex = "FILE:DVALLOY.RGB"
+  if(item == ITEM_DESERT_MACE)
+    model = "FILE:DVMAUL.RDY"
+    tex = "FILE:DVALLOY.RGB"
+  ModelAssign(self+grip, model)
+  ModelAssign(self+grip+4, tex)
+  ModelAssign(self+grip+8, tex)
+  ModelAssign(self+grip+12, tex)
+  ModelAssign(self+grip+16, tex)
+  ModelAssign(self+grip+20, WHITE)
+  return TRUE

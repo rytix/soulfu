@@ -93,6 +93,8 @@ pub struct Channel {
     delay: i32,
     sides: [Side; 2],
     endless: bool,
+    /// The channel belongs to the currently scheduled song, not an object sound.
+    music: bool,
 
     // What to read next, in parts of a sample
     position: u32,
@@ -138,6 +140,7 @@ impl Channel {
             delay: delay * 2,
             sides: volumes.map(|volume| Side::new(volume, fade_samples)),
             endless,
+            music: false,
             position: 0,
             step: pitch as u32,
             end,
@@ -146,6 +149,20 @@ impl Channel {
             fade_start,
             total,
         }
+    }
+
+    pub(super) fn into_music(mut self) -> Self {
+        self.music = true;
+        self
+    }
+
+    pub(super) fn is_music(&self) -> bool {
+        self.music
+    }
+
+    #[cfg(test)]
+    pub(super) fn raw_file(&self) -> Ptr {
+        self.data - 4
     }
 
     /// Tells an endless sound how loud it should be, if it isn't louder already.
@@ -179,7 +196,11 @@ impl Channel {
             for _ in 0..count {
                 let sample = self.next_sample(mem);
                 let [left, right] = self.sides.map(|side| (sample * side.volume as i32) >> 8);
-                mixer.add(self.delay, left, right);
+                if self.music {
+                    mixer.add_music(self.delay, left, right);
+                } else {
+                    mixer.add(self.delay, left, right);
+                }
                 self.delay += 2;
                 if fades {
                     self.sides.iter_mut().for_each(Side::fade);

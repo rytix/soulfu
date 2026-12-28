@@ -21,11 +21,15 @@ int Input(int hero)
   return SystemSet(SYS_ARCANE, FindIndex(hero), 23, hero.event)
 
 int Page(int id)
+  if(id >= 355 && id <= 357)
+    return (id-325)
   if(id >= 370)
     return (id-346)
   return (id-232)
 
 int Orb(int p)
+  if(p >= 30 && p <= 32)
+    return (p+325)
   if(p >= 24)
     return (p+346)
   return (p+232)
@@ -37,7 +41,17 @@ int Cost(int id)
     return IARC.Cost(id)
   return SystemGet(SYS_ITEMREGISTRYMANA, id, 0)
 
+int BookTier(int p)
+  if(p >= 30)
+    return 4
+  return ((p/6)+1)
+
+int Regional(int id)
+  return (id >= 355 && id <= 357)
+
 int Icon(int id)
+  if(Regional(id))
+    return SystemGet(SYS_ITEMREGISTRYICON, id, 0)
   return SystemGet(SYS_ITEMREGISTRYOVERLAY, id, 0)
 
 // Notices are drained one at a time so a shop or chest can deliver several pages.
@@ -66,9 +80,9 @@ int RefreshWizard(int hero)
     StringAppend(String(2), " - ", 128)
     StringAppend(String(2), StringLanguage(TEXT_ARCANE_LABELS+13), 128)
     StringAppend(String(2), " ", 128)
-    StringAppend(String(2), StringLanguage(TEXT_ARCANE_GEAR+5+(p/6)), 128)
+    StringAppend(String(2), StringLanguage(TEXT_ARCANE_GEAR+4+BookTier(p)), 128)
     StringAppend(String(2), " ", 128)
-    StringAppend(String(2), StringLanguage(TEXT_ARCANE_TIERS+(p/6)), 128)
+    StringAppend(String(2), StringLanguage(TEXT_ARCANE_TIERS+BookTier(p)-1), 128)
   LocalMessage(StringLanguage(TEXT_ARCANE_LABELS+label), String(2))
   PlayCenterSound("FILE:ARCS09.RAW", 212, 185)
   WMESSAGE.Show()
@@ -76,14 +90,14 @@ int RefreshWizard(int hero)
 int IsPage(int hero, int id)
   if(hero.class != CLASS_WIZARD)
     return FALSE
-  return ((id >= 232 && id <= 255) || (id >= 370 && id <= 375))
+  return ((id >= 232 && id <= 255) || (id >= 370 && id <= 375) || Regional(id))
 
 // Only WTEST gives the entire catalogue for a practice room.
 int TestPages(int hero)
   int n, i
   n = FindIndex(hero)
   i = 0
-  while(i < 30)
+  while(i < 33)
     SystemSet(SYS_ARCANE, n, 2, Orb(i))
     i++
   i = 0

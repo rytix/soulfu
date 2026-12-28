@@ -75,7 +75,8 @@
     "map": "Map",
     "forest": "Forest",
     "network_players": " network players",
-    "helpers": " helpers"
+    "helpers": " helpers",
+    "desert": "Desert"
   },
   "settings": {
     "skip_intro": "Skip intro",
@@ -145,7 +146,12 @@
       "Mines",
       "Abyss",
       "Dragons",
-      "Dwarven Siege"
+      "Dwarven Siege",
+      "Desert",
+      "Faith Oasis",
+      "Mirage Weaver",
+      "Living Sarcophagus",
+      "Shrine of Faith"
     ]
   },
   "video_test": {
@@ -309,7 +315,21 @@
     "war_spear": "WAR SPEAR",
     "wildwood_bow": "WILDWOOD BOW",
     "sniper": "SNIPER",
-    "bazooka": "BAZOOKA"
+    "bazooka": "BAZOOKA",
+    "desert_helm": "Sunveil Helm",
+    "desert_body": "Dune Sentinel Cuirass",
+    "desert_legs": "Dune Walker Greaves",
+    "desert_fang": "Obsidian Fang",
+    "desert_sword": "Sunblade",
+    "desert_axe": "Scorpion Axe",
+    "desert_mace": "Tombbreaker",
+    "desert_spear": "Sunfork Spear",
+    "desert_bow": "Oasis Hornbow",
+    "desert_hatchet": "Dune Hatchet",
+    "desert_shield": "Scarab Aegis",
+    "desert_sand": "Sand Lance",
+    "desert_mirage": "Mirage",
+    "desert_sunseal": "Sunseal"
   },
   "tinker": {
     "names": [
@@ -735,7 +755,17 @@
       "Ghoul",
       "Mummy",
       "Ex Pharoh"
-    ]
+    ],
+    "desert_0": "Scorpion",
+    "desert_1": "Scarab",
+    "desert_2": "Cobra",
+    "desert_3": "Fennec",
+    "desert_4": "Vulture",
+    "desert_5": "Antlion",
+    "desert_6": "Mummy",
+    "desert_7": "Sand Spirit",
+    "desert_8": "Mirage Weaver",
+    "desert_9": "Living Sarcophagus"
   },
   "_unused": [
     "Keyboard",
@@ -901,7 +931,10 @@
       "Chain Lightning",
       "Singularity",
       "Mana Shield",
-      "Arcane Guardian"
+      "Arcane Guardian",
+      "Sand Lance",
+      "Mirage",
+      "Sunseal"
     ],
     "uses": [
       "Arcane projectile",
@@ -933,7 +966,10 @@
       "Up to five foes",
       "Pull inward / 4s",
       "Spend MP to block",
-      "Summon ally / 30s"
+      "Summon ally / 30s",
+      "Sand lance / narrow",
+      "Brief magical evasion",
+      "Solar area seal"
     ],
     "labels": [
       "Unknown",
@@ -977,6 +1013,25 @@
       "III",
       "IV",
       "V"
-    ]
+    ],
+    "regional_tier": "IV+"
+  },
+  "desert_quest": {
+    "deliver": "To Shrine of Faith",
+    "mirage_name": "Mirage Seal",
+    "sun_name": "Sun Seal",
+    "item": "Quest Item",
+    "pending": "A quest seal is waiting. Free a backpack slot and return to the keeper or shrine.",
+    "keeper": "Keeper of the Well",
+    "intro": "The Last Drop: Our well has dried up! Defeat the Mirage Weaver and Living Sarcophagus. Bring their two seals to the Shrine of Faith.",
+    "thanks": "Water flows again. The way to the Upper Dungeon is open. Thank you!",
+    "both": "You have both seals. Bring them to the Shrine of Faith.",
+    "one": "One seal is yours. Find the other guardian of the desert.",
+    "none": "The Shrine needs both seals of the desert guardians.",
+    "mirage": "Seal of Mirage received!",
+    "sun": "Seal of the Sun received!",
+    "restored": "The Last Drop: The seals restore the blessing of Faith. Water returns to the oasis; the way onward opens!",
+    "locked": "The way is sealed. Restore the oasis at the Shrine of Faith first.",
+    "weapon_shelf": "More weapons"
   }
 }

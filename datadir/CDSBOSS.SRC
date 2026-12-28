@@ -1,0 +1,235 @@
+// SoulFu - 3D Rogue-like dungeon crawler
+// Copyright (C) 2007 Aaron Bishop
+// Free software under the GNU General Public License, version 3 or later.  See main.rs.
+
+// Native 4-attack bosses. Each approved 13-pose attack is held for its telegraph
+// and contact, with a recovery. Time and damage are independent of frame rate.
+#define BMODE self.aistate
+#define BTIME self.tetimer
+int Setup(int boss)
+  int self
+  self = FindSelf()
+  CFOREST.Setup(2.2,4,52+boss*8,60,3.0,ITEM_NONE)
+  CFOREST.BossHits(52+boss*8,14)
+  self.flags = CHAR_GRAVITY_ON | CHAR_FINISH_ACTION
+  self.sflags = SCRIPT_NO_KNOCK_OUT | SCRIPT_NO_PETRIFY
+  self.str = 25
+  self.dex = 18
+  self.int = 25
+  self.vspin = 1000
+  self.intimer = 78
+  self.setimer = 78
+  BMODE = 1
+  BTIME = 78
+  self.action = ACTION_SPECIAL_0
+  if(boss == 0)
+    CFOREST.ModelSetup("FILE:DWEAVER.RDY","FILE:DWEAVER.RGB")
+    PlaySound("FILE:DWAWAKE.RAW",256,200)
+  else
+    CFOREST.ModelSetup("FILE:DTOMB.RDY","FILE:DTOMB.RGB")
+    PlaySound("FILE:DTAWAKE.RAW",256,200)
+
+int AIScript(int boss)
+  int self,target,kind,attack
+  self = FindSelf()
+  self.aitimer = 8
+  if(BMODE || !CFOREST.CanThink() || (self.sflags & SCRIPT_BOSS_DEFEAT))
+    return FALSE
+  target = CFOREST.FindPrey(45.0)
+  if(!target)
+    return FALSE
+  if(self.setimer)
+    return CFOREST.GoTo(target,2.0)
+  if(!CFOREST.IsAhead(target,12.0,0.6))
+    return CFOREST.GoTo(target,2.0)
+  kind = RollDice(1,4)-1
+  attack = ACTION_BASH_RIGHT
+  if(kind == 1)
+    attack = 12
+  if(kind == 2)
+    attack = 15
+  if(kind == 3)
+    attack = 14
+  if(CFOREST.Attack(attack,280))
+    BMODE = 2+kind
+    self.gotox = target.x
+    self.gotoy = target.y
+    BTIME = 132
+    return TRUE
+  return FALSE
+
+int Refresh(int boss)
+  int self, mode, attack, damage, dtype, i
+  float radius, aim, x,y, dx,dy, floor
+  self = FindSelf()
+  self.timer = 1
+  if(self.sflags & SCRIPT_BOSS_DEFEAT)
+    STANDARD.BossDefeatRefresh()
+    return TRUE
+  mode = BMODE
+  if(mode == 1)
+    self.frame = 27+(78-BTIME)/6
+    if(BTIME < 2)
+      BMODE = 0
+      self.action = ACTION_STAND
+    return TRUE
+  if(mode >= 2 && mode <= 5)
+    radius = 4.0
+    damage = 5
+    dtype = DAMAGE_BASH
+    aim = -1.0
+    if(mode == 2)
+      radius = 4.35
+      aim = 0.0
+    if(mode == 3)
+      radius = 3.2
+    if(mode == 4)
+      radius = 4.2
+      dtype = DAMAGE_EDGE
+    if(mode == 5)
+      radius = 3.6
+      dtype = DAMAGE_FIRE
+    // The action clips start after idle, walk and entrance.
+    self.frame = 40+(mode-2)*13+(132-BTIME)/11
+    x = self.x
+    y = self.y
+    // Weaver's Vortex is locked onto the target's position on wind-up.
+    if(boss == 0 && mode == 4)
+      x = self.gotox
+      y = self.gotoy
+      radius = 2.85
+    // Weaver's reappearance bursts around a safe point outside the player's body.
+    if(boss == 0 && mode == 5 && BTIME == 131)
+      dx = self.gotox-self.x
+      dy = self.gotoy-self.y
+      if(dx*dx+dy*dy > 16.0)
+        x = self.gotox-self.frontx*4.0
+        y = self.gotoy-self.fronty*4.0
+        floor = RoomHeightXY(x,y)
+        if(floor > self.z-1.6 && floor < self.z+1.6)
+          self.gotox = x
+          self.gotoy = y
+          if(CFOREST.CanGo(1.6))
+            self.x = x
+            self.y = y
+            self.z = floor
+      self.alpha = 0
+    if(boss == 0 && mode == 5 && BTIME < 119)
+      self.alpha = 255
+    // Tomb charge and spectral grasp are front-facing attacks, not radial.
+    if(boss == 1 && mode == 2)
+      x = self.x+self.frontx*2.0
+      y = self.y+self.fronty*2.0
+      radius = 2.24
+    if(boss == 1 && mode == 4)
+      x = self.x+self.frontx*4.34
+      y = self.y+self.fronty*4.34
+      radius = 2.7
+      aim = 0.3
+    if(boss == 1 && mode == 5)
+      x = self.x+self.frontx*4.0
+      y = self.y+self.fronty*4.0
+      radius = 2.0
+      aim = 0.5
+    // Give each telegraph its own approved native model, without adding live enemies.
+    if(BTIME == 96)
+      if(boss == 0 && mode == 2)
+        CDSHADE.Effect("FILE:DDUST.RDY","FILE:DDUST.RGB",self.x,self.y,self.z,150,0,54,self.spin)
+      if(boss == 0 && mode == 3)
+        dx = self.fronty*4.8
+        dy = -self.frontx*4.8
+        floor = RoomHeightXY(self.x+dx,self.y+dy)
+        if(floor > self.z-1.6 && floor < self.z+1.6)
+          CDSHADE.Effect("FILE:DWEAVER.RDY","FILE:DWEAVER.RGB",self.x+dx,self.y+dy,floor,134,53,56,self.spin)
+        floor = RoomHeightXY(self.x-dx,self.y-dy)
+        if(floor > self.z-1.6 && floor < self.z+1.6)
+          CDSHADE.Effect("FILE:DWEAVER.RDY","FILE:DWEAVER.RGB",self.x-dx,self.y-dy,floor,134,53,56,self.spin)
+      if(boss == 0 && mode == 4)
+        CDSHADE.Effect("FILE:DSWIRL.RDY","FILE:DSWIRL.RGB",x,y,RoomHeightXY(x,y)+0.5,180,0,58,self.spin)
+      if(boss == 1 && mode == 3)
+        CDSHADE.Effect("FILE:DDUST.RDY","FILE:DDUST.RGB",x,y,self.z,150,0,54,self.spin)
+      if(boss == 1 && mode == 5)
+        CDSHADE.Effect("FILE:DRELIC.RDY","FILE:DRELIC.RGB",x+self.fronty*1.4,y-self.frontx*1.4,RoomHeightXY(x,y)+1.4,200,0,55,self.spin)
+        CDSHADE.Effect("FILE:DRELIC.RDY","FILE:DRELIC.RGB",x,y,RoomHeightXY(x,y)+1.4,200,0,55,self.spin)
+        CDSHADE.Effect("FILE:DRELIC.RDY","FILE:DRELIC.RGB",x-self.fronty*1.4,y+self.frontx*1.4,RoomHeightXY(x,y)+1.4,200,0,55,self.spin)
+    if(BTIME > 68 && BTIME%12 == 0)
+      PJWARN.Ring(x,y,radius,FALSE)
+      PDSFX.Effect("FILE:=DVWAVE.RGB",x,y,RoomHeightXY(x,y)+0.2,radius*2.0,radius*2.0,20,PART_FLAT_ON|PART_SPIN_ON,0.0,200)
+    if(BTIME == 66 && self.charge == 1)
+      self.charge = 2
+      if(boss == 1 && mode == 2)
+        self.vx = self.frontx*0.35
+        self.vy = self.fronty*0.35
+      CFOREST.StrikeArea(x,y,radius,aim,FALSE,dtype,damage)
+      PSPARK.Effect(x,y,RoomHeightXY(x,y)+0.8,16,3)
+      ContactSound(boss,mode)
+    if(BTIME < 2)
+      self.alpha = 255
+      BMODE = 0
+      self.action = ACTION_STAND
+      CFOREST.Stop()
+  else
+    CFOREST.Walk(0.11)
+  return TRUE
+
+int ContactSound(int boss,int mode)
+  if(boss == 0)
+    if(mode == 2)
+      PlaySound("FILE:DWSWEEP.RAW",256,210)
+    if(mode == 3)
+      PlaySound("FILE:DWMIRAGE.RAW",256,210)
+    if(mode == 4)
+      PlaySound("FILE:DWVORTEX.RAW",256,210)
+    if(mode == 5)
+      PlaySound("FILE:DWBURST.RAW",256,210)
+  else
+    if(mode == 2)
+      PlaySound("FILE:DTCHARGE.RAW",256,210)
+    if(mode == 3)
+      PlaySound("FILE:DTSLAM.RAW",256,210)
+    if(mode == 4)
+      PlaySound("FILE:DTGRASP.RAW",256,210)
+    if(mode == 5)
+      PlaySound("FILE:DTRELICS.RAW",256,210)
+
+int Event(int boss)
+  int self
+  self = FindSelf()
+  if(self.sflags & SCRIPT_BOSS_DEFEAT)
+    return TRUE
+  if(self.event == EVENT_FELL_IN_PIT)
+    self.x = 0.0
+    self.y = 0.0
+    self.z = RoomHeightXY(0.0,0.0)
+    CFOREST.Stop()
+    return TRUE
+  if(CFOREST.IsFatal())
+    self.lasthit = SystemGet(SYS_GLOBALATTACKER,0,0)
+    STANDARD.BossDefeatStart()
+    if(CDSCHEST.DesertBossRoom(MAPGEN.GetCurrentRoom()) && CDSCHEST.RewardReady())
+      if(DQUEST.Claim() < DQUEST.Earned())
+        FORESTQ.Tell(TEXT_DESERT_QUEST_PENDING)
+      else
+        if(boss == 0)
+          FORESTQ.Tell(TEXT_DESERT_QUEST_MIRAGE)
+        else
+          FORESTQ.Tell(TEXT_DESERT_QUEST_SUN)
+    self.action = ACTION_KNOCK_OUT_BEGIN
+    self.daction = ACTION_KNOCK_OUT
+    self.intimer = 65535
+    if(boss == 0)
+      PlaySound("FILE:DWDEATH.RAW",256,180)
+    else
+      PlaySound("FILE:DTDEATH.RAW",256,180)
+    return TRUE
+  if(self.event == EVENT_DAMAGED)
+    if(boss == 0)
+      PlaySound("FILE:DWHURT.RAW",256,150)
+    else
+      PlaySound("FILE:DTHURT.RAW",256,150)
+    if(CFOREST.Endure(220))
+      self.alpha = 255
+      BMODE = 0
+      self.setimer = 66
+    return TRUE
+  STANDARD.Event()

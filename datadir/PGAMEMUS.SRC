@@ -7,7 +7,9 @@ int MusicLevel(int room)
   area = MAPGEN.GetRoomArea(room)
   if(area > AREA_SEWERS && level > 2)
     if(area == AREA_FOREST || MAPGEN.HasForest())
-      return (level-1)
+      level--
+  if(area >= AREA_UPPER && area <= AREA_ABYSS_4 && MAPGEN.HasDesert())
+    level--
   return level
 
 //-----------------------------------------------------------------------
@@ -15,15 +17,35 @@ int MusicLevel(int room)
 int MusicFlags(int room)
   int flags
   flags = MAPGEN.GetRoomFlags(room)
-  if(MAPGEN.GetRoomArea(room) == AREA_FOREST)
+  if(MAPGEN.GetRoomArea(room) == AREA_FOREST || MAPGEN.GetRoomArea(room) == AREA_DESERT)
     flags = flags & (255-MAP_ROOM_FLAG_OUTSIDE)
   return flags
 
 //-----------------------------------------------------------------------
 //This sets up the music track...
 //-----------------------------------------------------------------------
+int DesertTrack(int room)
+  int file
+  file = SystemGet(SYS_MAPROOM, room, MAP_ROOM_SRF)
+  if(file == "FILE:DESTOWN0.SRF")
+    return "FILE:DESOASIS.MUS"
+  if(file == "FILE:DESBOSS0.SRF")
+    return "FILE:DESMIRAG.MUS"
+  if(file == "FILE:DESBOSS1.SRF")
+    return "FILE:DESTOMB.MUS"
+  return "FILE:DESAMB.MUS"
+
 int Music(int cur_room, int next_room)
-  int cur_level, next_level, cur_flags, next_flags
+  int cur_level, next_level, cur_flags, next_flags, file, oldfile
+  if(MAPGEN.GetRoomArea(next_room) == AREA_DESERT)
+    file = DesertTrack(next_room)
+    oldfile = DesertTrack(cur_room)
+    if(cur_room == next_room || file != oldfile || MAPGEN.GetRoomArea(cur_room) != AREA_DESERT)
+      PlayMusic(file, FileReadByte(file, 26), MUSIC_PLAY)
+    return TRUE
+  if(MAPGEN.GetRoomArea(cur_room) == AREA_DESERT)
+    MusicBegin(MusicLevel(next_room))
+    return TRUE
 
   cur_level  = MusicLevel(cur_room)
   next_level = MusicLevel(next_room)

@@ -73,16 +73,29 @@ impl Game {
         added
     }
 
-    fn save_config(&self, path: &Path) {
+    /// Save a complete configuration atomically, without truncating the previous file on failure.
+    fn save_config(&self, path: &Path) -> bool {
         let index = self.sdf_find_index("CONFIG.DAT");
         if index == NULL {
-            return;
+            return false;
         }
         let size = self.sdf_read_unsigned_int(index + 4) & 0x00FFFFFF;
         let contents = self.mem.slice(self.sdf_index_get_data(index), size);
-        if let Err(e) = std::fs::write(path, contents) {
+        let temporary = path.with_extension(format!("{}.tmp", std::process::id()));
+        let result = std::fs::write(&temporary, contents).and_then(|()| std::fs::rename(&temporary, path));
+        if let Err(e) = result {
             log!("ERROR:  Couldn't save {}...  {e}", path.display());
+            let _ = std::fs::remove_file(&temporary);
+            return false;
         }
+        log!("INFO:   Saved settings to {}", path.display());
+        true
+    }
+
+    /// The settings and controls windows save as soon as the player confirms them.
+    pub(crate) fn persist_config(&self) -> bool {
+        let path = home_path("CONFIG.DAT").unwrap_or_else(|| PathBuf::from("CONFIG.DAT"));
+        self.save_config(&path)
     }
 
     /// Opens the display with the settings from the config file...

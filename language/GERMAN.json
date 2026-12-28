@@ -75,7 +75,8 @@
     "map": "Karte",
     "forest": "Wald",
     "network_players": " Spieler online",
-    "helpers": " Helfer"
+    "helpers": " Helfer",
+    "desert": "Wüste"
   },
   "settings": {
     "skip_intro": "Intro überspringen",
@@ -145,7 +146,12 @@
       "Minen",
       "Abgrund",
       "Drachen",
-      "Belagerung der Zwerge"
+      "Belagerung der Zwerge",
+      "Wüste",
+      "Oase des Glaubens",
+      "Trugbildweber",
+      "Lebender Sarkophag",
+      "Schrein des Glaubens"
     ]
   },
   "video_test": {
@@ -309,7 +315,21 @@
     "war_spear": "KRIEGSSPEER",
     "wildwood_bow": "WILDHOLZBOGEN",
     "sniper": "SNIPER",
-    "bazooka": "BAZOOKA"
+    "bazooka": "BAZOOKA",
+    "desert_helm": "Sunveil Helm",
+    "desert_body": "Dune Sentinel Cuirass",
+    "desert_legs": "Dune Walker Greaves",
+    "desert_fang": "Obsidian Fang",
+    "desert_sword": "Sunblade",
+    "desert_axe": "Scorpion Axe",
+    "desert_mace": "Tombbreaker",
+    "desert_spear": "Sunfork Spear",
+    "desert_bow": "Oasis Hornbow",
+    "desert_hatchet": "Dune Hatchet",
+    "desert_shield": "Scarab Aegis",
+    "desert_sand": "Sand Lance",
+    "desert_mirage": "Mirage",
+    "desert_sunseal": "Sunseal"
   },
   "tinker": {
     "names": [
@@ -735,7 +755,17 @@
       "Ghoul",
       "Mummy",
       "Ex Pharoh"
-    ]
+    ],
+    "desert_0": "Scorpion",
+    "desert_1": "Scarab",
+    "desert_2": "Cobra",
+    "desert_3": "Fennec",
+    "desert_4": "Vulture",
+    "desert_5": "Antlion",
+    "desert_6": "Mummy",
+    "desert_7": "Sand Spirit",
+    "desert_8": "Mirage Weaver",
+    "desert_9": "Living Sarcophagus"
   },
   "_unused": [
     "Updating",
@@ -935,7 +965,10 @@
       "Chain Lightning",
       "Singularity",
       "Mana Shield",
-      "Arcane Guardian"
+      "Arcane Guardian",
+      "Sand Lance",
+      "Mirage",
+      "Sunseal"
     ],
     "uses": [
       "Arcane projectile",
@@ -967,7 +1000,10 @@
       "Up to five foes",
       "Pull inward / 4s",
       "Spend MP to block",
-      "Summon ally / 30s"
+      "Summon ally / 30s",
+      "Schmale Sandlanze",
+      "Kurze magische Flucht",
+      "Sonnensiegel"
     ],
     "labels": [
       "Unknown",
@@ -1011,6 +1047,25 @@
       "III",
       "IV",
       "V"
-    ]
+    ],
+    "regional_tier": "IV+"
+  },
+  "desert_quest": {
+    "deliver": "Zum Glaubensschrein",
+    "mirage_name": "Siegel der Fata Morgana",
+    "sun_name": "Sonnensiegel",
+    "item": "Questgegenstand",
+    "pending": "Ein Siegel wartet. Mach Platz und kehre zum Waechter oder Schrein zurueck.",
+    "keeper": "Brunnenwachter",
+    "intro": "Der letzte Tropfen: Unser Brunnen ist trocken! Besiege den Mirageweber und den lebenden Sarkophag. Bring ihre beiden Siegel zum Heiligtum des Glaubens.",
+    "thanks": "Das Wasser fliesst wieder. Der Weg zum oberen Verlies ist frei. Danke!",
+    "both": "Du hast beide Siegel. Bring sie zum Heiligtum des Glaubens.",
+    "one": "Du hast ein Siegel. Finde den anderen Wachter der Wuste.",
+    "none": "Das Heiligtum braucht beide Siegel.",
+    "mirage": "Siegel der Fata Morgana erhalten!",
+    "sun": "Sonnensiegel erhalten!",
+    "restored": "Der letzte Tropfen: Die Siegel bringen den Segen zuruck. Wasser kehrt zuruck und der Weg offnet sich!",
+    "locked": "Der Weg ist versiegelt. Stelle erst die Oase wieder her.",
+    "weapon_shelf": "Weitere Waffen"
   }
 }

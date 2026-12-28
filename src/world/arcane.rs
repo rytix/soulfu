@@ -18,8 +18,8 @@ struct GearGesture {
 
 #[derive(Clone, Copy, Default, Debug, PartialEq)]
 pub struct Journal {
-    seen: u32,
-    learned: u32,
+    seen: u64,
+    learned: u64,
     slots: [u8; 9],
     bonus: u8,
     pub shield: u16,
@@ -31,8 +31,8 @@ pub struct Journal {
     wheel_assigned: bool,
     room_seen: Option<u16>,
     pub(crate) targeting: super::arcane_target::Targeting,
-    discovered: u32,
-    available: u32,
+    discovered: u64,
+    available: u64,
     last_book: u8,
     notified: bool,
 }
@@ -41,6 +41,7 @@ pub fn page(item: u16) -> Option<u8> {
     match item {
         232..=255 => Some((item - 232) as u8),
         370..=375 => Some((item - 346) as u8),
+        355..=357 => Some((item - 325) as u8),
         _ => None,
     }
 }
@@ -48,8 +49,21 @@ fn item(p: u8) -> u16 {
     match p {
         0..=23 => 232 + p as u16,
         24..=29 => 346 + p as u16,
+        30..=32 => 325 + p as u16,
         _ => 0,
     }
+}
+const PAGE_COUNT: u8 = 33;
+const PAGE_MASK: u64 = (1u64 << PAGE_COUNT) - 1;
+fn required_book(p: u8) -> u8 {
+    if p >= 30 {
+        4
+    } else {
+        p / 6 + 1
+    }
+}
+fn available_pages(book: u8) -> u64 {
+    (0..PAGE_COUNT).filter(|&p| required_book(p) <= book).fold(0, |mask, p| mask | (1u64 << p))
 }
 fn tier(id: u16, first: u16) -> u8 {
     if (first..first + 5).contains(&id) {
@@ -87,17 +101,20 @@ impl Journal {
     }
 
     fn status(&self, p: u8, book: u8) -> i32 {
-        if self.seen & (1 << p) == 0 {
+        if p >= PAGE_COUNT || self.seen & (1 << p) == 0 {
             0
         } else if self.learned & (1 << p) != 0 {
             3
-        } else if book > p / 6 {
+        } else if book >= required_book(p) {
             2
         } else {
             1
         }
     }
     fn write(&mut self, op: i32, p: u8, book: u8) -> bool {
+        if p >= PAGE_COUNT {
+            return false;
+        }
         let state = self.status(p, book);
         match op {
             0 if state == 0 => {
@@ -123,23 +140,44 @@ impl Journal {
         self.bonus = ((base as u16 * staff.saturating_sub(1) as u16 + 5) / 10).min(255 - base as u16) as u8;
         base + self.bonus
     }
-    pub fn encode(self) -> [u8; 18] {
-        let mut out = [0; 18];
-        out[..4].copy_from_slice(&self.seen.to_le_bytes());
-        out[4..8].copy_from_slice(&self.learned.to_le_bytes());
-        out[8..17].copy_from_slice(&self.slots);
-        out[17] = self.bonus;
+    pub fn encode(self) -> [u8; 26] {
+        let mut out = [0; 26];
+        out[..8].copy_from_slice(&self.seen.to_le_bytes());
+        out[8..16].copy_from_slice(&self.learned.to_le_bytes());
+        out[16..25].copy_from_slice(&self.slots);
+        out[25] = self.bonus;
         out
     }
-    pub fn decode(bytes: [u8; 18]) -> Self {
-        let mut j = Self { seen: u32::from_le_bytes(bytes[..4].try_into().unwrap()) & 0x3fff_ffff, ..Self::default() };
-        j.learned = u32::from_le_bytes(bytes[4..8].try_into().unwrap()) & j.seen;
-        for (i, &n) in bytes[8..17].iter().enumerate() {
-            if (1..=30).contains(&n) && j.status(n - 1, 0) == 3 {
-                j.slots[i] = n
+    pub fn legacy_encode(self) -> Option<[u8; 18]> {
+        if self.seen >> 30 != 0 {
+            return None;
+        }
+        let mut out = [0; 18];
+        out[..4].copy_from_slice(&(self.seen as u32).to_le_bytes());
+        out[4..8].copy_from_slice(&(self.learned as u32).to_le_bytes());
+        out[8..17].copy_from_slice(&self.slots);
+        out[17] = self.bonus;
+        Some(out)
+    }
+    pub fn decode_legacy(bytes: [u8; 18]) -> Self {
+        let mut extended = [0; 26];
+        extended[..4].copy_from_slice(&bytes[..4]);
+        extended[8..12].copy_from_slice(&bytes[4..8]);
+        extended[16..25].copy_from_slice(&bytes[8..17]);
+        extended[25] = bytes[17];
+        // Old saves had 30 valid pages. Ignore unused/corrupt high bits.
+        extended[3] &= 0x3f;
+        Self::decode(extended)
+    }
+    pub fn decode(bytes: [u8; 26]) -> Self {
+        let mut j = Self { seen: u64::from_le_bytes(bytes[..8].try_into().unwrap()) & PAGE_MASK, ..Self::default() };
+        j.learned = u64::from_le_bytes(bytes[8..16].try_into().unwrap()) & j.seen;
+        for (i, &n) in bytes[16..25].iter().enumerate() {
+            if (1..=PAGE_COUNT).contains(&n) && j.status(n - 1, 0) == 3 {
+                j.slots[i] = n;
             }
         }
-        j.bonus = bytes[17];
+        j.bonus = bytes[25];
         j
     }
 }
@@ -357,8 +395,8 @@ impl Game {
 
         let book = tier(self.mem.item(ch.weapon(0)), 365);
         if book > j.last_book {
-            let before = (1u32 << (6 * j.last_book)) - 1;
-            let after = (1u32 << (6 * book)) - 1;
+            let before = available_pages(j.last_book);
+            let after = available_pages(book);
             j.available |= j.seen & !j.learned & !j.discovered & (after ^ before);
         }
         j.last_book = book;
@@ -395,7 +433,7 @@ impl Game {
             8 => j.notified as i32,
             9 => j.bonus as i32,
             10..=18 => item(j.slots[(op - 10) as usize].wrapping_sub(1)) as i32,
-            100..=129 => j.status((op - 100) as u8, book),
+            100..=132 => j.status((op - 100) as u8, book),
             _ => 0,
         }
     }
@@ -620,6 +658,30 @@ mod tests {
             assert_eq!(room.arcane_get(n, 15 + slot as i32), 370);
         }
         picture(&mut room, "06-cross-four-bindings.bmp");
+        // Regional pages are a second Tier IV spread: never reveal undiscovered names/icons.
+        assert!(room.action_at_widget_for_test(0, panel.ptr(), 15, Action::Confirm));
+        room.fast_run_script(script, FAST_FUNCTION_REFRESH, panel.ptr());
+        assert_eq!(room.mem[panel.ptr() + 15], 5);
+        assert_eq!(room.arcane_get(n, 132), 0);
+        picture(&mut room, "07-unknown-regional-tier-IV.bmp");
+        assert!(!room.action_at_widget_for_test(0, panel.ptr(), 22, Action::Confirm));
+        assert!(room.arcane_set(n, 0, 357));
+        room.equip(h, 0, 367);
+        picture(&mut room, "08-tier-III-book-sealed-region.bmp");
+        assert!(room.action_at_widget_for_test(0, panel.ptr(), 22, Action::Confirm));
+        room.fast_run_script(script, FAST_FUNCTION_REFRESH, panel.ptr());
+        assert_eq!(room.arcane_get(n, 132), 1);
+        room.equip(h, 0, 368);
+        picture(&mut room, "09-tier-IV-book-ready-region.bmp");
+        assert!(room.action_at_widget_for_test(0, panel.ptr(), 40, Action::Confirm));
+        room.fast_run_script(script, FAST_FUNCTION_REFRESH, panel.ptr());
+        assert_eq!(room.arcane_get(n, 132), 3);
+        picture(&mut room, "10-learned-regional-Sunseal.bmp");
+        assert!(room.action_at_widget_for_test(0, panel.ptr(), 63, Action::Confirm));
+        room.fast_run_script(script, FAST_FUNCTION_REFRESH, panel.ptr());
+        assert_eq!(room.arcane_get(n, 18), 357);
+        assert_eq!(room.arcane_get(n, 130), 0);
+        assert_eq!(room.arcane_get(n, 131), 0);
         assert!(room.action_at_widget_for_test(0, panel.ptr(), 80, Action::Back));
         room.fast_run_script(script, FAST_FUNCTION_REFRESH, panel.ptr());
         assert_eq!(room.find_window(script, n), NULL);
@@ -652,7 +714,8 @@ mod tests {
                 assert!(room.arcane_set(h.number() as i32, 2, 232));
                 assert!(room.arcane_set(h.number() as i32, 2, 237));
                 assert!(room.arcane_set(h.number() as i32, 2, 370));
-                assert!(room.arcane_set(h.number() as i32, 2, 372));
+                assert!(room.arcane_set(h.number() as i32, 2, 355));
+                assert!(room.arcane_set(h.number() as i32, 2, 357));
             }
             let inputs = dir.join(format!("input-{count}.txt"));
             let frames = dir.join(format!("frames-{count}.txt"));
@@ -764,19 +827,23 @@ mod tests {
                 assert_eq!(room.arcane_get(heroes[p].number() as i32, 14), 370);
                 move_pad(&mut room, p, 2, false);
                 assert_eq!(room.focused_item_for_test(p, ptr), Some(20));
-                // A known non-first row must remain selected when traversing the pages.
-                // Tier V row 21 is unknown; down must skip it to row 22.
-                move_pad(&mut room, p, 1, false);
-                assert_eq!(room.focused_item_for_test(p, ptr), Some(22), "skip an unknown row");
-                assert_eq!(room.mem[ptr + 17], 2, "second known row selected");
-                move_pad(&mut room, p, 3, false);
-                assert_eq!(room.focused_item_for_test(p, ptr), Some(54));
-                assert_eq!(room.mem[ptr + 17], 2, "right retains the selected row");
-                assert_eq!(room.call_as(ptr, "WARC.RETURNTOPAGE", &[ptr as i32, heroes[p].number() as i32]), 22);
+                // The sixth tab has three slots, skipping the unknown middle page.
                 move_pad(&mut room, p, 2, true);
-                assert_eq!(room.focused_item_for_test(p, ptr), Some(22), "left remembers non-first known row");
-                move_pad(&mut room, p, 0, false);
+                assert_eq!(room.focused_item_for_test(p, ptr), Some(14));
+                move_pad(&mut room, p, 3, false);
+                assert_eq!(room.focused_item_for_test(p, ptr), Some(15));
+                move_pad(&mut room, p, 1, true);
                 assert_eq!(room.focused_item_for_test(p, ptr), Some(20));
+                move_pad(&mut room, p, 1, false);
+                assert_eq!(room.focused_item_for_test(p, ptr), Some(22));
+                assert_eq!((room.mem[ptr + 15], room.mem[ptr + 17]), (5, 2), "tier and row after down");
+                move_pad(&mut room, p, 3, true);
+                assert_eq!(room.focused_item_for_test(p, ptr), Some(54));
+                assert_eq!((room.mem[ptr + 15], room.mem[ptr + 17]), (5, 2), "tier and row after right");
+                assert_eq!(room.arcane_get(heroes[p].number() as i32, 132), 3);
+                move_pad(&mut room, p, 2, false);
+                assert_eq!((room.mem[ptr + 15], room.mem[ptr + 17]), (5, 2), "tier and row after return");
+                assert_eq!(room.focused_item_for_test(p, ptr), Some(22));
             }
             draw(&mut room);
             crate::playtest::drawing::save_picture(dir.join(format!("left-{count}.bmp")).to_str().unwrap()).unwrap();
@@ -816,6 +883,9 @@ mod tests {
                 room.mem[h.mana()] = 50;
                 assert!(room.arcane_set(n, 2, 232));
                 assert!(room.arcane_set(n, 2, 237));
+                room.equip(h, 0, 369);
+                assert!(room.arcane_set(n, 2, 355));
+                assert!(room.arcane_set(n, 2, 357));
                 assert!(room.arcane_set(n, 14, 237));
                 assert!(room.arcane_set(n, 15, 237));
             }
@@ -902,6 +972,32 @@ mod tests {
                 assert_eq!(room.mem[panel.ptr() + 19], 0, "different focused spell clears prior armed state");
             }
             picture(&mut room, "changed");
+            for (p, panel) in panels.iter().enumerate() {
+                let ptr = panel.ptr();
+                press(&mut room, p, 22);
+                assert_eq!(room.focused_item_for_test(p, ptr), Some(10));
+                for tab in 11..=15 {
+                    press(&mut room, p, 23);
+                    assert_eq!(room.focused_item_for_test(p, ptr), Some(tab));
+                }
+                press(&mut room, p, 21);
+                assert_eq!(room.focused_item_for_test(p, ptr), Some(20));
+                press(&mut room, p, 1);
+                assert_eq!(room.mem[ptr + 19], 31);
+                press(&mut room, p, 21);
+                assert_eq!(room.focused_item_for_test(p, ptr), Some(22));
+                assert_eq!(room.mem[ptr + 19], 0);
+                press(&mut room, p, 23);
+                assert_eq!(room.focused_item_for_test(p, ptr), Some(54));
+                assert_eq!(room.mem[ptr + 19], 33);
+                press(&mut room, p, 1);
+                assert_eq!(room.arcane_get(heroes[p].number() as i32, 14), 357);
+                press(&mut room, p, 22);
+                assert_eq!(room.focused_item_for_test(p, ptr), Some(22));
+                assert_eq!(room.mem[ptr + 19], 33);
+            }
+            picture(&mut room, "regional-sunseal-armed");
+
             for (p, hero) in heroes.iter().enumerate() {
                 press(&mut room, p, 2);
                 assert_eq!(room.find_window(book_script, hero.number() as i32), NULL);
@@ -924,7 +1020,7 @@ mod tests {
                 assert!((15..=19).contains(&int));
                 assert_eq!(room.arcane_get(n, 3), 3);
                 let known: Vec<u16> =
-                    (0..30).filter(|i| room.arcane_get(n, 100 + i) == 3).map(|i| item(i as u8)).collect();
+                    (0..33).filter(|i| room.arcane_get(n, 100 + i) == 3).map(|i| item(i as u8)).collect();
                 assert_eq!(known.len(), 3);
                 assert!(known.iter().all(|&id| (232..=237).contains(&id)));
                 assert!(known.iter().any(|&id| id == 232 || id == 233));
@@ -942,7 +1038,7 @@ mod tests {
             min = min.min(int);
             max = max.max(int);
             assert_eq!(room.arcane_get(h.number() as i32, 3), 3);
-            for i in 6..30 {
+            for i in 6..33 {
                 assert_eq!(room.arcane_get(h.number() as i32, 100 + i), 0);
             }
         }
@@ -1728,5 +1824,227 @@ mod tests {
             assert_eq!(attack, *first.get_or_insert(attack));
             room.run(90);
         }
+    }
+}
+
+#[cfg(test)]
+mod regional_page_tests {
+    use super::*;
+    #[test]
+    fn regional_pages_are_tier_four_and_legacy_roundtrip_remains_valid() {
+        let mut j = Journal::default();
+        for p in 0..PAGE_COUNT {
+            assert_eq!(page(item(p)), Some(p));
+            assert!(j.write(0, p, 0));
+            assert!(!j.write(1, p, required_book(p) - 1));
+            assert!(j.write(1, p, required_book(p)));
+        }
+        assert_eq!(j.seen.count_ones(), 33);
+        assert_eq!(required_book(30), 4);
+        assert_eq!(required_book(31), 4);
+        assert_eq!(required_book(32), 4);
+        assert!(j.write(10, 32, 0));
+        assert!(j.write(18, 30, 0));
+        assert_eq!(j.slots[0], 33);
+        assert_eq!(j.slots[8], 31);
+        assert!(j.legacy_encode().is_none());
+        let restored = Journal::decode(j.encode());
+        assert_eq!(restored.learned, j.learned);
+        assert_eq!(restored.slots, j.slots);
+        let mut original = Journal::default();
+        original.write(2, 29, 0);
+        original.write(15, 29, 0);
+        let legacy = original.legacy_encode().unwrap();
+        let converted = Journal::decode_legacy(legacy);
+        assert_eq!(converted.learned, original.learned);
+        assert_eq!(converted.slots, original.slots);
+        assert_eq!(converted.status(30, 4), 0);
+        assert_eq!(available_pages(3).count_ones(), 18);
+        assert_eq!(available_pages(4).count_ones(), 27);
+        assert_eq!(available_pages(5).count_ones(), 33);
+    }
+
+    #[test]
+    fn regional_learn_cast_and_slots_survive_multiplayer_remaps() {
+        use crate::world::test_room::TestRoom;
+        for count in [1usize, 2, 4] {
+            let mut room = TestRoom::new();
+            let heroes: Vec<_> = (0..count).map(|i| room.spawn_player([i as f32 * 20., 0.], 1)).collect();
+            for (i, &h) in heroes.iter().enumerate() {
+                room.mem.set_u16(LOCAL_PLAYER_CHARACTER + i as u32 * 2, h.number());
+                room.input.player_device_type[i] = PLAYER_DEVICE_JOYSTICK_1 + i as u8;
+                room.input.player_device_controls_active[i] = 1;
+                room.input.player_device_button[i][..5].copy_from_slice(&[3, 2, 1, 4, 6]);
+                room.mem[h.intelligence()] = 50;
+                room.mem[h.mana_max()] = 50;
+                room.mem[h.mana()] = 50;
+                let n = h.number() as i32;
+                let id = 355 + i as i32 % 3;
+                // New item is collected as knowledge, not occupying inventory.
+                room.mem.set_item(h.item(4), id as u16);
+                room.arcane_tick(h);
+                assert_eq!(room.mem.item(h.item(4)), 0);
+                assert_eq!(room.arcane_get(n, 130 + id - 355), 1);
+                assert!(!room.arcane_set(n, 1, id));
+                room.equip(h, 0, 368);
+                room.equip(h, 1, 363);
+                assert_eq!(room.arcane_get(n, 130 + id - 355), 2);
+                assert!(room.arcane_set(n, 1, id));
+                assert!(room.arcane_set(n, 18, id));
+                assert_eq!(room.arcane_get(n, 18), id);
+                room.arcane.0[h.number() as usize].mage_mode = true;
+                assert_eq!(room.mem.item(h.weapon(0)), 368);
+                assert_eq!(room.mem.item(h.weapon(1)), 363);
+                room.arcane_action_input(h, 3);
+                let cost = if id == 357 { 3 } else { 2 };
+                assert_eq!(room.mem[h.mana()], 50 - cost);
+                room.arcane_action_input(h, 3 | 8);
+                assert_eq!(room.mem[h.mana()], 50 - cost);
+                assert!(!room.arcane_target_active(h));
+                assert_eq!(room.mem.item(h.weapon(0)), 368);
+                assert_eq!(room.mem.item(h.weapon(1)), 363);
+            }
+        }
+    }
+
+    #[test]
+    #[ignore = "requires isolated QA home and synthetic save fixtures"]
+    fn legacy_arc1_arc2_coop_ammo_and_desert_state_survive_repeated_loads() {
+        use crate::world::map::MAP_ROOM_FLAG_DESERT_REWARD;
+        use crate::world::test_room::TestRoom;
+        let qa = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("target/qa-home").canonicalize().unwrap();
+        for key in ["HOME", "USERPROFILE"] {
+            assert_eq!(std::path::PathBuf::from(std::env::var_os(key).unwrap()).canonicalize().unwrap(), qa);
+        }
+        let mut room = TestRoom::new();
+        room.call("MAPGEN.SETUP", &[]);
+        let wizard = room.spawn_player([0., 0.], 1);
+        let gnome = room.spawn_player([2., 0.], 3);
+        room.mem.set_u16(LOCAL_PLAYER_CHARACTER, wizard.number());
+        room.mem.set_u16(LOCAL_PLAYER_CHARACTER + 2, gnome.number());
+        room.input.player_device_type[1] = PLAYER_DEVICE_JOYSTICK_1;
+        let n = wizard.number() as i32;
+        let gn = gnome.ptr() as i32;
+        // Synthesize a legacy physical-orb and old separate sniper/ammo-box save.
+        room.arcane = Default::default();
+        for ch in [wizard, gnome] {
+            for i in 0..4 {
+                room.mem.set_item(ch.weapon(i), 0);
+            }
+            for i in 0..16 {
+                room.mem.set_item(ch.item(i), 0);
+            }
+        }
+        room.mem.set_item(wizard.weapon(0), 232);
+        room.mem.set_item(wizard.item(0), 237);
+        room.mem.set_item(gnome.item(0), crate::world::ammo::item_for(10));
+        room.mem.set_item(gnome.item(1), crate::world::ammo::item_for(7));
+        room.mem[gnome.shots(0)] = 17;
+        assert_eq!(room.ammo_get(gn, 0), 34);
+        let path = |slot| qa.join(".soulfu").join(format!("SAVE{slot}.DAT"));
+        room.save_game(923);
+        let mut legacy = std::fs::read(path(923)).unwrap();
+        assert!(legacy.ends_with(b"AMMOSIEG\0"));
+        legacy.truncate(legacy.len() - 9);
+        std::fs::write(path(923), legacy).unwrap();
+        room.load_game(923);
+        assert_eq!(room.arcane_get(n, 100), 3);
+        assert_eq!(room.arcane_get(n, 105), 3);
+        assert_eq!(room.arcane_get(n, 15), 232);
+        assert_eq!(room.arcane_get(n, 10), 232);
+        assert_eq!(room.arcane_get(n, 11), 237);
+        assert_eq!(room.ammo_get(gn, 0), 34);
+        assert_eq!(room.mem[gnome.shots(0)], 0);
+        assert!(!room.desert_oasis_restored());
+        assert!(room.arcane_set(n, 2, 375));
+        assert!(room.arcane_set(n, 18, 375));
+        assert!(room.arcane_set(n, 14, 375));
+        let arc1 = room.arcane.0[n as usize].encode();
+        room.save_game(924);
+        let raw1 = std::fs::read(path(924)).unwrap();
+        let tail1 = raw1.len() - 5 - 4 - MAX_CHARACTER as usize * 18;
+        assert_eq!(&raw1[tail1 - 4..tail1 + 4], b"AMMOARC1");
+        for _ in 0..3 {
+            room.arcane = Default::default();
+            room.mem.set_item(gnome.item(0), 0);
+            room.map_clear();
+            room.load_game(924);
+            assert_eq!(room.arcane.0[n as usize].encode(), arc1);
+            assert_eq!(room.ammo_get(gn, 0), 34);
+            assert_eq!(room.mem[gnome.shots(0)], 0);
+            assert!(!room.desert_oasis_restored());
+            room.save_game(924);
+        }
+        // Regional journal uses ARC2, and shrine restoration lives in map flags, not extension order.
+        assert!(room.arcane_set(n, 2, 357));
+        assert!(room.arcane_set(n, 15, 357));
+        assert!(room.arcane_set(n, 10, 357));
+        let arc2 = room.arcane.0[n as usize].encode();
+        let shrine = room.file("DESSHRN0", SDF_FILE_IS_SRF);
+        let r =
+            (0..room.map.num_map_room as i32).find(|&r| room.map_get(r, MAP_ROOM_SRF) == Some(shrine as i32)).unwrap();
+        room.mem[MAP_ROOM_DATA + r as u32 * 40 + 13] |= MAP_ROOM_FLAG_DESERT_REWARD;
+        assert!(room.desert_oasis_restored());
+        assert!(room.ammo_set(gn, 0, 9));
+        room.save_game(925);
+        let raw2 = std::fs::read(path(925)).unwrap();
+        let tail2 = raw2.len() - 5 - 4 - MAX_CHARACTER as usize * 26;
+        assert_eq!(&raw2[tail2 - 4..tail2 + 4], b"AMMOARC2");
+        for _ in 0..3 {
+            room.arcane = Default::default();
+            room.mem.set_item(gnome.item(0), 0);
+            room.map_clear();
+            room.load_game(925);
+            assert_eq!(room.arcane.0[n as usize].encode(), arc2);
+            assert_eq!(room.arcane_get(n, 132), 3);
+            assert_eq!(room.arcane_get(n, 15), 357);
+            assert_eq!(room.arcane_get(n, 18), 375);
+            assert_eq!(room.ammo_get(gn, 0), 43);
+            assert_eq!(room.mem[gnome.shots(0)], 0);
+            assert!(room.desert_oasis_restored());
+            room.save_game(925);
+        }
+        // SIEG follows ARC2 in canonical writing, and is preserved by the ordered-tag reader.
+        let mut future = raw2;
+        let siege = future.len() - 5;
+        future[siege + 4] = 1;
+        std::fs::write(path(926), future).unwrap();
+        room.arcane = Default::default();
+        room.map_clear();
+        room.load_game(926);
+        assert_eq!(room.arcane.0[n as usize].encode(), arc2);
+        assert_eq!(room.ammo_get(gn, 0), 43);
+        assert!(room.desert_oasis_restored());
+        assert_eq!(room.map.dwarf_siege.stage(), 1);
+    }
+
+    #[test]
+    #[ignore = "requires isolated QA home"]
+    fn actual_arc1_and_arc2_save_files_migrate_without_losing_actions() {
+        use crate::world::test_room::TestRoom;
+        let qa = std::env::var_os("HOME").unwrap();
+        assert!(std::path::Path::new(&qa).ends_with("target/qa-home"));
+        assert_eq!(Some(qa.clone()), std::env::var_os("USERPROFILE"));
+        let mut room = TestRoom::new();
+        let h = room.spawn_player([0., 0.], 1);
+        let n = h.number() as i32;
+        room.arcane_set(n, 2, 375);
+        room.arcane_set(n, 18, 375);
+        let old = room.arcane.0[n as usize].encode();
+        room.save_game(921);
+        room.arcane_set(n, 3, 0);
+        room.load_game(921);
+        assert_eq!(old, room.arcane.0[n as usize].encode());
+        assert_eq!(room.arcane_get(n, 132), 0);
+        room.arcane_set(n, 2, 357);
+        room.arcane_set(n, 15, 357);
+        let current = room.arcane.0[n as usize].encode();
+        room.save_game(922);
+        room.arcane_set(n, 3, 0);
+        room.load_game(922);
+        assert_eq!(current, room.arcane.0[n as usize].encode());
+        assert_eq!(room.arcane_get(n, 132), 3);
+        assert_eq!(room.arcane_get(n, 15), 357);
+        assert_eq!(room.arcane_get(n, 18), 375);
     }
 }

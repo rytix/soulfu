@@ -38,6 +38,9 @@
 //-----------------------------------------------------------------------
 // The shops of the Forest are at the doors of houses that belong to the
 // room, so they have no roof.  They're open for who stands at the door...
+int IsDesertShop()
+  return (SystemGet(SYS_MAPROOM, MAPGEN.GetCurrentRoom(), MAP_ROOM_SRF) == "FILE:DESTOWN0.SRF")
+
 int IsForestShop()
   return (MAPGEN.GetCurrentArea() == AREA_FOREST)
 
@@ -46,7 +49,7 @@ int IsForestShop()
 // Some merchants ask for a favor.  Returns the name of the merchant, or 0...
 int IsDoorShop(int kind)
   int room
-  if(IsForestShop())
+  if(IsForestShop() || IsDesertShop())
     return TRUE
   room = SystemGet(SYS_MAPROOM, MAPGEN.GetCurrentRoom(), MAP_ROOM_SRF)
   if(room == "FILE:TOWN000.SRF")
@@ -56,7 +59,7 @@ int IsDoorShop(int kind)
   return FALSE
 
 int FavorName(int shop_type)
-  if(IsForestShop())
+  if(IsForestShop() || IsDesertShop())
     return 0
   if(shop_type == SHOP_TYPE_GENERAL)
     return StringLanguage(TEXT_FAVORS_MIRA)
@@ -322,6 +325,36 @@ SetupShopInventory(int wstatus_data, int shop_type)
 
 
 
+      if(IsDesertShop())
+        if(shop_type == SHOP_TYPE_GENERAL)
+          SystemSet(SYS_ITEMSLOT, wstatus_data, 140, ITEM_HEAL)
+          SystemSet(SYS_ITEMSLOT, wstatus_data, 141, ITEM_MANA)
+          SystemSet(SYS_ITEMSLOT, wstatus_data, 142, ITEM_SUPER_HEAL)
+          SystemSet(SYS_ITEMSLOT, wstatus_data, 143, ITEM_SUPER_MANA)
+          SystemSet(SYS_ITEMSLOT, wstatus_data, 144, ITEM_FISH)
+          SystemSet(SYS_ITEMSLOT, wstatus_data, 145, ITEM_QUIVER_10)
+        if(shop_type == SHOP_TYPE_WEAPON)
+          SystemSet(SYS_ITEMSLOT, wstatus_data, 140, ITEM_DESERT_FANG)
+          SystemSet(SYS_ITEMSLOT, wstatus_data, 141, ITEM_DESERT_SWORD)
+          SystemSet(SYS_ITEMSLOT, wstatus_data, 142, ITEM_DESERT_AXE)
+          SystemSet(SYS_ITEMSLOT, wstatus_data, 143, ITEM_DESERT_MACE)
+          SystemSet(SYS_ITEMSLOT, wstatus_data, 144, ITEM_DESERT_BOW)
+          SystemSet(SYS_ITEMSLOT, wstatus_data, 145, ITEM_DESERT_SHIELD)
+        if(shop_type == SHOP_TYPE_ARMOR)
+          SystemSet(SYS_ITEMSLOT, wstatus_data, 140, ITEM_DESERT_HELM)
+          SystemSet(SYS_ITEMSLOT, wstatus_data, 141, ITEM_DESERT_BODY)
+          SystemSet(SYS_ITEMSLOT, wstatus_data, 142, ITEM_DESERT_LEGS)
+          SystemSet(SYS_ITEMSLOT, wstatus_data, 143, ITEM_NONE)
+          SystemSet(SYS_ITEMSLOT, wstatus_data, 144, ITEM_NONE)
+          SystemSet(SYS_ITEMSLOT, wstatus_data, 145, ITEM_NONE)
+        if(shop_type == SHOP_TYPE_MAGIC)
+          SystemSet(SYS_ITEMSLOT, wstatus_data, 140, ITEM_DESERT_SAND)
+          SystemSet(SYS_ITEMSLOT, wstatus_data, 141, ITEM_DESERT_MIRAGE)
+          SystemSet(SYS_ITEMSLOT, wstatus_data, 142, ITEM_DESERT_SUNSEAL)
+          SystemSet(SYS_ITEMSLOT, wstatus_data, 143, ITEM_NONE)
+          SystemSet(SYS_ITEMSLOT, wstatus_data, 144, ITEM_NONE)
+          SystemSet(SYS_ITEMSLOT, wstatus_data, 145, ITEM_NONE)
+
       // Open the window...
       shop_on = TRUE
       bag_step = 0  // Nothing was picked yet
@@ -443,6 +476,8 @@ int Spawn()
 // The last outpost is beyond both Mine bosses and precedes the Abyss.
 int ArcaneTier(int kind, int region)
   if(kind == SHOP_TYPE_MAGIC)
+    if(IsDesertShop())
+      return 4
     if(region == AREA_FOREST)
       return 2
     return 1
@@ -455,9 +490,35 @@ int ArcaneTier(int kind, int region)
       return 5
   return 0
 
+int IsDesertWeaponShop(int kind)
+  return (IsDesertShop() && kind == SHOP_TYPE_WEAPON)
+
+int DesertWeaponShelf(int wstatus_data)
+  if(!IsDesertShop() || shop_kind != SHOP_TYPE_WEAPON)
+    return FALSE
+  if(SystemGet(SYS_ITEMSLOT, wstatus_data, 140) == ITEM_DESERT_SPEAR)
+    SystemSet(SYS_ITEMSLOT, wstatus_data, 140, ITEM_DESERT_FANG)
+    SystemSet(SYS_ITEMSLOT, wstatus_data, 141, ITEM_DESERT_SWORD)
+  else
+    SystemSet(SYS_ITEMSLOT, wstatus_data, 140, ITEM_DESERT_SPEAR)
+    SystemSet(SYS_ITEMSLOT, wstatus_data, 141, ITEM_DESERT_HATCHET)
+  return TRUE
+
 int Shelf(int wstatus_data, int tier)
   int i, id
   id = SystemGet(SYS_ITEMSLOT, wstatus_data, 140)
+  if(tier == 4 && IsDesertShop())
+    if(id == 363)
+      shop_on = FALSE
+      SetupShopInventory(wstatus_data, shop_kind)
+      return TRUE
+    SystemSet(SYS_ITEMSLOT, wstatus_data, 140, 363)
+    SystemSet(SYS_ITEMSLOT, wstatus_data, 141, 368)
+    SystemSet(SYS_ITEMSLOT, wstatus_data, 142, ITEM_DESERT_SAND)
+    SystemSet(SYS_ITEMSLOT, wstatus_data, 143, ITEM_DESERT_MIRAGE)
+    SystemSet(SYS_ITEMSLOT, wstatus_data, 144, ITEM_DESERT_SUNSEAL)
+    SystemSet(SYS_ITEMSLOT, wstatus_data, 145, ITEM_NONE)
+    return TRUE
   if(id == 359+tier)
     i = 0
     while(i < 6)

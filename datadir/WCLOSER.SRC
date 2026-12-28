@@ -21,6 +21,10 @@ Refresh()
 
   // Button actions
   if(button_one == 250 || SystemGet(SYS_MENU, MENU_TAKE, ACT_BACK))
+    if(!SystemSet(SYS_SAVESETTINGS, 0, 0, 0))
+      button_one = 0
+      BuzzerSound()
+      return 0
     ButtonSound()
     GoPoof(POOF_ALL_OTHER_WINDOWS)
     Spawn(WINDOW, xadd, 150.0, 1.0, "FILE:WMAIN.RUN")

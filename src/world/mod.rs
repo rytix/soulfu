@@ -31,6 +31,12 @@ mod class_tests;
 mod creature_tests;
 /// Attacks
 pub mod damage;
+#[cfg(test)]
+mod desert_art_tests;
+#[cfg(test)]
+mod desert_gameplay_tests;
+pub mod desert_map;
+pub mod desert_seals;
 pub mod dwarf_siege;
 #[cfg(test)]
 mod dwarf_siege_tests;

@@ -1,0 +1,39 @@
+// SoulFu - 3D Rogue-like dungeon crawler
+// Copyright (C) 2007 Aaron Bishop
+// Free software under the GNU General Public License, version 3 or later.  See main.rs.
+// Native desert trap visuals.  These particles never deal damage.
+int Effect(int image, float x, float y, float z, float width, float length, int life, int flag, float vz, int spin_speed)
+  int child
+  child = Spawn(PARTICLE, x, y, z, 0)
+  if(child)
+    child.image = image
+    child.width = width
+    child.length = length
+    child.alpha = 255
+    child.red = 255
+    child.green = 255
+    child.blue = 255
+    child.flags = flag
+    child.vz = vz
+    child.vspin = spin_speed
+    child.misc1 = life
+    child.evtimer = life
+    child.timer = 1
+  return child
+
+int Event()
+  GoPoof(POOF_SELF)
+
+int Refresh()
+  int self
+  self = FindSelf()
+  if(self.evtimer < 12)
+    self.alpha = (self.evtimer*255)/12
+  self.timer = 1
+
+int Spawn()
+  int self
+  self = FindSelf()
+  self.alpha = 0
+  self.timer = 1
+  self.evtimer = 1

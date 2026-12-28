@@ -1,0 +1,14 @@
+// SoulFu - 3D Rogue-like dungeon crawler
+// Copyright (C) 2007 Aaron Bishop
+// Free software under the GNU General Public License, version 3 or later. See main.rs.
+
+int GetName()
+  int text
+  text = TEXT_DESERT_QUEST_MIRAGE_NAME
+  if(SystemGet(SYS_ITEMINDEX,0,0) == ITEM_QUEST_SUN_SEAL)
+    text = TEXT_DESERT_QUEST_SUN_NAME
+  STANDARD.ItemName(StringLanguage(text),StringLanguage(TEXT_DESERT_QUEST_ITEM),255,0,0,0,0)
+
+int Event()
+  ButtonHandled()
+  return FALSE

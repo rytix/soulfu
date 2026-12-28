@@ -539,8 +539,27 @@ impl Game {
         (name == b"CDWCHST\0" && self.mem[ch.equip_colors(1)] != 0)
             || (self.mem[ch.alpha()] == 0 && matches!(name, b"CDWFTOWN" | b"CDWLIFT\0"))
     }
-    /// This function draws all of the character's shadows.
+    /// A native Desert container gets a small contact shadow, not extruded volume geometry.
+    pub(crate) fn desert_item_contact_shadow(&self, ch: Character) -> bool {
+        if !self.room.desert_backdrop {
+            return false;
+        }
+        matches!(
+            self.mem.slice(MAIN_CHARACTER_SCRIPT_NAME + ch.number() as u32 * 8, 8),
+            b"CDSCRAT\0" | b"CDSCLAY\0" | b"CDSURN\0\0" | b"CDSCHEST"
+        )
+    }
+
+    /// This function draws all of the character's shadows
     pub fn character_shadow_draw_all(&mut self) {
+        self.character_contact_shadows(false);
+    }
+
+    pub(crate) fn character_shadow_draw_desert_items(&mut self) {
+        self.character_contact_shadows(true);
+    }
+
+    fn character_contact_shadows(&mut self, only_desert_items: bool) {
         if self.display.fast_and_ugly_active != 0 {
             // No shadows in fast and ugly mode...
             return;
@@ -569,6 +588,10 @@ impl Game {
                 if self.hidden_siege_shadow(ch) {
                     continue;
                 }
+                let desert_item = self.desert_item_contact_shadow(ch);
+                if only_desert_items && !desert_item {
+                    continue;
+                }
                 let model_data = ch.base_model().ptr();
                 let mut z = self.mem.get(ch.floor_z());
                 if z < self.room.room_water_level {
@@ -588,13 +611,50 @@ impl Game {
                         scale = (MAX_SHADOW_DISTANCE - distance) / MAX_SHADOW_DISTANCE;
                         alpha = (scale * 255.0) as i32 as u8;
                     }
-                    self.render_rdy_character_shadow(self.model_slot_get_ptr(model_data), ch, alpha, scale, z);
+                    if desert_item {
+                        self.desert_item_shadow(ch, alpha, scale, z);
+                    } else {
+                        self.render_rdy_character_shadow(self.model_slot_get_ptr(model_data), ch, alpha, scale, z);
+                    }
                 }
             }
         }
 
         display_zbuffer_write_on();
         display_cull_on();
+    }
+
+    /// Uses SoulFu's original circular alpha texture and a footprint that stays
+    /// near the object. Subdivide on uneven ground rather than stretch a quad.
+    fn desert_item_shadow(&mut self, ch: Character, alpha: u8, scale: f32, z: f32) {
+        if self.render.shadow_texture[0] == 0 || alpha == 0 {
+            return;
+        }
+        let x = self.mem.get(ch.x());
+        let y = self.mem.get(ch.y());
+        let radius = self.mem.get(ch.box_size()).clamp(0.45, 2.2) * 1.15 * scale;
+        let alpha = (alpha as u32 * self.mem[ch.alpha()] as u32 * 170 / (255 * 255)) as u8;
+        self.mem[SHADOW_COLOR + 3] = alpha;
+        self.display_color_alpha(SHADOW_COLOR);
+        display_pick_texture(self.render.shadow_texture[0]);
+        use crate::graphics::gl;
+        gl::begin(gl::QUADS);
+        for row in 0..4 {
+            for col in 0..4 {
+                for (u, v) in [(col, row), (col + 1, row), (col + 1, row + 1), (col, row + 1)] {
+                    let u = u as f32 / 4.0;
+                    let v = v as f32 / 4.0;
+                    let dx = (u * 2.0 - 1.0) * radius;
+                    let dy = (v * 2.0 - 1.0) * radius;
+                    let floor = self.room_heightmap_height(self.common.roombuffer, x + dx, y + dy);
+                    // For an elevated prop the actual support is not the SRF heightmap.
+                    let height = if (floor - z).abs() < 0.45 { floor } else { z };
+                    gl::tex_coord2f(u, v);
+                    gl::vertex3f(x + dx, y + dy, height + 0.10);
+                }
+            }
+        }
+        gl::end();
     }
 
     /// This function sets up the array that tells us the order in which to draw our characters...
@@ -661,7 +721,15 @@ impl Game {
                 if self.character.character_draw_on_pass[i as usize] == 7 {
                     // It's a door...
                     let ch = Character::nth(i as u32);
-                    if self.room.forest.is_some() && self.mem[ch.equip_colors(0)] >> 6 == OPEN_DOOR {
+                    let shut = self.sdf_find_filetype("SHUTDOOR", SDF_FILE_IS_RDY);
+                    let quest_shutter = self.room.desert_passages
+                        && self.mem[ch.default_action()] != ACTION_KNOCK_OUT
+                        && shut != NULL
+                        && self.model_slot_get_ptr(ch.base_model().ptr()) == self.sdf_index_get_data(shut);
+                    if (self.room.forest.is_some() || self.room.desert_passages)
+                        && self.mem[ch.equip_colors(0)] >> 6 == OPEN_DOOR
+                        && !quest_shutter
+                    {
                         // The gate is a part of the room...
                         continue;
                     }

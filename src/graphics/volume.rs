@@ -380,7 +380,10 @@ impl Game {
             if self.object.main_character_on[i as usize] != 0 && !skip_dynamic {
                 // Check character's alpha
                 let ch = Character::nth(i as u32);
-                if self.mem[ch.alpha()] > 128 && self.mem[ch.more_flags()] & MORE_FLAG_NOSHADOW == 0 {
+                if self.mem[ch.alpha()] > 128
+                    && self.mem[ch.more_flags()] & MORE_FLAG_NOSHADOW == 0
+                    && !self.desert_item_contact_shadow(ch)
+                {
                     // Draw this character's shadow
                     let mut frame = self.mem.get(ch.frame());
                     let mut model_data = ch.base_model().ptr();
@@ -482,7 +485,9 @@ impl Game {
         }
 
         // Now draw the backfaces of the room shadows...
-        self.volume_draw_room_shadows(self.common.roombuffer);
+        if !self.room.desert_passages || self.room.desert_contact_shadows {
+            self.volume_draw_room_shadows(self.common.roombuffer);
+        }
 
         // Front faces should be invisible and decrement the stencil buffer values...
         display_stencilbuffer_front();
@@ -493,7 +498,10 @@ impl Game {
             if self.object.main_character_on[i as usize] != 0 && !skip_dynamic {
                 // Check character's alpha
                 let ch = Character::nth(i as u32);
-                if self.mem[ch.alpha()] > 128 && self.mem[ch.more_flags()] & MORE_FLAG_NOSHADOW == 0 {
+                if self.mem[ch.alpha()] > 128
+                    && self.mem[ch.more_flags()] & MORE_FLAG_NOSHADOW == 0
+                    && !self.desert_item_contact_shadow(ch)
+                {
                     // Draw this character's shadow
                     let mut frame = self.mem.get(ch.frame());
                     let mut model_data = ch.base_model().ptr();
@@ -595,7 +603,9 @@ impl Game {
         }
 
         // Now draw the frontfaces of the room shadows...
-        self.volume_draw_room_shadows(self.common.roombuffer);
+        if !self.room.desert_passages || self.room.desert_contact_shadows {
+            self.volume_draw_room_shadows(self.common.roombuffer);
+        }
         let mut old_camera_xyz: [f32; 3] = [0.0; 3];
 
         // Find screen corners...  Scooch the camera back a bit, so I can find the corners by goin' forward...

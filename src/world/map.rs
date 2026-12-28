@@ -14,6 +14,7 @@ pub const MAP_ROOM_FLAG_BOSS: u8 = 16;
 pub const MAP_ROOM_FLAG_VIRTUE: u8 = 8;
 pub const MAP_ROOM_FLAG_OUTSIDE: u8 = 4;
 pub const MAP_ROOM_FLAG_VISITED: u8 = 2;
+pub const MAP_ROOM_FLAG_DESERT_REWARD: u8 = 1;
 // What the scripts can ask about a room with SYS_MAPROOM...
 pub const MAP_ROOM_SRF: i32 = 0;
 pub const MAP_ROOM_X: i32 = 1;
@@ -37,7 +38,11 @@ pub const MAP_ROOM_CURRENT: i32 = 18;
 pub const MAP_ROOM_DOOR_PUSHBACK: i32 = 19;
 pub const MAP_ROOM_DOOR_SPIN: i32 = 20;
 pub const MAP_ROOM_LAST_TOWN: i32 = 21;
+pub const MAP_ROOM_DESERT_SEALS: i32 = 22;
+pub const MAP_ROOM_DESERT_CLAIM: i32 = 23;
+pub const MAP_ROOM_DESERT_CONSUME: i32 = 24;
 pub const MAP_ROOM_REMOVE: i32 = 128;
+pub const MAP_ROOM_ADD_DESERT: i32 = 252;
 pub const MAP_ROOM_ADD_FOREST: i32 = 253;
 pub const MAP_ROOM_UPDATE_FLAGS: i32 = 254;
 pub const MAP_ROOM_ADD: i32 = 255;
@@ -935,6 +940,9 @@ impl Game {
             MAP_ROOM_LAST_TOWN => self.map.map_last_town_room = value as u16,
             // Remove the last room added...
             MAP_ROOM_REMOVE => self.map_remove_room(),
+            MAP_ROOM_ADD_DESERT => {
+                self.desert_add(self.map.map_add_from_room);
+            }
             MAP_ROOM_ADD_FOREST => {
                 self.forest_add(self.map.map_add_from_room);
             }
@@ -973,6 +981,9 @@ impl Game {
             // This is set on a call to room_find_wall_center() with pushback set...
             MAP_ROOM_DOOR_SPIN => return Some(self.map.map_room_door_spin as i32),
             MAP_ROOM_LAST_TOWN => return Some(self.map.map_last_town_room as i32),
+            MAP_ROOM_DESERT_SEALS => return Some(self.desert_seals_held() as i32),
+            MAP_ROOM_DESERT_CLAIM => return Some(self.desert_claim_seals() as i32),
+            MAP_ROOM_DESERT_CONSUME => return Some(self.desert_consume_seals() as i32),
             _ => {}
         }
         let door = room >> 16;
@@ -1083,6 +1094,40 @@ impl Game {
                 self.mem[defeated + (object >> 3) as u32] &= !(1 << (object & 7));
                 self.mem[ch.room_object()] = 255;
             }
+        }
+    }
+
+    /// The shrine flag remembers that the shared oasis blessing was restored.
+    pub fn desert_oasis_restored(&self) -> bool {
+        let index = self.sdf_find_filetype("DESSHRN0", SDF_FILE_IS_SRF);
+        if index == NULL {
+            return false;
+        }
+        let shrine = self.sdf_index_get_data(index);
+        (0..self.map.num_map_room).any(|room| {
+            let data = map_room(room as u32);
+            self.model_slot_get_ptr(data) == shrine && self.mem[data + 13] & MAP_ROOM_FLAG_DESERT_REWARD != 0
+        })
+    }
+
+    /// A Desert reward is unlocked only by the corresponding boss's actual death.
+    /// The ordinary defeated-object query also says "defeated" for an absent object,
+    /// which is not enough when a boss is waiting for its encounter to start.
+    pub fn map_record_desert_boss_defeat(&mut self, ch: Character) {
+        let room = self.map.map_current_room;
+        if room >= self.map.num_map_room || self.mem[ch.hits()] != 0 || self.mem[ch.team()] != TEAM_MONSTER {
+            return;
+        }
+        let name = self.mem.slice(MAIN_CHARACTER_SCRIPT_NAME + ch.number() as u32 * 8, 8);
+        let arena = match name {
+            b"CDWEAVE\0" => "DESBOSS0",
+            b"CDTOMB\0\0" => "DESBOSS1",
+            _ => return,
+        };
+        let data = map_room(room as u32);
+        let index = self.sdf_find_filetype(arena, SDF_FILE_IS_SRF);
+        if index != NULL && self.model_slot_get_ptr(data) == self.sdf_index_get_data(index) {
+            self.mem[data + 13] |= MAP_ROOM_FLAG_DESERT_REWARD;
         }
     }
 

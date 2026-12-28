@@ -178,6 +178,11 @@ int UnlockEffect(int self, int target, int cost_key)
   subtype = self.eqcol01 >> 6
   if(DWFQUEST.IsTown() && subtype == 3 && (!DWFQUEST.Complete() || self.eqcol23 != 0))
     return FALSE
+  if(subtype == 3)
+    if(CDSCHEST.RewardReady() == FALSE)
+      if(target.team == TEAM_GOOD && target.aitimer == 0)
+        ChestHint(self, target, TEXT_HINTS_LOCKED)
+      return FALSE
   if(cost_key && target.keys == 0 && target.team == TEAM_GOOD && target.aitimer == 0)
     ChestHint(self, target, TEXT_HINTS_LOCKED)
   if((target.keys > 0 || cost_key == FALSE) && target.team == TEAM_GOOD && target.aitimer == 0)
@@ -198,6 +203,8 @@ int UnlockEffect(int self, int target, int cost_key)
       if(metal_box_item != ITEM_NONE)
         item = metal_box_item
     item = WildwoodTreasure(MAPGEN.GetCurrentArea(), subtype, item)
+    if(CharacterScriptFile(FindIndex(self)) == "FILE:CDSCHEST.RUN")
+      item = DLOOT.ChestItem(subtype)
 
 
     if(GiveItemToCharacter(target, item))
@@ -217,7 +224,13 @@ int UnlockEffect(int self, int target, int cost_key)
       self.height = 1
       self.hits = 0  // Makes it sink in water...
       self.eqcol01 = self.eqcol01 & 15
-      PlaySound("FILE:BAD5.RAW", 225 + RollDice(1, 50), 255)
+      if(CharacterScriptFile(FindIndex(self)) == "FILE:CDSCHEST.RUN")
+        if(subtype == 3)
+          PlaySound("FILE:DSTSUNLK.RAW",256,170)
+        else
+          PlaySound("FILE:DSCHUNLK.RAW",256,160)
+      else
+        PlaySound("FILE:BAD5.RAW", 225 + RollDice(1, 50), 255)
 
 
       // Make the chest not spawn on re-entry of room...
@@ -446,7 +459,7 @@ int SubtypeModifyLevel(int mimic)
 
   self = FindSelf()
   subtype = self.eqcol01 >> 6
-  map_level = MAPGEN.GetCurrentLevel()
+  map_level = MAPGEN.GetCurrentProgressionLevel()
   level = (map_level+RollDice(1,2)) >> 1
   if(level < 1)
     level = 1

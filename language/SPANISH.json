@@ -75,7 +75,8 @@
     "map": "Mapa",
     "forest": "Bosque",
     "network_players": " Jugadores en red",
-    "helpers": "249 Reservado"
+    "helpers": "249 Reservado",
+    "desert": "Desierto"
   },
   "settings": {
     "skip_intro": "259 Reservado",
@@ -145,7 +146,12 @@
       "Minas",
       "Abismo",
       "Dragones",
-      "Asedio de los enanos"
+      "Asedio de los enanos",
+      "Desierto",
+      "Oasis de la fe",
+      "Tejedor de espejismos",
+      "Sarcófago viviente",
+      "Santuario de la fe"
     ]
   },
   "video_test": {
@@ -309,7 +315,21 @@
     "war_spear": "LANZA DE GUERRA",
     "wildwood_bow": "ARCO SILVESTRE",
     "sniper": "SNIPER",
-    "bazooka": "BAZOOKA"
+    "bazooka": "BAZOOKA",
+    "desert_helm": "Sunveil Helm",
+    "desert_body": "Dune Sentinel Cuirass",
+    "desert_legs": "Dune Walker Greaves",
+    "desert_fang": "Obsidian Fang",
+    "desert_sword": "Sunblade",
+    "desert_axe": "Scorpion Axe",
+    "desert_mace": "Tombbreaker",
+    "desert_spear": "Sunfork Spear",
+    "desert_bow": "Oasis Hornbow",
+    "desert_hatchet": "Dune Hatchet",
+    "desert_shield": "Scarab Aegis",
+    "desert_sand": "Sand Lance",
+    "desert_mirage": "Mirage",
+    "desert_sunseal": "Sunseal"
   },
   "tinker": {
     "names": [
@@ -735,7 +755,17 @@
       "Ghoul",
       "Mummy",
       "Ex Pharoh"
-    ]
+    ],
+    "desert_0": "Scorpion",
+    "desert_1": "Scarab",
+    "desert_2": "Cobra",
+    "desert_3": "Fennec",
+    "desert_4": "Vulture",
+    "desert_5": "Antlion",
+    "desert_6": "Mummy",
+    "desert_7": "Sand Spirit",
+    "desert_8": "Mirage Weaver",
+    "desert_9": "Living Sarcophagus"
   },
   "_unused": [
     "Actualización de",
@@ -935,7 +965,10 @@
       "Chain Lightning",
       "Singularity",
       "Mana Shield",
-      "Arcane Guardian"
+      "Arcane Guardian",
+      "Sand Lance",
+      "Mirage",
+      "Sunseal"
     ],
     "uses": [
       "Arcane projectile",
@@ -967,7 +1000,10 @@
       "Up to five foes",
       "Pull inward / 4s",
       "Spend MP to block",
-      "Summon ally / 30s"
+      "Summon ally / 30s",
+      "Lanza de arena",
+      "Evasion magica breve",
+      "Sello solar de area"
     ],
     "labels": [
       "Unknown",
@@ -1011,6 +1047,25 @@
       "III",
       "IV",
       "V"
-    ]
+    ],
+    "regional_tier": "IV+"
+  },
+  "desert_quest": {
+    "deliver": "Al santuario",
+    "mirage_name": "Sello del espejismo",
+    "sun_name": "Sello solar",
+    "item": "Objeto de mision",
+    "pending": "Un sello espera. Libera un hueco y vuelve al guardian o santuario.",
+    "keeper": "Guardian del pozo",
+    "intro": "La ultima gota: El pozo se ha secado! Vence al Tejedor de Espejismos y al Sarcofago Viviente. Lleva sus dos sellos al Santuario de la Fe.",
+    "thanks": "El agua vuelve a fluir. El camino a la Mazmorra Superior esta abierto. Gracias!",
+    "both": "Tienes ambos sellos. Llevalos al Santuario de la Fe.",
+    "one": "Tienes un sello. Busca al otro guardian del desierto.",
+    "none": "El santuario necesita los dos sellos de los guardianes.",
+    "mirage": "Sello del Espejismo recibido!",
+    "sun": "Sello del Sol recibido!",
+    "restored": "La ultima gota: Los sellos restauran la bendicion de la Fe. Vuelve el agua y se abre el camino!",
+    "locked": "El camino esta sellado. Restaura el oasis en el Santuario de la Fe.",
+    "weapon_shelf": "Mas armas"
   }
 }

@@ -1,0 +1,65 @@
+// SoulFu - 3D Rogue-like dungeon crawler
+// Copyright (C) 2007 Aaron Bishop
+// Free software under the GNU General Public License, version 3 or later. See main.rs.
+
+// The two seals and restored shrine are remembered by the campaign room flags.
+int FindRoom(int file)
+  int i
+  i = 0
+  while(i < MAPGEN.GetNumberOfRooms())
+    if(SystemGet(SYS_MAPROOM,i,MAP_ROOM_SRF) == file)
+      return i
+    i++
+  return -1
+
+int HasSeal(int file)
+  int room
+  room = FindRoom(file)
+  if(room < 0)
+    return FALSE
+  return ((MAPGEN.GetRoomFlags(room) & MAP_ROOM_FLAG_DESERT_REWARD) != 0)
+
+int Restored()
+  return HasSeal("FILE:DESSHRN0.SRF")
+
+int Earned()
+  if(Restored())
+    return 0
+  return (HasSeal("FILE:DESBOSS0.SRF") + HasSeal("FILE:DESBOSS1.SRF"))
+
+int IsSeal(int item)
+  return (item == ITEM_QUEST_MIRAGE_SEAL || item == ITEM_QUEST_SUN_SEAL)
+
+int Seals()
+  return SystemGet(SYS_MAPROOM,0,MAP_ROOM_DESERT_SEALS)
+
+int Claim()
+  return SystemGet(SYS_MAPROOM,0,MAP_ROOM_DESERT_CLAIM)
+
+
+int ExitDoor(int room,int next_room)
+  if(SystemGet(SYS_MAPROOM,room,MAP_ROOM_SRF) != "FILE:DESEXIT0.SRF")
+    return FALSE
+  return (MAPGEN.GetRoomArea(next_room) == AREA_UPPER)
+
+int ExitBlocked(int room,int next_room)
+  if(ExitDoor(room,next_room))
+    return (!Restored())
+  return FALSE
+
+int Complete()
+  int self, room
+  self = FindSelf()
+  room = MAPGEN.GetCurrentRoom()
+  if(SystemGet(SYS_MAPROOM,room,MAP_ROOM_SRF) != "FILE:DESSHRN0.SRF")
+    return FALSE
+  if(Restored() || Seals() != 2)
+    return FALSE
+  if(!FORESTQ.PlayerNear(self.x,self.y,self.z,4.65))
+    return FALSE
+  if(!SystemGet(SYS_MAPROOM,0,MAP_ROOM_DESERT_CONSUME))
+    return FALSE
+  PlaySound("FILE:-STATU01.RAW",200,200)
+  PFLASH.FocusEffect(self.x,self.y,self.z+0.45,2.0,"FILE:LITESPRK.RGB",18)
+  FORESTQ.Tell(TEXT_DESERT_QUEST_RESTORED)
+  return TRUE

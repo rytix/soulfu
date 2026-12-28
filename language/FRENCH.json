@@ -75,7 +75,8 @@
     "map": "Carte",
     "forest": "Forêt",
     "network_players": " Joueurs en réseau",
-    "helpers": "249 Réservé"
+    "helpers": "249 Réservé",
+    "desert": "Désert"
   },
   "settings": {
     "skip_intro": "259 Réservé",
@@ -145,7 +146,12 @@
       "Mines",
       "Abîme",
       "Dragons",
-      "Siege des nains"
+      "Siege des nains",
+      "Désert",
+      "Oasis de la foi",
+      "Tisseur de mirages",
+      "Sarcophage vivant",
+      "Sanctuaire de la foi"
     ]
   },
   "video_test": {
@@ -309,7 +315,21 @@
     "war_spear": "LANCE DE GUERRE",
     "wildwood_bow": "ARC SYLVESTRE",
     "sniper": "SNIPER",
-    "bazooka": "BAZOOKA"
+    "bazooka": "BAZOOKA",
+    "desert_helm": "Sunveil Helm",
+    "desert_body": "Dune Sentinel Cuirass",
+    "desert_legs": "Dune Walker Greaves",
+    "desert_fang": "Obsidian Fang",
+    "desert_sword": "Sunblade",
+    "desert_axe": "Scorpion Axe",
+    "desert_mace": "Tombbreaker",
+    "desert_spear": "Sunfork Spear",
+    "desert_bow": "Oasis Hornbow",
+    "desert_hatchet": "Dune Hatchet",
+    "desert_shield": "Scarab Aegis",
+    "desert_sand": "Sand Lance",
+    "desert_mirage": "Mirage",
+    "desert_sunseal": "Sunseal"
   },
   "tinker": {
     "names": [
@@ -735,7 +755,17 @@
       "Ghoul",
       "Mummy",
       "Ex Pharoh"
-    ]
+    ],
+    "desert_0": "Scorpion",
+    "desert_1": "Scarab",
+    "desert_2": "Cobra",
+    "desert_3": "Fennec",
+    "desert_4": "Vulture",
+    "desert_5": "Antlion",
+    "desert_6": "Mummy",
+    "desert_7": "Sand Spirit",
+    "desert_8": "Mirage Weaver",
+    "desert_9": "Living Sarcophagus"
   },
   "_unused": [
     "Progrès",
@@ -935,7 +965,10 @@
       "Chain Lightning",
       "Singularity",
       "Mana Shield",
-      "Arcane Guardian"
+      "Arcane Guardian",
+      "Sand Lance",
+      "Mirage",
+      "Sunseal"
     ],
     "uses": [
       "Arcane projectile",
@@ -967,7 +1000,10 @@
       "Up to five foes",
       "Pull inward / 4s",
       "Spend MP to block",
-      "Summon ally / 30s"
+      "Summon ally / 30s",
+      "Lance de sable",
+      "Breve esquive magique",
+      "Sceau solaire"
     ],
     "labels": [
       "Unknown",
@@ -1011,6 +1047,25 @@
       "III",
       "IV",
       "V"
-    ]
+    ],
+    "regional_tier": "IV+"
+  },
+  "desert_quest": {
+    "deliver": "Au sanctuaire",
+    "mirage_name": "Sceau du mirage",
+    "sun_name": "Sceau du soleil",
+    "item": "Objet de quete",
+    "pending": "Un sceau attend. Liberez une place et retournez au gardien ou au sanctuaire.",
+    "keeper": "Gardien du puits",
+    "intro": "La derniere goutte : Notre puits est a sec ! Bats le Tisseur de mirages et le Sarcophage vivant. Apporte leurs sceaux au Sanctuaire de la Foi.",
+    "thanks": "L'eau coule de nouveau. Le passage vers le donjon superieur est ouvert. Merci !",
+    "both": "Tu as les deux sceaux. Apporte-les au Sanctuaire de la Foi.",
+    "one": "Tu as un sceau. Trouve l'autre gardien du desert.",
+    "none": "Le sanctuaire demande les deux sceaux.",
+    "mirage": "Sceau du Mirage obtenu !",
+    "sun": "Sceau du Soleil obtenu !",
+    "restored": "La derniere goutte : Les sceaux restaurent la Foi. L'eau revient et la voie s'ouvre !",
+    "locked": "Le passage est scelle. Restaure d'abord l'oasis au Sanctuaire de la Foi.",
+    "weapon_shelf": "Autres armes"
   }
 }

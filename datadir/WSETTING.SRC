@@ -20,6 +20,7 @@
 
 // So many clicks on the title show the button for the test game...  See WTEST.SRC
 #define SECRET_CLICKS     5
+#define TESTS_REVEALED    16 // A spare flag in byte 71 of CONFIG.DAT.
 
 //-----------------------------------------------------------------------
 LoadSettings()
@@ -50,6 +51,8 @@ Spawn()
   self = FindSelf()
   LoadSettings()
   title_clicks = 0
+  if(FileReadByte("FILE:CONFIG.DAT", 71)&TESTS_REVEALED)
+    title_clicks = SECRET_CLICKS
   button_tests = 0
 
 //-----------------------------------------------------------------------
@@ -92,8 +95,50 @@ WatchTitle()
   if(WindowImage(10.0-(width*0.5), -1.7, width, 1.0, NULL, NULL, 0) == 255)
     title_clicks++
     if(HasTests())
+      FileWriteByte("FILE:CONFIG.DAT", 71, FileReadByte("FILE:CONFIG.DAT", 71)|TESTS_REVEALED)
+      SystemSet(SYS_SAVESETTINGS, 0, 0, 0)
       ButtonSound()
   SystemSet(SYS_MENU, MENU_USER, 0, MENU_EVERYBODY)
+
+//-----------------------------------------------------------------------
+int SaveSettings()
+  int self, file, i, new_screen, new_rgb, new_z, new_mode
+  self = FindSelf()
+  // Save settings
+  file = "FILE:CONFIG.DAT"
+  FileWriteByte(file, 64, scaling>>8)
+  FileWriteByte(file, 65, sound_volume)
+  FileWriteByte(file, 66, music_volume)
+  FileWriteByte(file, 98, mip_on)
+  FileWriteByte(file, 99, pretty_water_on)
+  i = FileReadByte(file, 71)&252  // Keep the minimap, hints, Test Game and any later flags.
+  if(HasTests())
+    i = i|TESTS_REVEALED
+  FileWriteByte(file, 71, i | (pretty_shadows_on&1) | ((skip_intro_on&1)<<1))
+  FileWriteByte(file, 100, cartoon_mode)
+  FileWriteByte(file, 101, fastandugly_on)
+  FileWriteByte(file, 102, flip_pan_on)
+  FileWriteByte(file, 103, split_on)
+
+
+  // Save settings and mark video as needing a test if changed...
+  new_screen = screen >> 8
+  new_rgb = ((rgb_bit>>8)<<3)+8
+  new_z = ((z_bit>>8)<<3)+8
+  new_mode = mode >> 8
+  if(FileReadByte(file, 68) != new_screen)
+    FileWriteByte(file, 68, new_screen)
+    FileWriteByte(file, 73, TRUE)
+  if(FileReadByte(file, 69) != new_rgb)
+    FileWriteByte(file, 69, new_rgb)
+    FileWriteByte(file, 73, TRUE)
+  if(FileReadByte(file, 70) != new_z)
+    FileWriteByte(file, 70, new_z)
+    FileWriteByte(file, 73, TRUE)
+  if(FileReadByte(file, 72) != new_mode)
+    FileWriteByte(file, 72, new_mode)
+    FileWriteByte(file, 73, TRUE)
+  return (SystemSet(SYS_SAVESETTINGS, 0, 0, 0))
 
 //-----------------------------------------------------------------------
 int StartTests()
@@ -101,8 +146,10 @@ int StartTests()
   if(WMAIN.NumberOfLocalPlayers() == 0)
     BuzzerSound()
     return FALSE
+  if(!SaveSettings())
+    BuzzerSound()
+    return FALSE
   ButtonSound()
-  Cancel()
   middle = SystemGet(SYS_SCREENPARAMS, 0, 2)
   middle = middle / 2
   Spawn(WINDOW, 6.0, 48.0, 1.0, "FILE:WTEST.RUN")
@@ -111,7 +158,7 @@ int StartTests()
 
 //-----------------------------------------------------------------------
 Refresh()
-  int    self, file
+  int    self
   int    i, more
   float screenx
 
@@ -124,41 +171,14 @@ Refresh()
 
   // Button actions
   if(button_one == 250)
-    // Save settings
-    file = "FILE:CONFIG.DAT"
-    FileWriteByte(file, 64, scaling>>8)
-    FileWriteByte(file, 65, sound_volume)
-    FileWriteByte(file, 66, music_volume)
-    FileWriteByte(file, 98, mip_on)
-    FileWriteByte(file, 99, pretty_water_on)
-    i = FileReadByte(file, 71)&12  // The minimap is in the pause menu, and F1 hides the buttons in the corner
-    FileWriteByte(file, 71, i | (pretty_shadows_on&1) | ((skip_intro_on&1)<<1))
-    FileWriteByte(file, 100, cartoon_mode)
-    FileWriteByte(file, 101, fastandugly_on)
-    FileWriteByte(file, 102, flip_pan_on)
-    FileWriteByte(file, 103, split_on)
-
-
-    // Save settings and mark video as needing a test if changed...
-    screen = screen >> 8
-    rgb_bit = ((rgb_bit>>8)<<3)+8
-    z_bit = ((z_bit>>8)<<3)+8
-    mode = mode >> 8
-    if(FileReadByte(file, 68) != screen)
-      FileWriteByte(file, 68, screen)
-      FileWriteByte(file, 73, TRUE)
-    if(FileReadByte(file, 69) != rgb_bit)
-      FileWriteByte(file, 69, rgb_bit)
-      FileWriteByte(file, 73, TRUE)
-    if(FileReadByte(file, 70) != z_bit)
-      FileWriteByte(file, 70, z_bit)
-      FileWriteByte(file, 73, TRUE)
-    if(FileReadByte(file, 72) != mode)
-      FileWriteByte(file, 72, mode)
-      FileWriteByte(file, 73, TRUE)
+    if(!SaveSettings())
+      button_one = 0
+      BuzzerSound()
+      return 0
     ButtonSound()
     Spawn(WINDOW, screenx / 2, 150.0, 1.0, "FILE:WMAIN.RUN")
     GoPoof(POOF_SELF)
+    return 0
   if(button_two == 250 || SystemGet(SYS_MENU, MENU_TAKE, ACT_BACK))
     ButtonSound()
     Cancel()
@@ -168,6 +188,7 @@ Refresh()
   if(button_tests == 250)
     if(StartTests())
       return 0
+    button_tests = 0
 
 
 

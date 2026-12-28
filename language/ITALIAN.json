@@ -75,7 +75,8 @@
     "map": "Mappa",
     "forest": "Foresta",
     "network_players": " Giocatori in rete",
-    "helpers": "249 Riservato"
+    "helpers": "249 Riservato",
+    "desert": "Deserto"
   },
   "settings": {
     "skip_intro": "259 Riservato",
@@ -145,7 +146,12 @@
       "Miniere",
       "Abisso",
       "Draghi",
-      "Assedio dei nani"
+      "Assedio dei nani",
+      "Deserto",
+      "Oasi della fede",
+      "Tessitore di miraggi",
+      "Sarcofago vivente",
+      "Santuario della fede"
     ]
   },
   "video_test": {
@@ -309,7 +315,21 @@
     "war_spear": "LANCIA DA GUERRA",
     "wildwood_bow": "ARCO SILVESTRE",
     "sniper": "SNIPER",
-    "bazooka": "BAZOOKA"
+    "bazooka": "BAZOOKA",
+    "desert_helm": "Sunveil Helm",
+    "desert_body": "Dune Sentinel Cuirass",
+    "desert_legs": "Dune Walker Greaves",
+    "desert_fang": "Obsidian Fang",
+    "desert_sword": "Sunblade",
+    "desert_axe": "Scorpion Axe",
+    "desert_mace": "Tombbreaker",
+    "desert_spear": "Sunfork Spear",
+    "desert_bow": "Oasis Hornbow",
+    "desert_hatchet": "Dune Hatchet",
+    "desert_shield": "Scarab Aegis",
+    "desert_sand": "Sand Lance",
+    "desert_mirage": "Mirage",
+    "desert_sunseal": "Sunseal"
   },
   "tinker": {
     "names": [
@@ -735,7 +755,17 @@
       "Ghoul",
       "Mummy",
       "Ex Pharoh"
-    ]
+    ],
+    "desert_0": "Scorpion",
+    "desert_1": "Scarab",
+    "desert_2": "Cobra",
+    "desert_3": "Fennec",
+    "desert_4": "Vulture",
+    "desert_5": "Antlion",
+    "desert_6": "Mummy",
+    "desert_7": "Sand Spirit",
+    "desert_8": "Mirage Weaver",
+    "desert_9": "Living Sarcophagus"
   },
   "_unused": [
     "Aggiornamento",
@@ -935,7 +965,10 @@
       "Chain Lightning",
       "Singularity",
       "Mana Shield",
-      "Arcane Guardian"
+      "Arcane Guardian",
+      "Sand Lance",
+      "Mirage",
+      "Sunseal"
     ],
     "uses": [
       "Arcane projectile",
@@ -967,7 +1000,10 @@
       "Up to five foes",
       "Pull inward / 4s",
       "Spend MP to block",
-      "Summon ally / 30s"
+      "Summon ally / 30s",
+      "Lancia di sabbia",
+      "Breve evasione magica",
+      "Sigillo solare"
     ],
     "labels": [
       "Unknown",
@@ -1011,6 +1047,25 @@
       "III",
       "IV",
       "V"
-    ]
+    ],
+    "regional_tier": "IV+"
+  },
+  "desert_quest": {
+    "deliver": "Al santuario",
+    "mirage_name": "Sigillo del miraggio",
+    "sun_name": "Sigillo del sole",
+    "item": "Oggetto di missione",
+    "pending": "Un sigillo attende. Libera uno spazio e torna al custode o al santuario.",
+    "keeper": "Custode del pozzo",
+    "intro": "L'ultima goccia: Il pozzo e asciutto! Sconfiggi il Tessitore di miraggi e il Sarcofago vivente. Porta i loro due sigilli al Santuario della Fede.",
+    "thanks": "L'acqua scorre di nuovo. La via per il sotterraneo superiore e aperta. Grazie!",
+    "both": "Hai entrambi i sigilli. Portali al Santuario della Fede.",
+    "one": "Hai un sigillo. Cerca l'altro guardiano del deserto.",
+    "none": "Il santuario richiede entrambi i sigilli.",
+    "mirage": "Sigillo del Miraggio ottenuto!",
+    "sun": "Sigillo del Sole ottenuto!",
+    "restored": "L'ultima goccia: I sigilli restaurano la Fede. L'acqua torna e la via si apre!",
+    "locked": "La via e sigillata. Ripristina prima l'oasi al Santuario della Fede.",
+    "weapon_shelf": "Altre armi"
   }
 }

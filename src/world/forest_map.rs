@@ -162,10 +162,10 @@ impl Dice {
 
 /// A wall of a room where a door can be, seen from above.
 #[derive(Clone, Copy, Debug, PartialEq)]
-struct DoorWall {
-    number: u8,
+pub(super) struct DoorWall {
+    pub(super) number: u8,
     /// Where it leads to, with a length of 1.0, before the room is turned
-    way: [f32; 2],
+    pub(super) way: [f32; 2],
 }
 
 /// Gives the angle of a room in radians.
@@ -174,7 +174,7 @@ fn radians(rotation: u16) -> f32 {
 }
 
 /// Finds the wall that leads there best, like `room_find_best_wall()`.
-fn best_wall(walls: &[DoorWall], rotation: u16, way: [f32; 2], used: &[u8]) -> Option<u8> {
+pub(super) fn best_wall(walls: &[DoorWall], rotation: u16, way: [f32; 2], used: &[u8]) -> Option<u8> {
     let (sine, cosine) = radians(rotation).sin_cos();
     let mut best = None;
     let mut best_dot = 0.707;
@@ -337,7 +337,7 @@ fn turn_to(walls: &[DoorWall], ways: &[[f32; 2]], only: Option<u8>, start: u16) 
 
 impl Game {
     /// The walls of a compressed room where a door can be.
-    fn forest_door_walls(&self, srf: Ptr) -> Vec<DoorWall> {
+    pub(super) fn forest_door_walls(&self, srf: Ptr) -> Vec<DoorWall> {
         let vertices = srf + self.sdf_read_unsigned_int(srf + SRF_VERTEX_OFFSET) + 2;
         let walls = srf + self.sdf_read_unsigned_int(srf + SRF_EXTERIOR_WALL_OFFSET);
         let count = self.sdf_read_unsigned_short(walls) as u32;
@@ -355,7 +355,7 @@ impl Game {
     }
 
     /// The directions in which the doors of a room on the map lead, that aren't used yet.
-    fn forest_open_doors(&self, room: u16) -> Vec<f32> {
+    pub(super) fn forest_open_doors(&self, room: u16) -> Vec<f32> {
         let data = MAP_ROOM_DATA + room as u32 * 40;
         let turn = radians(self.mem.u16(data + 8));
         let used = self.mem.slice(data + 24, 5);
@@ -413,7 +413,7 @@ impl Game {
     }
 
     /// TRUE if a way between the rooms from this one on goes through some other room.
-    fn forest_ways_are_blocked(&mut self, first: u16) -> bool {
+    pub(super) fn forest_ways_are_blocked(&mut self, first: u16) -> bool {
         let next = |game: &Game, room: u16, door: u32| {
             let data = MAP_ROOM_DATA + room as u32 * 40;
             (game.mem.u16(data + 14 + door * 2), game.mem[data + 24 + door])

@@ -50,6 +50,7 @@ pub struct SoundState {
     /// The numbers of the channels without a sound.  The next sound gets the last one
     free: Vec<u8>,
     song: Option<Song>,
+    selection: Option<(Ptr, u16, u8)>,
     /// User option
     pub effect_volume: u8,
     /// User option
@@ -67,6 +68,7 @@ impl Default for SoundState {
             test_played: Vec::new(),
             free: (0..MAX_CHANNEL as u8).collect(),
             song: None,
+            selection: None,
             effect_volume: 255,
             music_volume: 255,
             flip_sides: false,
@@ -75,7 +77,7 @@ impl Default for SoundState {
 }
 
 impl SoundState {
-    fn play(&mut self, mem: &Mem, file: Ptr, mut settings: Settings) {
+    fn play(&mut self, mem: &Mem, file: Ptr, mut settings: Settings, music: bool) {
         if file == NULL || settings.volume <= 2 {
             return;
         }
@@ -83,7 +85,8 @@ impl SoundState {
             if self.flip_sides {
                 settings.pan = !settings.pan;
             }
-            self.channels[number as usize] = Some(Channel::new(mem, file, settings));
+            let channel = Channel::new(mem, file, settings);
+            self.channels[number as usize] = Some(if music { channel.into_music() } else { channel });
             #[cfg(test)]
             self.test_played.push(file);
         }
@@ -98,22 +101,36 @@ impl SoundState {
     pub fn stop_sounds(&mut self) {
         self.channels = [const { None }; MAX_CHANNEL];
         self.free = (0..MAX_CHANNEL as u8).collect();
+        self.mixer.lock().unwrap().clear_sounds();
     }
 
     pub fn stop_music(&mut self) {
         self.song = None;
+        self.selection = None;
+        for (number, slot) in self.channels.iter_mut().enumerate() {
+            if slot.as_ref().is_some_and(Channel::is_music) {
+                *slot = None;
+                self.free.push(number as u8);
+            }
+        }
+        let mut mixer = self.mixer.lock().unwrap();
+        mixer.finish_music();
+        mixer.take_time();
     }
 
     /// Has to be called in every frame.
     pub fn update(&mut self, mem: &Mem) {
         let mixer = self.mixer.clone();
         let mut mixer = mixer.lock().unwrap();
+        mixer.set_music_volume(self.music_volume);
 
         if let Some(mut song) = self.song.take() {
             for (delay, note) in song.play(mem, mixer.take_time()) {
-                let volume = scale(note.volume, self.music_volume);
+                // The music ring holds unscaled notes. The slider changes
+                // already queued music at playback, not only the next note.
+                let volume = note.volume;
                 let Note { sound, pan, pitch, duration, .. } = note;
-                self.play(mem, sound, Settings { delay, volume, pan, pitch, duration });
+                self.play(mem, sound, Settings { delay, volume, pan, pitch, duration }, true);
             }
             self.song = Some(song).filter(|song| !song.is_over());
         }
@@ -189,7 +206,7 @@ impl Game {
                 events.push((self.script.current_object_data, file, pitch, volume));
             }
         });
-        self.sound.play(&self.mem, file, Settings { delay: 0, volume, pan, pitch, duration });
+        self.sound.play(&self.mem, file, Settings { delay: 0, volume, pan, pitch, duration }, false);
     }
 
     /// Changes the volume of an endless sound, if it isn't louder already.  The low 6 bits are its channel, and the
@@ -205,8 +222,20 @@ impl Game {
 
     /// Starts a song, or stops the music.  The start is in seconds.
     pub fn play_music(&mut self, file: Ptr, start: u16, mode: u8) {
-        self.sound.song = None;
-        self.sound.mixer.lock().unwrap().take_time();
+        // A fade/load can request the same desert track again. Keep its
+        // playback position while that looping selection is still active.
+        if mode > MUSIC_ONCE
+            && self.sound.music_volume > 2
+            && self.sound.song.is_some()
+            && self.sound.selection == Some((file, start, mode))
+            && ["DESAMB", "DESOASIS", "DESMIRAG", "DESTOMB"].iter().any(|name| {
+                let index = self.sdf_find_filetype(name, SDF_FILE_IS_MUS as u8);
+                index != NULL && self.sdf_index_get_data(index) == file
+            })
+        {
+            return;
+        }
+        self.sound.stop_music();
         if file == NULL || mode == MUSIC_STOP || self.sound.music_volume <= 2 {
             return;
         }
@@ -220,6 +249,7 @@ impl Game {
             }
         });
         self.sound.song = Some(song);
+        self.sound.selection = Some((file, start, mode));
     }
 }
 
@@ -269,5 +299,182 @@ mod tests {
         }
         game.play_music(NULL, 0, 2);
         assert!(game.sound.song.is_none());
+    }
+}
+
+#[cfg(test)]
+mod desert_music_tests {
+    use super::*;
+    use crate::world::test_room::TestRoom;
+
+    // Regression: changing a 90-second streamed score must not leave its note
+    // channel alive while the newly selected score is scheduled.
+    #[test]
+    fn desert_music_replacement_drops_old_channel_and_buffer() {
+        let mut room = TestRoom::new();
+        let first = room.file("DESAMB", SDF_FILE_IS_MUS as u8);
+        let second = room.file("DESOASIS", SDF_FILE_IS_MUS as u8);
+        room.play_music(first, 0, 2);
+        let mixer = room.sound.mixer.clone();
+        let mut silent = [0i16; 2048];
+        mixer.lock().unwrap().read(&mut silent);
+        let game = &mut *room;
+        game.sound.update(&game.mem);
+        assert!(game.sound.channels.iter().any(Option::is_some));
+        game.play_music(second, 0, 2);
+        assert!(game.sound.channels.iter().all(Option::is_none), "old 90-second music channel survives track change");
+        let mut tail = vec![0i16; 18_000];
+        mixer.lock().unwrap().read(&mut tail);
+        assert!(tail[220..].iter().all(|sample| *sample == 0), "old score leaked beyond the transition fade");
+    }
+    #[test]
+    fn authorized_desert_tracks_play_at_natural_pitch_and_repeat_exactly() {
+        let mut room = TestRoom::new();
+        for name in ["DESAMB", "DESOASIS", "DESMIRAG", "DESTOMB"] {
+            let raw = room.file(name, SDF_FILE_IS_RAW);
+            let music = room.file(name, SDF_FILE_IS_MUS as u8);
+            room.play_music(music, 0, 2);
+            let mut song = room.sound.song.take().expect("music didn't start");
+            let first = song.play(&room.mem, 1);
+            assert_eq!(first.len(), 1);
+            assert_eq!(first[0].1.sound, raw);
+            assert_eq!(first[0].1.pitch, 256);
+            assert_eq!(first[0].1.volume, 120);
+            assert_eq!(first[0].1.duration, Duration::Once);
+            assert!(song.play(&room.mem, 1_984_498).is_empty());
+            let next = song.play(&room.mem, 2);
+            assert_eq!(next.len(), 1, "{name} exact loop");
+            assert_eq!(next[0].1.sound, raw);
+            assert_eq!(room.mem.u32(raw), 1_984_500);
+        }
+    }
+    fn music_files(room: &TestRoom) -> Vec<Ptr> {
+        room.sound.channels.iter().flatten().filter(|c| c.is_music()).map(Channel::raw_file).collect()
+    }
+
+    fn pump(room: &mut TestRoom) {
+        let mixer = room.sound.mixer.clone();
+        mixer.lock().unwrap().read(&mut [0i16; 2048]);
+        let game = &mut **room;
+        game.sound.update(&game.mem);
+    }
+
+    fn expect_track(room: &mut TestRoom, name: &str) {
+        let music = room.file(name, SDF_FILE_IS_MUS as u8);
+        let raw = room.file(name, SDF_FILE_IS_RAW);
+        assert_eq!(room.sound.selection.map(|s| s.0), Some(music), "{name} selected");
+        pump(room);
+        assert_eq!(music_files(room), [raw], "{name} must have one live track");
+    }
+
+    fn finish_fade(room: &mut TestRoom) {
+        let script = room.file("WFADER", SDF_FILE_IS_RUN);
+        let fader = Window::from_ptr(room.find_window(script, MAX_CHARACTER as i32)).unwrap();
+        // Execute the real end of the standard fade, without opening a window
+        // or playing through the device.
+        room.mem.set(fader.stat(1), 256);
+        room.fast_run_script(script, FAST_FUNCTION_REFRESH, fader.ptr());
+    }
+
+    #[test]
+    fn desert_music_survives_test_game_and_normal_room_changes_for_all_players() {
+        let mut room = TestRoom::new();
+        for num_players in [1usize, 2, 4] {
+            room.sound.stop_music();
+            room.input.player_device_type = std::array::from_fn(|i| if i < num_players { (i + 1) as u8 } else { 0 });
+            let test = room.file("WTEST", SDF_FILE_IS_RUN);
+            let window = Window::from_ptr(room.obj_spawn(WINDOW, 0.0, 0.0, 1.0, test, 65535)).unwrap();
+            room.fast_run_script(test, FAST_FUNCTION_REFRESH, window.ptr());
+            assert_ne!(room.call_as(window.ptr(), "WTEST.GO", &[16]), 0);
+            assert_eq!((0..4).filter(|i| room.mem.u16(LOCAL_PLAYER_CHARACTER + i * 2) != 65535).count(), num_players);
+            finish_fade(&mut room);
+            expect_track(&mut room, "DESAMB");
+
+            for (scenario, name) in [(17, "DESOASIS"), (18, "DESMIRAG"), (19, "DESTOMB"), (20, "DESAMB")] {
+                room.input.window_key_pressed[60] = true; // Test Game F3.
+                room.fast_run_script(test, FAST_FUNCTION_REFRESH, window.ptr());
+                room.input.window_key_pressed[60] = false;
+                assert_eq!(room.call("WTEST.ISFITTING", &[room.map.map_current_room as i32, scenario]), 1);
+                assert!(room.sound.selection.is_none() && music_files(&room).is_empty(), "old score during fade");
+                finish_fade(&mut room);
+                expect_track(&mut room, name);
+                assert_eq!(
+                    (0..4).filter(|i| room.mem.u16(LOCAL_PLAYER_CHARACTER + i * 2) != 65535).count(),
+                    num_players
+                );
+            }
+
+            // Two actual campaign templates share the exploration track. The
+            // normal CDOOR event calls this same selector with old/new rooms.
+            let common: Vec<_> = ["DESERT00", "DESERT01"]
+                .into_iter()
+                .map(|name| {
+                    let srf = room.file(name, SDF_FILE_IS_SRF);
+                    (0..room.map.num_map_room as i32)
+                        .find(|&i| room.map_get(i, MAP_ROOM_SRF) == Some(srf as i32))
+                        .unwrap()
+                })
+                .collect();
+            let old_slot =
+                room.sound.channels.iter().position(|slot| slot.as_ref().is_some_and(Channel::is_music)).unwrap();
+            room.call("PGAMEMUS.MUSIC", &[common[0], common[1]]);
+            room.call("PGAMEMUS.MUSIC", &[common[1], common[1]]);
+            assert!(
+                room.sound.channels[old_slot].as_ref().is_some_and(Channel::is_music),
+                "same exploration track restarted"
+            );
+            expect_track(&mut room, "DESAMB");
+
+            let legacy =
+                (0..room.map.num_map_room as i32).find(|&i| room.call("MAPGEN.GETROOMAREA", &[i]) == 4).unwrap();
+            room.call("PGAMEMUS.MUSIC", &[common[1], legacy]);
+            assert!(music_files(&room).is_empty(), "desert score survived campaign exit");
+            assert_ne!(room.sound.selection.map(|s| s.0), Some(room.file("DESAMB", SDF_FILE_IS_MUS as u8)));
+            assert!(room.sound.selection.is_some(), "legacy score wasn't selected");
+
+            // Restore an exploration track, then leave via the actual pause
+            // menu command. Ordinary pause itself keeps the score.
+            room.call("PGAMEMUS.MUSIC", &[legacy, common[0]]);
+            expect_track(&mut room, "DESAMB");
+            room.engine.pause_active = 1;
+            expect_track(&mut room, "DESAMB");
+            room.engine.pause_active = 0;
+            let pause = room.file("WPAUSE", SDF_FILE_IS_RUN);
+            let p = room.obj_spawn(WINDOW, 0.0, 0.0, 1.0, pause, 65535);
+            room.call_as(p, "WPAUSE.LEAVE", &[]);
+            assert!(room.sound.selection.is_none() && music_files(&room).is_empty());
+        }
+    }
+
+    #[test]
+    fn desert_walks_are_quiet_but_every_species_keeps_combat_sounds() {
+        let mut room = TestRoom::new();
+        let attacks = ["DS0CLAW", "DS1CHARG", "DS2BITE", "DS3BITE", "DS4DIVE", "DS5SNAP", "DS6ATK", "DS7BLAST"];
+        for (kind, attack) in attacks.into_iter().enumerate() {
+            let ch = room.spawn("CDSMOB", [0.0, 0.0], TEAM_MONSTER, (kind as u8) * 32);
+            room.sound.stop_sounds();
+            room.mem[ch.action()] = ACTION_WALK;
+            if kind == 4 {
+                room.mem[ch.ai_state()] = 1;
+            } // Vulture on ground.
+            for frame in 0..=140 {
+                room.engine.main_game_frame = frame;
+                room.call_for(ch, "CDSMOB.REFRESH", &[]);
+            }
+            assert!(room.sound.channels.iter().all(Option::is_none), "{kind}: repetitive movement cue");
+            room.call_for(ch, "CDSMOB.ATTACKSOUND", &[kind as i32, ACTION_BASH_LEFT as i32]);
+            let raw = room.file(attack, SDF_FILE_IS_RAW);
+            assert!(room.sound.channels.iter().flatten().any(|c| c.raw_file() == raw), "{kind}: attack cue");
+            room.sound.stop_sounds();
+            let hurt = room.file(&format!("DS{kind}HURT"), SDF_FILE_IS_RAW);
+            room.tell(ch, EVENT_DAMAGED);
+            assert!(room.sound.channels.iter().flatten().any(|c| c.raw_file() == hurt), "{kind}: hurt cue");
+            room.sound.stop_sounds();
+            room.mem[ch.hits()] = 0;
+            room.tell(ch, EVENT_DAMAGED);
+            let dead = room.file(&format!("DS{kind}DEAD"), SDF_FILE_IS_RAW);
+            assert!(room.sound.channels.iter().flatten().any(|c| c.raw_file() == dead), "{kind}: death cue");
+            room.object.main_character_on[ch.number() as usize] = 0;
+        }
     }
 }

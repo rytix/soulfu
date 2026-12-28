@@ -1,0 +1,174 @@
+// SoulFu - 3D Rogue-like dungeon crawler
+// Copyright (C) 2007 Aaron Bishop
+// Free software under the GNU General Public License, version 3 or later.  See main.rs.
+// Desert hazards.  Misc7: 0 quicksand, 1 sand geyser, 2 falling stone.
+#define DS_QUICKSAND 0
+#define DS_GEYSER 1
+#define DS_ROCKFALL 2
+int Spawn()
+  int self
+  self = FindSelf()
+  self.misc4 = FALSE
+  self.misc5 = FALSE
+  self.misc6 = FALSE
+  self.flags = PART_FLAT_ON | PART_SPIN_ON
+  self.image = "FILE:=RED.RGB"
+  self.alpha = 0
+  self.z = RoomHeightXY(self.x, self.y)+0.12
+  self.width = 10.0
+  self.length = 10.0
+  self.number = 0
+  self.timer = 1
+
+float SurfaceTop(float x, float y, float radius)
+  int i
+  float high, sample, angle
+  high = RoomHeightXY(x,y)
+  i = 0
+  while(i < 16)
+    angle = i*22.5
+    sample = RoomHeightXY(x+sin(angle)*radius*0.93,y+sin(angle+90.0)*radius*0.93)
+    if(sample > high && sample-high < 1.5)
+      high = sample
+    sample = RoomHeightXY(x+sin(angle)*radius*0.5,y+sin(angle+90.0)*radius*0.5)
+    if(sample > high && sample-high < 1.5)
+      high = sample
+    i++
+  return high
+
+int Refresh()
+  int self, i, target, kind, counter, child
+  float dx, dy, distance, radius, height, angle, xx, yy, topz
+  self = FindSelf()
+  kind = self.misc7
+  if(kind == DS_QUICKSAND)
+    radius = 6.0
+  else
+    if(kind == DS_GEYSER)
+      radius = 4.0
+    else
+      radius = 5.0
+  self.width = radius*2.0
+  self.length = self.width
+  self.timer = 1
+  if(self.misc5 == FALSE)
+    self.alpha = 0
+    if(LocalPlayerIsClass(CLASS_HUBBIN))
+      self.alpha = 48
+    if((SystemGet(SYS_MAINGAMEFRAME, 0, 0) % 24) == 0)
+      INVENT.MarkTrap(self)
+    i = 0
+    while(i < MAX_CHARACTER)
+      target = FindByIndex(i)
+      if(target)
+        if(target.team == TEAM_GOOD && target.hits > 0)
+          dx = target.x-self.x
+          dy = target.y-self.y
+          distance = dx*dx+dy*dy
+          height = target.z-RoomHeightXY(target.x,target.y)
+          if(distance < radius*radius && height < 2.0)
+            self.misc5 = TRUE
+            self.number = 0
+            self.alpha = 0
+            PBACKSTB.Effect("FILE:=TRAP.RGB", DAMAGE_EDGE, target.x, target.y, target.z+target.height)
+            i = MAX_CHARACTER
+      i++
+  if(self.misc5 == TRUE)
+    counter = self.number
+    if(counter == 0)
+      self.z = SurfaceTop(self.x,self.y,radius)+0.09
+    if(kind == DS_QUICKSAND)
+      if(counter == 0)
+        PlaySound("FILE:DSQSTART.RAW",256,165)
+        PlaySound("FILE:DSQLOOP.RAW",256,100)
+        PDSFX.Effect("FILE:=DSQUCK.RGB",self.x,self.y,self.z+0.06,12.0,12.0,110,PART_FLAT_ON | PART_SPIN_ON,0.0,280)
+      if(counter % 12 == 0)
+        PDSFX.Effect("FILE:=DVCHIP.RGB",self.x+sin(counter*25.0)*4.2,self.y+sin(90.0+counter*25.0)*4.2,self.z+0.3,0.8,0.8,19,PART_SPIN_ON,0.07,600)
+      if(counter < 100)
+        i = 0
+        while(i < MAX_CHARACTER)
+          target = FindByIndex(i)
+          if(target)
+            if(target.team == TEAM_GOOD && target.hits > 0)
+              dx = target.x-self.x
+              dy = target.y-self.y
+              height = target.z-RoomHeightXY(target.x,target.y)
+              if(dx*dx+dy*dy < 36.0 && height < 1.4)
+                target.vx = target.vx*0.67
+                target.vy = target.vy*0.67
+          i++
+      if(counter >= 110)
+        GoPoof(POOF_SELF)
+    if(kind == DS_GEYSER)
+      if(counter == 0)
+        PlaySound("FILE:DSGWARN.RAW",256,145)
+        PDSFX.Effect("FILE:=DSCRCK.RGB",self.x,self.y,self.z+0.05,8.0,8.0,40,PART_FLAT_ON | PART_SPIN_ON,0.0,0)
+      if(counter == 16)
+        PlaySound("FILE:DSGERUPT.RAW",256,190)
+        PDSFX.Effect("FILE:=DSJET.RGB",self.x,self.y,self.z+4.8,3.5,8.0,25,PART_SPIN_ON,0.08,0)
+        i = 0
+        while(i < 8)
+          angle = i*137.5
+          xx = self.x+sin(angle)*(0.4+i*0.14)
+          yy = self.y+sin(angle+90.0)*(0.4+i*0.14)
+          child = PDSFX.Effect("FILE:=MPDUST.RGB",xx,yy,self.z+0.65+i*0.95,2.2+i*0.17,2.2+i*0.17,30,PART_SPIN_ON,0.11,350)
+          if(child)
+            child.red = 232
+            child.green = 178
+            child.blue = 105
+          i++
+        i = 0
+        while(i < 9)
+          angle = i*40.0
+          xx = self.x+sin(angle)*2.8
+          yy = self.y+sin(90.0+angle)*2.8
+          child = PDSFX.Effect("FILE:=DVCHIP.RGB",xx,yy,self.z+1.0,1.1,1.1,25,PART_SPIN_ON | PART_GRAVITY_ON,0.55,650)
+          if(child)
+            child.vx = sin(angle)*0.14
+            child.vy = sin(90.0+angle)*0.14
+          i++
+        i = 0
+        while(i < MAX_CHARACTER)
+          target = FindByIndex(i)
+          if(target)
+            if(target.team == TEAM_GOOD && target.hits > 0)
+              dx = target.x-self.x
+              dy = target.y-self.y
+              if(dx*dx+dy*dy < 16.0 && target.z-self.z < 5.0)
+                self.target = i
+                DamageTarget(DAMAGE_BASH,3,0)
+                target.vz = 0.38
+                target.vx = dx*0.12
+                target.vy = dy*0.12
+          i++
+      if(counter >= 56)
+        GoPoof(POOF_SELF)
+    if(kind == DS_ROCKFALL)
+      if(counter == 0)
+        PlaySound("FILE:DSRWARN.RAW",256,145)
+        PDSFX.Effect("FILE:=DSCRCK.RGB",self.x,self.y,self.z+0.06,10.0,10.0,50,PART_FLAT_ON | PART_SPIN_ON,0.0,0)
+      if(counter == 7)
+        i = 0
+        while(i < 7)
+          angle = i*51.428 + (i%2)*16.0
+          xx = self.x+sin(angle)*(1.4+(i%3)*1.3)
+          yy = self.y+sin(90.0+angle)*(1.4+(i%3)*1.3)
+          PDSFX.Effect("FILE:=DVSAND.RGB",xx,yy,self.z+7.0+(i%3)*0.8,1.5+(i%3)*0.45,1.5+(i%3)*0.45,24,PART_SPIN_ON,-0.34,500)
+          i++
+      if(counter == 30)
+        PlaySound("FILE:DSRIMPT.RAW",256,195)
+        PDUST.FullEffect(self.x,self.y,self.z+0.25,0.10,2.6,0.25,12,13408573,40,160,0,FALSE,MAX_CHARACTER)
+        i = 0
+        while(i < MAX_CHARACTER)
+          target = FindByIndex(i)
+          if(target)
+            if(target.team == TEAM_GOOD && target.hits > 0)
+              dx = target.x-self.x
+              dy = target.y-self.y
+              if(dx*dx+dy*dy < 25.0 && target.z-self.z < 8.0)
+                self.target = i
+                DamageTarget(DAMAGE_BASH,5,0)
+          i++
+      if(counter >= 65)
+        GoPoof(POOF_SELF)
+    self.number++

@@ -19,6 +19,8 @@ int ChangeRoom(int next_room, int respawn)
         LocalMessage(StringLanguage(TEXT_CASTLE_TOWN_ARENA_GUARD), StringLanguage(TEXT_CASTLE_TOWN_ARENA_READY))
         self.rrtimer = 240
     return FALSE
+  if(!respawn && DQUEST.ExitBlocked(current_room,next_room))
+    return FALSE
 
 
   if(respawn)
@@ -151,11 +153,13 @@ int ChangeRoom(int next_room, int respawn)
       target.cdtimer = 60
     i++
   MAPGEN.SetCurrentRoom(next_room)
+  if(DQUEST.Earned())
+    DQUEST.Claim()
   self.target = old_target
 
 
-  if(respawn && MAPGEN.GetRoomArea(next_room) == AREA_FOREST)
-    // The middle of its city is higher than others...
+  if((respawn && MAPGEN.GetRoomArea(next_room) == AREA_FOREST) || MAPGEN.GetRoomArea(next_room) == AREA_DESERT)
+    // The middle of its city is higher than others, and desert entrances have uneven ground.
     i = 0
     while(i < MAX_CHARACTER)
       target = FindByIndex(i)
@@ -179,8 +183,33 @@ int ChangeRoom(int next_room, int respawn)
 
 
 //-----------------------------------------------------------------------
+int IsDesertBossExit(int self)
+  int room, door
+  room = MAPGEN.GetCurrentRoom()
+  door = self.eqcol01 & 15
+  if(door >= 5 || CDSCHEST.DesertBossRoom(room) == FALSE)
+    return FALSE
+  return (MAPGEN.GetRoomDoorDestination(room, door) > room)
+
+int IsDesertQuestExit(int self)
+  int room,door
+  room = MAPGEN.GetCurrentRoom()
+  door = self.eqcol01 & 15
+  if(door >= 5)
+    return FALSE
+  return DQUEST.ExitDoor(room,MAPGEN.GetRoomDoorDestination(room,door))
+
+int DesertLocked(int self)
+  if(IsDesertBossExit(self))
+    return (!CDSCHEST.RewardReady())
+  if(IsDesertQuestExit(self))
+    return (!DQUEST.Restored())
+  return FALSE
+
 int UnlockEffect(int self, int target, int cost_key)
   int subtype, door, unlock_okay
+  if(DesertLocked(self))
+    return FALSE
 
   if(ARENAQ.IsGate(self))
     if(!ARENAQ.IsOpen(self))
@@ -233,6 +262,10 @@ int KeepOpen()
   door = self.eqcol01 & 15
   if(door < 5)
     room = MAPGEN.GetCurrentRoom()
+    if(DesertLocked(self))
+      self.action = ACTION_STAND
+      self.daction = ACTION_STAND
+      return FALSE
     if(FORESTQ.IsClosed(room, MAPGEN.GetRoomDoorDestination(room, door)))
       self.daction = ACTION_STAND
 
@@ -272,8 +305,9 @@ int Event()
               if(MAPGEN.GetNumberOfRooms() > 1)
                 current_room = MAPGEN.GetCurrentRoom()
                 next_room = MAPGEN.GetRoomDoorDestination(current_room, door)
+                if(DQUEST.ExitBlocked(current_room,next_room))
+                  return FALSE
                 if(ChangeRoom(next_room, FALSE))
-                  //StopMusic()
                   PGAMEMUS.Music(current_room, next_room)
                   GoPoof(POOF_SELF)
 
@@ -287,7 +321,13 @@ int Event()
 
   if(subtype == OPEN_DOOR)
     if(self.event == EVENT_HIT_CHARACTER && self.daction != ACTION_KNOCK_OUT)
-      FORESTQ.Hint(self, SystemGet(SYS_COLLISIONCHAR, 0, 0), FORESTQ.WhyClosed(MAPGEN.GetCurrentRoom()))
+      if(IsDesertQuestExit(self))
+        FORESTQ.Hint(self,SystemGet(SYS_COLLISIONCHAR,0,0),TEXT_DESERT_QUEST_LOCKED)
+      else
+        if(CDSCHEST.DesertBossRoom(MAPGEN.GetCurrentRoom()))
+          FORESTQ.Hint(self, SystemGet(SYS_COLLISIONCHAR, 0, 0), TEXT_FOREST_BOSS_FIRST)
+        else
+          FORESTQ.Hint(self, SystemGet(SYS_COLLISIONCHAR, 0, 0), FORESTQ.WhyClosed(MAPGEN.GetCurrentRoom()))
     KeepOpen()
     self.hits = self.hitsmax
     self.hitstap = 0
@@ -364,10 +404,15 @@ int ModelSetup()
 
   if(subtype == OPEN_DOOR)
     ModelAssign(self+MODEL_BASE_FILE, "FILE:OPENDOOR.RDY")
+    if(IsDesertBossExit(self) || IsDesertQuestExit(self))
+      ModelAssign(self+MODEL_BASE_FILE, "FILE:SHUTDOOR.RDY")
     ModelAssign(self+MODEL_BASE_TEX0, "FILE:MPDOOR0.RGB")
     ModelAssign(self+MODEL_BASE_TEX1, "FILE:WHITE.RGB")
     ModelAssign(self+MODEL_BASE_TEX2, "FILE:WHITE.RGB")
     ModelAssign(self+MODEL_BASE_TEX3, "FILE:WHITE.RGB")
+    if(IsDesertBossExit(self) || IsDesertQuestExit(self))
+      ModelAssign(self+MODEL_BASE_TEX1, "FILE:=MPDOOR1.RGB")
+      ModelAssign(self+MODEL_BASE_TEX2, "FILE:=MPDOOR1.RGB")
   if(subtype == WOODEN_DOOR)
     ModelAssign(self+MODEL_BASE_FILE, "FILE:WOODDOOR.RDY")
     ModelAssign(self+MODEL_BASE_TEX0, "FILE:MPDOOR0.RGB")
@@ -496,7 +541,7 @@ int Spawn()
   door = self.eqcol01&15
   if(door < 5)
     if(subtype != SHUTTER_DOOR)
-      if(SystemGet(SYS_MAPDOOROPEN, 0, door))
+      if(SystemGet(SYS_MAPDOOROPEN, 0, door) && !(DesertLocked(self)))
         self.action = ACTION_KNOCK_OUT
         self.daction = ACTION_KNOCK_OUT
 
@@ -505,6 +550,8 @@ int Spawn()
     self.action = ACTION_KNOCK_OUT
     self.daction = ACTION_KNOCK_OUT
   ModelSetup()
+  if(DesertLocked(self))
+    PlaySound("FILE:DSGCLOSE.RAW", 256, 150)
 
 
 //-----------------------------------------------------------------------

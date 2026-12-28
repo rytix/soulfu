@@ -196,6 +196,15 @@ impl Game {
         self.room_build_neighbors(&build);
         self.room_build_normals(&build);
         self.room_build_light(&build);
+        // These rooms have authored sandstone openings. The original CDOOR
+        // remains the transition actor; its open-door model is not drawn.
+        self.room.desert_passages = (0..17)
+            .map(|n| format!("DESERT{n:02}"))
+            .chain(["DESTOWN0", "DESEXIT0", "DESSHRN0"].into_iter().map(str::to_owned))
+            .any(|name| {
+                let index = self.sdf_find_filetype(&name, SDF_FILE_IS_SRF);
+                index != NULL && self.sdf_index_get_data(index) == plan.srf_file
+            });
         self.room.forest = build.forest.map(|number| {
             let num_vertex = self.mem.u16(build.vertices - 2);
             self.forest_look_new(number, plan.srf_file, plan.door_walls, build.vertices, num_vertex)
@@ -219,6 +228,16 @@ impl Game {
             look.strip_locations = strip_locations;
             look.strip_groups = strip_groups;
         }
+        self.room.desert_backdrop = self.room.desert_passages
+            || ["DESBOSS0", "DESBOSS1"].into_iter().any(|name| {
+                let index = self.sdf_find_filetype(name, SDF_FILE_IS_SRF);
+                index != NULL && self.sdf_index_get_data(index) == plan.srf_file
+            });
+        self.room.desert_strips = if self.room.desert_backdrop { self.room_strips(build.triangles) } else { vec![] };
+        self.room.desert_contact_shadows = ["DESERT15", "DESTOWN0", "DESBOSS1"].into_iter().any(|name| {
+            let index = self.sdf_find_filetype(name, SDF_FILE_IS_SRF);
+            index != NULL && self.sdf_index_get_data(index) == plan.srf_file
+        });
         self.room.forest_mesh = None;
         self.room.resident_volume = None;
         self.room_build_heightmap(&mut build);
@@ -244,6 +263,19 @@ impl Game {
         self.mem.copy(buffer + 32, srf_file + 32, 4);
         self.room.room_water_type = self.mem[srf_file + 33];
         self.room.room_water_level = self.mem[srf_file + 34] as f32 * 100.0 / 255.0 - 50.0;
+        // The well stays dry until the party restores the shrine. The authored
+        // floor and pool remain exactly the same; only the water is absent.
+        let oasis = self.sdf_find_filetype("DESTOWN0", SDF_FILE_IS_SRF);
+        if build.plan.door_walls != NULL
+            && oasis != NULL
+            && self.sdf_index_get_data(oasis) == srf_file
+            && !self.desert_oasis_restored()
+        {
+            self.room.room_water_type = WATER_TYPE_SAND + 1;
+            self.room.room_water_level = -50.0;
+            self.mem[buffer + 33] = self.room.room_water_type;
+            self.mem[buffer + 34] = 0;
+        }
         // Its high byte is after the name, which is never that long
         self.room.room_metal_box_item = u16::from_le_bytes([self.mem[srf_file + 35], self.mem[srf_file + 31]]);
         self.water_drown_delay_setup();
@@ -315,18 +347,87 @@ impl Game {
         self.mem.set_u16(build.tex_vertices - 2, build.num_tex_vertex);
     }
 
+    /// Returns the authored passage vertex range and which of those gates
+    /// actually have a neighbor in this particular generated layout.
+    fn desert_passage_visibility(&self, build: &RoomBuild) -> Option<(u16, Vec<bool>)> {
+        if build.plan.door_walls == NULL {
+            return None; // Authoring preview shows every potential gate.
+        }
+        let matches_room = |name: &str| {
+            let index = self.sdf_find_filetype(name, SDF_FILE_IS_SRF);
+            index != NULL && self.sdf_index_get_data(index) == build.plan.srf_file
+        };
+        let detailed = matches_room("DESERT15");
+        let common = (0..17)
+            .filter(|&n| n != 15)
+            .map(|n| format!("DESERT{n:02}"))
+            .chain(["DESSHRN0", "DESEXIT0"].into_iter().map(str::to_owned))
+            .any(|name| matches_room(&name));
+        if !detailed && !common {
+            return None;
+        }
+        let walls = self.room_plan_part(build.plan, SRF_EXTERIOR_WALL_OFFSET);
+        let count = self.sdf_read_unsigned_short(walls);
+        let connected = self.mem.slice(build.plan.door_walls, 5);
+        let visible: Vec<_> = (0..count)
+            .filter(|&wall| self.mem[walls + 4 + wall as u32 * 3] & 15 == 5)
+            .map(|wall| connected.iter().any(|&used| used as u16 == wall))
+            .collect();
+        // The detailed room's original approved gate ranges predate its other
+        // decorative meshes. The common rooms append exactly 48 vertices per gate.
+        let first = if detailed {
+            21700
+        } else {
+            let num_vertex = self.sdf_read_unsigned_short(self.room_plan_part(build.plan, SRF_VERTEX_OFFSET));
+            num_vertex.checked_sub((visible.len() * 48) as u16)?
+        };
+        Some((first, visible))
+    }
+
     fn room_build_triangles(&mut self, build: &mut RoomBuild) {
         self.room_build_start(build, SRF_TRIANGLE_OFFSET);
         build.write += 2;
         build.triangles = build.write;
 
+        let passages = self.desert_passage_visibility(build);
+        let room_textures = self.room_plan_part(build.plan, SRF_TEXTURE_OFFSET);
+        let authored_perimeter = self.mem[room_textures + 18]
+            == ROOM_TEXTURE_FLAG_NOLINE | ROOM_TEXTURE_FLAG_NOHEIGHT | ROOM_TEXTURE_FLAG_NOSHADOW
+            && self.mem.slice(room_textures + 32 + 18 * 8, 8) == b"DSCLIF\0\0";
         let mut read = self.room_plan_part(build.plan, SRF_TRIANGLE_OFFSET);
         for texture in 0..MAX_ROOM_TEXTURE as u8 {
             let num_triangle = self.sdf_read_unsigned_short(read);
             read += 2;
             for _ in 0..num_triangle {
                 let ModelTriangle { vertices, tex_vertices } = self.room_model_triangle(read);
-                self.room_build_triangle(build, vertices, tex_vertices, texture);
+                // Native solid walls close unused connections. Do not draw an
+                // illusory black entrance in front of that generated solid wall.
+                let visible = passages.as_ref().is_none_or(|(first, gates)| {
+                    let group = vertices.map(|vertex| vertex.checked_sub(*first).map(|v| v / 48));
+                    // The small joining faces share one or two portal vertices
+                    // and the existing wall endpoints. Unused passages keep
+                    // their native solid wall, without a floating rock shoulder.
+                    if texture == 18 && authored_perimeter {
+                        if let Some(gate) = group.iter().flatten().next() {
+                            if group.iter().flatten().all(|g| g == gate) {
+                                return gates.get(*gate as usize).copied().unwrap_or(true);
+                            }
+                        }
+                        return true;
+                    }
+                    if ![20, 21, 24, 27].contains(&texture) {
+                        return true;
+                    }
+                    if let Some(gate) = group[0] {
+                        if group.iter().all(|&g| g == Some(gate)) {
+                            return gates.get(gate as usize).copied().unwrap_or(true);
+                        }
+                    }
+                    true
+                });
+                if visible {
+                    self.room_build_triangle(build, vertices, tex_vertices, texture);
+                }
                 read += 12;
             }
         }
@@ -672,7 +773,23 @@ impl Game {
     ) {
         let angle = build.plan.rotation as f32 * (-2.0 * PI / 65536.0);
         let (sine, cosine) = (sin(angle), cos(angle));
+        let room_textures = self.room_plan_part(build.plan, SRF_TEXTURE_OFFSET);
+        let wall_data = self.room_plan_part(build.plan, SRF_EXTERIOR_WALL_OFFSET);
+        // Slot 18 is the authored visual-only sandstone perimeter. At an
+        // active passage its rock frame supplies the border, so the generic
+        // rectangular WALLSET0 trim must not float above it. Keep texture 0,
+        // the original doorway floor. At unused gates the native solid wall
+        // is still rendered with its sandstone materials in slots 1 and 2.
+        let authored = self.mem[room_textures + 18]
+            == ROOM_TEXTURE_FLAG_NOLINE | ROOM_TEXTURE_FLAG_NOHEIGHT | ROOM_TEXTURE_FLAG_NOSHADOW
+            && self.mem.slice(room_textures + 32 + 18 * 8, 8) == b"DSCLIF\0\0";
+        let passage = self.mem[wall_data + 4 + wall.number as u32 * 3] & 15 == ROOM_WALL_FLAG_LOW_PASSAGE;
+        let connected = build.plan.door_walls == NULL
+            || self.mem.slice(build.plan.door_walls, 5).iter().any(|&used| used as u16 == wall.number);
         for texture in &wall.model.textures {
+            if authored && passage && connected && [1, 2].contains(&texture.number) {
+                continue;
+            }
             let room_texture = if texture.flags & RENDER_PAPER_FLAG != 0 {
                 28
             } else if texture.number == 0 && wall.to[Z] < -3.0 && wall.from[Z] < -3.0 {

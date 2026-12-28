@@ -11,7 +11,7 @@
 
 //-----------------------------------------------------------------------
 int IsAxe(int item)
-  return (item == ITEM_THROWING_AXE || item == ITEM_GREAT_THROWING_AXE)
+  return (item == ITEM_THROWING_AXE || item == ITEM_GREAT_THROWING_AXE || item == ITEM_DESERT_HATCHET)
 
 //-----------------------------------------------------------------------
 int IsGreat(int item)
@@ -19,7 +19,7 @@ int IsGreat(int item)
 
 //-----------------------------------------------------------------------
 int IsThrown(int item)
-  return (item >= ITEM_THROWING_AXE && item <= ITEM_WAR_SPEAR)
+  return (item >= ITEM_THROWING_AXE && item <= ITEM_WAR_SPEAR || item == ITEM_DESERT_SPEAR || item == ITEM_DESERT_HATCHET)
 
 //-----------------------------------------------------------------------
 // Damage of a throw, for somebody with this much strength...
@@ -47,6 +47,10 @@ int GetName()
     name = TEXT_ITEMS_SPEAR
   if(item == ITEM_WAR_SPEAR)
     name = TEXT_ITEMS_WAR_SPEAR
+  if(item == ITEM_DESERT_SPEAR)
+    name = TEXT_ITEMS_DESERT_SPEAR
+  if(item == ITEM_DESERT_HATCHET)
+    name = TEXT_ITEMS_DESERT_HATCHET
   STANDARD.ItemName(StringLanguage(name), NULL, DAMAGE_EDGE, damage, damage, 1, 1)
 
 //-----------------------------------------------------------------------
@@ -175,6 +179,10 @@ int Throw(int self, int grip, int item)
   // Aim at the best enemy target...  Strength helps, but archers are better at it
   if(IsAxe(item))
     z = self.z + self.height
+    // Regional hatchet uses the same launch height as the native aim origin,
+    // so it can hit low desert creatures without changing the legacy axes.
+    if(item == ITEM_DESERT_HATCHET)
+      z = self.z + self.height*0.5
     pierce = 2
     AutoAim(0.98, 0.65, self.spin, self.team, 24 + (str/5), 9500, AUTOAIM_CRUNCH)
   else
@@ -254,6 +262,14 @@ int ModelSetup()
     ModelAssign(self+grip+8, "FILE:WHITE.RGB")
     ModelAssign(self+grip+12, "FILE:WHITE.RGB")
     ModelAssign(self+grip+16, "FILE:WHITE.RGB")
+  if(item == ITEM_DESERT_SPEAR || item == ITEM_DESERT_HATCHET)
+    file = "FILE:DVFORK.RDY"
+    if(item == ITEM_DESERT_HATCHET)
+      file = "FILE:DVHATCH.RDY"
+    ModelAssign(self+grip+4, "FILE:DVALLOY.RGB")
+    ModelAssign(self+grip+8, "FILE:DVALLOY.RGB")
+    ModelAssign(self+grip+12, "FILE:DVALLOY.RGB")
+    ModelAssign(self+grip+16, "FILE:DVALLOY.RGB")
   ModelAssign(self+grip, file)
   ModelAssign(self+grip+20, WHITE)
   return TRUE

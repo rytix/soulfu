@@ -1,0 +1,44 @@
+// SoulFu - 3D Rogue-like dungeon crawler
+// Copyright (C) 2007 Aaron Bishop
+// Free software under the GNU General Public License, version 3 or later. See main.rs.
+
+// Bring the two seals to the prayer platform; they belong to the whole party.
+int Spawn()
+  int self
+  self = FindSelf()
+  FORESTQ.SetupThing()
+  self.alpha = 0
+  self.timer = 1
+
+int ButtonEvent()
+  ButtonHandled()
+
+int Event()
+  int self
+  self = FindSelf()
+  self.hits = self.hitsmax
+
+int Refresh()
+  int self,hero
+  self = FindSelf()
+  self.timer = 1
+  self.intimer = 65535
+  self.nctimer = 65535
+  hero = FORESTQ.PlayerNear(self.x,self.y,self.z,4.65)
+  if(!hero)
+    return FALSE
+  if(DQUEST.Restored())
+    return FALSE
+  if(!self.rrtimer)
+    DQUEST.Claim()
+    if(DQUEST.Complete())
+      return TRUE
+    if(DQUEST.Seals() < DQUEST.Earned())
+      FORESTQ.Tell(TEXT_DESERT_QUEST_PENDING)
+    else
+      if(DQUEST.Seals() == 1)
+        FORESTQ.Tell(TEXT_DESERT_QUEST_ONE)
+      else
+        FORESTQ.Tell(TEXT_DESERT_QUEST_NONE)
+    self.rrtimer = 240
+  return DQUEST.Complete()

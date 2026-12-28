@@ -55,7 +55,9 @@ impl Game {
     /// Draws the room and what's in it, from where the camera is.
     pub fn draw_world(&mut self) {
         // Skyboxcode by MiR 2008
-        if self.mem[MAP_ROOM_DATA + self.map.map_current_room as u32 * 40 + 13] & MAP_ROOM_FLAG_OUTSIDE != 0 {
+        if !self.room.desert_backdrop
+            && self.mem[MAP_ROOM_DATA + self.map.map_current_room as u32 * 40 + 13] & MAP_ROOM_FLAG_OUTSIDE != 0
+        {
             display_texture_on();
             self.skybox_draw();
         }
@@ -63,7 +65,11 @@ impl Game {
         // Draw the world scene...
         self.display.drawing_world = true;
         self.room_draw(self.common.roombuffer);
-        if self.display.volumetric_shadows_on && self.room.forest.as_ref().is_some_and(|f| f.uses_contact_shadows()) {
+        if self.room.desert_contact_shadows {
+            self.character_shadow_draw_all();
+        } else if self.display.volumetric_shadows_on
+            && self.room.forest.as_ref().is_some_and(|f| f.uses_contact_shadows())
+        {
             // Dense forest rooms use grounded contact shadows rather than creating volume geometry every frame.
             self.character_shadow_draw_all();
             self.forest_draw_tree_shadows();
@@ -72,11 +78,27 @@ impl Game {
             self.character_shadow_draw_all();
         } else if self.display.volumetric_shadows_on {
             self.volume_shadow_draw_all();
+            if self.room.desert_backdrop {
+                self.character_shadow_draw_desert_items();
+            }
             if self.uses_resident_forest() {
                 self.character_shadow_draw_all();
             }
         } else {
             self.character_shadow_draw_all();
+        }
+        // The desert backdrop is far beyond the playable scenery. Draw it after
+        // the stencil-shadow overlay so a volume cannot darken the skybox.
+        // Depth testing still protects every nearer opaque room surface.
+        if self.room.desert_backdrop {
+            display_blend_off();
+            display_shade_off();
+            display_texture_on();
+            display_zbuffer_on();
+            display_zbuffer_write_off();
+            display_cull_on();
+            self.skybox_draw();
+            display_zbuffer_write_on();
         }
         self.character_draw_all_prime();
         self.character_draw_all(false, false);

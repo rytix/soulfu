@@ -1,0 +1,85 @@
+// SoulFu - 3D Rogue-like dungeon crawler
+// Copyright (C) 2007 Aaron Bishop
+// Free software under the GNU General Public License, version 3 or later. See main.rs.
+
+// Chests of the Desert.
+// They only look different, and everything else is in CCHEST.SRC.  Other
+// scripts can't tell them apart (see src/world/script_family.rs)...
+
+//-----------------------------------------------------------------------
+// The boss reward stays locked even if a boss has not spawned yet. This also
+// covers Knock, which calls CCHEST.UnlockEffect directly instead of Event.
+int DesertBossRoom(int room)
+  int file
+  file = SystemGet(SYS_MAPROOM, room, MAP_ROOM_SRF)
+  return (file == "FILE:DESBOSS0.SRF" || file == "FILE:DESBOSS1.SRF")
+
+//-----------------------------------------------------------------------
+int RewardReady()
+  int room, flags
+  room = MAPGEN.GetCurrentRoom()
+  if(DesertBossRoom(room) == FALSE)
+    return TRUE
+  flags = MAPGEN.GetRoomFlags(room)
+  return ((flags & MAP_ROOM_FLAG_DESERT_REWARD) != 0)
+
+//-----------------------------------------------------------------------
+int ModelSetup()
+  int self, subtype
+  self = FindSelf()
+  CCHEST.ModelSetup()
+  if(self.eqcol01 & 32)
+    // Broken
+    CDSURN.Dress("FILE:DSCHSTBK.RDY")
+    return TRUE
+
+
+  ModelAssign(self+MODEL_BASE_FILE, "FILE:ELCHBASE.RDY")
+  subtype = self.eqcol01 >> 6
+  if(subtype == 3)
+    ModelAssign(self+MODEL_CHEST_FILE, "FILE:DSCHSPC.RDY")
+    ModelAssign(self+MODEL_CHEST_TEX0, "FILE:DSBRKCOL.RGB")
+  else
+    ModelAssign(self+MODEL_CHEST_FILE, "FILE:DSCHEST.RDY")
+    ModelAssign(self+MODEL_CHEST_TEX0, "FILE:DSBRKCOL.RGB")
+
+//-----------------------------------------------------------------------
+int Spawn()
+  CCHEST.Spawn()
+  ModelSetup()
+
+//-----------------------------------------------------------------------
+int Event()
+  int self, broken, answer, closed, subtype
+  self = FindSelf()
+  broken = self.eqcol01 & 32
+  closed = self.eqcol01 & 16
+  subtype = self.eqcol01 >> 6
+  answer = CCHEST.Event()
+  if(!closed && (self.eqcol01 & 16))
+    if(subtype == 3)
+      PlaySound("FILE:DSTSOPEN.RAW",256,145)
+    else
+      PlaySound("FILE:DSCHOPEN.RAW",256,145)
+  if((self.eqcol01 & 32) != broken)
+    // It just broke...
+    ModelSetup()
+  return answer
+
+//-----------------------------------------------------------------------
+int AIScript()
+  return CCHEST.AIScript()
+
+//-----------------------------------------------------------------------
+int ButtonEvent()
+  return CCHEST.ButtonEvent()
+
+//-----------------------------------------------------------------------
+int Refresh()
+  return CCHEST.Refresh()
+
+//-----------------------------------------------------------------------
+int GetName()
+  return CCHEST.GetName()
+
+//-----------------------------------------------------------------------

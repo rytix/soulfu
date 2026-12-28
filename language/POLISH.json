@@ -75,7 +75,8 @@
     "map": "Mapa",
     "forest": "Las",
     "network_players": " graczy sieciowych",
-    "helpers": " pomocników"
+    "helpers": " pomocników",
+    "desert": "Pustynia"
   },
   "settings": {
     "skip_intro": "Pomiń czołówkę",
@@ -145,7 +146,12 @@
       "Kopalnie",
       "Otchłań",
       "Smoki",
-      "Oblężenie krasnoludow"
+      "Oblężenie krasnoludow",
+      "Pustynia",
+      "Oaza wiary",
+      "Tkacz miraży",
+      "Żywy sarkofag",
+      "Świątynia wiary"
     ]
   },
   "video_test": {
@@ -309,7 +315,21 @@
     "war_spear": "WŁÓCZNIA BOJOWA",
     "wildwood_bow": "ŁUK Z DZIKIEJ PUSZCZY",
     "sniper": "SNAJPERKA",
-    "bazooka": "BAZOOKA"
+    "bazooka": "BAZOOKA",
+    "desert_helm": "Sunveil Helm",
+    "desert_body": "Dune Sentinel Cuirass",
+    "desert_legs": "Dune Walker Greaves",
+    "desert_fang": "Obsidian Fang",
+    "desert_sword": "Sunblade",
+    "desert_axe": "Scorpion Axe",
+    "desert_mace": "Tombbreaker",
+    "desert_spear": "Sunfork Spear",
+    "desert_bow": "Oasis Hornbow",
+    "desert_hatchet": "Dune Hatchet",
+    "desert_shield": "Scarab Aegis",
+    "desert_sand": "Sand Lance",
+    "desert_mirage": "Mirage",
+    "desert_sunseal": "Sunseal"
   },
   "tinker": {
     "names": [
@@ -735,7 +755,17 @@
       "Ghul",
       "Mumia",
       "Były Faraon"
-    ]
+    ],
+    "desert_0": "Scorpion",
+    "desert_1": "Scarab",
+    "desert_2": "Cobra",
+    "desert_3": "Fennec",
+    "desert_4": "Vulture",
+    "desert_5": "Antlion",
+    "desert_6": "Mummy",
+    "desert_7": "Sand Spirit",
+    "desert_8": "Mirage Weaver",
+    "desert_9": "Living Sarcophagus"
   },
   "_unused": [
     "Aktualizowanie",
@@ -935,7 +965,10 @@
       "Chain Lightning",
       "Singularity",
       "Mana Shield",
-      "Arcane Guardian"
+      "Arcane Guardian",
+      "Sand Lance",
+      "Mirage",
+      "Sunseal"
     ],
     "uses": [
       "Arcane projectile",
@@ -967,7 +1000,10 @@
       "Up to five foes",
       "Pull inward / 4s",
       "Spend MP to block",
-      "Summon ally / 30s"
+      "Summon ally / 30s",
+      "Waska lanca piasku",
+      "Krotki magiczny unik",
+      "Sloneczna pieczec"
     ],
     "labels": [
       "Unknown",
@@ -1011,6 +1047,25 @@
       "III",
       "IV",
       "V"
-    ]
+    ],
+    "regional_tier": "IV+"
+  },
+  "desert_quest": {
+    "deliver": "Do swiatyni wiary",
+    "mirage_name": "Pieczec mirazu",
+    "sun_name": "Pieczec slonca",
+    "item": "Przedmiot zadania",
+    "pending": "Pieczec czeka. Zwolnij miejsce i wroc do straznika lub swiatyni.",
+    "keeper": "Straznik studni",
+    "intro": "Ostatnia kropla: Studnia wyschla! Pokonaj Tkacza mirazy i Zywy sarkofag. Zanies ich dwie pieczecie do Sanktuarium Wiary.",
+    "thanks": "Woda znow plynie. Droga do gornego lochu jest otwarta. Dziekuje!",
+    "both": "Masz obie pieczecie. Zanies je do Sanktuarium Wiary.",
+    "one": "Masz jedna pieczec. Znajdz drugiego straznika pustyni.",
+    "none": "Sanktuarium potrzebuje obu pieczeci.",
+    "mirage": "Zdobyto Pieczec Mirazu!",
+    "sun": "Zdobyto Pieczec Slonca!",
+    "restored": "Ostatnia kropla: Pieczecie przywracaja wiare. Woda wraca, a droga sie otwiera!",
+    "locked": "Droga jest zamknieta. Najpierw przywroc oaze w Sanktuarium Wiary.",
+    "weapon_shelf": "Inna bron"
   }
 }

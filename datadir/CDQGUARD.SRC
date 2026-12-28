@@ -1,0 +1,74 @@
+// SoulFu - 3D Rogue-like dungeon crawler
+// Copyright (C) 2007 Aaron Bishop
+// Free software under the GNU General Public License, version 3 or later. See main.rs.
+
+// The keeper of the dry oasis.
+int ModelSetup()
+  int self
+  self = FindSelf()
+  self.class = CLASS_SOLDIER
+  self.eqcol01 = 2
+  self.eqcol23 = 10
+  self.eqleft = ITEM_NONE
+  self.eqright = ITEM_NONE
+  self.eqhelm = 1664
+  self.eqbody = 1668
+  self.eqlegs = 1672
+  CPLAYER.ModelSetup()
+
+int Spawn()
+  int self
+  self = FindSelf()
+  KZNPC.Setup(self)
+  self.boxsize = 0.8
+  self.height = 5
+  self.vspin = 0
+  ModelSetup()
+
+int AIScript()
+  int self
+  self = FindSelf()
+  KZNPC.Home(self)
+  self.gotox = self.x
+  self.gotoy = self.y
+  self.action = ACTION_STAND
+  self.daction = ACTION_STAND
+  self.aitimer = 20
+
+int Refresh()
+  int self
+  self = FindSelf()
+  self.timer = 1
+  KZNPC.Keep(self)
+  KZNPC.Watch(self,0,10)
+
+int Event()
+  int self
+  self = FindSelf()
+  if(self.event == EVENT_DAMAGED)
+    KZNPC.Shrug(self)
+
+int ButtonEvent()
+  ButtonHandled()
+
+int GetName()
+  StringClear(NAME_STRING)
+  StringAppend(NAME_STRING,StringLanguage(TEXT_DESERT_QUEST_KEEPER),64)
+
+int Setup()
+  int text
+  DQUEST.Claim()
+  text = TEXT_DESERT_QUEST_INTRO
+  if(DQUEST.Restored())
+    text = TEXT_DESERT_QUEST_THANKS
+  else
+    if(DQUEST.Seals() == 2)
+      text = TEXT_DESERT_QUEST_BOTH
+    if(DQUEST.Seals() == 1)
+      text = TEXT_DESERT_QUEST_ONE
+    if(DQUEST.Seals() < DQUEST.Earned())
+      text = TEXT_DESERT_QUEST_PENDING
+  LocalMessage(StringLanguage(TEXT_DESERT_QUEST_KEEPER),StringLanguage(text))
+  WMESSAGE.Show()
+  PlaySound("FILE:-SOLDI00.RAW",256,120)
+  return TRUE

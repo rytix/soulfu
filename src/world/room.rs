@@ -79,6 +79,10 @@ pub struct RoomState {
     pub room_water_level: f32,
     /// If the room belongs to the Forest
     pub forest: Option<ForestLook>,
+    pub(crate) desert_passages: bool,
+    pub(crate) desert_backdrop: bool,
+    pub(crate) desert_contact_shadows: bool,
+    pub(super) desert_strips: Vec<(u8, Ptr)>,
     pub(super) dense_city: Option<DenseCityLook>,
     pub(super) forest_mesh: Option<ForestMesh>,
     pub(crate) resident_volume: Option<([f32; 4], std::sync::Arc<Vec<crate::graphics::raster::ResidentVertex>>)>,
@@ -291,6 +295,10 @@ impl Default for RoomState {
             room_metal_box_item: 0,
             room_water_level: -2.0,
             forest: None,
+            desert_passages: false,
+            desert_backdrop: false,
+            desert_contact_shadows: false,
+            desert_strips: vec![],
             dense_city: None,
             forest_mesh: None,
             resident_volume: None,
@@ -803,7 +811,14 @@ impl Game {
                     self.mem.set_f32(center_xyz, self.mem.f32(center_xyz) - side_xy[Y] * aside);
                     self.mem.set_f32(center_xyz + 4, self.mem.f32(center_xyz + 4) + side_xy[X] * aside);
                 }
-                if forest.is_some() || self.is_castle_town(data) {
+                let desert_edge = (0..17)
+                    .map(|n| format!("DESERT{n:02}"))
+                    .chain(["DESBOSS0", "DESBOSS1", "DESTOWN0", "DESSHRN0", "DESEXIT0"].into_iter().map(str::to_owned))
+                    .any(|name| {
+                        let index = self.sdf_find_filetype(&name, SDF_FILE_IS_SRF);
+                        index != NULL && self.sdf_index_get_data(index) == data
+                    });
+                if forest.is_some() || self.is_castle_town(data) || desert_edge {
                     // The gates are at the edge of the room, and the way is inside of it
                     normal_add = -normal_add;
                 }
@@ -1081,7 +1096,13 @@ impl Game {
         display_texture_on();
 
         let mut strips = forest.as_ref().filter(|look| !look.strip_locations.is_empty()).map_or_else(
-            || dense_city.as_ref().map_or_else(|| self.room_strips(drawing.triangles), |look| look.strips.clone()),
+            || {
+                if self.room.desert_strips.is_empty() {
+                    dense_city.as_ref().map_or_else(|| self.room_strips(drawing.triangles), |look| look.strips.clone())
+                } else {
+                    self.room.desert_strips.clone()
+                }
+            },
             |look| look.strip_locations.clone(),
         );
         if forest.is_some() {

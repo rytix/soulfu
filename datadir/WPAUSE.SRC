@@ -69,6 +69,7 @@ Resume()
 //-----------------------------------------------------------------------
 Leave()
   float x
+  StopMusic()
   x = SystemGet(SYS_SCREENPARAMS, 0, 2) / 2
   GoPoof(POOF_ALL_OTHER_WINDOWS)
   Spawn(WINDOW, x, 150.0, 1.0, "FILE:WMAIN.RUN")

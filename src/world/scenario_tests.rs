@@ -7,9 +7,9 @@
 use super::test_room::TestRoom;
 use crate::prelude::*;
 
-const SCENARIOS: i32 = 16;
+const SCENARIOS: i32 = 21;
 /// Towns, the rooms of the bosses, and the shrine
-const WITHOUT_MONSTERS: [i32; 7] = [1, 3, 4, 5, 6, 14, 15];
+const WITHOUT_MONSTERS: [i32; 11] = [1, 3, 4, 5, 6, 14, 15, 17, 18, 19, 20];
 const CLASSES: usize = 9;
 
 /// Where the high scores end in CONFIG.DAT
@@ -204,4 +204,82 @@ fn nothing_of_it_is_kept() {
     assert_ne!(room.call("WPAUSE.CANSAVE", &[]), 0);
     room.call("WHISCORE.ADDCHARACTER", &[hero.number() as i32]);
     assert!(room.mem.slice(config, size) != before);
+}
+
+// These exercise the native settings and test-game scripts, not a mock menu.
+fn config_test_path() -> std::path::PathBuf {
+    let expected = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("target/qa-home").canonicalize().unwrap();
+    for variable in ["HOME", "USERPROFILE"] {
+        assert_eq!(std::path::PathBuf::from(std::env::var_os(variable).unwrap()).canonicalize().unwrap(), expected);
+    }
+    let path = crate::home_path("CONFIG.DAT").expect("isolated QA profile");
+    assert_eq!(path.parent().unwrap().parent().unwrap().canonicalize().unwrap(), expected);
+    path
+}
+
+#[test]
+#[ignore = "requires explicitly isolated QA home"]
+fn settings_save_changes_persist_before_exit_and_reload() {
+    let path = config_test_path();
+    let mut room = TestRoom::new();
+    let config = room.file("CONFIG", SDF_FILE_IS_DAT);
+    room.mem[config + 65] = 77;
+    room.mem[config + 66] = 88;
+    room.save_config(&path);
+    let window = room.window("WSETTING");
+    assert_eq!(room.mem.get(window.stat(5)), (77u16 << 8) | 88);
+    room.mem.set(window.stat(5), (43u16 << 8) | 157);
+    room.mem.set(window.stat(6), 250u16 << 8); // The real Save Changes button action.
+    room.draw(window, "WSETTING");
+    assert_eq!((room.mem[config + 65], room.mem[config + 66]), (43, 157));
+    let bytes = std::fs::read(&path).unwrap();
+    assert_eq!(
+        (bytes[65], bytes[66]),
+        (43, 157),
+        "disk config must persist when Save Changes completes, even before exit"
+    );
+    let mut fresh = TestRoom::new();
+    assert!(fresh.load_config(&path));
+    let reloaded = fresh.file("CONFIG", SDF_FILE_IS_DAT);
+    assert_eq!((fresh.mem[reloaded + 65], fresh.mem[reloaded + 66]), (43, 157));
+}
+
+#[test]
+#[ignore = "requires explicitly isolated QA home"]
+fn settings_test_game_applies_unsaved_options_and_reopens_without_restart() {
+    let path = config_test_path();
+    let mut room = TestRoom::new();
+    room.input.player_device_type = [PLAYER_DEVICE_KEYBOARD, 0, 0, 0];
+    let config = room.file("CONFIG", SDF_FILE_IS_DAT);
+    room.mem[config + 65] = 77;
+    room.mem[config + 66] = 88;
+    room.save_config(&path);
+    let window = room.window("WSETTING");
+    room.mem.set(window.stat(11), (5u16 << 8) | 250); // Secret click count and Test Game action.
+    room.mem.set(window.stat(5), (31u16 << 8) | 127);
+    room.draw(window, "WSETTING");
+    let script = room.file("WTEST", SDF_FILE_IS_RUN);
+    let test = room.object.main_window_order[..room.object.main_used_window_count as usize]
+        .iter()
+        .copied()
+        .find(|&n| room.object.main_window_script_start[n as usize] == script)
+        .map(|n| Window::nth(n as u32))
+        .expect("Test Game starts in the same process");
+    assert_eq!(
+        (room.mem[config + 65], room.mem[config + 66]),
+        (31, 127),
+        "Test Game must not silently cancel changed settings"
+    );
+    room.draw(test, "WTEST");
+    let pause = room.window("WPAUSE");
+    room.call_as(pause.ptr(), "WPAUSE.LEAVE", &[]);
+    let reopened = room.window("WSETTING");
+    assert_eq!(
+        room.call_as(reopened.ptr(), "WSETTING.HASTESTS", &[]),
+        1,
+        "revealed Test Game remains accessible after returning"
+    );
+    room.mem.set(reopened.stat(11), (5u16 << 8) | 250);
+    room.draw(reopened, "WSETTING");
+    assert_eq!((room.mem[config + 65], room.mem[config + 66]), (31, 127));
 }

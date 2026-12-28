@@ -862,6 +862,39 @@ int ModelSetup()
 
 
 
+  // Desert equipment uses the same fitted player bones as chain armor.
+  // Model and texture slots match the approved native visual fixture exactly.
+  if(self.eqhelm == ITEM_DESERT_HELM)
+    ModelAssign(self+MODEL_HEAD_FILE, "FILE:DVHELM.RDY")
+    ModelAssign(self+MODEL_HEAD_TEX1, "FILE:DVALLOY.RGB")
+    ModelAssign(self+MODEL_HEAD_TEX2, "FILE:DVALLOY.RGB")
+    ModelAssign(self+MODEL_HEAD_TEX3, "FILE:DVALLOY.RGB")
+    ModelAssign(self+MODEL_HAIR_FILE, NULL)
+  if(self.eqbody == ITEM_DESERT_BODY)
+    ModelAssign(self+MODEL_CHEST_FILE, "FILE:DVBODY.RDY")
+    ModelAssign(self+MODEL_CHEST_TEX0, "FILE:DVALLOY.RGB")
+    ModelAssign(self+MODEL_CHEST_TEX1, "FILE:DVALLOY.RGB")
+    ModelAssign(self+MODEL_CHEST_TEX2, "FILE:DVALLOY.RGB")
+    ModelAssign(self+MODEL_CHEST_TEX3, "FILE:DVALLOY.RGB")
+    ModelAssign(self+MODEL_ARMS_FILE, "FILE:DVARMS.RDY")
+    ModelAssign(self+MODEL_ARMS_TEX1, "FILE:DVALLOY.RGB")
+    ModelAssign(self+MODEL_ARMS_TEX2, "FILE:DVALLOY.RGB")
+    ModelAssign(self+MODEL_ARMS_TEX3, "FILE:DVALLOY.RGB")
+    ModelAssign(self+MODEL_PADS_FILE, NULL)
+  if(self.eqlegs == ITEM_DESERT_LEGS)
+    ModelAssign(self+MODEL_LEGS_FILE, "FILE:DVLEGS.RDY")
+    ModelAssign(self+MODEL_LEGS_TEX0, "FILE:DVALLOY.RGB")
+    ModelAssign(self+MODEL_LEGS_TEX1, "FILE:DVALLOY.RGB")
+    ModelAssign(self+MODEL_LEGS_TEX2, "FILE:DVALLOY.RGB")
+    ModelAssign(self+MODEL_LEGS_TEX3, "FILE:DVALLOY.RGB")
+    ModelAssign(self+MODEL_FEET_FILE, "FILE:DVFEET.RDY")
+    ModelAssign(self+MODEL_FEET_TEX0, "FILE:DVALLOY.RGB")
+    ModelAssign(self+MODEL_FEET_TEX1, "FILE:DVALLOY.RGB")
+    ModelAssign(self+MODEL_FEET_TEX2, "FILE:DVALLOY.RGB")
+    ModelAssign(self+MODEL_FEET_TEX3, "FILE:DVALLOY.RGB")
+
+
+
   // Put weapons in the character's hands...
   STANDARD.ItemModelSetup(MODEL_LEFT_FILE)
   STANDARD.ItemModelSetup(MODEL_RIGHT_FILE)

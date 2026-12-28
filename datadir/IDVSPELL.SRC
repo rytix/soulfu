@@ -1,0 +1,39 @@
+// SoulFu - 3D Rogue-like dungeon crawler
+// Copyright (C) 2007 Aaron Bishop
+// Free software under the GNU General Public License, version 3 or later.  See main.rs.
+
+int GetName()
+  int item, name
+  item = SystemGet(SYS_ITEMINDEX,0,0)
+  name = TEXT_ITEMS_DESERT_SAND
+  if(item == ITEM_DESERT_MIRAGE)
+    name = TEXT_ITEMS_DESERT_MIRAGE
+  if(item == ITEM_DESERT_SUNSEAL)
+    name = TEXT_ITEMS_DESERT_SUNSEAL
+  STANDARD.ItemName(StringLanguage(name),NULL,255,0,0,0,0)
+
+int Event()
+  int self, item, cost
+  self = FindSelf()
+  item = SystemGet(SYS_ITEMINDEX,0,0)
+  ButtonHandled()
+  cost = 2
+  if(item == ITEM_DESERT_SUNSEAL)
+    cost = 3
+  if(self.class == CLASS_WIZARD && SystemGet(SYS_ARCANE,FindIndex(self),130+item-355) != 3)
+    return FALSE
+  if(self.hits == 0 || self.int < 30 || self.class == CLASS_PRIEST || self.class == CLASS_DRUID)
+    return FALSE
+  if(!MagicWillWork(self.manamax,self.mana,cost) || self.rltimer || self.pttimer)
+    return FALSE
+  if(self.action != ACTION_WALK && self.action != ACTION_STAND && self.action != ACTION_JUMP && self.action != ACTION_DOUBLE)
+    return FALSE
+  if(!PDVSPELL.Cast(self,item))
+    return FALSE
+  self.mana = self.mana-cost
+  if(self.class == CLASS_WIZARD)
+    SystemSet(SYS_ARCANE,FindIndex(self),6,cost)
+  self.rltimer = 40
+  self.action = ACTION_MAGIC
+  self.daction = ACTION_STAND
+  return TRUE

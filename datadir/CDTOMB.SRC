@@ -1,0 +1,18 @@
+// SoulFu - 3D Rogue-like dungeon crawler
+// Copyright (C) 2007 Aaron Bishop
+// Free software under the GNU General Public License, version 3 or later.  See main.rs.
+
+int Spawn()
+  CDSBOSS.Setup(1)
+int ModelSetup()
+  CFOREST.ModelSetup("FILE:DTOMB.RDY","FILE:DTOMB.RGB")
+int GetName()
+  CFOREST.GetName(TEXT_NAMES_DESERT_9)
+int AIScript()
+  CDSBOSS.AIScript(1)
+int Refresh()
+  CDSBOSS.Refresh(1)
+int Event()
+  CDSBOSS.Event(1)
+int ButtonEvent()
+  ButtonHandled()

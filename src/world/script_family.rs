@@ -11,13 +11,17 @@
 use crate::prelude::*;
 
 /// The names of scripts, and the ones that they behave like.
-const FAMILIES: [(&str, &str); 6] = [
+const FAMILIES: [(&str, &str); 10] = [
     ("CELBARR", "CBARREL"),
     ("CELURN", "CBARREL"),
     ("CELCRATE", "CCRATE"),
     ("CELCLAY", "CCRATE"),
     ("CELCHEST", "CCHEST"),
     ("CDWCHST", "CCHEST"),
+    ("CDSURN", "CBARREL"),
+    ("CDSCRAT", "CCRATE"),
+    ("CDSCLAY", "CCRATE"),
+    ("CDSCHEST", "CCHEST"),
 ];
 
 /// The script that a script behaves like, if it isn't only itself.  Names have zeros up to 8 characters.

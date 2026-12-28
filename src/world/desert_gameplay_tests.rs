@@ -1,0 +1,321 @@
+// SoulFu - 3D Rogue-like dungeon crawler
+// Copyright (C) 2007 Aaron Bishop
+// Free software under the GNU General Public License, version 3 or later.  See main.rs.
+
+//! Native desert equipment, creatures, spell casts and sound assets.
+use super::test_room::TestRoom;
+use crate::prelude::*;
+use crate::script::system::{SYS_ITEMREGISTRYICON, SYS_ITEMREGISTRYPRICE, SYS_ITEMREGISTRYSCRIPT};
+
+#[test]
+fn registry_art_and_actors_link() {
+    crate::base::logfile::open_logfile();
+    let mut room = TestRoom::new();
+    let ids = [1664, 1668, 1672, 1680, 1688, 1696, 1704, 1712, 1720, 1728, 1736, 355, 356, 357];
+    for (i, id) in ids.into_iter().enumerate() {
+        let script = room.item_registry_get(SYS_ITEMREGISTRYSCRIPT, id);
+        assert_ne!(script, 0, "{id}: no script");
+        assert_eq!(
+            room.item_registry_get(SYS_ITEMREGISTRYICON, id),
+            room.file(&format!("=DV{i:02}"), SDF_FILE_IS_RGB) as i32
+        );
+        assert!(room.item_registry_get(SYS_ITEMREGISTRYPRICE, id) > 0);
+        assert_eq!(room.call("DLOOT.REGIONITEM", &[i as i32]), id);
+    }
+    for n in ["CDSMOB", "CDWEAVE", "CDTOMB", "CDSCHEST", "CDSURN", "CDSCLAY", "CDSCRAT", "PDSTRAP", "PDVSPELL"] {
+        room.file(n, SDF_FILE_IS_RUN);
+    }
+    for n in ["DESAMB", "DESOASIS", "DESMIRAG", "DESTOMB"] {
+        let ptr = room.file(n, SDF_FILE_IS_RAW);
+        assert_eq!(room.mem.u32(ptr), 1_984_500);
+        room.file(n, SDF_FILE_IS_MUS as u8);
+    }
+    crate::base::logfile::close_logfile();
+}
+
+#[test]
+fn creatures_acquire_nearby_only_and_preserve_approved_models() {
+    let mut room = TestRoom::new();
+    let player = room.spawn_player([0.0, 40.0], 0);
+    let models = ["DSCORP", "DSCARAB", "DNAJA", "DFENNEC", "DVULTUR", "DANTLION", "DMUMMY", "DSPIRIT"];
+    let mut creatures = vec![];
+    for (kind, model) in models.into_iter().enumerate() {
+        let ch = room.spawn("CDSMOB", [0.0, 0.0], TEAM_MONSTER, (kind as u8) * 32);
+        assert_eq!(room.model_slot_get_ptr(ch.base_model().ptr()), room.file(model, SDF_FILE_IS_RDY), "{model}");
+        room.think(ch);
+        assert_ne!(room.mem.get(ch.target()), player.number(), "{model} acquired distant player");
+        assert_eq!(room.mem[ch.hits()], [13, 16, 12, 11, 14, 16, 19, 15][kind]);
+        room.mem.set(ch.ai_timer(), 0);
+        creatures.push(ch);
+    }
+    room.mem.set(player.y(), 5.0);
+    for ch in creatures {
+        room.think(ch);
+        assert_eq!(room.mem.get(ch.target()), player.number(), "creature {}", ch.number());
+    }
+}
+
+#[test]
+fn bosses_spawn_with_approved_scale_and_hp() {
+    let mut room = TestRoom::new();
+    room.spawn_player([0.0, 10.0], 0);
+    for (name, model, hp) in [("CDWEAVE", "DWEAVER", 52), ("CDTOMB", "DTOMB", 60)] {
+        let boss = room.spawn(name, [0.0, 0.0], TEAM_MONSTER, 0);
+        assert_eq!(room.mem[boss.hits()], hp);
+        assert_eq!(room.model_slot_get_ptr(boss.base_model().ptr()), room.file(model, SDF_FILE_IS_RDY), "{model}");
+        assert_eq!(room.mem.get(boss.third_event_timer()), 78);
+    }
+}
+
+#[test]
+fn regional_nonwizard_spell_cost_once_and_no_held_model() {
+    let mut room = TestRoom::new();
+    let mage = room.spawn_player([0.0, 0.0], 5);
+    room.mem[mage.intelligence()] = 50;
+    room.mem[mage.mana_max()] = 40;
+    room.mem[mage.mana()] = 40;
+    room.equip(mage, 0, 356);
+    assert_eq!(room.model_slot_get_ptr(mage.left_model().ptr()), NULL);
+    room.press(mage, 0);
+    assert_eq!(room.mem[mage.mana()], 38);
+    room.press(mage, 0);
+    assert_eq!(room.mem[mage.mana()], 38);
+    room.run(20);
+    assert!(room.mem.get(mage.invincible_timer()) > 0);
+}
+
+#[test]
+fn all_desert_audio_is_decoded_and_not_clipped() {
+    let room = TestRoom::new();
+    let names = [
+        "DESAMB", "DESMIRAG", "DESOASIS", "DESTOMB", "DS0CLAW", "DS0DEAD", "DS0HURT", "DS0STING", "DS0WALK",
+        "DS1CHARG", "DS1DEAD", "DS1HURT", "DS1SHELL", "DS1WALK", "DS2BITE", "DS2DEAD", "DS2HISS", "DS2HURT", "DS2SPIT",
+        "DS2WALK", "DS3BITE", "DS3DEAD", "DS3GROWL", "DS3HURT", "DS3WALK", "DS4DEAD", "DS4DIVE", "DS4FLY", "DS4HURT",
+        "DS4PECK", "DS4WALK", "DS5AMB", "DS5DEAD", "DS5EMERG", "DS5HURT", "DS5SNAP", "DS6ATK", "DS6DEAD", "DS6HURT",
+        "DS6MOAN", "DS6WALK", "DS7BLAST", "DS7DEAD", "DS7HURT", "DS7MAT", "DS7WIND", "DSCHOPEN", "DSCHUNLK", "DSCLBRK",
+        "DSCRBRK", "DSGCLOSE", "DSGERUPT", "DSGOPEN", "DSGWARN", "DSQLOOP", "DSQSTART", "DSRIMPT", "DSRWARN",
+        "DSTSOPEN", "DSTSUNLK", "DSURBRK", "DTAWAKE", "DTCHARGE", "DTDEATH", "DTGRASP", "DTHURT", "DTRELICS", "DTSLAM",
+        "DWAWAKE", "DWBURST", "DWDEATH", "DWHURT", "DWMIRAGE", "DWSWEEP", "DWVORTEX",
+    ];
+    assert_eq!(names.len(), 75);
+    for name in names {
+        let ptr = room.file(name, SDF_FILE_IS_RAW);
+        let count = room.mem.u32(ptr);
+        assert!(count > 1000, "{name} has {count} samples");
+        let samples = room.mem.slice(ptr + 4, count * 2);
+        let peak = samples.as_chunks::<2>().0.iter().map(|b| i16::from_le_bytes(*b).unsigned_abs()).max().unwrap();
+        assert!(peak > 0 && peak < 32767, "{name} peak {peak}");
+        println!("{name}: {count} samples peak {peak}");
+    }
+    let source = include_str!("../../datadir/CDSMOB.SRC");
+    assert!(!source.contains("DS4FLY.RAW"));
+}
+
+// Observe actual generated campaign population and native spawn stats, not authored estimates.
+#[test]
+#[ignore = "balance population audit across the four neighboring regions"]
+fn desert_campaign_balance_population_audit() {
+    use std::io::Write;
+    let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("target/desert-balance");
+    std::fs::create_dir_all(&dir).unwrap();
+    let mut table = std::fs::File::create(dir.join("population.csv")).unwrap();
+    writeln!(table, "players,area,level,room,flags,script,subtype,hp,xp,money,keys,str,dex,int,edge,bash,acid,fire,ice,volt,wound,loot").unwrap();
+    for count in [1usize, 2, 4] {
+        let mut room = TestRoom::new();
+        room.input.player_device_type = std::array::from_fn(|i| if i < count { i as u8 + 1 } else { 0 });
+        room.call("MAPGEN.SETUP", &[]);
+        let map: Vec<_> = (0..room.map.num_map_room as i32)
+            .filter_map(|n| {
+                let area = room.call("MAPGEN.GETROOMAREA", &[n]);
+                if ![3, 4, 11, 12].contains(&area) {
+                    return None;
+                }
+                let ptr = room.map_get(n, MAP_ROOM_SRF).unwrap() as u32;
+                let file = room.sdf_find_index_by_data(ptr);
+                room.sdf_get_filename(file, FILE_NAME);
+                let name = room.mem.str(FILE_NAME).to_owned();
+                let flags = room.map_get(n, MAP_ROOM_FLAGS).unwrap();
+                Some((n, area, name, flags))
+            })
+            .collect();
+        for (n, area, name, flags) in map {
+            room.obj_setup();
+            let players: Vec<_> = (0..count).map(|p| room.spawn_player([p as f32 * 3., 0.], p as u8)).collect();
+            for (p, ch) in players.iter().enumerate() {
+                room.mem.set_u16(LOCAL_PLAYER_CHARACTER + p as u32 * 2, ch.number());
+                room.input.player_device_type[p] = p as u8 + 1;
+            }
+            assert_ne!(room.call("CDOOR.CHANGEROOM", &[n, 1]), 0, "enter {name}");
+            assert_eq!(room.map_get(0, MAP_ROOM_CURRENT), Some(n));
+            let level = room.call("MAPGEN.GETROOMLEVEL", &[n]);
+            let enemies: Vec<_> = (0..MAX_CHARACTER as u32)
+                .map(Character::nth)
+                .filter(|&ch| room.is_alive(ch) && room.mem[ch.team()] == TEAM_MONSTER)
+                .collect();
+            if enemies.is_empty() {
+                writeln!(table, "{count},{area},{level},{name},{flags},NONE,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0").unwrap();
+            }
+            for ch in enemies {
+                let script =
+                    String::from_utf8_lossy(room.mem.slice(MAIN_CHARACTER_SCRIPT_NAME + ch.number() as u32 * 8, 8));
+                let script = script.trim_matches('\0');
+                let fields = [
+                    room.mem[ch.equip_colors(0)] as u16,
+                    room.mem[ch.hits_max()] as u16,
+                    room.mem.get(ch.experience_given()),
+                    room.mem.get(ch.money()),
+                    room.mem[ch.keys()] as u16,
+                    room.mem[ch.strength()] as u16,
+                    room.mem[ch.dexterity()] as u16,
+                    room.mem[ch.intelligence()] as u16,
+                    room.mem[ch.defense(0)] as u16,
+                    room.mem[ch.defense(1)] as u16,
+                    room.mem[ch.defense(2)] as u16,
+                    room.mem[ch.defense(3)] as u16,
+                    room.mem[ch.defense(4)] as u16,
+                    room.mem[ch.defense(5)] as u16,
+                    room.mem[ch.defense(6)] as u16,
+                    room.mem.item(ch.item(0)),
+                ];
+                write!(table, "{count},{area},{level},{name},{flags},{script}").unwrap();
+                for f in fields {
+                    write!(table, ",{f}").unwrap();
+                }
+                writeln!(table).unwrap();
+            }
+        }
+    }
+}
+
+// Spend at most the twenty-five stat points of a level-six entrant. Use real native
+// attacks against the balanced Scorpion, without artificially inflating target HP.
+#[test]
+fn nine_classes_can_fight_the_desert_at_plausible_level_six() {
+    let distributions = [
+        [10u8, 10, 0, 5, 0], // Soldier
+        [0, 0, 15, 5, 5],    // Wizard
+        [10, 0, 5, 5, 5],    // Healer
+        [0, 2, 15, 8, 0],    // Gnome
+        [0, 15, 2, 8, 0],    // Elf
+        [0, 10, 10, 5, 0],   // Mystic
+        [17, 0, 0, 8, 0],    // Dwarf
+        [2, 15, 0, 8, 0],    // Hubbin
+        [17, 0, 0, 8, 0],    // Druid
+    ];
+    let mut missed = Vec::new();
+    for (class, points) in distributions.into_iter().enumerate() {
+        assert_eq!(points.iter().sum::<u8>(), 25);
+        let mut room = TestRoom::new();
+        let hero = room.spawn_player([0., 0.], class as u8);
+        room.mem[hero.level()] = 6;
+        for (field, amount) in
+            [hero.strength(), hero.dexterity(), hero.intelligence(), hero.hits_max()].into_iter().zip(points)
+        {
+            room.mem[field] += amount;
+        }
+        // Mana costs stat points in the real game; keep this conservative.
+        if points[4] != 0 {
+            room.mem[hero.mana_max()] += points[4] / 2;
+        }
+        room.mem[hero.hits()] = room.mem[hero.hits_max()];
+        room.mem[hero.mana()] = room.mem[hero.mana_max()];
+        room.mem.set(hero.spin(), 0);
+        room.input.player_device_controls_active[0] = 1;
+        let (item, button, distance) = match class {
+            0 => (1688, 1, 2.0),
+            1 => (355, 0, 4.0),
+            2 => (1704, 1, 2.0),
+            3 => (8, 1, 5.0),
+            4 => (1720, 0, 5.0),
+            5 => (1688, 1, 2.0),
+            6 => (1728, 1, 6.0),
+            7 => (1680, 1, 1.5),
+            _ => (0, 0, 2.0),
+        };
+        if class == 1 {
+            room.equip(hero, 0, 368);
+            room.equip(hero, 1, 363);
+            let n = hero.number() as i32;
+            assert!(room.arcane_set(n, 2, item));
+            assert!(room.arcane_set(n, 15, item));
+        } else if class == 8 {
+            room.push(3);
+            room.play(16);
+            assert_eq!(room.wheel_get(hero.number() as i32, 0), 5);
+            room.wheel_set(hero.number() as i32, 1, 3);
+            room.let_go(3);
+            room.play(16);
+            assert_eq!(room.mem[hero.chosen()], 3);
+        } else {
+            assert_ne!(room.call_for(hero, "CLASSES.CANUSE", &[hero.ptr() as i32, item]), 0, "class {class}");
+            assert_ne!(room.call_for(hero, "WBAG.ISSTRONGENOUGH", &[hero.ptr() as i32, item]), 0, "class {class}");
+            room.equip(hero, button, item as u16);
+        }
+        room.mem.set(hero.spin(), 0);
+        if class == 4 {
+            room.mem.set_item(hero.item(0), 10);
+        }
+        let foe = room.spawn("CDSMOB", [distance, 0.], TEAM_MONSTER, 0);
+        room.mem.set(foe.ai_timer(), 60000);
+        room.mem.set(foe.invincible_timer(), 0);
+        let hp = room.mem[foe.hits()];
+        room.run(5);
+        room.hold_button(hero, button);
+        room.run(3);
+        room.let_go_of(hero, button);
+        room.run(130);
+        let remaining = room.mem[foe.hits()];
+        println!(
+            "class {class} STR/DEX/INT {}/{}/{} hp {} mana {} damage {}",
+            room.mem[hero.strength()],
+            room.mem[hero.dexterity()],
+            room.mem[hero.intelligence()],
+            room.mem[hero.hits()],
+            room.mem[hero.mana()],
+            hp.saturating_sub(remaining)
+        );
+        if remaining >= hp && room.is_alive(foe) {
+            missed.push(class);
+        }
+        assert!(room.mem[hero.hits()] > 0, "class {class} survives");
+    }
+    assert!(missed.is_empty(), "classes missed: {missed:?}");
+}
+
+#[test]
+fn six_living_desert_species_can_be_tamed_not_mummies_or_spirits() {
+    for kind in 0..8u8 {
+        let mut room = TestRoom::new();
+        let elf = room.spawn_player([0., 0.], 4);
+        room.mem[elf.level()] = 6;
+        room.mem[elf.dexterity()] = 30;
+        let animal = room.spawn("CDSMOB", [0., 3.], TEAM_MONSTER, kind * 32);
+        // A flying Vulture and hidden Antlion cannot be tamed until exposed.
+        if kind == 4 {
+            room.mem.set(animal.z(), 0.);
+            room.mem.set(animal.floor_z(), 0.);
+            room.mem.set(animal.flags(), CHAR_GRAVITY_ON | CHAR_FINISH_ACTION);
+            room.mem[animal.ai_state()] = 1;
+            room.mem.set(animal.reload_right_timer(), 120);
+        }
+        if kind == 5 {
+            room.mem[animal.alpha()] = 255;
+            room.mem.set(animal.flags(), CHAR_GRAVITY_ON | CHAR_FINISH_ACTION);
+            room.mem[animal.ai_state()] = 1;
+        }
+        assert_eq!(room.can_tame(elf.number() as i32, animal.number() as i32), kind < 6, "species {kind}");
+        if kind < 6 {
+            room.tame_set(elf.number() as i32, 1, animal.number() as i32);
+            room.run(40);
+            assert_eq!(room.tame_get(elf.number() as i32, 2), animal.number() as i32, "species {kind}");
+            assert_eq!(room.mem[animal.team()], TEAM_GOOD);
+            // Move its owner away and confirm the tame animal really follows, rather than wandering.
+            let before = room.place(animal);
+            room.mem.set(elf.y(), 10.);
+            room.mem.set(animal.ai_timer(), 0);
+            room.think(animal);
+            room.run(45);
+            assert!(room.place(animal)[1] > before[1] + 0.2, "species {kind} follows owner");
+        }
+    }
+}

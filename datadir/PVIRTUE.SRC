@@ -9,6 +9,8 @@ int SetImage(int self, int type)
     self.image  = "FILE:SPARK3.RGB"
   if(type == 4)
     self.image  = "FILE:SPARK6.RGB"
+    if(MAPGEN.GetCurrentArea() == AREA_DESERT)
+      self.image = "FILE:LITESPRK.RGB"
 
 
 //-----------------------------------------------------------------------
@@ -29,6 +31,12 @@ int Refresh()
 
   self = FindSelf()
   SetImage(self, self.misc7)
+  if(MAPGEN.GetCurrentArea() == AREA_DESERT && self.misc7 == 4)
+    self.width = 4.0
+    self.length = 4.0
+    self.alpha = 96
+    self.timer = 1
+    return TRUE
   child = PEMBER.Effect(self.x, self.y, self.z, 0.0, 0.0, 0.5, 7.0, 64, 2, "FILE:LITESPRK.RGB")
   if(child)
     SetImage(child, self.misc7)

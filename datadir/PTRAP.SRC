@@ -282,9 +282,9 @@ int Refresh()
               SetSpawnOwner(MAX_CHARACTER)
               SetSpawnTeam(self.team)
               subtype = 0
-              if(RollDice(1, 8) < MAPGEN.GetCurrentLevel())
+              if(RollDice(1, 8) < MAPGEN.GetCurrentProgressionLevel())
                 subtype = subtype + 64
-              if(RollDice(1, 8) < MAPGEN.GetCurrentLevel())
+              if(RollDice(1, 8) < MAPGEN.GetCurrentProgressionLevel())
                 subtype = subtype + 64
               SetSpawnSubtype(subtype)
               if(type == 0)

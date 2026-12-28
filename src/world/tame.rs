@@ -63,6 +63,8 @@ fn species_rank(script: &str, colors: u8, is_boss_room: bool) -> Option<Rank> {
         }
         "CGRUBMUM" | "CROACHIE" => by_variant([Rank::Tough, Rank::Tough, Rank::Late, Rank::Late]),
         "CWHELP" => Some(Rank::Late),
+        // The six living Desert creatures share a script. Mummies, spirits and boss rooms never qualify.
+        "CDSMOB" if !is_boss_room && colors >> 5 <= 5 => Some(Rank::Tough),
         _ => None,
     }
 }
@@ -505,6 +507,10 @@ mod tests {
         assert_eq!(species_rank("CTRANCH", 192, false), None);
         assert_eq!(species_rank("CWUFF", 64, false), Some(Rank::Tough));
         assert_eq!(species_rank("CLIZZER", 0, false), None);
+        for kind in 0..8 {
+            assert_eq!(species_rank("CDSMOB", kind * 32, false), if kind < 6 { Some(Rank::Tough) } else { None });
+            assert_eq!(species_rank("CDSMOB", kind * 32, true), None);
+        }
     }
 
     #[test]

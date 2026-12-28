@@ -106,16 +106,24 @@ impl Game {
         self.save_quest(file);
         AMMO_TAG.iter().for_each(|byte| self.files.put(*byte, file));
         self.script.saved_bytes += AMMO_TAG.len() as i32;
-        if self.arcane.0.iter().any(|j| j.encode() != [0; 18]) {
-            for byte in *b"ARC1" {
+        if self.arcane.0.iter().any(|j| j.encode() != [0; 26]) {
+            let extended = self.arcane.0.iter().any(|j| j.legacy_encode().is_none());
+            let tag = if extended { b"ARC2" } else { b"ARC1" };
+            for &byte in tag {
                 self.files.put(byte, file);
             }
             for journal in self.arcane.0 {
-                for byte in journal.encode() {
-                    self.files.put(byte, file);
+                if extended {
+                    for byte in journal.encode() {
+                        self.files.put(byte, file);
+                    }
+                } else if let Some(bytes) = journal.legacy_encode() {
+                    for byte in bytes {
+                        self.files.put(byte, file);
+                    }
                 }
             }
-            self.script.saved_bytes += 4 + 18 * MAX_CHARACTER as i32;
+            self.script.saved_bytes += 4 + (if extended { 26 } else { 18 }) * MAX_CHARACTER as i32;
         }
 
         SIEGE_TAG.iter().chain(&[self.map.dwarf_siege.saved()]).for_each(|byte| self.files.put(*byte, file));
@@ -156,6 +164,7 @@ impl Game {
         let (ammo, journals) = self.load_extensions(file);
         self.load_map(file, log);
         self.load_characters(file, log, !ammo, !journals);
+        self.desert_claim_seals();
         self.load_particles(file, log);
 
         // Load Extra Stuff
@@ -403,17 +412,11 @@ impl Game {
                     if !complete {
                         break;
                     }
-                    let mut legacy = [0u8; 18];
-                    if extended {
-                        // This build has the original thirty Wizard pages, not Desert pages.
-                        legacy[..4].copy_from_slice(&bytes[..4]);
-                        legacy[4..8].copy_from_slice(&bytes[8..12]);
-                        legacy[8..17].copy_from_slice(&bytes[16..25]);
-                        legacy[17] = bytes[25];
+                    *j = if extended {
+                        crate::world::arcane::Journal::decode(bytes)
                     } else {
-                        legacy.copy_from_slice(&bytes[..18]);
-                    }
-                    *j = crate::world::arcane::Journal::decode(legacy);
+                        crate::world::arcane::Journal::decode_legacy(bytes[..18].try_into().unwrap())
+                    };
                 }
                 if !complete {
                     break;
@@ -514,7 +517,7 @@ mod tests {
     use crate::world::item_slot::ItemSlot;
 
     #[test]
-    fn non_desert_extensions_accept_all_known_orders_and_never_migrate_twice() {
+    fn desert_extensions_accept_arc1_arc2_ammo_and_siege_in_all_known_orders() {
         let path = std::env::temp_dir().join(format!("soulfu-stage2-ext-{}.dat", std::process::id()));
         let mut old = old_file(3);
         old.extend(HIGH_BYTES_TAG);
@@ -526,11 +529,15 @@ mod tests {
         journal[4] = 3;
         journal[8] = 1;
         journal[13] = 2;
-        let expected = crate::world::arcane::Journal::decode(journal).encode();
+        let expected = crate::world::arcane::Journal::decode_legacy(journal).encode();
         let mut extended = [0u8; 26];
         extended[..4].copy_from_slice(&journal[..4]);
         extended[8..12].copy_from_slice(&journal[4..8]);
         extended[16..25].copy_from_slice(&journal[8..17]);
+        extended[4] = 1; // page 33 (Sunseal), above the old u32 mask
+        extended[12] = 1;
+        extended[24] = 33;
+        let regional = crate::world::arcane::Journal::decode(extended).encode();
         let mut game = Box::<Game>::default();
         for count in [1usize, 2, 4] {
             for state in [0u8, 1, 5, 64, 128] {
@@ -564,7 +571,8 @@ mod tests {
                             game.files.close(file);
                             assert_eq!(game.map.dwarf_siege, DwarfSiege::from_saved(state));
                             for (i, actual) in game.arcane.0.iter().enumerate() {
-                                assert_eq!(actual.encode(), if i < count { expected } else { [0; 18] });
+                                let journal = if version == b"ARC2" { regional } else { expected };
+                                assert_eq!(actual.encode(), if i < count { journal } else { [0; 26] });
                             }
                         }
                     }
@@ -585,7 +593,7 @@ mod tests {
             assert_eq!(game.load_extensions(file), flags);
             game.files.close(file);
             assert_eq!(game.map.dwarf_siege.warning(), warning);
-            assert_eq!(game.arcane.0[0].encode(), [0; 18]);
+            assert_eq!(game.arcane.0[0].encode(), [0; 26]);
         }
         std::fs::remove_file(path).unwrap();
     }
@@ -621,6 +629,8 @@ mod tests {
                         room.equip(ch, 0, 369);
                         room.equip(ch, 1, 364);
                         room.arcane_set(ch.number() as i32, 0, 375);
+                        assert!(room.arcane_set(ch.number() as i32, 2, 357));
+                        assert!(room.arcane_set(ch.number() as i32, 18, 357));
                     }
                     expected.push(room.arcane.0[ch.number() as usize].encode());
                 }

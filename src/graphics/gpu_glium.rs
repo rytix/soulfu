@@ -1305,3 +1305,7 @@ fn native_gnome_depth_policy() {
         }
     }
 }
+
+#[cfg(test)]
+#[path = "desert_campaign_probe.rs"]
+mod desert_campaign_probe;

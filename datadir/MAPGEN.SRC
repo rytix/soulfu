@@ -41,7 +41,7 @@ int RewardExplorers(int room)
       if(target.hits > 0 && target.team == TEAM_GOOD)
         amount = 8
         if(target.level >= 5)
-          amount = 24+(GetRoomLevel(room)*3)
+          amount = 24+(GetProgressionLevel(room)*3)
         ExperienceFunction(index, EXPERIENCE_VIRTUE_DILLIGENCE, 1, FALSE)
         ExperienceFunction(index, EXPERIENCE_GIVE, amount, FALSE)
     i++
@@ -133,6 +133,11 @@ int TextureSet(int srf_file, int set_number, int wroomer)
       if(StringCompare(String(0), "PAVE"))
         StringClear(String(0))
         StringAppend(String(0), "MPPAVE", 9)
+      // Dry well: the bottom is sand, not a painted blue water surface.
+      if(i == 22 && !wroomer && srf_file == "FILE:DESTOWN0.SRF")
+        if(GetCurrentArea() == AREA_DESERT && !DQUEST.Restored())
+          StringClear(String(0))
+          StringAppend(String(0), "DSGRIT", 9)
       StringAppend(String(0), ".RGB", 16)
       SystemSet(SYS_ROOMTEXTURE, wroomer, i, FileOpen(String(0), FILE_NORMAL))
       tex_offset = tex_offset+8
@@ -178,6 +183,18 @@ int GetRoomY(int room)
 //-----------------------------------------------------------------------
 int GetRoomLevel(int room)
   return SystemGet(SYS_MAPROOM, room, MAP_ROOM_LEVEL)
+
+// The added Desert level must not silently increase every later loot tier.
+int GetProgressionLevel(int room)
+  int level, area
+  level = GetRoomLevel(room)
+  area = GetRoomArea(room)
+  if(HasDesert() && (area == AREA_DESERT || (area >= AREA_UPPER && area <= AREA_ABYSS_4)))
+    level--
+  return level
+
+int GetCurrentProgressionLevel()
+  return GetProgressionLevel(GetCurrentRoom())
 
 
 //-----------------------------------------------------------------------
@@ -228,6 +245,15 @@ int HasForest()
   while(room > 0)
     room--
     if(GetRoomArea(room) == AREA_FOREST)
+      return TRUE
+  return FALSE
+
+int HasDesert()
+  int room
+  room = GetNumberOfRooms()
+  while(room > 0)
+    room--
+    if(GetRoomArea(room) == AREA_DESERT)
       return TRUE
   return FALSE
 
@@ -342,6 +368,17 @@ int AddForest(int flags)
   SystemSet(SYS_MAPROOM, 0, MAP_ROOM_DIFFICULTY, (NumLocalPlayer()-1)*42)
   SystemSet(SYS_MAPROOM, 0, MAP_ROOM_FROM_ROOM, from_room)
   SystemSet(SYS_MAPROOM, 0, MAP_ROOM_ADD_FOREST, 0)
+  return (GetLastRoom() == from_room)
+
+int AddDesert(int flags)
+  int from_room
+  from_room = GetLastRoom()
+  SystemSet(SYS_MAPROOM, 0, MAP_ROOM_LEVEL, GetRoomLevel(from_room)+1)
+  SystemSet(SYS_MAPROOM, 0, MAP_ROOM_FLAGS, flags)
+  SystemSet(SYS_MAPROOM, 0, MAP_ROOM_AREA, AREA_DESERT)
+  SystemSet(SYS_MAPROOM, 0, MAP_ROOM_DIFFICULTY, (NumLocalPlayer()-1)*42)
+  SystemSet(SYS_MAPROOM, 0, MAP_ROOM_FROM_ROOM, from_room)
+  SystemSet(SYS_MAPROOM, 0, MAP_ROOM_ADD_DESERT, 0)
   return (GetLastRoom() == from_room)
 
 //-----------------------------------------------------------------------
@@ -485,6 +522,8 @@ Setup()
       fail = fail | SuperPlopRoom("FILE:CAVESBS0.SRF", AREA_CAVES, -1, FALSE, flags | MAP_ROOM_FLAG_BOSS)
       fail = fail | SuperPlopRoom("FILE:CAVESBS1.SRF", AREA_CAVES, -1, FALSE, flags | MAP_ROOM_FLAG_BOSS)
       fail = fail | SuperPlopRoom("FILE:CAVESST0.SRF", AREA_CAVES, -1, FALSE, flags | MAP_ROOM_FLAG_DUAL_LEVEL)
+      if(!fail)
+        fail = AddDesert(flags)
       if(fail)
         ClearLevel()
 

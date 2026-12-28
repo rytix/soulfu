@@ -459,6 +459,9 @@ int IconSwap(int icon1, int icon2)
 
 
 
+  if(DQUEST.IsSeal(value1) || DQUEST.IsSeal(value2))
+    if(from_binding != binding || icon1 < 224 || icon1 > 239 || icon2 < 224 || icon2 > 239)
+      return WBAG.Refuse(TEXT_DESERT_QUEST_ITEM)
   qty1 = SystemGet(SYS_AMMO, value1, AMMO_QUANTITY)
   qty2 = SystemGet(SYS_AMMO, value2, AMMO_QUANTITY)
   // Buying or exchanging an exclusive item cannot leave it with another class.
@@ -701,7 +704,7 @@ int RowIcon(int icon_index, float x, float y)
     image_file = "FILE:=PAPER0.RGB"
     overlay_file = ARCANE.Icon(item_type)
     color = WHITE
-    if(SystemGet(SYS_ARCANE, FindIndex(binding), 0) <= ARCANE.Page(item_type)/6)
+    if(SystemGet(SYS_ARCANE, FindIndex(binding), 0) < ARCANE.BookTier(ARCANE.Page(item_type)))
       color = 10526880
   if(item_type == ITEM_NONE && icon_index > 245)
     image_file = "FILE:=IGNONE.RGB"
@@ -1815,6 +1818,11 @@ Refresh()
             if(ButtonImage(0, 7.0, 0.8, 10.0, 1.3, StringLanguage(TEXT_ARCANE_LABELS+21)) == 255)
               PSHOP.Shelf(self, temp)
               ButtonSound()
+
+        if(bag_step == STEP_BROWSE && PSHOP.IsDesertWeaponShop(shop_kind))
+          if(ButtonImage(0, 7.0, 0.8, 10.0, 1.3, StringLanguage(TEXT_DESERT_QUEST_WEAPON_SHELF)) == 255)
+            PSHOP.DesertWeaponShelf(self)
+            ButtonSound()
 
         // Some merchants have something to ask...
         if(PSHOP.FavorName(shop_kind))

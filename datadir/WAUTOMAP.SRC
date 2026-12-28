@@ -95,7 +95,10 @@ Refresh()
   if(MAPGEN.GetCurrentArea() == AREA_FOREST)
     TitleBar(TRUE, 0.0, 1.5, StringLanguage(TEXT_WINDOWS_FOREST))
   else
-    TitleBar(TRUE, 0.0, 1.5, StringLanguage(TEXT_WINDOWS_MAP))
+    if(MAPGEN.GetCurrentArea() == AREA_DESERT)
+      TitleBar(TRUE, 0.0, 1.5, StringLanguage(TEXT_WINDOWS_DESERT))
+    else
+      TitleBar(TRUE, 0.0, 1.5, StringLanguage(TEXT_WINDOWS_MAP))
 
 
   // Main window

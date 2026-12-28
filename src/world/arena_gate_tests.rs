@@ -531,7 +531,7 @@ fn arena_training_save_load_cannot_export_temporary_inventory() {
     journal[0] = 3;
     journal[4] = 3;
     journal[8] = 1;
-    room.arcane.0[hero.number() as usize] = super::arcane::Journal::decode(journal);
+    room.arcane.0[hero.number() as usize] = super::arcane::Journal::decode_legacy(journal);
     let original_journal = room.arcane.0[hero.number() as usize].encode();
     room.map.dwarf_siege.advance_warning(1);
     let (destination, before) = armed_training(&mut room, hero, true);

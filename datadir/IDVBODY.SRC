@@ -1,0 +1,16 @@
+// SoulFu - 3D Rogue-like dungeon crawler
+// Copyright (C) 2007 Aaron Bishop
+// Free software under the GNU General Public License, version 3 or later.  See main.rs.
+
+// Native desert armour. Plain variant only; no elemental bonuses.
+int GetName()
+  STANDARD.ItemName(StringLanguage(TEXT_ITEMS_DESERT_BODY), NULL, 255, 0, 0, 0, 0)
+
+int DefenseRating()
+  SystemSet(SYS_DEFENSERATING, 0, DAMAGE_EDGE, 3)
+  SystemSet(SYS_DEFENSERATING, 0, DAMAGE_BASH, 1)
+  SystemSet(SYS_DEFENSERATING, 0, DAMAGE_ACID, 0)
+  SystemSet(SYS_DEFENSERATING, 0, DAMAGE_FIRE, 1)
+  SystemSet(SYS_DEFENSERATING, 0, DAMAGE_ICE, 0)
+  SystemSet(SYS_DEFENSERATING, 0, DAMAGE_VOLT, 0)
+  SystemSet(SYS_DEFENSERATING, 0, DAMAGE_WOUND, 0)
