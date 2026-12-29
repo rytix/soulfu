@@ -1,0 +1,93 @@
+// SoulFu - 3D Rogue-like dungeon crawler
+// Copyright (C) 2007 Aaron Bishop
+// Free software under the GNU General Public License, version 3 or later.  See main.rs.
+// Druid art only. No collision, damage, targeting, or gameplay callbacks.
+int Effect(int image, float x, float y, float z, float wide, float longsize, int life, int kind, int actor, int direction)
+  int child
+  child = Spawn(PARTICLE, x, y, z, 0)
+  if(child)
+    child.image = image
+    child.width = wide
+    child.length = longsize
+    child.alpha = 230
+    child.red = 255
+    child.green = 255
+    child.blue = 255
+    child.flags = PART_SPIN_ON
+    if(kind == DRUFX_FLOOR || kind == DRUFX_WEB || kind == DRUFX_ECHO || kind == DRUFX_SLAM || kind == DRUFX_FLAME)
+      child.flags = PART_SPIN_ON | PART_FLAT_ON
+    child.spin = direction
+    child.vspin = 0
+    child.owner = actor
+    child.misc1 = life
+    child.misc2 = kind
+    child.misc3 = 0
+    child.evtimer = life
+    child.timer = 1
+  return child
+
+int Event()
+  GoPoof(POOF_SELF)
+  return TRUE
+
+int Spawn()
+  int self
+  self = FindSelf()
+  self.alpha = 0
+  self.timer = 1
+  self.evtimer = 1
+
+int Refresh()
+  int self, actor, age, delay, tick, kind
+  float size
+  self = FindSelf()
+  kind = self.misc2
+  age = self.misc1-self.evtimer
+  actor = FindOwner()
+  if(kind == DRUFX_WEB || kind == DRUFX_HEAT)
+    if(!actor)
+      GoPoof(POOF_SELF)
+      return FALSE
+    if(kind == DRUFX_WEB)
+      if(!SystemGet(SYS_SHAPE, self.owner, SHAPE_WEB_ACTIVE))
+        GoPoof(POOF_SELF)
+        return FALSE
+      self.alpha = 230
+    if(kind == DRUFX_HEAT)
+      if(!SystemGet(SYS_SHAPE, self.owner, SHAPE_BREATH_ACTIVE))
+        GoPoof(POOF_SELF)
+        return FALSE
+      self.x = SystemGet(SYS_SHAPE, self.owner, SHAPE_MOUTH_X)*0.001
+      self.y = SystemGet(SYS_SHAPE, self.owner, SHAPE_MOUTH_Y)*0.001
+      self.z = SystemGet(SYS_SHAPE, self.owner, SHAPE_MOUTH_Z)*0.001
+      self.alpha = 210
+  else
+    self.alpha = (self.evtimer*230)/self.misc1
+    if(kind == DRUFX_ECHO)
+      delay = self.misc3
+      tick = age-delay
+      if(tick < 0)
+        self.alpha = 0
+      else
+        size = 2.0+tick*1.30
+        if(size > 19.0)
+          size = 19.0
+        self.width = size
+        self.length = size
+        self.alpha = ((13-tick)*225)/13
+    if(kind == DRUFX_SLAM)
+      size = 2.0+age*0.8
+      if(size > 8.4)
+        size = 8.4
+      self.width = size
+      self.length = size
+    if(kind == DRUFX_FLAME)
+      if(age < 4)
+        self.image = "FILE:=KDXFIR0.RGB"
+      else
+        if(age < 8)
+          self.image = "FILE:=KDXFIR1.RGB"
+        else
+          self.image = "FILE:=KDXFIR2.RGB"
+  self.timer = 1
+  return TRUE

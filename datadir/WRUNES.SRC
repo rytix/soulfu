@@ -1,0 +1,65 @@
+// SoulFu - 3D Rogue-like dungeon crawler
+// Copyright (C) 2007 Aaron Bishop
+// Free software under the GNU General Public License, version 3 or later.  See main.rs.
+
+int Icon(int art)
+  if(art < 1 || art > RUNE_LAST)
+    art = 1
+  if(art == 1)
+    return "FILE:=ONCHANT.RGB"
+  if(art == 2)
+    return "FILE:=OFBRAND.RGB"
+  if(art == 3)
+    return "FILE:=OIBRAND.RGB"
+  if(art == 4)
+    return "FILE:=OPORTAL.RGB"
+  return "FILE:=TWS4.RGB"
+
+int Draw(int panel,int hero,int player)
+  int scale,picked,art,color,known,problem,index
+  float angle,x,y
+  index = FindIndex(hero)
+  picked = SystemGet(SYS_WHEEL,index,WHEEL_PICKED)
+  scale = WWHEEL.Begin(panel,index)
+  WindowMegaImage(-10.0,-10.0,10.0,-10.0,10.0,10.0,-10.0,10.0,0.0,0.0,1.0,1.0,WHITE,ALPHA_TRANS+200,"FILE:=SHPFACE.RGB")
+  art = 1
+  while(art <= RUNE_LAST)
+    angle = (art-1)*60.0
+    if(art > 3)
+      angle = angle+60.0
+    x = sin(angle)*7.1
+    y = 0.0-sin(angle+90.0)*7.1
+    color = WHITE
+    known = IRUNES.IsKnown(hero,art)
+    if(!known)
+      color = 11184810
+    WWHEEL.ArtSocket(x,y,2.65,(art == picked || (picked == 0 && hero.chosen == art)))
+    WWHEEL.Picture(Icon(art),x,y,2.05,color)
+    if(!known)
+      WWHEEL.Picture("FILE:=WHLLOCK.RGB",x+1.5,y+1.5,0.75,WHITE)
+    art++
+  if(!picked)
+    picked = hero.chosen
+    if(picked < 1 || picked > RUNE_LAST)
+      picked = 1
+  // Names and explanations go below the five sockets; no text crosses the icons.
+  WWHEEL.Caption(16768921,10.3,StringLanguage(TEXT_MYSTIC_NAMES+picked-1))
+  StringClear(String(0))
+  StringAppend(String(0),StringLanguage(TEXT_CHARACTERS_MANA),32)
+  StringAppendNumber(String(0),IRUNES.Cost(picked),32)
+  WWHEEL.Caption(WHITE,-0.9,String(0))
+  if(!IRUNES.IsKnown(hero,picked))
+    StringClear(String(0))
+    StringAppend(String(0),"Requires DEX: ",32)
+    StringAppendNumber(String(0),IRUNES.NeededDex(picked),32)
+    WWHEEL.Caption(11184810,0.6,String(0))
+  else
+    if(picked == 5)
+      StringClear(String(0))
+      StringAppend(String(0),StringLanguage(TEXT_MYSTIC_COMBO_COUNT),32)
+      StringAppendNumber(String(0),SystemGet(SYS_MYSTIC,index,1),32)
+      StringAppend(String(0),"/3",32)
+      WWHEEL.Caption(WHITE,0.6,String(0))
+  WWHEEL.Caption(WHITE,11.8,StringLanguage(TEXT_MYSTIC_USES+picked-1))
+  WWHEEL.Caption(16768921,13.1,StringLanguage(TEXT_MYSTIC_CHOOSE))
+  SystemSet(SYS_WINDOWSCALE,0,0,scale)

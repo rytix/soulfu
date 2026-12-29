@@ -31,9 +31,16 @@ int Refresh()
       self.timer = 1
 
 //-----------------------------------------------------------------------
+int SourceHeight()
+  int room
+  room = SystemGet(SYS_MAPROOM, MAPGEN.GetCurrentRoom(), MAP_ROOM_SRF)
+  if(RoomWaterType() == WATER_TYPE_WATER && (room == "FILE:SEWER006.SRF" || room == "FILE:SEWER012.SRF"))
+    return 9
+  return 25
+
 int Event()
   int self, child, target
-  float z
+  float z,source_height
   self = FindSelf()
 
   // Constantly spawn falling particles...
@@ -46,9 +53,10 @@ int Event()
       self.alpha = 0
       self.image = NULL
 
-    if(self.z >= 24.9)
-      self.z = 24.9
-    while(self.z < 25.0)
+    source_height = SourceHeight()
+    if(self.z >= source_height-0.1)
+      self.z = source_height-0.1
+    while(self.z < source_height)
       child = Spawn(PARTICLE, self.x, self.y, self.z, 0)
       if(child)
         child.colsize = 1.0
@@ -79,7 +87,7 @@ int Event()
           if(RoomWaterType() != WATER_TYPE_WATER)
             child.misc7 = 240
         self.z = self.z - (child.vz*4.0)
-        if(self.z < 25.0)
+        if(self.z < source_height)
           child.alpha = child.misc7
       else
         self.z = self.z + 0.56

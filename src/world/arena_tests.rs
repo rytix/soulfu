@@ -113,6 +113,7 @@ impl Arena {
 fn the_dragons_wait_until_somebody_finds_the_switch() {
     let mut arena = new_arena();
     assert!(arena.dragons().is_empty());
+    assert!(arena.room.encounter_boss_health().is_empty());
     assert!(!arena.gate_is_open());
     assert_eq!(arena.defeated(), [0, 0]);
     assert!(arena.said("Cross the bridge"));
@@ -120,6 +121,15 @@ fn the_dragons_wait_until_somebody_finds_the_switch() {
     arena.step_on_the_switch();
     assert_eq!(arena.dragons().len(), 2);
     assert_eq!(arena.defeated(), [0, 0]);
+    let bars = arena.room.encounter_boss_health();
+    assert_eq!(bars.len(), 2, "actual PTRAP enrolls two independent dragons");
+    assert_eq!((bars[0].0, bars[1].0), (3, 4));
+    let damaged = arena.dragons()[0];
+    arena.room.mem[damaged.hits()] /= 2;
+    arena.room.encounter_sync();
+    let after = arena.room.encounter_boss_health();
+    assert!(after.iter().any(|(_, h)| h.hp < h.max));
+    assert!(after.iter().any(|(_, h)| h.hp == h.max));
 }
 
 #[test]
@@ -129,12 +139,14 @@ fn the_gate_opens_when_both_are_defeated() {
     let dragons = arena.dragons();
     arena.defeat(dragons[0]);
     assert_eq!(arena.defeated().iter().sum::<i32>(), 1);
+    assert_eq!(arena.room.encounter_boss_health().len(), 1);
     assert!(arena.said("One dragon is left"));
     arena.wait(120);
     assert!(!arena.gate_is_open());
 
     arena.defeat(dragons[1]);
     assert_eq!(arena.defeated(), [1, 1]);
+    assert!(arena.room.encounter_boss_health().is_empty());
     assert!(arena.said("The Abyss is clear"));
     arena.wait(120);
     assert!(arena.gate_is_open());
@@ -148,6 +160,7 @@ fn defeated_dragons_do_not_come_back() {
     arena.defeat(arena.dragons()[0]);
     let before = arena.defeated();
     arena.enter(outside);
+    assert!(arena.room.encounter_boss_health().is_empty());
     assert_eq!(arena.defeated(), before, "the map remembers");
     arena.enter(inside);
     assert_eq!(arena.defeated(), before);
@@ -194,4 +207,84 @@ fn every_map_ends_with_the_arena() {
         assert_eq!(room.mem[room_data(next[0] as u32) + 12], room.mem[room_data(last) + 12], "same level");
         assert!(!is(&room, next[0] as u32, stairs));
     }
+}
+#[test]
+#[ignore = "native screenshot evidence for real Abyss encounter"]
+fn encounter_hud_native_twin_capture() {
+    let mut arena = new_arena();
+    let output = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("target/encounter-native");
+    std::fs::create_dir_all(&output).unwrap();
+    let input = output.join("controls.txt");
+    let frames = output.join("frames.txt");
+    std::fs::write(&input, "seed 17\n999 end\n").unwrap();
+    playtest::start(input.to_str().unwrap(), frames.to_str().unwrap()).unwrap();
+    arena.room.engine.play_game_active = true;
+    assert!(arena.room.display_setup((1280, 720), false));
+    arena.room.display_load_all_textures();
+    arena.room.display.line_mode = 3;
+    arena.room.display.volumetric_shadows_on = true;
+    let srf = arena.room.file("BOSS000", SDF_FILE_IS_SRF);
+    arena.room.call("MAPGEN.TEXTURESET", &[srf as i32, 0, 0]);
+    playtest::stop_recording_for_benchmark();
+    let trap = arena.room.particles("PTRAP")[0];
+    let [cx, cy] = [arena.room.mem.get(trap.x()), arena.room.mem.get(trap.y())];
+    arena.step_on_the_switch();
+    let floor = arena.room.room_heightmap_height(arena.room.common.roombuffer, cx, cy);
+    for _ in 0..120 {
+        arena.room.mem.set_floats(arena.player.ptr(), &[cx, cy, floor, cx, cy]);
+        arena.room.mem.set(arena.player.floor_z(), floor);
+        arena.room.mem.set(arena.player.invincible_timer(), 600);
+        arena.room.run(1);
+    }
+    let status = arena.room.file("WSTATUS", SDF_FILE_IS_RUN);
+    let width = arena.room.display.virtual_x;
+    let ypos = 300.0 - 3.0 * arena.room.script.script_window_scale;
+    arena.room.obj_spawn(WINDOW, width * 0.5, ypos, 0.0, status, 65535);
+    let dragons = arena.dragons();
+    assert_eq!(dragons.len(), 2);
+    let [x1, y1] = arena.room.place(dragons[0]);
+    let [x2, y2] = arena.room.place(dragons[1]);
+    let [x, y] = [(cx + x1 + x2) / 3.0, (cy + y1 + y2) / 3.0];
+    let z = floor - 3.0;
+    arena.room.mem[dragons[0].hits()] /= 2;
+    arena.room.encounter_sync();
+    println!("dragon positions {x1},{y1} / {x2},{y2}, altitude {z}");
+    let picture = |arena: &mut Arena, name: &str, turn: u16| {
+        use crate::graphics::camera::Camera;
+        let max = arena.room.mem[arena.player.hits_max()];
+        arena.room.mem[arena.player.hits()] = max;
+        for _ in 0..2 {
+            arena.room.character_bone_frame_all();
+            gl::skip(false);
+            arena.room.mem.slice_mut(COLOR_TEMP, 3).copy_from_slice(&[35, 35, 45]);
+            display_zbuffer_write_on();
+            arena.room.display_clear_buffers();
+            arena.room.display_look_from(&Camera {
+                turn: [turn, 13500],
+                turn_add: [0; 2],
+                distance: 78.0,
+                wanted_distance: 78.0,
+                target: [x, y, z + 1.0],
+            });
+            display_texture_off();
+            display_blend_off();
+            display_shade_off();
+            display_zbuffer_on();
+            display_cull_on();
+            arena.room.draw_world();
+            arena.room.gl_load_matrix(WINDOW_CAMERA_MATRIX);
+            display_zbuffer_off();
+            display_texture_on();
+            display_blend_trans();
+            display_cull_on();
+            arena.room.encounter_draw();
+            arena.room.windows_update();
+        }
+        playtest::drawing::save_picture(output.join(name).to_str().unwrap()).unwrap();
+    };
+    for (i, turn) in [0u16, 16384, 32768, 49152].into_iter().enumerate() {
+        picture(&mut arena, &format!("twins-active-{i}.bmp"), turn);
+    }
+    arena.defeat(dragons[0]);
+    picture(&mut arena, "twins-one-defeated.bmp", 16384);
 }

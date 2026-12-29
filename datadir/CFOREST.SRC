@@ -202,6 +202,15 @@ int IsAhead(int target, float reach, float aim)
   return (x*self.frontx + y*self.fronty >= distance*aim)
 
 //-----------------------------------------------------------------------
+// Only actively flying Druid forms need the taller, telegraphed boss attacks.
+int IsFlyingDruid(int target)
+  if(!target)
+    return FALSE
+  if(target.class != CLASS_DRUID || !(target.flags & CHAR_HOVER_ON))
+    return FALSE
+  return (target.chosen == SHAPE_BAT || target.chosen == SHAPE_DRACO)
+
+//-----------------------------------------------------------------------
 int InReach(int target, float reach, float aim)
   int self
   self = FindSelf()
@@ -218,6 +227,21 @@ int InReach(int target, float reach, float aim)
 //-----------------------------------------------------------------------
 // ---- attacking
 
+// Only designated boss attacks can reach their flying opponent up to 8.5 feet.
+int BossInReach(int target, float reach, float aim)
+  int self
+  self = FindSelf()
+  if(!IsFlyingDruid(target))
+    return InReach(target,reach,aim)
+  if(target.hits == 0 || target.daction == ACTION_KNOCK_OUT)
+    return FALSE
+  if(target.z > self.z + 8.5 || self.z > target.z + target.height*0.8)
+    return FALSE
+  if(!IsAhead(target,reach,aim))
+    return FALSE
+  return Sees(target)
+
+//-----------------------------------------------------------------------
 // Returns FALSE if it's still too early for the next one...
 int Attack(int action, int pause)
   int self
@@ -279,7 +303,7 @@ int Strike(float reach, float aim, int damage_type, int damage)
 //-----------------------------------------------------------------------
 // Is it an enemy in a circle on the floor?  Aim is for how far in front of self it has to
 // be, and -1.0 for anywhere...  Who jumps isn't on the ground.
-int InArea(int target, float x, float y, float radius, float aim, int only_on_ground)
+int InAreaHeight(int target, float x, float y, float radius, float aim, int only_on_ground, float upper)
   int self
   self = FindSelf()
   if(!target)
@@ -288,7 +312,7 @@ int InArea(int target, float x, float y, float radius, float aim, int only_on_gr
     return FALSE
   if(target.team == self.team || target.team == TEAM_NEUTRAL)
     return FALSE
-  if(target.z < self.z - 1.1 || target.z > self.z + 3.4)
+  if(target.z < self.z - 1.1 || target.z > self.z + upper)
     return FALSE
   if(only_on_ground && !(target.flags & CHAR_ON_GROUND))
     return FALSE
@@ -302,6 +326,17 @@ int InArea(int target, float x, float y, float radius, float aim, int only_on_gr
   return Sees(target)
 
 //-----------------------------------------------------------------------
+int InArea(int target, float x, float y, float radius, float aim, int only_on_ground)
+  return InAreaHeight(target,x,y,radius,aim,only_on_ground,3.4)
+
+// Ground-only shockwaves still miss jumps and flight. Ordinary opponents and
+// grounded/jumping heroes keep the original 3.4-foot vertical envelope.
+int BossInArea(int target, float x, float y, float radius, float aim, int only_on_ground)
+  if(!only_on_ground && IsFlyingDruid(target))
+    return InAreaHeight(target,x,y,radius,aim,FALSE,8.5)
+  return InArea(target,x,y,radius,aim,only_on_ground)
+
+//-----------------------------------------------------------------------
 // Hurts everybody there...
 int StrikeArea(float x, float y, float radius, float aim, int only_on_ground, int damage_type, int damage)
   int self, i, old_target
@@ -312,6 +347,20 @@ int StrikeArea(float x, float y, float radius, float aim, int only_on_ground, in
     if(InArea(FindByIndex(i), x, y, radius, aim, only_on_ground))
       self.target = i
       Hit(damage_type, damage)
+    i++
+  self.target = old_target
+
+//-----------------------------------------------------------------------
+// An opt-in version of StrikeArea for a boss's existing high swing/spell.
+int BossStrikeArea(float x, float y, float radius, float aim, int only_on_ground, int damage_type, int damage)
+  int self, i, old_target
+  self = FindSelf()
+  old_target = self.target
+  i = 0
+  while(i < MAX_CHARACTER)
+    if(BossInArea(FindByIndex(i),x,y,radius,aim,only_on_ground))
+      self.target = i
+      Hit(damage_type,damage)
     i++
   self.target = old_target
 
@@ -445,3 +494,216 @@ int Hunt(int action, float reach, int pause, int alert)
     return Attack(action, pause)
   GoTo(target, 3.0)
   return FALSE
+
+// Ordinary hostile fauna only; no shared boss/companion behavior is changed.
+#define ROAM_TERRAIN_SIGHT 256
+
+int RoamingHostile()
+  int self
+  self = FindSelf()
+  if(SystemGet(SYS_TAME, FindIndex(self), TAME_HOLDING))
+    return FALSE
+  return ((self.team == TEAM_MONSTER || self.team == TEAM_EVIL) && self.owner >= MAX_CHARACTER)
+
+int RoamPrey(float radius)
+  int self,target,old
+  self = FindSelf()
+  if(!RoamingHostile())
+    return FindPrey(radius)
+  old = self.target
+  self.target = AcquireTarget(ACQUIRE_SEE_BEHIND | ACQUIRE_SEE_ENEMY | ACQUIRE_STANDING_ONLY | ROAM_TERRAIN_SIGHT,NULL,5.0)
+  target = FindTarget()
+  if(!target)
+    self.target = AcquireTarget(ACQUIRE_SEE_BEHIND | ACQUIRE_SEE_ENEMY | ACQUIRE_STANDING_ONLY | ROAM_TERRAIN_SIGHT,NULL,radius)
+    target = FindTarget()
+  if(target)
+    if(target.hits > 0 && target.team != self.team && target.team != TEAM_NEUTRAL)
+      if(old != self.target)
+        self.tetimer = 0
+      return target
+  if(old != 65535)
+    self.tetimer = 0
+  self.target = 65535
+  return NULL
+
+// Sample a bounded 6ft leg and both collision-box shoulders. Patrol and
+// detour legs are all short. No room geometry/waypoint mutation.
+int RoamClear(float drop)
+  int self
+  float dx,dy,distance,step,last,floor,width,x,y,left,right
+  self = FindSelf()
+  dx = self.gotox-self.x
+  dy = self.gotoy-self.y
+  distance = sqrt(dx*dx+dy*dy)
+  if(distance < 0.01)
+    return TRUE
+  dx = dx/distance
+  dy = dy/distance
+  if(distance > 6.0)
+    distance = 6.0
+  if(self.flags & CHAR_HOVER_ON)
+    drop = 3.0
+  width = self.boxsize*0.65
+  last = RoomHeightXY(self.x,self.y)
+  if(last > 75.0 || last < -60.0)
+    return FALSE
+  step = 0.0
+  while(step < distance)
+    step = step+0.5
+    if(step > distance)
+      step = distance
+    x = self.x+dx*step
+    y = self.y+dy*step
+    floor = RoomHeightXY(x,y)
+    if(floor > last+1.5 || floor < last-drop || floor > 75.0 || floor < -60.0)
+      return FALSE
+    if(!(self.flags & CHAR_HOVER_ON))
+      if(RoomWaterType() == WATER_TYPE_LAVA && floor < RoomWaterLevel())
+        return FALSE
+      if(floor+self.height*0.4 < RoomWaterLevel())
+        return FALSE
+    left = RoomHeightXY(x-dy*width,y+dx*width)
+    right = RoomHeightXY(x+dy*width,y-dx*width)
+    if(left > floor+1.5 || left < floor-drop || right > floor+1.5 || right < floor-drop)
+      return FALSE
+    last = floor
+  return TRUE
+
+int RoamAwayFromDoor(int door)
+  int self
+  float x,y,old,dist
+  self = FindSelf()
+  if(!door)
+    return TRUE
+  x = self.x-door.x
+  y = self.y-door.y
+  old = x*x+y*y
+  x = self.gotox-door.x
+  y = self.gotoy-door.y
+  dist = x*x+y*y
+  return (dist >= 49.0 || dist > old+1.0)
+
+int RoamIdle(float drop)
+  int self,door,i,heading
+  float x,y,angle,length
+  self = FindSelf()
+  if(!RoamingHostile())
+    Stop()
+    return FALSE
+  x = self.gotox-self.x
+  y = self.gotoy-self.y
+  if(self.tetimer > 0 && x*x+y*y > 2.25 && RoamClear(drop))
+    return TRUE
+  self.tetimer = 0
+  door = FindByIndex(AcquireTarget(ACQUIRE_SEE_BEHIND | ACQUIRE_SEE_NEUTRAL | ACQUIRE_SEE_INVISIBLE | ACQUIRE_IGNORE_COLLISION,"FILE:CDOOR.RUN",14.0))
+  heading = RollDice(1,8)-1
+  i = 0
+  while(i < 16)
+    angle = (heading+i)*45.0
+    length = 5.5
+    if(i >= 8)
+      length = 3.5
+    self.gotox = self.x+sin(angle+90.0)*length
+    self.gotoy = self.y+sin(angle)*length
+    if(RoamAwayFromDoor(door) && RoamClear(drop))
+      self.tetimer = 72+RollDice(1,24)
+      self.aitimer = 12
+      return TRUE
+    i++
+  Stop()
+  self.aitimer = 18
+  return FALSE
+
+int RoamPursue(int target,float drop)
+  int self
+  float dx,dy,direction
+  self = FindSelf()
+  if(!RoamingHostile())
+    return GoTo(target,drop)
+  if(self.tetimer > 0)
+    dx = self.gotox-self.x
+    dy = self.gotoy-self.y
+    if(dx*dx+dy*dy > 2.25 && RoamClear(drop))
+      return TRUE
+    self.tetimer = 0
+  self.gotox = target.x
+  self.gotoy = target.y
+  dx = self.gotox-self.x
+  dy = self.gotoy-self.y
+  if(dx*dx+dy*dy <= 36.0 && Sees(target))
+    if(RoamClear(drop))
+      return TRUE
+  if(FindPath())
+    if(RoamClear(drop))
+      return TRUE
+  direction = 1.0
+  if(RollDice(1,2) == 1)
+    direction = -1.0
+  self.gotox = self.x+self.sidex*3.5*direction
+  self.gotoy = self.y+self.sidey*3.5*direction
+  if(!RoamClear(drop))
+    self.gotox = self.x-self.sidex*3.5*direction
+    self.gotoy = self.y-self.sidey*3.5*direction
+  if(!RoamClear(drop))
+    Stop()
+    self.aitimer = 12
+    return FALSE
+  self.tetimer = 22+RollDice(1,8)
+  self.aitimer = 12
+  return TRUE
+
+int RoamEvent()
+  int self,other
+  float direction
+  self = FindSelf()
+  if(!RoamingHostile())
+    return FALSE
+  if(self.event == EVENT_DAMAGED)
+    self.tetimer = 0
+  if(self.event == EVENT_HIT_WALL || self.event == EVENT_HIT_CHARACTER)
+    if(self.action == ACTION_STAND || self.action == ACTION_WALK)
+      other = NULL
+      if(self.event == EVENT_HIT_CHARACTER)
+        other = FindByIndex(SystemGet(SYS_COLLISIONCHAR,0,0))
+      if(other && other.team != self.team && other.team != TEAM_NEUTRAL)
+        return FALSE
+      // Keep collision recovery bounded and don't reroll a safe detour
+      // for every single touch with the same neighboring creature.
+      if(self.tetimer > 0)
+        self.tetimer = 0
+        self.aitimer = 1
+      else
+        direction = 1.0
+        if(RollDice(1,2) == 1)
+          direction = -1.0
+        self.gotox = self.x+self.sidex*3.5*direction
+        self.gotoy = self.y+self.sidey*3.5*direction
+        if(!RoamClear(2.5))
+          self.gotox = self.x-self.sidex*3.5*direction
+          self.gotoy = self.y-self.sidey*3.5*direction
+        if(RoamClear(2.5))
+          self.tetimer = 22+RollDice(1,8)
+          self.aitimer = 12
+        else
+          Stop()
+          self.aitimer = 12
+  return FALSE
+
+int RoamHunt(int action,float reach,int pause,int alert,int old_pause)
+  int self,target,new_target
+  self = FindSelf()
+  if(!RoamingHostile())
+    return Hunt(action,reach,old_pause,alert)
+  self.aitimer = 5
+  if(!CanThink())
+    return FALSE
+  new_target = (self.target == 65535)
+  target = RoamPrey(50.0)
+  if(!target)
+    return RoamIdle(3.0)
+  if(new_target)
+    PlaySound(alert,256,155)
+  if(InReach(target,reach,0.7))
+    self.tetimer = 0
+    return Attack(action,pause)
+  return RoamPursue(target,3.0)

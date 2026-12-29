@@ -89,6 +89,9 @@ impl Default for ObjectState {
 impl Game {
     /// This function resets all of the lists for spawning objects
     pub fn obj_setup(&mut self) {
+        self.damage.hostile_aggro.fill(None);
+        self.damage.hostile_contact_last.fill(None);
+        self.encounter.reset();
         // Character list...
         for i in 0..MAX_CHARACTER {
             self.object.main_character_on[i as usize] = 0;
@@ -186,8 +189,13 @@ impl Game {
                     }
 
                     // At this point, i should be the correct index to use for this object...
+                    self.damage.hostile_aggro[i as usize] = None;
+                    self.damage.hostile_contact_last[i as usize] = None;
+                    self.poof_tower_sigils(i);
+                    self.encounter.spawned(i);
                     self.character.temp_character_bone_frame[i as usize] = NULL;
                     self.blessing.forget(i);
+                    self.mystic.forget(i);
                     self.arcane.0[i as usize] = Default::default();
                     self.tame.forget(i);
                     self.shape.forget(i);
@@ -354,6 +362,7 @@ impl Game {
             // It's a character, so destroy it...
             let i = ch.number() as i32;
             if self.object.main_character_on[i as usize] != 0 {
+                self.encounter.destroyed(i as u16);
                 self.object.main_character_on[i as usize] = 0;
                 if self.object.main_character_reserve_on[i as usize] == 0 {
                     self.object.main_unused_character_count += 1;
@@ -392,6 +401,28 @@ impl Game {
         }
     }
 
+    /// A delayed Tower effect must not follow a character slot reused for a new actor.
+    /// The owner and target are transient, and nothing is added to the save format.
+    fn poof_tower_sigils(&mut self, character: u16) {
+        if self.object.main_unused_particle_count == MAX_PARTICLE {
+            return;
+        }
+        let index = self.sdf_find_filetype("PTWSIGIL", SDF_FILE_IS_RUN);
+        if index == NULL {
+            return;
+        }
+        let script = self.sdf_index_get_data(index);
+        for i in 0..MAX_PARTICLE as u32 {
+            let part = Particle::nth(i);
+            if self.object.main_particle_on[i as usize] != 0
+                && self.object.main_particle_script_start[i as usize] == script
+                && (self.mem.get(part.owner()) == character || self.mem.get(part.target()) == character)
+            {
+                self.obj_destroy(part.ptr());
+            }
+        }
+    }
+
     /// Destroys all of the particles that are stuck to a character...
     fn poof_stuck_particles(&mut self, character: u16) {
         for i in 0..MAX_PARTICLE as u32 {
@@ -409,6 +440,7 @@ impl Game {
     /// This function poofs all of the objects of a given type...
     pub fn obj_poof_all(&mut self, type_: u8) {
         if type_ == CHARACTER {
+            self.encounter.reset();
             for i in 0..MAX_CHARACTER {
                 self.object.main_character_on[i as usize] = 0;
                 self.object.main_character_reserve_on[i as usize] = 0;
@@ -691,6 +723,7 @@ impl Game {
         if !numbers.contains(&first) || !numbers.contains(&second) {
             return;
         }
+        self.encounter.swap_slots(first as u16, second as u16);
         let (first, second) = (first as u32, second as u32);
         self.swap_bytes(Character::nth(first).ptr(), Character::nth(second).ptr(), CHARACTER_SIZE as u32);
         self.swap_bytes(MAIN_CHARACTER_SCRIPT_NAME + first * 8, MAIN_CHARACTER_SCRIPT_NAME + second * 8, 8);

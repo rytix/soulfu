@@ -16,7 +16,7 @@ impl Game {
         let data = self.sdf_index_get_data(index);
         let size = self.sdf_read_unsigned_int(index + 4) & 0x00FFFFFF;
         let mut newdata: Ptr;
-        if self.datafile.sdf_extra_files <= 0 {
+        if !self.sdf_has_index_room() {
             log!("ERROR:  No room left to add file, program must be restarted");
             return false;
         }
@@ -68,6 +68,10 @@ impl Game {
         newdata = self.mem.malloc(newsize);
         if newdata != NULL {
             index = self.sdf_get_new_index();
+            if index == NULL {
+                self.mem.free(newdata);
+                return false;
+            }
 
             // Write the index...
             self.sdf_index_set_data(index, newdata);

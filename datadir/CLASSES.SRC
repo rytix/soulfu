@@ -20,6 +20,8 @@ int SkillOf(int class)
     return ITEM_TAME
   if(class == CLASS_DRUID)
     return ITEM_SHAPE
+  if(class == CLASS_MYSTIC)
+    return ITEM_RUNIC_ARTS
   return ITEM_NONE
 
 //-----------------------------------------------------------------------
@@ -31,6 +33,15 @@ int GnomeOnly(int item)
 
 //-----------------------------------------------------------------------
 int CanCarry(int self, int item)
+  // Forest physical orbs have no learned Wizard page in the current 33-page book.
+  // Do not allow manual casting or selling unusable orbs to these classes.
+  if(item >= ITEM_FOREST_THORN && item <= ITEM_FOREST_SEED)
+    if(self.class == CLASS_WIZARD || self.class == CLASS_MYSTIC || self.class == CLASS_PRIEST || self.class == CLASS_DRUID)
+      return FALSE
+  if(item == ITEM_RUNIC_ARTS)
+    return (self.class == CLASS_MYSTIC)
+  if(ITWGEAR.IsGear(item))
+    return ITWGEAR.FitsClass(self,item)
   if(item >= 360 && item <= 375)
     return (self.class == CLASS_WIZARD)
   if(GnomeOnly(item))
@@ -42,7 +53,15 @@ int CanCarry(int self, int item)
 int IsAllowed(int self, int item)
   if(!CanCarry(self, item))
     return FALSE
-  if(item == ITEM_RITES || item == ITEM_TAME || item == ITEM_SHAPE)
+  if(IBRAND.IsMysticOrb(item))
+    if(item >= 256)
+      return (self.class == CLASS_MYSTIC && CharacterScriptFile(FindIndex(self)) == "FILE:CPLAYER.RUN")
+    if(CharacterScriptFile(FindIndex(self)) == "FILE:CPLAYER.RUN")
+      return (self.class == CLASS_MYSTIC || self.class == CLASS_WIZARD)
+    // Old NPC/companion items keep the pre-existing class rules below.
+  if(self.class == CLASS_MYSTIC && CharacterScriptFile(FindIndex(self)) == "FILE:CPLAYER.RUN" && IsOrb(item))
+    return FALSE
+  if(item == ITEM_RITES || item == ITEM_TAME || item == ITEM_SHAPE || item == ITEM_RUNIC_ARTS)
     return (item == SkillOf(self.class))
   if(self.class == CLASS_PRIEST)
     return (!IsOrb(item))
@@ -93,6 +112,8 @@ int CheckButton(int self)
   if(IsAllowed(self, item))
     return TRUE
   ButtonHandled()
+  if(IBRAND.IsMysticOrb(item))
+    return Refuse(self,TEXT_MYSTIC_TITLE,TEXT_MYSTIC_RESTRICTED)
   text = TEXT_CLASSES_NO_SKILL
   if(IsOrb(item))
     text = TEXT_CLASSES_NO_ORBS
@@ -113,6 +134,31 @@ int GiveSkill(int self)
     self.manatap = 0
   if(CharacterHasItem(self, item, FALSE))
     return FALSE
+  if(self.class == CLASS_MYSTIC && self.eqspec2 == ITEM_TALK)
+    self.eqspec2 = item
+    if(!CharacterHasItem(self, ITEM_TALK, FALSE))
+      GiveItemToCharacter(self, ITEM_TALK)
+    return TRUE
   return GiveItemToCharacter(self, item)
 
 //-----------------------------------------------------------------------
+
+int MysticPlayer(int hero)
+  return (hero && hero.class == CLASS_MYSTIC && CharacterScriptFile(FindIndex(hero)) == "FILE:CPLAYER.RUN")
+
+// Shared tower leggings retain INT for priests and use DEX for Mystics.
+// Legacy enchant orbs retain their original NPC magic requirement.
+int RequiredInt(int hero,int item)
+  if(MysticPlayer(hero) && (IBRAND.IsMysticOrb(item) || item == ITEM_TW_LEGS))
+    return 0
+  return SystemGet(SYS_ITEMREGISTRYINT,item,0)
+
+int RequiredDex(int hero,int item)
+  if(MysticPlayer(hero) && item == ITEM_TW_LEGS)
+    return 30
+  return SystemGet(SYS_ITEMREGISTRYDEX,item,0)
+
+int RequiredMana(int hero,int item)
+  if(MysticPlayer(hero) && IBRAND.IsMysticOrb(item))
+    return IBRAND.CastManaCost(hero,item)
+  return SystemGet(SYS_ITEMREGISTRYMANA,item,0)

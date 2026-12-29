@@ -289,6 +289,63 @@ fn consecration_hurts_everybody_near() {
 }
 
 #[test]
+fn holy_bolt_reaches_a_distant_enemy_with_unchanged_damage_and_cost() {
+    let (mut room, priest) = new_priest(1, 20);
+    let enemy = room.foe("CSQUIRE", [0.0, 31.5]);
+    assert_eq!(room.pray(priest, BOLT), 1);
+    room.play(75);
+    assert_eq!(room.lost(enemy), 4);
+    assert!(room.particles("PHOLY").is_empty());
+}
+
+#[test]
+fn holy_bolt_keeps_target_range_height_and_wall_limits() {
+    let (mut room, priest) = new_priest(1, 20);
+    let enemy = room.foe("CSQUIRE", [0.0, 31.5]);
+    let args = [priest.ptr() as i32, BOLT, enemy.ptr() as i32];
+    assert_eq!(room.call("IRITES.ISTARGET", &args), 1);
+    room.mem.set(enemy.y(), 32.5);
+    assert_eq!(room.call("IRITES.ISTARGET", &args), 0);
+    room.mem.set(enemy.y(), 31.5);
+    room.mem.set(enemy.z(), 6.5);
+    assert_eq!(room.call("IRITES.ISTARGET", &args), 0);
+    room.mem.set(enemy.z(), 0.0);
+    // The original eight-part sampling would have missed this narrow wall.
+    room.set_floor(6.0, |_, y| (y - 5.9).abs() < 0.8);
+    assert_eq!(room.call("IRITES.ISTARGET", &args), 0);
+    assert_eq!(room.pray(priest, BOLT), 0);
+    assert_eq!(room.lost(enemy), 0);
+}
+
+#[test]
+fn consecration_can_be_placed_farther_without_a_larger_circle() {
+    let (mut room, priest) = new_priest(8, 40);
+    let enemies = [[0.0, 10.0], [4.5, 10.0], [6.5, 10.0], [0.0, 3.0]]
+        .map(|place| room.foe("CSQUIRE", place));
+    room.pick_rite(priest, CONSECRATION);
+    let player = priest.number() as i32;
+    assert_eq!(room.aim_get(player, AIM_RANGE), 11000);
+    room.aim_set(player, 3, 10000); // aim y, 10 feet from the priest
+    room.play(2);
+    room.push(SPECIAL_2);
+    room.play(3);
+    room.let_go(SPECIAL_2);
+    room.play(2);
+    assert_eq!(room.mem[priest.mana()], 16);
+    assert_eq!(enemies.map(|enemy| room.lost(enemy)), [4, 4, 0, 0]);
+    assert!(room.blessing(priest, BLESSING_REST) > 300);
+}
+
+#[test]
+fn priest_support_aim_ranges_stay_original() {
+    for (rite, range) in [(SANCTUARY, 6000), (WARD, 6000), (CLEANSE, 6000), (BLESS, 8000)] {
+        let (mut room, priest) = new_priest(8, 40);
+        room.pick_rite(priest, rite);
+        assert_eq!(room.aim_get(priest.number() as i32, AIM_RANGE), range);
+    }
+}
+
+#[test]
 fn being_hurt_ends_it() {
     let (mut room, priest) = new_priest(1, 20);
     let enemy = room.foe("CSQUIRE", [0.0, 12.0]);
@@ -445,14 +502,24 @@ fn pet_height(room: &mut TestRoom, window: Window) -> f32 {
     room.script.return_float
 }
 
+fn assert_closed_pet_height(room: &mut TestRoom, window: Window) {
+    let binding = room.mem.get(window.binding());
+    let hero = Character::nth(u32::from(binding));
+    let mana = if room.mem[hero.mana_max()] > 0 { 1 } else { 0 };
+    let ammo = room.call("WSTATUS.AMMOROWS", &[hero.ptr() as i32]);
+    let expected = 2.75 + (mana + ammo) as f32 * 1.25;
+    assert!((pet_height(room, window) - expected).abs() < 0.01,
+        "companion does not increase the player HUD; XP and real resources determine its height");
+}
+
 #[test]
 fn elf_pet_hud_tracks_living_companion_and_switches() {
     let (mut room, elf, rat) = new_elf("CRAT", 0, 1, 20);
     let window = pet_window(&mut room, 0);
-    assert!((pet_height(&mut room, window) - 2.75).abs() < 0.01);
+    assert_closed_pet_height(&mut room, window);
     room.tame(elf, 40);
     assert_eq!(room.tame_get(elf.number() as i32, 2), rat.number() as i32);
-    assert!((pet_height(&mut room, window) - 2.75).abs() < 0.01);
+    assert_closed_pet_height(&mut room, window);
     room.mem[rat.hits()] = 4;
     room.play(2);
     assert_eq!(room.mem[rat.hits()], 4);
@@ -472,7 +539,7 @@ fn elf_pet_hud_tracks_living_companion_and_switches() {
     );
     room.mem[wuff.hits()] = 0;
     assert_eq!(room.tame_get(elf.number() as i32, 2), MAX_CHARACTER as i32);
-    assert!((pet_height(&mut room, window) - 2.75).abs() < 0.01);
+    assert_closed_pet_height(&mut room, window);
 }
 
 #[test]
@@ -484,7 +551,7 @@ fn companion_and_ammo_are_independent_in_mixed_local_players() {
         for i in 0..count {
             let class = [ELF, 3, SOLDIER, 3][i];
             room.object.global_spawn_class = class;
-            let hero = room.spawn("CPLAYER", [i as f32 * 18.0, -6.0], TEAM_GOOD, 0);
+            let hero = room.spawn("CPLAYER", [i as f32 * 16.0, -6.0], TEAM_GOOD, 0);
             room.stats(hero, 10, 50);
             room.mem.set_u16(LOCAL_PLAYER_CHARACTER + i as u32 * 2, hero.number());
             room.input.player_device_type[i] = PLAYER_DEVICE_JOYSTICK_1 + i as u8;
@@ -513,7 +580,7 @@ fn companion_and_ammo_are_independent_in_mixed_local_players() {
         assert_eq!(room.call("WSTATUS.AMMOROWS", &[elf.ptr() as i32]), 1);
         let arrows = room.call("WSTATUS.ARROWAMMO", &[elf.ptr() as i32]);
         assert!(arrows >= 7);
-        assert!((pet_height(&mut room, windows[0]) - 2.75).abs() < 0.01);
+        assert_closed_pet_height(&mut room, windows[0]);
         for i in 1..count {
             let hero = players[i];
             let window = windows[i];
@@ -553,10 +620,10 @@ fn companion_side_panel_does_not_change_player_stats_height() {
     room.tame(elf, 40);
     assert_eq!(room.tame_get(elf.number() as i32, TAME_COMPANION), rat.number() as i32);
     assert_eq!(room.call_as(window.ptr(), "WSTATUS.COMPANIONCOUNT", &[elf.ptr() as i32]), 1);
-    assert!((pet_height(&mut room, window) - 2.75).abs() < 0.01);
+    assert_closed_pet_height(&mut room, window);
     room.mem[elf.mana()] = 6;
     room.mem[elf.mana_max()] = 8;
-    assert!((pet_height(&mut room, window) - 4.0).abs() < 0.01);
+    assert_closed_pet_height(&mut room, window);
     room.call_as(window.ptr(), "WSTATUS.SHOWPAGE", &[window.ptr() as i32, 1]);
     assert!((pet_height(&mut room, window) - 8.75).abs() < 0.01);
     room.mem[rat.hits()] = 0;
@@ -697,16 +764,16 @@ fn elf_pet_hud_in_independent_local_viewports() {
     for i in 0..4 {
         assert!(room.is_friend_of(pets[i], heroes[i]), "player {i} tame");
         assert_eq!(room.tame_get(heroes[i].number() as i32, 2), pets[i].number() as i32);
-        assert!((pet_height(&mut room, windows[i]) - 2.75).abs() < 0.01);
+        assert_closed_pet_height(&mut room, windows[i]);
         room.mem[pets[i].hits()] = [12, 9, 6, 3][i].min(room.mem[pets[i].hits_max()]);
     }
     room.input.mouse_is_elsewhere = true;
     picture(&mut room, "four-after.bmp");
     // Each local panel belongs to its own Elf. Only the first player's pet dies.
     room.mem[pets[0].hits()] = 0;
-    assert!((pet_height(&mut room, windows[0]) - 2.75).abs() < 0.01);
+    assert_closed_pet_height(&mut room, windows[0]);
     for &window in windows.iter().skip(1) {
-        assert!((pet_height(&mut room, window) - 2.75).abs() < 0.01);
+        assert_closed_pet_height(&mut room, window);
     }
     picture(&mut room, "four-death.bmp");
     // Two players, then one, using the same actual status windows.
@@ -823,7 +890,7 @@ fn elf_pet_survives_native_room_transfer_without_duplication() {
     assert!(room.is_friend_of(rat, elf));
     let original_hits = 4;
     room.mem[rat.hits()] = original_hits;
-    assert!((pet_height(&mut room, window) - 2.75).abs() < 0.01);
+    assert_closed_pet_height(&mut room, window);
     room.call("MAPGEN.SETUP", &[]);
     room.call("MAPGEN.SETCURRENTROOM", &[0]);
     // This is a campaign transfer, not the transactional Castle Arena.
@@ -838,7 +905,7 @@ fn elf_pet_survives_native_room_transfer_without_duplication() {
         assert!(room.is_friend_of(rat, elf));
         assert_eq!(room.mem[rat.hits()], original_hits);
         assert_eq!(room.tame_get(elf.number() as i32, TAME_COMPANION), rat.number() as i32);
-        assert!((pet_height(&mut room, window) - 2.75).abs() < 0.01);
+        assert_closed_pet_height(&mut room, window);
         let owned = (0..MAX_CHARACTER as u32)
             .map(Character::nth)
             .filter(|&animal| room.is_alive(animal) && room.is_friend_of(animal, elf))
@@ -847,7 +914,7 @@ fn elf_pet_survives_native_room_transfer_without_duplication() {
     }
     room.mem[rat.hits()] = 0;
     assert_eq!(room.tame_get(elf.number() as i32, TAME_COMPANION), MAX_CHARACTER as i32);
-    assert!((pet_height(&mut room, window) - 2.75).abs() < 0.01);
+    assert_closed_pet_height(&mut room, window);
 }
 
 #[test]
@@ -1045,9 +1112,34 @@ fn strike(shape: u8, button: u8, foe: [f32; 2], other: [f32; 2]) -> [u8; 3] {
 }
 
 #[test]
+fn druid_r3_wolf_contact_and_authored_cadence() {
+    for (button, action, contact, distance) in [(LEFT, ACTION_BASH_LEFT, 15, 4.0), (RIGHT, ACTION_BASH_RIGHT as u8, 11, 3.0)] {
+        let (mut room, druid) = new_animal(WOLF);
+        room.mem[druid.dexterity()] = 50;
+        room.mem[druid.enchant_flags()] |= ENCHANT_FLAG_HASTE;
+        let enemy = room.foe("CSQUIRE", [0.0, distance]);
+        let model = room.model_slot_get_ptr(druid.base_model().ptr());
+        let first = room.mem.u16(model + 6 + u32::from(action) * 2);
+        room.push(button);
+        room.play(1);
+        room.let_go(button);
+        assert_eq!(room.mem[druid.action()], action);
+        assert_eq!(room.mem.get(druid.frame()), first);
+        for age in 1..=contact {
+            room.play(1);
+            assert_eq!(room.mem.get(druid.frame()), first + age, "no DEX/Haste frame skipping");
+            if age < contact {
+                assert_eq!(room.lost(enemy), 0, "no early damage before the visible strike");
+            }
+        }
+        assert!(room.lost(enemy) > 0, "visual contact must actually damage the target");
+    }
+}
+
+#[test]
 fn animals_bite() {
     let behind = [0.0, -3.0];
-    assert_eq!(strike(WOLF, LEFT, [0.0, 4.0], behind), [2 + 5 + 2, 0, 0]);
+    assert_eq!(strike(WOLF, LEFT, [0.0, 4.0], behind), [2 + 5 + 2 + 1, 0, 0]);
     assert_eq!(strike(WOLF, RIGHT, [0.0, 3.0], behind), [2 + 5, 0, 0]);
     assert_eq!(strike(SPIDER, LEFT, [0.0, 4.0], behind), [1 + 5 + 1, 0, 0]);
     assert_eq!(strike(BAT, LEFT, [0.0, 3.0], behind), [1 + 5 + 2, 0, 0]);
@@ -1063,10 +1155,142 @@ fn bears_hit_several() {
 }
 
 #[test]
-fn animals_shoot() {
+fn druid_web_sonar_and_breath_hit_once() {
+    let web = strike(SPIDER, RIGHT, [0.0, 5.0], [0.0, 12.0]);
+    assert_eq!(web, [6, 0, 0]);
+    let sonar = strike(BAT, RIGHT, [0.0, 8.0], [0.0, -4.0]);
+    assert_eq!(sonar, [6, 0, 6]);
+    let breath = strike(DRACO, RIGHT, [0.0, 10.0], [1.6, 10.0]);
+    assert_eq!(breath, [12, 0, 12]);
+}
+
+#[test]
+fn druid_web_reaches_near_and_far_but_not_through_a_wall() {
+    // A target in the old reach can still be hit, and the new far target is hit once.
     assert_eq!(strike(SPIDER, RIGHT, [0.0, 5.0], [0.0, 12.0]), [6, 0, 0]);
-    assert_eq!(strike(BAT, RIGHT, [0.0, 8.0], [0.0, -4.0]), [7, 0, 0]);
-    assert_eq!(strike(DRACO, RIGHT, [0.0, 10.0], [1.6, 10.0]), [8, 0, 6]);
+    assert_eq!(strike(SPIDER, RIGHT, [0.0, 8.0], [0.0, 12.0]), [6, 0, 0]);
+    let (mut room, _) = new_animal(SPIDER);
+    let foe = room.foe("CSQUIRE", [0.0, 8.0]);
+    room.set_floor(8.0, |_, y| (y - 4.5).abs() < 0.20);
+    room.click(RIGHT);
+    room.play(25);
+    assert_eq!(room.lost(foe), 0, "cannot web through wall");
+}
+
+#[test]
+fn druid_spider_venom_is_native_and_not_stacked() {
+    let (mut room, _) = new_animal(SPIDER);
+    let enemy = room.foe("CSQUIRE", [0.0, 4.0]);
+    room.click(LEFT);
+    room.play(15);
+    let time = room.mem.get(enemy.poison_timer());
+    assert!((250..=300).contains(&time));
+    room.play(30);
+    assert!(room.mem.get(enemy.poison_timer()) < time);
+}
+
+#[test]
+fn druid_web_waits_for_a_prey_and_never_repeats() {
+    let (mut room, druid) = new_animal(SPIDER);
+    let enemy = room.foe("CSQUIRE", [0.0, 12.0]);
+    room.mem[enemy.hits_max()] = 50;
+    room.mem[enemy.hits()] = 50;
+    room.click(RIGHT);
+    room.play(20);
+    assert_eq!(room.lost(enemy), 0);
+    room.mem.set(enemy.position(), [0.0, 8.0, 0.0]);
+    room.play(10);
+    assert!(room.lost(enemy) > 0);
+    assert_eq!(room.shape_slow(enemy), 0.6);
+    let lost = room.lost(enemy);
+    room.play(50);
+    assert_eq!(room.lost(enemy), lost);
+    assert_eq!(room.shape_slow(enemy), 1.0);
+    assert_eq!(room.mem[druid.mana()], 0);
+}
+
+#[test]
+fn druid_sonar_reveals_without_changing_original_alpha_or_boss_control() {
+    let (mut room, _) = new_animal(BAT);
+    let enemy = room.foe("CSQUIRE", [0.0, 8.0]);
+    let boss = room.foe("CSQUIRE", [4.0, 2.0]);
+    room.mem[enemy.alpha()] = 15;
+    room.mem[boss.script_flags()] |= 2 | 4;
+    room.click(RIGHT);
+    room.play(12);
+    assert_eq!(room.mem[enemy.alpha()], 15);
+    assert!(room.shape_visible_alpha(enemy) >= 185);
+    assert_eq!(room.shape_slow(boss), 1.0);
+    room.play(130);
+    assert_eq!(room.shape_visible_alpha(enemy), 15);
+}
+
+#[test]
+fn druid_breath_cancelled_by_damage_and_walls() {
+    let (mut room, druid) = new_animal(DRACO);
+    let enemy = room.foe("CSQUIRE", [0.0, 10.0]);
+    room.click(RIGHT);
+    room.play(4);
+    room.mem[druid.hits()] -= 1;
+    room.play(35);
+    assert_eq!(room.lost(enemy), 0);
+    let (mut room, _) = new_animal(DRACO);
+    let enemy = room.foe("CSQUIRE", [0.0, 10.0]);
+    room.set_floor(13.0, |_, y| (5.0..=6.5).contains(&y));
+    room.click(RIGHT);
+    room.play(45);
+    assert_eq!(room.lost(enemy), 0);
+}
+
+#[test]
+fn druid_coop_two_hands_and_mana_are_independent() {
+    for count in [1usize, 2, 4] {
+        let mut room = TestRoom::new();
+        let mut heroes = Vec::new();
+        for i in 0..count {
+            let hero = room.spawn_player([i as f32 * 18.0, 0.0], DRUID);
+            room.stats(hero, 1, 50);
+            room.mem[hero.hits_max()] = 50;
+            room.mem[hero.hits()] = 50;
+            heroes.push(hero);
+        }
+        for (i, hero) in heroes.iter().enumerate() {
+            room.mem.set_u16(LOCAL_PLAYER_CHARACTER + i as u32 * 2, hero.number());
+            room.input.player_device_type[i] = PLAYER_DEVICE_JOYSTICK_1 + i as u8;
+            room.input.player_device_controls_active[i] = 1;
+        }
+        room.play(5);
+        for buttons in room.input.player_device_button_pressed.iter_mut().take(count) {
+            buttons[SPECIAL_2 as usize] = true;
+        }
+        room.play(16);
+        for (i, hero) in heroes.iter().enumerate() {
+            assert_eq!(room.wheel_is(*hero, WHEEL_SECTORS), 5);
+            room.wheel_set(hero.number() as i32, WHEEL_PICKED, (if i % 2 == 0 { DRACO } else { BAT }) as i32);
+            room.input.player_device_button_unpressed[i][SPECIAL_2 as usize] = true;
+        }
+        room.play(50);
+        for (i, hero) in heroes.iter().enumerate() {
+            assert_eq!(room.mem[hero.chosen()], if i % 2 == 0 { DRACO } else { BAT });
+        }
+        for hero in &heroes {
+            room.mem.set(hero.spin(), 16384);
+        }
+        room.play(1);
+        let enemies: Vec<_> = (0..count).map(|i| room.foe("CSQUIRE", [i as f32 * 18.0, 8.0])).collect();
+        room.input.player_device_button_pressed[0][RIGHT as usize] = true;
+        room.play(2);
+        room.input.player_device_button_unpressed[0][RIGHT as usize] = true;
+        room.play(45);
+        assert!(room.lost(enemies[0]) > 0);
+        for i in 1..count {
+            assert_eq!(room.lost(enemies[i]), 0);
+        }
+        for hero in heroes {
+            assert_eq!(room.mem[hero.mana()], 0);
+            assert_eq!(room.mem[hero.hits()], 50);
+        }
+    }
 }
 
 #[test]
@@ -1098,6 +1322,48 @@ fn bats_and_dracos_fly() {
         room.click(SPECIAL_1);
         room.play(60);
         assert!(!room.is_flying(druid) && room.height_of(druid) < 0.5);
+    }
+}
+
+#[test]
+fn druid_flight_dodges_ground_shockwaves_but_not_guardian_sweep() {
+    for shape in [BAT, DRACO] {
+        let (mut room, druid) = new_animal(shape);
+        room.click(SPECIAL_1);
+        room.play(120);
+        assert!(room.is_flying(druid));
+        assert!(room.height_of(druid) > 3.4);
+        room.map.forest_quest.set_stage(3, 1);
+        let guardian = room.spawn("CJROOTBS", [0.0, -6.0], TEAM_MONSTER, 0);
+        room.mem.set(guardian.ai_timer(), 65535);
+        room.mem.set(guardian.spin(), 16384);
+        room.play(1);
+        room.mem.set(druid.invincible_timer(), 0);
+        let before = room.mem[druid.hits()];
+        room.call_for(guardian, "CJROOTBS.STOMPCONTACT", &[]);
+        assert_eq!(room.mem[druid.hits()], before, "ground-only stomp must miss a flying Druid");
+        room.call_for(guardian, "CJROOTBS.SWEEPCONTACT", &[]);
+        assert!(room.mem[druid.hits()] < before, "an actual high sweep must reach shape {shape}");
+    }
+}
+
+#[test]
+fn druid_flying_forms_can_be_reached_by_jaguar_actual_leap() {
+    for shape in [BAT, DRACO] {
+        let (mut room, druid) = new_animal(shape);
+        room.click(SPECIAL_1);
+        room.play(120);
+        assert!(room.is_flying(druid));
+        let jaguar = room.spawn("CSOVJAG", [0.0, -6.0], TEAM_MONSTER, 0);
+        room.mem.set(jaguar.spin(), 16384);
+        let before = room.mem[druid.hits()];
+        for _ in 0..600 {
+            room.play(1);
+            if room.mem[druid.hits()] < before {
+                break;
+            }
+        }
+        assert!(room.mem[druid.hits()] < before, "Jaguar must reach flying shape {shape}");
     }
 }
 
@@ -1145,4 +1411,320 @@ fn others_never_get_shapes() {
     room.push(SPECIAL_2);
     room.play(20);
     assert_eq!(room.wheel_is(soldier, WHEEL_SECTORS), 0);
+}
+
+#[test]
+fn tower_mobs_astral_owl_taming() {
+    for (script, level, stat, expected) in [
+        ("CWTSTRIX", 8, 35, true),
+        ("CWTSTRIX", 7, 50, false),
+        ("CWTSTRIX", 8, 34, false),
+        ("CWTFOLIO", 10, 50, false),
+        ("CWTINK", 10, 50, false),
+        ("CWTNOVIC", 10, 50, false),
+        ("CWTPLATE", 10, 50, false),
+        ("CWTLECT", 10, 50, false),
+        ("CWTLUMEN", 10, 50, false),
+    ] {
+        let (mut room, elf, mob) = new_elf(script, 0, level, stat);
+        assert_eq!(room.can_tame(elf.number() as i32, mob.number() as i32), expected, "{script}");
+        room.tame(elf, 40);
+        assert_eq!(room.is_friend_of(mob, elf), expected, "{script}");
+        if expected {
+            room.mem.set(elf.x(), 40.0);
+            room.mem.set(mob.ai_timer(), 1);
+            room.play(120);
+            assert!(room.place(mob)[X] > 5.0, "owl follows");
+        }
+    }
+}
+
+#[test]
+#[ignore = "bounded native offscreen Druid visual evidence"]
+fn druid_native_five_form_capture() {
+    use crate::graphics::{camera::Camera, gl};
+    let output = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("target/druid-native");
+    std::fs::create_dir_all(&output).unwrap();
+    let input = output.join("inputs.txt");
+    let frames = output.join("frames.txt");
+    std::fs::write(&input, "seed 5\n999 end\n").unwrap();
+    crate::playtest::start(input.to_str().unwrap(), frames.to_str().unwrap()).unwrap();
+    let mut room = TestRoom::new();
+    room.engine.play_game_active = true;
+    assert!(room.display_setup((1120, 840), false));
+    room.display_load_all_textures();
+    crate::playtest::stop_recording_for_benchmark();
+    room.display.line_mode = 3;
+    room.display.volumetric_shadows_on = false;
+    let cap = |room: &mut TestRoom, hero: Character, label: &str| {
+        room.character_bone_frame_all();
+        gl::skip(false);
+        let pos = room.place(hero);
+        let cam = Camera {
+            turn: [9000, 6800],
+            turn_add: [0; 2],
+            distance: 20.0,
+            wanted_distance: 20.0,
+            target: [pos[X], pos[Y] + 2.0, 2.1],
+        };
+        display_zbuffer_write_on();
+        room.display_clear_buffers();
+        room.display_look_from(&cam);
+        display_texture_off();
+        display_blend_off();
+        display_shade_off();
+        display_zbuffer_on();
+        display_cull_on();
+        room.draw_world();
+        gl::show::<()>(|_, _| Ok(())).unwrap();
+        crate::playtest::drawing::save_picture(output.join(format!("{label}.bmp")).to_str().unwrap()).unwrap();
+        gl::skip(true);
+    };
+    for (shape, name, button, contact, distance) in [
+        (WOLF, "wolf", LEFT, 16, 4.0),
+        (SPIDER, "spider", RIGHT, 10, 9.0),
+        (BEAR, "bear", RIGHT, 24, 3.5),
+        (BAT, "bat", RIGHT, 10, 5.5),
+        (DRACO, "draco", RIGHT, 21, 8.0),
+    ] {
+        room.obj_setup();
+        let hero = room.spawn_player([0.0, 0.0], DRUID);
+        room.stats(hero, 1, 50);
+        room.mem[hero.hits()] = 50;
+        room.mem[hero.hits_max()] = 50;
+        room.play(5);
+        room.pick_shape(hero, shape);
+        room.play(15);
+        assert_eq!(room.mem[hero.chosen()], shape);
+        room.mem.set(hero.spin(), 16384);
+        room.play(1);
+        let enemy = room.foe("CSQUIRE", [0.0, distance]);
+        cap(&mut room, hero, &format!("{name}-idle"));
+        room.click(button);
+        for t in 3..=contact + 5 {
+            if [contact - 4, contact, contact + 4].contains(&t) {
+                cap(&mut room, hero, &format!("{name}-{t:02}"));
+            }
+            room.play(1);
+        }
+        if shape == SPIDER {
+            room.mem.set(enemy.position(), [0.0, 4.0, 0.0]);
+            room.play(6);
+            cap(&mut room, hero, "spider-trigger");
+        }
+        println!("DRUID_NATIVE,{name},damage={},mana={}", room.lost(enemy), room.mem[hero.mana()]);
+        assert_eq!(room.mem[hero.mana()], 0);
+    }
+}
+
+#[test]
+fn druid_r1_native_material_bindings_keep_collision_and_human_return() {
+    // The model slot indices match DEFINE.TXT. Use the named Character fields.
+    const CHEST: u32 = 2;
+    const PADS: u32 = 4;
+    const HEAD: u32 = 6;
+    for (shape, base, extra, eye_slot, eye) in [
+        (WOLF, "KDF1", Some((CHEST, "KDF1B")), HEAD, Some("=KDF1E")),
+        (SPIDER, "KDF2", None, 0, Some("=KDF2E")),
+        (BEAR, "KDF3", None, 0, None),
+        (BAT, "KDF4", Some((CHEST, "KDF4B")), CHEST, Some("=KDF4E")),
+        (DRACO, "KDF5", None, 0, Some("=KDF5E")),
+    ] {
+        let (mut room, druid) = new_animal(shape);
+        let model = room.model_slot_get_ptr(druid.base_model().ptr());
+        assert_eq!(model, room.file(base, SDF_FILE_IS_RDY));
+        if let Some((slot, file)) = extra {
+            assert_eq!(room.model_slot_get_ptr(druid.model(slot).ptr()), room.file(file, SDF_FILE_IS_RDY));
+        }
+        if shape == WOLF {
+            assert_eq!(room.model_slot_get_ptr(druid.model(HEAD).ptr()), room.file("KDF1H", SDF_FILE_IS_RDY));
+        }
+        assert_eq!(room.model_slot_get_ptr(druid.model(PADS).ptr()), NULL);
+        if let Some(eye) = eye {
+            assert_eq!(room.model_slot_texture(druid.model(eye_slot).ptr(), 3), room.file(eye, SDF_FILE_IS_RGB));
+        }
+        assert!((room.mem.get(druid.box_size()) - 0.85).abs() < 0.0001);
+        assert_eq!(room.mem[druid.height()], 5);
+        assert_eq!(room.mem[druid.team()], TEAM_GOOD);
+        room.click(SPECIAL_2);
+        room.play(35);
+        assert_eq!(room.mem[druid.chosen()], 0);
+        assert_ne!(room.model_slot_get_ptr(druid.base_model().ptr()), model);
+        assert_eq!(room.mem[druid.mana()], 0);
+    }
+}
+
+#[test]
+fn druid_r1_vfx_native_noncolliding_and_cancelled() {
+    for (shape, image, distance) in
+        [(SPIDER, "=KDXWEB", 9.0), (BEAR, "=KDXSLAM", 3.5), (BAT, "=KDXECHO", 5.5), (DRACO, "=KDXFIR0", 8.0)]
+    {
+        let (mut room, druid) = new_animal(shape);
+        let enemy = room.foe("CSQUIRE", [0.0, distance]);
+        let asset = room.file(image, SDF_FILE_IS_RGB);
+        let mut seen = false;
+        room.click(RIGHT);
+        for _ in 0..45 {
+            room.play(1);
+            for part in room.particles("PDRUFX") {
+                let flags = room.mem.get(part.flags());
+                assert_eq!(flags & (PART_CHAR_COLLISION_ON | PART_WALL_COLLISION_ON), 0);
+                assert!(flags & PART_SPIN_ON != 0);
+                if room.model_slot_get_ptr(part.image().ptr()) == asset {
+                    assert!(flags & PART_FLAT_ON != 0);
+                    assert!(room.mem.get(part.width()) > 0.0 && room.mem.get(part.length()) > 0.0);
+                    seen = true;
+                }
+            }
+        }
+        assert!(seen, "missing visible native sprite: {image}");
+        if shape == SPIDER {
+            room.mem.set(enemy.position(), [0.0, 4.0, 0.0]);
+            room.play(4);
+            assert_eq!(room.lost(enemy), 6);
+            room.play(20);
+            assert!(room.particles("PDRUFX").is_empty());
+        } else {
+            assert!(room.lost(enemy) > 0);
+        }
+        assert_eq!(room.mem[druid.mana()], 0);
+    }
+    let (mut room, druid) = new_animal(DRACO);
+    let enemy = room.foe("CSQUIRE", [0.0, 10.0]);
+    room.click(RIGHT);
+    room.play(5);
+    let heat = room.file("=KDXHEAT", SDF_FILE_IS_RGB);
+    assert!(room.particles("PDRUFX").iter().any(|p| room.model_slot_get_ptr(p.image().ptr()) == heat));
+    room.mem[druid.hits()] -= 1;
+    room.play(30);
+    assert_eq!(room.lost(enemy), 0);
+    assert!(room.particles("PDRUFX").is_empty());
+}
+
+#[test]
+fn druid_r2_all_thirty_actual_transformations_keep_native_model_and_clock() {
+    let mut room = TestRoom::new();
+    for from in 0..6u8 {
+        for to in 0..6u8 {
+            if from == to {
+                continue;
+            }
+            room.obj_setup();
+            room.shape_land_all();
+            let hero = room.spawn_player([0.0, 0.0], DRUID);
+            room.stats(hero, 1, 50);
+            room.mem[hero.hits_max()] = 50;
+            room.mem[hero.hits()] = 50;
+            room.play(5);
+            if from != 0 {
+                room.pick_shape(hero, from);
+                room.play(50);
+            }
+            assert_eq!(room.mem[hero.chosen()], from);
+            let native_model = room.model_slot_get_ptr(hero.base_model().ptr());
+            // Actual local wheel release, or the existing short tap to human.
+            if to == 0 {
+                room.click(SPECIAL_2);
+            } else {
+                room.pick_shape(hero, to);
+            }
+            assert_eq!(room.mem[hero.chosen()], from);
+            let mut prep = 0;
+            let mut arrival = 0;
+            let mut committed = false;
+            for _ in 0..20 {
+                let chosen = room.mem[hero.chosen()];
+                if chosen == to {
+                    committed = true;
+                } else {
+                    assert_eq!(chosen, from);
+                }
+                if let Some(route) = room.shape_transition_visual(hero) {
+                    assert_eq!((route.from, route.to, route.shape()), (from, to, chosen));
+                    if route.tick < 10 {
+                        prep += 1;
+                        assert!(!committed);
+                    } else {
+                        arrival += 1;
+                        assert!(committed);
+                    }
+                    let frame = room.mem.get(hero.frame());
+                    let old_pos = room.mem.get(hero.position());
+                    let old_flags = room.mem.get(hero.flags());
+                    let old_model = room.model_slot_get_ptr(hero.base_model().ptr());
+                    let stack = room.mem.enter();
+                    let scratch = room.mem.alloca(super::druid_transition::POSE_BYTES);
+                    let actual = room.druid_transition_draw_pose(hero, scratch);
+                    assert_eq!(actual, Some(route), "{from}->{to}, tick {}", route.tick);
+                    room.mem.leave(stack);
+                    assert_eq!(room.mem.get(hero.frame()), frame);
+                    assert_eq!(room.mem.get(hero.position()), old_pos);
+                    assert_eq!(room.mem.get(hero.flags()), old_flags);
+                    assert_eq!(room.model_slot_get_ptr(hero.base_model().ptr()), old_model);
+                }
+                room.play(1);
+            }
+            assert!(committed && prep > 0 && arrival > 0, "{from}->{to} prep{prep}, arrival{arrival}");
+            assert_eq!(room.mem[hero.chosen()], to);
+            assert_ne!(room.model_slot_get_ptr(hero.base_model().ptr()), native_model);
+            assert!(room.shape_transition_visual(hero).is_none());
+            assert_eq!(room.mem[hero.mana()], 0);
+            assert!((room.mem.get(hero.box_size()) - 0.85).abs() < 0.0001);
+        }
+    }
+}
+
+#[test]
+fn druid_r2_cancelled_windup_and_arrival_never_hold_real_attack() {
+    let (mut room, hero) = new_druid(50);
+    room.pick_shape(hero, WOLF);
+    assert!(room.shape_transition_visual(hero).is_some());
+    room.mem[hero.hits()] -= 1;
+    room.play(15);
+    assert_eq!(room.mem[hero.chosen()], 0);
+    assert!(room.shape_transition_visual(hero).is_none());
+    room.play(5);
+    room.pick_shape(hero, WOLF);
+    for _ in 0..12 {
+        if room.mem[hero.chosen()] == WOLF {
+            break;
+        }
+        room.play(1);
+    }
+    assert_eq!(room.mem[hero.chosen()], WOLF);
+    room.mem.set(hero.spin(), 16384);
+    let foe = room.foe("CSQUIRE", [0.0, 3.0]);
+    room.click(RIGHT);
+    assert!(room.shape_transition_visual(hero).is_none());
+    room.play(30);
+    assert!(room.lost(foe) > 0, "no extra arrival lock");
+    assert_eq!(room.mem[hero.mana()], 0);
+}
+
+#[test]
+fn druid_equipped_weapon_and_armor_affect_transformed_combat() {
+    let hit = |weapon| {
+        let (mut r, h) = new_animal(WOLF);
+        r.mem[h.dexterity()] = 50;
+        r.equip(h, 0, 0);
+        r.equip(h, 1, weapon);
+        let foe = r.foe("CSQUIRE", [0.0, 3.0]);
+        r.click(RIGHT);
+        r.play(25);
+        r.lost(foe)
+    };
+    let bare = hit(0);
+    let dagger = hit(136);
+    let blade = hit(176);
+    let magic = hit(177);
+    assert!(bare < dagger && dagger < blade && blade < magic, "{bare}/{dagger}/{blade}/{magic}");
+    let (mut r, h) = new_animal(BEAR);
+    r.mem.set_item(h.body_armor(), 0);
+    r.run_function(h, FAST_FUNCTION_DEFENSERATING);
+    let bare = r.mem[h.defense(0)];
+    r.mem.set_item(h.body_armor(), 88);
+    r.run_function(h, FAST_FUNCTION_DEFENSERATING);
+    let armored = r.mem[h.defense(0)];
+    assert!(armored > bare, "equipped body armor must protect the transformed bear");
+    assert_eq!(r.mem[h.chosen()], BEAR);
 }

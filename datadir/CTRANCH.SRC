@@ -139,6 +139,16 @@ int ModelSetup()
   STANDARD.EyeSetup(self+MODEL_BASE_TEX3, self.team)
 
 
+
+  // Approved Cellar R3 art: only the exact original subtype, no changes to its behavior.
+  if(subtype == 0)
+    ModelAssign(self+MODEL_BASE_FILE,"FILE:K3TRAN.RDY")
+    ModelAssign(self+MODEL_BASE_TEX0,"FILE:K3TRAN.RGB")
+    ModelAssign(self+MODEL_BASE_TEX1,"FILE:K3TRANB.RGB")
+    ModelAssign(self+MODEL_BASE_TEX2,"FILE:K3TRAND.RGB")
+    ModelAssign(self+MODEL_BASE_TEX3,"FILE:K3TRANE.RGB")
+    ModelAssign(self+MODEL_BASE_COLOR, WHITE)
+
 //-----------------------------------------------------------------------
 int GetName()
   int self, subtype
@@ -150,7 +160,7 @@ int GetName()
 
 //-----------------------------------------------------------------------
 int AIScript()
-  int self, target, subtype
+  int self, target, subtype, marching
   float x, y, distance
   self = FindSelf()
   subtype = self.eqcol01>>6
@@ -167,12 +177,14 @@ int AIScript()
   STANDARD.AIUseTripe()
   self.target = AcquireTarget(ACQUIRE_SEE_BEHIND | ACQUIRE_SEE_ENEMY | ACQUIRE_STANDING_ONLY, NULL, 75.0)
   target = FindTarget()
+  marching = DWFQUEST.IsAttacker(self)
   if(target)
     self.gotox = target.x
     self.gotoy = target.y
     if(FindPath())
-      self.gotox = self.gotox + (RollDice(1, 5)-3)
-      self.gotoy = self.gotoy + (RollDice(1, 5)-3)
+      if(!marching)
+        self.gotox = self.gotox + (RollDice(1, 5)-3)
+        self.gotoy = self.gotoy + (RollDice(1, 5)-3)
     else
       self.gotox = self.x
       self.gotoy = self.y
@@ -184,7 +196,9 @@ int AIScript()
     distance = x*x + y*y
     x = self.boxsize + target.boxsize + ((subtype+1)*6.0)
     x = x*x
-    if(distance < x)
+    // A siege spider must not overwrite an obstacle-aware waypoint with
+    // a shortcut through the prize-lift rim. Actual melee is unchanged.
+    if(distance < x && (!marching || ((self.gotox-target.x)*(self.gotox-target.x)+(self.gotoy-target.y)*(self.gotoy-target.y) < 0.25)))
       // Start goin' directly at target...
       self.gotox = target.x
       self.gotoy = target.y

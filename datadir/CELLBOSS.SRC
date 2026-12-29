@@ -1,0 +1,432 @@
+// SoulFu - 3D Rogue-like dungeon crawler
+// Copyright (C) 2007 Aaron Bishop
+// Free software under the GNU General Public License, version 3 or later. See main.rs.
+// The original Cellar hordes stay in their native rooms. A separate final encounter
+// starts only after the active monsters and nonpersistent spawn traps have cleared.
+#define CELLAR_READY 1
+#define CELLAR_DYING 2
+#define CELLAR_DONE 3
+// The room-local low flag is shared with Desert rewards, never across room identities.
+#define CELLAR_REWARD 1
+
+int RoomKind(int room)
+  int file
+  file = SystemGet(SYS_MAPROOM,room,MAP_ROOM_SRF)
+  if(file == "FILE:CELLRBS0.SRF")
+    return 1
+  if(file == "FILE:CELLRBS1.SRF")
+    return 2
+  return 0
+
+int Guarded(int room)
+  if(!RoomKind(room))
+    return FALSE
+  return ((MAPGEN.GetRoomFlags(room) & CELLAR_REWARD) == 0)
+
+int IsClosed(int room,int next_room)
+  return (next_room > room && Guarded(room))
+
+int IsExit(int door)
+  int room,n
+  room = MAPGEN.GetCurrentRoom()
+  n = door.eqcol01 & 15
+  if(!RoomKind(room) || n >= 5)
+    return FALSE
+  return (MAPGEN.GetRoomDoorDestination(room,n) > room)
+
+int Ensure()
+  int i,part
+  if(!Guarded(MAPGEN.GetCurrentRoom()))
+    return FALSE
+  i = 0
+  while(i < MAX_PARTICLE)
+    part = FindParticle(i)
+    if(part && SystemGet(SYS_PARTICLESCRIPTFILE,0,i) == "FILE:PCELBOSS.RUN")
+      return TRUE
+    i++
+  return Spawn(PARTICLE,0.0,0.0,RoomHeightXY(0.0,0.0),"FILE:PCELBOSS.RUN")
+
+int BossAlive()
+  int i,target,file
+  i = 0
+  while(i < MAX_CHARACTER)
+    target = FindByIndex(i)
+    if(target)
+      file = CharacterScriptFile(i)
+      if(file == "FILE:CKRATK.RUN" || file == "FILE:CKGRAVE.RUN")
+        return TRUE
+    i++
+  return FALSE
+
+int HordeClear()
+  int i,target,file
+  i = 0
+  while(i < MAX_CHARACTER)
+    target = FindByIndex(i)
+    if(target && target.hits > 0 && (target.team == TEAM_MONSTER || target.team == TEAM_EVIL))
+      file = CharacterScriptFile(i)
+      if(file != "FILE:CCHEST.RUN")
+        return FALSE
+    i++
+  i = 0
+  while(i < MAX_PARTICLE)
+    target = FindParticle(i)
+    if(target && target.team != TEAM_GOOD && SystemGet(SYS_PARTICLESCRIPTFILE,0,i) == "FILE:PTRAP.RUN")
+      if(target.misc7 != 1 && target.misc7 != 2 && target.misc7 != 6)
+        return FALSE
+    i++
+  return TRUE
+
+int SafePlace(float x,float y,float z,float size)
+  float floor
+  floor = RoomHeightXY(x,y)
+  if(floor < -79.0 || floor > 79.0 || floor < z-0.8 || floor > z+0.8)
+    return FALSE
+  if(RoomHeightXY(x+size,y) < floor-0.8 || RoomHeightXY(x+size,y) > floor+0.8 || RoomHeightXY(x-size,y) < floor-0.8 || RoomHeightXY(x-size,y) > floor+0.8)
+    return FALSE
+  if(RoomHeightXY(x,y+size) < floor-0.8 || RoomHeightXY(x,y+size) > floor+0.8 || RoomHeightXY(x,y-size) < floor-0.8 || RoomHeightXY(x,y-size) > floor+0.8)
+    return FALSE
+  return TRUE
+
+int ClearPlace(float x,float y,float z,float radius)
+  int i,target
+  float dx,dy,size
+  i = 0
+  while(i < MAX_CHARACTER)
+    target = FindByIndex(i)
+    if(target && target.hits > 0 && target.z > z-3.0 && target.z < z+3.0)
+      dx = target.x-x
+      dy = target.y-y
+      size = radius+target.boxsize
+      if(dx*dx+dy*dy < size*size)
+        return FALSE
+    i++
+  return TRUE
+
+int SpawnBoss()
+  int kind,rot,file,target,n
+  float x,y,z,lx,ly,angle,c,s,size,floor
+  kind = RoomKind(MAPGEN.GetCurrentRoom())
+  if(!kind || !Guarded(MAPGEN.GetCurrentRoom()) || BossAlive() || !HordeClear() || NumLocalPlayer() < 1)
+    return FALSE
+  rot = SystemGet(SYS_MAPROOM,MAPGEN.GetCurrentRoom(),MAP_ROOM_ROTATION)
+  angle = rot*360.0/65536.0
+  c = sin(angle+90.0)
+  s = sin(angle)
+  file = "FILE:CKRATK.RUN"
+  size = 1.7
+  floor = 0.0
+  if(kind == 2)
+    file = "FILE:CKGRAVE.RUN"
+    size = 1.8
+    // CELLRBS1 north court vertices are at -668/256 feet.
+    floor = -2.61
+  // Existing horde's court: King's rats cluster south, Gravekeeper's zombies
+  // on the lower north floor. Rotate with the real room and sample only its court.
+  n = 0
+  while(n < 25)
+    lx = (n%5-2)*3.0
+    ly = -20.0+(n/5-2)*3.0
+    if(kind == 2)
+      lx = 6.0+(n%5-2)*3.0
+      ly = 17.0+(n/5-2)*3.0
+    x = lx*c-ly*s
+    y = lx*s+ly*c
+    z = RoomHeightXY(x,y)
+    if(SafePlace(x,y,floor,size) && ClearPlace(x,y,z,size+2.0))
+      SystemSet(SYS_GLOBALSPAWN,0,GLOBAL_SPAWN_TEAM,TEAM_MONSTER)
+      SystemSet(SYS_GLOBALSPAWN,0,GLOBAL_SPAWN_SUBTYPE,0)
+      target = Spawn(CHARACTER,x,y,z,file)
+      if(target)
+        target.z = z
+        target.floorz = z
+        return TRUE
+    n++
+  return FALSE
+
+int Setup(int kind)
+  int self
+  self = FindSelf()
+  self.team = TEAM_MONSTER
+  if(kind == 1)
+    CFOREST.Setup(1.65,5,20,0,0.0,ITEM_NONE)
+    CFOREST.BossHits(20,6)
+    self.str = 8
+    self.dex = 9
+  else
+    CFOREST.Setup(1.75,6,26,0,0.0,ITEM_NONE)
+    CFOREST.BossHits(26,7)
+    self.str = 10
+    self.dex = 6
+  self.int = 3
+  self.defbash = 0
+  self.defedge = 0
+  self.defacid = 0
+  self.defice = 0
+  self.deffire = 0
+  self.defvolt = 0
+  self.money = 0
+  self.keys = 0
+  self.expgive = 0
+  self.eqleft = ITEM_NONE
+  self.eqright = ITEM_NONE
+  self.oflags = OTHER_FLAG_NO_MORPH | OTHER_FLAG_NO_HEARTS
+  self.sflags = SCRIPT_NO_KNOCK_OUT | SCRIPT_NO_PETRIFY | SCRIPT_NO_POISON
+  self.flags = CHAR_GRAVITY_ON | CHAR_NO_BACKSTAB | CHAR_FINISH_ACTION
+  self.aistate = 0
+  self.aimode = 0
+  self.action = ACTION_SPECIAL_0
+  self.daction = ACTION_STAND
+  self.setimer = 65
+  self.intimer = 65
+  self.aitimer = 1
+  self.timer = 1
+  self.alpha = 255
+  self.z = RoomHeightXY(self.x,self.y)
+
+int CanThink()
+  int self
+  self = FindSelf()
+  return (self.aistate == CELLAR_READY && CFOREST.CanThink())
+
+int Arrived()
+  int self
+  self = FindSelf()
+  self.aistate = CELLAR_READY
+  self.intimer = 0
+  self.aitimer = 1
+  self.charge = 0
+
+int AttackArea(int kind,int attack,int impact)
+  int self,damage,ground,damage_type
+  float x,y,radius,front,side
+  self = FindSelf()
+  // Native artist TRILHA.csv measured muzzle, tail, paws and spade at contact.
+  radius = 1.65
+  front = 3.63
+  side = 0.10
+  // A Soldier starts with leather and a shield (two points of edge defense).
+  // The King must still hurt that character, without bypassing armor.
+  damage = 3
+  damage_type = DAMAGE_EDGE
+  ground = FALSE
+  if(attack == 2)
+    // Sweeping tail/spade is a wide, readable circular threat, not unavoidable room damage.
+    front = 0.0
+    side = 0.0
+    radius = 3.8
+    damage = 2
+    damage_type = DAMAGE_BASH
+  if(attack == 3)
+    front = 2.33
+    side = -1.20
+    radius = 2.1
+    damage = 3
+    damage_type = DAMAGE_BASH
+    ground = TRUE
+  if(kind == 2)
+    damage_type = DAMAGE_BASH
+    if(attack == 1)
+      front = 3.48
+      side = -2.10
+      radius = 1.8
+      damage = 3
+    if(attack == 2)
+      radius = 4.6
+    if(attack == 3)
+      front = 1.68
+      side = -1.68
+      radius = 2.0
+      ground = FALSE
+  x = self.x+self.frontx*front+self.sidex*side
+  y = self.y+self.fronty*front+self.sidey*side
+  PJWARN.Ring(x,y,radius,impact)
+  if(impact)
+    CFOREST.BossStrikeArea(x,y,radius,-1.0,ground,damage_type,damage)
+  return TRUE
+
+int Start(int kind,int attack)
+  int self,action,pause
+  self = FindSelf()
+  if(attack < 1 || attack > 3 || !CanThink())
+    return FALSE
+  action = ACTION_BASH_LEFT
+  pause = 80
+  if(attack == 2)
+    action = ACTION_SLASH_RIGHT
+    pause = 91
+  if(attack == 3)
+    action = ACTION_THRUST_LEFT
+    pause = 95
+  if(!CFOREST.Attack(action,pause))
+    return FALSE
+  self.aimode = attack
+  self.flags = self.flags | CHAR_FINISH_ACTION
+  AttackArea(kind,attack,FALSE)
+  return TRUE
+
+int Think(int kind)
+  int self,target,attack,i
+  float dx,dy,distance
+  self = FindSelf()
+  self.aitimer = 5
+  if(!CanThink())
+    return FALSE
+  target = CFOREST.FindPrey(30.0)
+  if(!target)
+    CFOREST.Stop()
+    return FALSE
+  dx = target.x-self.x
+  dy = target.y-self.y
+  distance = sqrt(dx*dx+dy*dy)
+  if(distance < 6.0 && self.setimer == 0)
+    if(!CFOREST.IsAhead(target,8.0,0.45))
+      STANDARD.AITurnTo(target.x,target.y)
+      return FALSE
+    attack = self.aimode
+    i = 0
+    while(i < 3)
+      attack++
+      if(attack > 3)
+        attack = 1
+      if(attack == 1 && distance > 2.2 && distance < 5.5)
+        return Start(kind,attack)
+      if(attack == 2 && distance < 4.4)
+        return Start(kind,attack)
+      if(attack == 3 && distance < 4.5)
+        return Start(kind,attack)
+      i++
+  if(distance < 2.4)
+    CFOREST.Stop()
+    STANDARD.AITurnTo(target.x,target.y)
+    return FALSE
+  return CFOREST.GoTo(target,0.7)
+
+int Damage(int kind)
+  int self,recent
+  self = FindSelf()
+  if(self.event != EVENT_DAMAGED || self.aistate >= CELLAR_DYING)
+    return FALSE
+  if(self.aistate == 0)
+    self.hits = self.hitsmax
+    self.hitstap = 0
+    return FALSE
+  if(self.hits == 0)
+    self.aistate = CELLAR_DYING
+    self.charge = 3
+    self.action = ACTION_KNOCK_OUT_BEGIN
+    self.daction = ACTION_KNOCK_OUT_BEGIN
+    self.flags = CHAR_GRAVITY_ON | CHAR_NO_COLLISION | CHAR_NO_BACKSTAB | CHAR_FINISH_ACTION
+    self.intimer = 65535
+    self.nctimer = 65535
+    self.aitimer = 0
+    self.timer = 1
+    self.alpha = 255
+    CFOREST.Stop()
+    return TRUE
+  recent = self.dmtimer > 0
+  self.dmtimer = 15
+  if(self.charge == 1 && self.rltimer == 0)
+    self.rltimer = 180
+    self.charge = 0
+    self.action = ACTION_STUN
+    self.daction = ACTION_STAND
+    self.setimer = 75
+    CFOREST.Stop()
+    return TRUE
+  if(!recent && (self.action == ACTION_STAND || self.action == ACTION_WALK))
+    self.charge = 0
+    self.action = ACTION_STUN_BEGIN
+    self.daction = ACTION_STAND
+    if(self.setimer < 35)
+      self.setimer = 35
+    CFOREST.Stop()
+  return TRUE
+
+int Defeat()
+  int room,flags
+  room = MAPGEN.GetCurrentRoom()
+  if(Guarded(room))
+    flags = MAPGEN.GetRoomFlags(room) | CELLAR_REWARD
+    SystemSet(SYS_MAPROOM,room,MAP_ROOM_UPDATE_FLAGS,flags)
+    CBUTTON.UnlockAllGates(FALSE)
+  GoPoof(POOF_SELF)
+  return TRUE
+
+int Tick(int kind)
+  int self
+  self = FindSelf()
+  self.timer = 1
+  if(self.aistate == CELLAR_DONE)
+    return Defeat()
+  if(self.aistate == CELLAR_DYING)
+    CFOREST.Stop()
+    return TRUE
+  if(self.action == ACTION_STAND || self.action == ACTION_WALK)
+    self.flags = self.flags & (65535-CHAR_FINISH_ACTION)
+  else
+    self.flags = self.flags | CHAR_FINISH_ACTION
+  if(self.aistate == CELLAR_READY)
+    if(kind == 1)
+      CFOREST.Walk(0.105)
+    else
+      CFOREST.Walk(0.075)
+  return TRUE
+
+int Frame(int kind)
+  int self,attack
+  self = FindSelf()
+  if(self.action == ACTION_SPECIAL_0 && self.aistate == 0)
+    if(self.event & 4)
+      Arrived()
+    return TRUE
+  if(self.action == ACTION_WALK || self.action == ACTION_SPECIAL_1)
+    if(self.event & 4)
+      if(self.frame == 69 || self.frame == 155)
+        CELLSFX.Play(kind,3)
+      else
+        CELLSFX.Play(kind,2)
+    return TRUE
+  if(self.aistate == CELLAR_DYING && self.action == ACTION_KNOCK_OUT_BEGIN)
+    if(self.event & 4)
+      CELLSFX.Play(kind,12)
+      self.aistate = CELLAR_DONE
+    return TRUE
+  if(self.aistate != CELLAR_READY)
+    return TRUE
+  if((self.action == ACTION_STUN_BEGIN || self.action == ACTION_STUN) && self.charge == 0 && (self.event & 1))
+    self.charge = 2
+    if(self.action == ACTION_STUN_BEGIN)
+      CELLSFX.Play(kind,10)
+    else
+      CELLSFX.Play(kind,11)
+    return TRUE
+  attack = self.aimode
+  if(self.action == ACTION_BASH_LEFT || self.action == ACTION_SLASH_RIGHT || self.action == ACTION_THRUST_LEFT)
+    if(self.event & 1)
+      CELLSFX.Play(kind,attack*2+2)
+    if(self.event & 8)
+      if(CFOREST.Contact(self.action))
+        AttackArea(kind,attack,TRUE)
+        CELLSFX.Play(kind,attack*2+3)
+    return TRUE
+  return TRUE
+
+int Pit()
+  int self
+  float x,y,z
+  self = FindSelf()
+  // The last floor is the spawn/court origin, never teleport to a different storey.
+  x = self.gotox
+  y = self.gotoy
+  z = RoomHeightXY(x,y)
+  if(SafePlace(x,y,self.floorz,self.boxsize))
+    self.x = x
+    self.y = y
+    self.z = z
+    self.vz = 0.0
+    CFOREST.Stop()
+  else
+    // Retry the outstanding boss rather than marking it defeated by a fall.
+    GoPoof(POOF_SELF)
+  return TRUE

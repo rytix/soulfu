@@ -150,6 +150,8 @@ Spawn()
     // Make minority types occur one fourth of the time...
     if(RollDice(1, 100) < 50)
       self.eqcol01 = self.eqcol01 & 127
+    if(!monster_mode)
+      RVPLAYER.DefaultLook(class_list>>8)
   if(name_lock == FALSE)
     // Give us a random name...
     ClassRandomName(character_name, class_list>>8)
@@ -474,6 +476,7 @@ Refresh()
 
   // Main window
   WindowBorder(FALSE, -10.0, -5.5, 10 + 7.5 * ratio, 11, BORDER_FULL)
+  WSTATUS.KUR1Panel(10.0+7.5*ratio,11.0)
 
 
 
@@ -686,6 +689,11 @@ Refresh()
       // Chest mimic...
       slider_value = 64
     self.eqcol01 = (self.eqcol01&15) + (slider_value&240)
+    if(!monster_mode)
+      if((self.eqcol01 >> 4) == 0)
+        WindowString(WHITE,9.2,2.0,StringLanguage(TEXT_CHARACTERS_STYLE_R1))
+      else
+        WindowString(WHITE,9.2,2.0,StringLanguage(TEXT_CHARACTERS_STYLE_CLASSIC))
 
 
     slider_value = (self.eqcol01&15) << 4

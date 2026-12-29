@@ -1,0 +1,78 @@
+// SoulFu - 3D Rogue-like dungeon crawler
+// Copyright (C) 2007 Aaron Bishop
+// Free software under the GNU General Public License, version 3 or later. See main.rs.
+// Original user-supplied one-shot sounds from the approved intake manifest.
+int Play(int kind,int cue)
+  if(kind == 1 && cue == 1)
+    PlaySound("FILE:CKRKEENT.RAW",256,170)
+    return TRUE
+  if(kind == 1 && cue == 2)
+    PlaySound("FILE:CKRKST01.RAW",256,105)
+    return TRUE
+  if(kind == 1 && cue == 3)
+    PlaySound("FILE:CKRKST02.RAW",256,105)
+    return TRUE
+  if(kind == 1 && cue == 4)
+    PlaySound("FILE:CKRKBWND.RAW",256,140)
+    return TRUE
+  if(kind == 1 && cue == 5)
+    PlaySound("FILE:CKRKBIT.RAW",256,175)
+    return TRUE
+  if(kind == 1 && cue == 6)
+    PlaySound("FILE:CKRKTWND.RAW",256,140)
+    return TRUE
+  if(kind == 1 && cue == 7)
+    PlaySound("FILE:CKRKTAIL.RAW",256,185)
+    return TRUE
+  if(kind == 1 && cue == 8)
+    PlaySound("FILE:CKRKLEAP.RAW",256,145)
+    return TRUE
+  if(kind == 1 && cue == 9)
+    PlaySound("FILE:CKRKLAND.RAW",256,185)
+    return TRUE
+  if(kind == 1 && cue == 10)
+    PlaySound("FILE:CKRKHURT.RAW",256,140)
+    return TRUE
+  if(kind == 1 && cue == 11)
+    PlaySound("FILE:CKRKSTUN.RAW",256,140)
+    return TRUE
+  if(kind == 1 && cue == 12)
+    PlaySound("FILE:CKRKDEAD.RAW",256,180)
+    return TRUE
+  if(kind == 2 && cue == 1)
+    PlaySound("FILE:CKGRENTR.RAW",256,170)
+    return TRUE
+  if(kind == 2 && cue == 2)
+    PlaySound("FILE:CKGRST01.RAW",256,105)
+    return TRUE
+  if(kind == 2 && cue == 3)
+    PlaySound("FILE:CKGRST02.RAW",256,105)
+    return TRUE
+  if(kind == 2 && cue == 4)
+    PlaySound("FILE:CKGRDWND.RAW",256,140)
+    return TRUE
+  if(kind == 2 && cue == 5)
+    PlaySound("FILE:CKGRSPAD.RAW",256,185)
+    return TRUE
+  if(kind == 2 && cue == 6)
+    PlaySound("FILE:CKGRSWND.RAW",256,140)
+    return TRUE
+  if(kind == 2 && cue == 7)
+    PlaySound("FILE:CKGRSWEP.RAW",256,185)
+    return TRUE
+  if(kind == 2 && cue == 8)
+    PlaySound("FILE:CKGRSHWN.RAW",256,140)
+    return TRUE
+  if(kind == 2 && cue == 9)
+    PlaySound("FILE:CKGRSHIT.RAW",256,185)
+    return TRUE
+  if(kind == 2 && cue == 10)
+    PlaySound("FILE:CKGRHURT.RAW",256,140)
+    return TRUE
+  if(kind == 2 && cue == 11)
+    PlaySound("FILE:CKGRSTUN.RAW",256,140)
+    return TRUE
+  if(kind == 2 && cue == 12)
+    PlaySound("FILE:CKGRDEAD.RAW",256,180)
+    return TRUE
+  return FALSE

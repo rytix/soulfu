@@ -29,7 +29,7 @@ int ModelSetup()
     CPORC.ModelSetup()
   if(subtype == 2)
     // Wuff/Gremf statue
-    CWUFF.ModelSetup()
+    CWUFF.ClassicModelSetup()
 
     ModelAssign(self+MODEL_PADS_FILE, "FILE:WUFFRIDE.RDY")
     ModelAssign(self+MODEL_PADS_TEX0, "FILE:DWHITE.RGB")

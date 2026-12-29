@@ -205,12 +205,59 @@ impl Game {
                 let index = self.sdf_find_filetype(&name, SDF_FILE_IS_SRF);
                 index != NULL && self.sdf_index_get_data(index) == plan.srf_file
             });
+        let approach = self.sdf_find_filetype("WIZAPP0", SDF_FILE_IS_SRF);
+        self.room.wizard_approach_portals = approach != NULL && self.sdf_index_get_data(approach) == plan.srf_file;
+        let final_arena = self.sdf_find_filetype("WIZBOSS1", SDF_FILE_IS_SRF);
+        self.room.wizard_abyss_portal = final_arena != NULL && self.sdf_index_get_data(final_arena) == plan.srf_file;
+        self.room.wizard_abyss_images = if self.room.wizard_abyss_portal {
+            std::array::from_fn(|frame| {
+                let file = self.sdf_find_filetype(format!("WTAP{frame:03}"), SDF_FILE_IS_RGB);
+                if file == NULL {
+                    0
+                } else {
+                    self.mem.u32(self.sdf_index_get_data(file) + 2)
+                }
+            })
+        } else {
+            [0; 32]
+        };
         self.room.forest = build.forest.map(|number| {
             let num_vertex = self.mem.u16(build.vertices - 2);
-            self.forest_look_new(number, plan.srf_file, plan.door_walls, build.vertices, num_vertex)
+            self.forest_look_new(number, plan.srf_file, plan.door_walls, build.vertices, num_vertex, plan.rotation)
         });
         self.room_build_strips(&mut build);
         self.room_build_textures(&mut build);
+        let mine = self.sdf_find_filetype("MINESTN0", SDF_FILE_IS_SRF);
+        let fortress = mine != NULL && self.sdf_index_get_data(mine) == plan.srf_file;
+        let tower = [
+            "WIZAPP0", "WIZTWN0", "WIZSCR00", "WIZLAB00", "WIZRUN00", "WIZBOSS0", "WIZCITY0", "WIZARC00", "WIZAVY00",
+            "WIZREL00", "WIZAST00", "WIZBOSS1", "MINESTN0",
+        ]
+        .iter()
+        .any(|name| {
+            let file = self.sdf_find_filetype(name, SDF_FILE_IS_SRF);
+            file != NULL && self.sdf_index_get_data(file) == plan.srf_file
+        });
+        let oasis = self.sdf_find_filetype("DESTOWN0", SDF_FILE_IS_SRF);
+        let oasis = oasis != NULL && self.sdf_index_get_data(oasis) == plan.srf_file;
+        self.room.wizard_camera = if tower || oasis {
+            let visible = self.room_tagged_triangles(
+                &build,
+                ROOM_TEXTURE_FLAG_NODRAW | ROOM_TEXTURE_FLAG_ALPHATRANS | ROOM_TEXTURE_FLAG_PAPERDOLL,
+            );
+            let corners = visible.into_iter()
+                .filter(|&(texture, _)| {
+                    let flags = self.mem[build.textures + u32::from(texture) * 8 + 4];
+                    // In the fortress, flags 35 also describe carved facade trim,
+                    // not only black doors. Keep actual door/portal slots protected.
+                    crate::world::room::cutaway_material(flags)
+                        || (fortress && matches!(texture, 9 | 12 | 13 | 24))
+                })
+                .map(|(_, tri)| (tri, tri.map(|v| self.mem.floats::<3>(build.vertices + u32::from(v) * VERTEX_SIZE))));
+            Some(crate::world::wizard_visibility::TowerVisibility::new_cutaway(corners))
+        } else {
+            None
+        };
         self.room.dense_city = self.dense_city_cache(
             plan.srf_file,
             build.num_triangle,
@@ -563,7 +610,9 @@ impl Game {
         for object in (0..num_object).map(|i| read + 2 + i * 22) {
             // Make sure that the filename has an end...
             self.mem[object + 12] = 0;
-            let Some(name) = self.mem.cstr(object).strip_suffix(b".DDD") else { continue };
+            let Some(name) = self.mem.cstr(object).strip_suffix(b".DDD") else {
+                continue;
+            };
             let index = self.sdf_find_filetype(name, SDF_FILE_IS_DDD);
             if index != NULL {
                 if let Some(model) = self.room_find_model(self.sdf_index_get_data(index), 0) {
@@ -649,7 +698,19 @@ impl Game {
             // The castle already has a finished arch and approach here.
             let castle_gate = self.is_castle_town(plan.srf_file)
                 && self.mem[read + 4 + number as u32 * 3] & 15 >= ROOM_WALL_FLAG_LOW_DOOR;
-            if length < MINIMUM_WALL_LENGTH || build.forest == Some(CITY) && CITY_GATES.contains(&number) || castle_gate
+            let wizard_gate = [
+                "WIZAPP0", "WIZTWN0", "WIZSCR00", "WIZLAB00", "WIZRUN00", "WIZBOSS0", "WIZCITY0", "WIZARC00",
+                "WIZAVY00", "WIZREL00", "WIZAST00", "WIZBOSS1",
+            ]
+            .iter()
+            .any(|name| {
+                let file = self.sdf_find_filetype(name, SDF_FILE_IS_SRF);
+                file != NULL && self.sdf_index_get_data(file) == plan.srf_file
+            }) && self.mem[read + 4 + number as u32 * 3] & 15 >= ROOM_WALL_FLAG_LOW_DOOR;
+            if length < MINIMUM_WALL_LENGTH
+                || build.forest == Some(CITY) && CITY_GATES.contains(&number)
+                || castle_gate
+                || wizard_gate
             {
                 continue;
             }
@@ -790,7 +851,12 @@ impl Game {
             if authored && passage && connected && [1, 2].contains(&texture.number) {
                 continue;
             }
-            let room_texture = if texture.flags & RENDER_PAPER_FLAG != 0 {
+            let sewer_grate = passage && connected
+                && self.mem.slice(room_textures + 32 + 8, 8) == b"MPZDRAIN"
+                && self.mem.slice(room_textures + 32 + 4 * 8, 8) == b"MPZMOSS\0";
+            let room_texture = if sewer_grate && texture.number == 1 {
+                4
+            } else if texture.flags & RENDER_PAPER_FLAG != 0 {
                 28
             } else if texture.number == 0 && wall.to[Z] < -3.0 && wall.from[Z] < -3.0 {
                 // Funky thing for making lower level doors use Floor2...
@@ -979,6 +1045,10 @@ impl Game {
     /// The triangles of all strips, without the textures that have one of these flags.  The last two
     /// textures are reserved for water.
     fn room_strip_triangles(&self, build: &RoomBuild, flags: u8) -> Vec<[u16; 3]> {
+        self.room_tagged_triangles(build, flags).into_iter().map(|(_, tri)| tri).collect()
+    }
+
+    fn room_tagged_triangles(&self, build: &RoomBuild, flags: u8) -> Vec<(u8, [u16; 3])> {
         let mut triangles = vec![];
         let mut read = build.triangles;
         for texture in 0..MAX_ROOM_TEXTURE as u32 - 2 {
@@ -994,7 +1064,7 @@ impl Game {
                     triangle[i % 3] = self.mem.u16(read);
                     read += 4;
                     if i > 1 && !is_skipped {
-                        triangles.push(triangle);
+                        triangles.push((texture as u8, triangle));
                     }
                 }
             }
@@ -1014,6 +1084,78 @@ impl Game {
         }
     }
 
+    /// Forest gate roofs are decoration, not solid floor. Native SRF slot
+    /// 11 mixes tree-owned trunks and a separate 76-face unowned overhead
+    /// arch per ordinary gate. Their projected height used to become an
+    /// invisible 11–12ft wall across the black aperture. Use the exact
+    /// source aperture (slot 25), actual graph edge, owner and height:
+    /// never discard low side roots (slot 12), tree trunks, inactive or
+    /// unidentified gates, city arches, or non-Forest collision.
+    fn forest_active_gate_roofs(&self,build:&RoomBuild) -> std::collections::HashSet<[u16;3]> {
+        let mut result=std::collections::HashSet::new();
+        if build.forest.is_none() || build.forest==Some(CITY) || build.plan.door_walls==NULL {return result;}
+        let Some(look)=self.room.forest.as_ref() else{return result;};
+        let source=self.room_plan_part(build.plan,SRF_VERTEX_OFFSET);
+        let nv=self.sdf_read_unsigned_short(source);
+        let xyz=|id:u16| (id<nv).then(||self.srf_xyz(source+2+u32::from(id)*6));
+        let walls=self.room_plan_part(build.plan,SRF_EXTERIOR_WALL_OFFSET);
+        let nw=u32::from(self.sdf_read_unsigned_short(walls));
+        if nw==0{return result;}
+        let connected=self.mem.slice(build.plan.door_walls,5);
+        let gates:Vec<_>=(0..nw.min(255)).filter_map(|i|{
+            if self.mem[walls+4+i*3]&15<ROOM_WALL_FLAG_LOW_DOOR{return None;}
+            let previous=(i+nw-1)%nw;
+            let a=xyz(self.sdf_read_unsigned_short(walls+2+previous*3))?;
+            let b=xyz(self.sdf_read_unsigned_short(walls+2+i*3))?;
+            let mid=std::array::from_fn::<_,3,_>(|k|(a[k]+b[k])*0.5);
+            Some((mid,connected.contains(&(i as u8))))
+        }).collect();
+        let triangles=self.room_plan_part(build.plan,SRF_TRIANGLE_OFFSET);
+        let slot_data=|slot:u8|{
+            let mut at=triangles;
+            for _ in 0..slot{at+=2+u32::from(self.sdf_read_unsigned_short(at))*12;}
+            (at+2,u32::from(self.sdf_read_unsigned_short(at)))
+        };
+        let triangle=|at:Ptr|[0,4,8].map(|k|self.sdf_read_unsigned_short(at+k));
+        let (apertures,n)=slot_data(25);
+        let apertures:Vec<_>=(0..n/27).filter_map(|i|{
+            let start=apertures+i*27*12;
+            let first=triangle(start);
+            let last=triangle(start+15*12);
+            let (left,left_out,right_out,right)=(xyz(first[0])?,xyz(first[1])?,xyz(last[1])?,xyz(last[2])?);
+            let base:[f32;3]=std::array::from_fn(|k|(left[k]+right[k])*0.5);
+            let out=[(left_out[X]+right_out[X])*0.5-base[X],(left_out[Y]+right_out[Y])*0.5-base[Y]];
+            let depth=out[X].hypot(out[Y]);
+            let half=(left[X]-right[X]).hypot(left[Y]-right[Y])*0.5;
+            if depth<0.5 || half<1.5{return None;}
+            let distance=|wall:&([f32;3],bool)|(wall.0[X]-base[X]).hypot(wall.0[Y]-base[Y]);
+            let gate=gates.iter().min_by(|a,b|distance(a).total_cmp(&distance(b)))?;
+            if distance(gate)>5.0{return None;}
+            Some((base,out.map(|p|p/depth),depth,half,gate.1))
+        }).collect();
+        let (roof,n)=slot_data(11);
+        for i in 0..n {
+            let mut ids=triangle(roof+i*12);
+            if ids.iter().any(|&v|v>=nv||look.vertex_owner(v)!=0){continue;}
+            let [Some(a),Some(b),Some(c)]=ids.map(xyz) else {continue;};
+            let points=[a,b,c];
+            let mut matching=apertures.iter().filter(|(base,out,depth,half,_)|{
+                points.iter().all(|p|{
+                    let dx=p[X]-base[X];let dy=p[Y]-base[Y];
+                    let side=-out[Y]*dx+out[X]*dy;
+                    let forward=out[X]*dx+out[Y]*dy;
+                    side.abs()<=half*2.30+0.001 && forward.abs()<=depth*3.60+0.001 &&
+                        p[Z]>=base[Z]+3.0
+                })
+            });
+            let Some(gate)=matching.next() else{continue;};
+            if matching.next().is_some()||!gate.4{continue;}
+            ids.sort_unstable();
+            result.insert(ids);
+        }
+        result
+    }
+
     fn room_build_heightmap(&mut self, build: &mut RoomBuild) {
         self.room_build_start(build, SRF_HEIGHTMAP_OFFSET);
         let heightmap = build.write;
@@ -1025,7 +1167,13 @@ impl Game {
         let dwarf_city = dwarf_city != NULL && self.sdf_index_get_data(dwarf_city) == build.plan.srf_file;
         let srf_vertices = self.room_plan_part(build.plan, SRF_VERTEX_OFFSET);
         let srf_count = self.sdf_read_unsigned_short(srf_vertices);
+        let forest_roofs=self.forest_active_gate_roofs(build);
         for triangle in self.room_strip_triangles(build, ROOM_TEXTURE_FLAG_NOHEIGHT) {
+            if !forest_roofs.is_empty() {
+                let mut ids=triangle;
+                ids.sort_unstable();
+                if forest_roofs.contains(&ids){continue;}
+            }
             if dwarf_city && triangle.iter().all(|&vertex| vertex < srf_count) {
                 let corners = triangle.map(|vertex| self.srf_xyz(srf_vertices + 2 + vertex as u32 * 6));
                 if dwarf_lintel(corners) {
@@ -1070,6 +1218,9 @@ impl Game {
         let mut triangles = self.room_strip_triangles(build, ROOM_TEXTURE_FLAG_NODRAW | ROOM_TEXTURE_FLAG_NOSHADOW);
         if let Some(look) = self.room.forest.as_ref().filter(|f| f.is_city()) {
             triangles.retain(|triangle| !look.tree_triangle(*triangle));
+        }
+        if let Some(look)=self.room.forest.as_ref().filter(|f|f.has_art()) {
+            triangles.retain(|tri|!look.replaced_triangle(*tri));
         }
         let lines = edge_lines(&triangles);
         self.mem.set_u16(build.write, lines.len() as u16);

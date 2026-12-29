@@ -18,7 +18,7 @@
 #define SWEEP_RADIUS 8.7
 #define SWEEP_MARK   1.5  // The circles along the edge
 #define STOMP_RADIUS 8.2
-#define COURT_RADIUS 10.5  // It never leaves the middle of the room
+#define COURT_RADIUS 26.0  // Still well inside the two authored gates at radius 41
 #define STONE_COLOR  10060364
 
 //-----------------------------------------------------------------------
@@ -47,11 +47,11 @@ int Covers(int attack, int target)
   if(attack == SLAM)
     x = self.x + self.frontx*SLAM_FRONT
     y = self.y + self.fronty*SLAM_FRONT
-    if(CFOREST.InArea(target, x + self.sidex*SLAM_SIDE, y + self.sidey*SLAM_SIDE, SLAM_RADIUS, 0.0, FALSE))
+    if(CFOREST.BossInArea(target, x + self.sidex*SLAM_SIDE, y + self.sidey*SLAM_SIDE, SLAM_RADIUS, 0.0, FALSE))
       return TRUE
-    return CFOREST.InArea(target, x - self.sidex*SLAM_SIDE, y - self.sidey*SLAM_SIDE, SLAM_RADIUS, 0.0, FALSE)
+    return CFOREST.BossInArea(target, x - self.sidex*SLAM_SIDE, y - self.sidey*SLAM_SIDE, SLAM_RADIUS, 0.0, FALSE)
   if(attack == SWEEP)
-    return CFOREST.InArea(target, self.x, self.y, SWEEP_RADIUS-1.0, 0.5, FALSE)
+    return CFOREST.BossInArea(target, self.x, self.y, SWEEP_RADIUS-1.0, 0.5, FALSE)
   return CFOREST.InArea(target, self.x, self.y, STOMP_RADIUS-1.0, -1.0, TRUE)
 
 //-----------------------------------------------------------------------
@@ -80,12 +80,14 @@ int Start(int attack)
   int self
   self = FindSelf()
   last_attack = attack
+  self.dex = 6  // Keep the authored attack event timing.
+  self.flags = self.flags | CHAR_FINISH_ACTION
   if(attack == SLAM)
-    CFOREST.Attack(ACTION_BASH_LEFT, 122)
+    CFOREST.Attack(ACTION_BASH_LEFT, 108)
   if(attack == SWEEP)
-    CFOREST.Attack(ACTION_BASH_RIGHT, 105)
+    CFOREST.Attack(ACTION_BASH_RIGHT, 95)
   if(attack == STOMP)
-    CFOREST.Attack(ACTION_SLASH_RIGHT, 114)
+    CFOREST.Attack(ACTION_SLASH_RIGHT, 102)
   ShowArea(attack, FALSE)
 
 //-----------------------------------------------------------------------
@@ -98,8 +100,8 @@ int SlamContact()
   PlaySound("FILE:GOLSLAM.RAW", 256, 235)
   PDUST.FullEffect(x, y, self.z+0.08, 0.045, 1.8, 0.17, 12, STONE_COLOR, 36, 115, 0, FALSE, 0)
   SystemSet(SYS_SCREENSHAKE, 0, 2, 13)
-  CFOREST.StrikeArea(x + self.sidex*SLAM_SIDE, y + self.sidey*SLAM_SIDE, SLAM_RADIUS, 0.0, FALSE, DAMAGE_BASH, 8)
-  CFOREST.StrikeArea(x - self.sidex*SLAM_SIDE, y - self.sidey*SLAM_SIDE, SLAM_RADIUS, 0.0, FALSE, DAMAGE_BASH, 8)
+  CFOREST.BossStrikeArea(x + self.sidex*SLAM_SIDE, y + self.sidey*SLAM_SIDE, SLAM_RADIUS, 0.0, FALSE, DAMAGE_BASH, 8)
+  CFOREST.BossStrikeArea(x - self.sidex*SLAM_SIDE, y - self.sidey*SLAM_SIDE, SLAM_RADIUS, 0.0, FALSE, DAMAGE_BASH, 8)
 
 //-----------------------------------------------------------------------
 int SweepContact()
@@ -107,7 +109,7 @@ int SweepContact()
   self = FindSelf()
   PlaySound("FILE:GOLSWEEP.RAW", 256, 205)
   PDUST.FullEffect(self.x+self.frontx*5.0, self.y+self.fronty*5.0, self.z+1.0, 0.025, 1.0, 0.15, 7, STONE_COLOR, 25, 100, 0, FALSE, 0)
-  CFOREST.StrikeArea(self.x, self.y, SWEEP_RADIUS, 0.0, FALSE, DAMAGE_BASH, 6)
+  CFOREST.BossStrikeArea(self.x, self.y, SWEEP_RADIUS, 0.0, FALSE, DAMAGE_BASH, 6)
 
 //-----------------------------------------------------------------------
 int StompContact()
@@ -134,22 +136,60 @@ int FrameEvent()
       StompContact()
 
 //-----------------------------------------------------------------------
-int GoNear(int target)
+int LimitGoal()
   int self
-  float x, y, distance
+  float d
   self = FindSelf()
-  x = target.x
-  y = target.y
-  distance = sqrt(x*x + y*y)
-  if(distance > COURT_RADIUS)
-    x = x*COURT_RADIUS/distance
-    y = y*COURT_RADIUS/distance
+  d = sqrt(self.gotox*self.gotox+self.gotoy*self.gotoy)
+  if(d > COURT_RADIUS)
+    self.gotox = self.gotox*COURT_RADIUS/d
+    self.gotoy = self.gotoy*COURT_RADIUS/d
+
+int Goal(float x,float y,int route)
+  int self
+  self = FindSelf()
   self.gotox = x
   self.gotoy = y
-  if(FindPath())
-    if(CFOREST.CanGo(0.7))
-      return TRUE
+  LimitGoal()
+  if(route)
+    if(!FindPath())
+      return FALSE
+    LimitGoal()
+  return CFOREST.CanGo(0.7)
+
+int GoNear(int target)
+  if(Goal(target.x,target.y,TRUE))
+    return TRUE
   CFOREST.Stop()
+  return FALSE
+
+// A massive stone creature should replant its feet and turn the next
+// attack into a different angle, not rotate in place for the whole recovery.
+int RecoveryMove(int target)
+  int self
+  float dx,dy,d,side,x,y
+  self = FindSelf()
+  dx = self.x-target.x
+  dy = self.y-target.y
+  d = sqrt(dx*dx+dy*dy)
+  if(d > 8.0)
+    return GoNear(target)
+  if(d < 0.1)
+    CFOREST.Stop()
+    return FALSE
+  side = 1.0
+  if(last_attack == SWEEP)
+    side = -1.0
+  x = target.x+(dx*5.5-dy*4.0*side)/d
+  y = target.y+(dy*5.5+dx*4.0*side)/d
+  if(Goal(x,y,FALSE))
+    return TRUE
+  x = target.x+(dx*5.5+dy*4.0*side)/d
+  y = target.y+(dy*5.5-dx*4.0*side)/d
+  if(Goal(x,y,FALSE))
+    return TRUE
+  CFOREST.Stop()
+  STANDARD.AITurnTo(target.x,target.y)
   return FALSE
 
 //-----------------------------------------------------------------------
@@ -166,7 +206,16 @@ int AIScript()
     CFOREST.Stop()
     return FALSE
 
+  if(self.setimer > 0 && self.setimer <= 18)
+    CFOREST.Stop()
+    STANDARD.AITurnTo(target.x,target.y)
+    return FALSE
   if(self.setimer == 0)
+    // Finish turning after the recovery step so outward-facing motion does
+    // not accidentally reduce the boss to repeated radial stomps.
+    if(CFOREST.IsAhead(target,8.5,-1.0) && !CFOREST.IsAhead(target,12.0,0.3))
+      STANDARD.AITurnTo(target.x,target.y)
+      return FALSE
     // The next one, or the first one after it that reaches the target...
     attack = last_attack
     i = 0
@@ -178,14 +227,32 @@ int AIScript()
         Start(attack)
         return TRUE
       i++
-  if(CFOREST.IsAhead(target, 5.0, -1.0))
-    STANDARD.AITurnTo(target.x, target.y)
-    return FALSE
+  if(self.setimer > 0 || CFOREST.IsAhead(target,5.0,-1.0))
+    return RecoveryMove(target)
   return GoNear(target)
 
 //-----------------------------------------------------------------------
 // ---- its life
 
+// Dying stone has no movement or collision.  Stop() already recorded the
+// lethal position in gotox/gotoy; keep that anchor through the collapse.
+int KeepRubbleStill()
+  int self
+  self = FindSelf()
+  self.x = self.gotox
+  self.y = self.gotoy
+  self.vx = 0.0
+  self.vy = 0.0
+  self.vz = 0.0
+  self.vspin = 0
+  self.dex = 6
+  self.boxsize = 0.0
+  self.flags = (self.flags | CHAR_NO_COLLISION | CHAR_NO_STUCK_PARTS) & (65535-CHAR_GRAVITY_ON)
+  self.oflags = self.oflags | OTHER_FLAG_NO_WALL_COLLIDE
+  self.nctimer = 65535
+  self.intimer = 65535
+
+//-----------------------------------------------------------------------
 int Sleep()
   int self
   self = FindSelf()
@@ -195,6 +262,10 @@ int Sleep()
   self.action = ACTION_KNOCK_OUT
   self.daction = ACTION_KNOCK_OUT
   self.frame = SystemGet(SYS_MODELACTIONSTART, NULL, ACTION_KNOCK_OUT)
+  if(SystemGet(SYS_FORESTQUEST, FOREST_GUARDIAN, 0) == FOREST_BOSS_DEFEATED)
+    KeepRubbleStill()
+    self.height = 1
+    self.theight = 1
 
 //-----------------------------------------------------------------------
 int Fight()
@@ -204,6 +275,7 @@ int Fight()
   self.team = TEAM_MONSTER
   CFOREST.Setup(3.1, 11, 55, 90, 1.0, ITEM_NONE)
   CFOREST.BossHits(55, 15)
+  SystemSet(SYS_ENCOUNTER, 6, 0, self)
   self.flags = CHAR_GRAVITY_ON | CHAR_NO_BACKSTAB | CHAR_FINISH_ACTION
   self.sflags = SCRIPT_NO_POISON | SCRIPT_NO_PETRIFY | SCRIPT_NO_KNOCK_OUT
   self.str = 16
@@ -211,7 +283,7 @@ int Fight()
   self.int = 8
   self.defedge = 1
   self.defacid = 1
-  self.vspin = 420
+  self.vspin = 700
   self.intimer = 0
   self.nctimer = 0
   self.setimer = 40
@@ -258,6 +330,7 @@ int Event()
     return TRUE
   if(CFOREST.IsFatal())
     CFOREST.Collapse("FILE:GOLCRUMB.RAW", 1)
+    KeepRubbleStill()
     return TRUE
   if(self.event == EVENT_DAMAGED)
     CFOREST.Endure(220)
@@ -268,10 +341,20 @@ int Refresh()
   self = FindSelf()
   self.timer = 1
   if(CFOREST.IsDying())
+    KeepRubbleStill()
     if(self.action == ACTION_KNOCK_OUT)
       Defeated()
     return TRUE
   if(mode == AWAKE)
+    if(self.action == ACTION_STAND || self.action == ACTION_WALK)
+      self.flags = self.flags & (65535-CHAR_FINISH_ACTION)
+    else
+      self.flags = self.flags | CHAR_FINISH_ACTION
+    if(self.action == ACTION_WALK)
+      self.dex = 24
+      CFOREST.Walk(0.085)
+    else
+      self.dex = 6
     return TRUE
 
   // Nothing happens to it yet...

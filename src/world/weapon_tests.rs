@@ -157,32 +157,78 @@ fn heavy_weapons_go_through_armor() {
     }
 }
 
+/// Actual item tap and native projectile collision, with a stationary practice
+/// target. Isolate base-damage dice from retaliation, cumulative wounds, and
+/// death; each shot has the normal equipped item and consumes a real arrow.
+/// The old 60-tap sample let a retaliating squire kill the player after eight
+/// shots, so it could miss a legal minimum roll without a damage regression.
 #[test]
 fn arrows_hit_harder_with_dexterity() {
-    // The arrow does 1 to 3, and some of them are critical
-    let least_damage = |bow: u16, dexterity: u8| {
-        let (mut room, player, enemy) = fight([bow, 0], 8.0);
+    use std::collections::BTreeSet;
+    for (bow, dex, minimum) in [(BOW, 9, 2u8), (BOW, 40, 6), (LONG_BOW, 40, 7), (WILDWOOD_BOW, 40, 9)] {
+        let (mut room, player, target) = fight([bow, 0], 8.0);
         room.mem[player.strength()] = 50;
-        room.mem[player.dexterity()] = dexterity;
-        // Bad archers need a few of them
-        let hits = (0..60).filter_map(|_| {
+        room.mem[player.dexterity()] = dex;
+        let mut observed = BTreeSet::new();
+        let expected: BTreeSet<_> = (minimum..=minimum + 2).collect();
+        for seed in 0..128u16 {
+            // Reset fixture only between shots. No changes to projectile
+            // velocity, scripted damage, or collision on the actual flight.
+            for part in room.particles("PARROW") {
+                room.obj_destroy(part.ptr());
+            }
+            room.mem.set_floats(player.ptr(), &[0., 0., 0., 0., 0.]);
+            room.mem.set(player.floor_z(), 0.);
+            room.mem.set_floats(player.velocity_x().ptr(), &[0.; 3]);
+            room.mem.set(player.spin(), EAST);
+            room.mem[player.hits()] = room.mem[player.hits_max()];
+            room.mem[player.hits_tapped()] = 0;
+            room.mem[player.action()] = ACTION_STAND;
+            room.mem.set(player.reload_left_timer(), 0);
+            room.mem.set(player.invincible_timer(), 600);
+            room.mem.set_floats(target.ptr(), &[8., 0., 0., 8., 0.]);
+            room.mem.set(target.floor_z(), 0.);
+            room.mem.set_floats(target.velocity_x().ptr(), &[0.; 3]);
+            room.mem[target.hits()] = 100;
+            room.mem[target.hits_tapped()] = 0;
+            room.mem[target.action()] = ACTION_STAND;
+            room.mem.set(target.ai_timer(), 65535);
+            room.mem.set(target.invincible_timer(), 0);
+            let flags = room.mem.get(target.flags()) | CHAR_NO_BACKSTAB as u16; // normal (non-critical) arrow roll only
+            room.mem.set(target.flags(), flags);
+            for d in 0..7 {
+                room.mem[target.defense(d)] = 0;
+            }
             room.mem.set_item(player.item(0), QUIVER_10);
-            room.mem[enemy.hits()] = 100;
-            room.mem[enemy.action()] = ACTION_STAND;
-            room.mem.set(enemy.x(), 8.0);
+            room.character_bone_frame_all();
+            room.random.next_random = seed;
             room.tap(player, LEFT);
-            room.run(90);
-            Some(room.lost_hits(enemy)).filter(|hits| *hits > 0)
-        });
-        hits.min().expect("some of them hit")
-    };
-    let wound = 1;
-    assert_eq!(least_damage(BOW, 9), 1 + wound);
-    assert_eq!(least_damage(BOW, 40), 1 + 4 + wound);
-    assert_eq!(least_damage(LONG_BOW, 40), 1 + 1 + 4 + wound);
-    assert_eq!(least_damage(WILDWOOD_BOW, 40), 1 + 1 + 2 + 4 + wound);
+            for _ in 0..90 {
+                room.run(1);
+                let hit = room.lost_hits(target);
+                if hit > 0 {
+                    assert!(
+                        (minimum..=minimum + 2).contains(&hit),
+                        "bow {bow}, dex {dex}, seed {seed}: damage {hit} outside authored range"
+                    );
+                    assert_ne!(room.mem.item(player.item(0)), QUIVER_10, "native shot consumes arrow");
+                    observed.insert(hit);
+                    break;
+                }
+            }
+            // Once hit, native aggro may arm the squire for the next tick; the
+            // next iteration resets its practice fixture, not its damage.
+            if observed == expected {
+                break;
+            }
+        }
+        println!("bow {bow}, DEX{dex}, controlled native rolls {observed:?} expected {expected:?}");
+        assert_eq!(
+            observed, expected,
+            "the exact minimum and maximum and middle roll must all occur on real projectile contact"
+        );
+    }
 }
-
 #[test]
 fn wildwood_bows_are_in_the_woods() {
     let [wooden, metal] = [0, 3];

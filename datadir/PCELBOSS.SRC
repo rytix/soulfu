@@ -1,0 +1,22 @@
+// SoulFu - 3D Rogue-like dungeon crawler
+// Copyright (C) 2007 Aaron Bishop
+// Free software under the GNU General Public License, version 3 or later. See main.rs.
+// One invisible controller per uncleared boss room; safe after legacy and new saves.
+int Spawn()
+  int self
+  self = FindSelf()
+  self.image = NULL
+  self.flags = 0
+  self.timer = 20
+
+int Refresh()
+  int self
+  self = FindSelf()
+  self.timer = 20
+  if(!CELLBOSS.Guarded(MAPGEN.GetCurrentRoom()))
+    GoPoof(POOF_SELF)
+    return TRUE
+  if(CELLBOSS.BossAlive() || !CELLBOSS.HordeClear())
+    return TRUE
+  CELLBOSS.SpawnBoss()
+  return TRUE

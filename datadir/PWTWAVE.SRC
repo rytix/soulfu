@@ -1,0 +1,71 @@
+// Stomp wave: the ring crosses the heroes over 14 ticks, from radius 1.6 to 9.25. The warning in CWTSENT uses the same outer radius.
+int Begin(float x,float y)
+  int self,child
+  self = FindSelf()
+  child = Spawn(PARTICLE,x,y,RoomHeightXY(x,y)+0.10,"FILE:PWTWAVE.RUN")
+  if(child)
+    child.owner = FindIndex(self)
+    child.team = self.team
+  return child
+
+int Spawn()
+  int self
+  self = FindSelf()
+  self.timer = 1
+  self.flags = PART_SPIN_ON | PART_FLAT_ON | PART_LIGHT_ON
+  self.image = "FILE:=WTWAVE.RGB"
+  self.width = 3.2
+  self.length = self.width
+  self.alpha = 255
+  self.red = 110
+  self.green = 255
+  self.blue = 230
+  self.misc1 = 0
+  self.misc2 = 0
+
+int Refresh()
+  int self,owner,hero,i,number,mask
+  float radius,previous,dx,dy,distance,floor
+  self = FindSelf()
+  owner = FindOwner()
+  if(!owner || owner.hits == 0 || self.misc1 >= 14)
+    GoPoof(POOF_SELF)
+    return TRUE
+  previous = 0.0
+  if(self.misc1 > 0)
+    previous = 1.6+(self.misc1-1)*0.5884615
+  radius = 1.6+self.misc1*0.5884615
+  self.width = radius*2.0
+  self.length = self.width
+  self.alpha = 255-self.misc1*10
+  i = 0
+  while(i < 4)
+    mask = 1<<i
+    number = SystemGet(SYS_LOCALPLAYER,i,0)
+    hero = FindByIndex(number)
+    if(hero && hero.hits > 0 && !(self.misc2 & mask))
+      dx = hero.x-self.x
+      dy = hero.y-self.y
+      distance = sqrt(dx*dx+dy*dy)
+      if(distance <= radius+hero.boxsize*0.5)
+        self.misc2 = self.misc2 | mask
+        floor = RoomHeightXY(hero.x,hero.y)
+        if(distance+hero.boxsize*0.5 >= previous && (hero.flags & CHAR_ON_GROUND) && hero.z <= floor+1.0 && hero.z >= floor-0.5)
+          if(hero.intimer == 0)
+            SystemSet(SYS_DAMAGECHARACTER,number,(DAMAGE_BASH<<16)|(6<<8),self.owner)
+    i++
+  // Purchased and tamed companions are affected by the same advancing front.
+  i = 0
+  while(i < MAX_CHARACTER)
+    hero = FindByIndex(i)
+    if(hero && hero.team == TEAM_GOOD && hero.hits > 0 && !IndexIsLocalPlayer(i) && hero.intimer == 0 && (hero.flags & CHAR_ON_GROUND))
+      dx = hero.x-self.x
+      dy = hero.y-self.y
+      distance = sqrt(dx*dx+dy*dy)
+      if(distance >= previous && distance <= radius)
+        floor = RoomHeightXY(hero.x,hero.y)
+        if(hero.z <= floor+1.0 && hero.z >= floor-0.5)
+          SystemSet(SYS_DAMAGECHARACTER,i,(DAMAGE_BASH<<16)|(6<<8),self.owner)
+    i++
+  self.misc1++
+  self.timer = 1

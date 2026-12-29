@@ -141,7 +141,10 @@ int ModelSetup()
     if(self.class == CLASS_WIZARD && self.eqright >= 360 && self.eqright <= 364)
       ModelAssign(self+MODEL_BASE_FILE, "FILE:WIZSTAFF.RDY")
     else
-      ModelAssign(self+MODEL_BASE_FILE, "FILE:PLAYER.RDY")
+      if(self.class == CLASS_MYSTIC)
+        ModelAssign(self+MODEL_BASE_FILE, "FILE:MYSRUNE.RDY")
+      else
+        ModelAssign(self+MODEL_BASE_FILE, "FILE:PLAYER.RDY")
   ModelAssign(self+MODEL_BASE_TEX0, "FILE:WHITE.RGB")
   ModelAssign(self+MODEL_BASE_TEX1, "FILE:WHITE.RGB")
   ModelAssign(self+MODEL_BASE_TEX2, "FILE:WHITE.RGB")
@@ -862,6 +865,13 @@ int ModelSetup()
 
 
 
+  // Keep NPCs that reuse this script in their original appearances.
+  if(FindIndex(self) >= MAX_CHARACTER)
+    RVPLAYER.Apply(hair_color_index)
+  else
+    if(CharacterScriptFile(FindIndex(self)) == "FILE:CPLAYER.RUN")
+      RVPLAYER.Apply(hair_color_index)
+
   // Desert equipment uses the same fitted player bones as chain armor.
   // Model and texture slots match the approved native visual fixture exactly.
   if(self.eqhelm == ITEM_DESERT_HELM)
@@ -892,6 +902,44 @@ int ModelSetup()
     ModelAssign(self+MODEL_FEET_TEX1, "FILE:DVALLOY.RGB")
     ModelAssign(self+MODEL_FEET_TEX2, "FILE:DVALLOY.RGB")
     ModelAssign(self+MODEL_FEET_TEX3, "FILE:DVALLOY.RGB")
+
+
+
+  if(ITWGEAR.IsGear(self.eqbody))
+    ITWGEAR.Wear(self, self.eqbody)
+  if(self.eqlegs == ITEM_TW_LEGS)
+    ITWGEAR.Wear(self, self.eqlegs)
+
+  // Forest equipment uses the same fitted player bones as chain armor.
+  // Model and texture slots match the approved native visual fixture exactly.
+  // Approved players/previews use RVPLAYER.Cover; only legacy NPCs use the original complete helmet head.
+  if(self.eqhelm == ITEM_FOREST_HELM && FindIndex(self) < MAX_CHARACTER && CharacterScriptFile(FindIndex(self)) != "FILE:CPLAYER.RUN")
+    ModelAssign(self+MODEL_HEAD_FILE, "FILE:FHHELM.RDY")
+    ModelAssign(self+MODEL_HEAD_TEX1, "FILE:FHHELM.RGB")
+    ModelAssign(self+MODEL_HEAD_TEX2, "FILE:FHHELM.RGB")
+    ModelAssign(self+MODEL_HEAD_TEX3, "FILE:FHHELM.RGB")
+    ModelAssign(self+MODEL_HAIR_FILE, NULL)
+  if(self.eqbody == ITEM_FOREST_BODY)
+    ModelAssign(self+MODEL_CHEST_FILE, "FILE:FHBODY.RDY")
+    ModelAssign(self+MODEL_CHEST_TEX0, "FILE:FHBODY.RGB")
+    ModelAssign(self+MODEL_CHEST_TEX1, "FILE:FHBODY.RGB")
+    ModelAssign(self+MODEL_CHEST_TEX2, "FILE:FHBODY.RGB")
+    ModelAssign(self+MODEL_CHEST_TEX3, "FILE:FHBODY.RGB")
+    ModelAssign(self+MODEL_ARMS_FILE, "FILE:FHARMS.RDY")
+    ModelAssign(self+MODEL_ARMS_TEX1, "FILE:FHARMS.RGB")
+    ModelAssign(self+MODEL_ARMS_TEX2, "FILE:FHARMS.RGB")
+    ModelAssign(self+MODEL_ARMS_TEX3, "FILE:FHARMS.RGB")
+  if(self.eqlegs == ITEM_FOREST_LEGS)
+    ModelAssign(self+MODEL_LEGS_FILE, "FILE:FHLEGS.RDY")
+    ModelAssign(self+MODEL_LEGS_TEX0, "FILE:FHLEGS.RGB")
+    ModelAssign(self+MODEL_LEGS_TEX1, "FILE:FHLEGS.RGB")
+    ModelAssign(self+MODEL_LEGS_TEX2, "FILE:FHLEGS.RGB")
+    ModelAssign(self+MODEL_LEGS_TEX3, "FILE:FHLEGS.RGB")
+    ModelAssign(self+MODEL_FEET_FILE, "FILE:FHFEET.RDY")
+    ModelAssign(self+MODEL_FEET_TEX0, "FILE:FHFEET.RGB")
+    ModelAssign(self+MODEL_FEET_TEX1, "FILE:FHFEET.RGB")
+    ModelAssign(self+MODEL_FEET_TEX2, "FILE:FHFEET.RGB")
+    ModelAssign(self+MODEL_FEET_TEX3, "FILE:FHFEET.RGB")
 
 
 
@@ -1022,7 +1070,11 @@ int Event()
 
 //-----------------------------------------------------------------------
 int FrameEvent()
-  if(!SHAPES.IsAnimal(FindSelf()))
+  int hero
+  hero = FindSelf()
+  if(hero.class == CLASS_MYSTIC && hero.action >= ACTION_RUNE_FIRST && hero.action <= ACTION_RUNE_LAST)
+    return IRUNES.FrameEvent()
+  if(!SHAPES.IsAnimal(hero))
     STANDARD.FrameEvent()
 
 //-----------------------------------------------------------------------
@@ -1117,12 +1169,11 @@ int Spawn()
     self.int = self.int + 8
     self.manamax = 0
   if(self.class == CLASS_MYSTIC)
-    // Bonus of 30
-    self.hitsmax = self.hitsmax + 4
+    // Runes use dexterity; enchanting is limited by mana and gold.
+    self.hitsmax = self.hitsmax + 11
     self.str = self.str + 5
-    self.dex = self.dex + 10
-    self.int = self.int + 10
-    self.manamax = self.manamax + 1
+    self.dex = self.dex + 15
+    self.manamax = self.manamax + 10
   if(self.class == CLASS_DWARF)
     // Bonus of 40, but extra hard to get mana...
     self.hitsmax = self.hitsmax + self.manamax + 10
@@ -1216,11 +1267,11 @@ int Spawn()
     self.item04 = ITEM_TALK
   if(self.class == CLASS_MYSTIC)
     self.eqright = ITEM_SHORT_SWORD
-    if(RollDice(1, 100) < 50)
-      self.eqleft = ITEM_SPELL_KNOCK
-    else
-      self.eqleft = ITEM_SPELL_DISENCHANT
+    self.eqleft = ITEM_MYSTIC_ENCHANT
     self.item01 = ITEM_FOOD
+    self.item02 = ITEM_NONE
+    self.item03 = ITEM_TALK
+    self.item04 = ITEM_NONE
   if(self.class == CLASS_DWARF)
     self.eqleft = ITEM_SHIELD
     self.eqright = ITEM_PICK_AXE

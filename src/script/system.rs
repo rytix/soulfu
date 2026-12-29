@@ -210,6 +210,7 @@ pub const SYS_INPUTACTIVE: i32 = 197;
 pub const SYS_LOCALPLAYERINPUT: i32 = 198;
 pub const SYS_ROOMMONSTERTYPE: i32 = 199;
 pub const SYS_SANDTEXTURE: i32 = 200;
+pub const SYS_ENCOUNTER: i32 = 201;
 pub const SYS_FILESETFLAG: i32 = 202;
 pub const SYS_ENCHANTCURSOR: i32 = 203;
 pub const SYS_CHARACTERSCRIPTFILE: i32 = 204;
@@ -239,6 +240,7 @@ pub const SYS_SAVE: i32 = 227;
 pub const SYS_LOAD: i32 = 228;
 pub const SYS_SCREENPARAMS: i32 = 229;
 pub const SYS_PAUSE: i32 = 230;
+pub const SYS_MYSTIC: i32 = 231;
 pub const SYS_ITEMSLOT: i32 = 232;
 pub const SYS_ITEMFAMILY: i32 = 233;
 pub const SYS_ITEMVARIANT: i32 = 234;
@@ -458,6 +460,7 @@ impl Game {
             SYS_WHEEL => self.wheel_set(number, sub_number, value),
             SYS_AIM => self.aim_set(number, sub_number, value),
             SYS_BLESSING => self.blessing_set(number, sub_number, value),
+            SYS_MYSTIC => self.mystic_set(number, sub_number, value),
             SYS_TAME => self.tame_set(number, sub_number, value),
             SYS_SHAPE => self.shape_set(number, sub_number, value),
             SYS_MENU => self.menu_set(number, value),
@@ -466,6 +469,7 @@ impl Game {
             SYS_VIEW => self.view_set(number, value),
             SYS_SEETHROUGH => self.see_through_set(number, value),
             SYS_HINTS => self.hints_set(number, sub_number, value),
+            SYS_ENCOUNTER => self.encounter_set(number, sub_number, value),
             SYS_FORESTQUEST => return self.map.forest_quest.set_stage(number, value),
             SYS_DWARFSIEGE => {
                 return if sub_number == 1 {
@@ -474,6 +478,8 @@ impl Game {
                     self.repair_dwarf_siege_loaded()
                 } else if sub_number == 3 {
                     self.map.dwarf_siege.advance_warning(value)
+                } else if sub_number == 4 {
+                    self.map.dwarf_siege.move_victory(value)
                 } else {
                     self.map.dwarf_siege.advance(value)
                 }
@@ -750,18 +756,22 @@ impl Game {
             SYS_WHEEL => self.wheel_get(number, sub_number),
             SYS_AIM => self.aim_get(number, sub_number),
             SYS_BLESSING => self.blessing_get(number, sub_number),
+            SYS_MYSTIC => self.mystic_get(number, sub_number),
             SYS_TAME => self.tame_get(number, sub_number),
             SYS_CANTAME => self.can_tame(number, sub_number) as i32,
             SYS_SHAPE => self.shape_get(number, sub_number),
             SYS_MENU => self.menu_get(number, sub_number),
             SYS_VIEW => self.view_get(number),
             SYS_HINTS => self.hints_get(number, sub_number),
+            SYS_ENCOUNTER => self.encounter_get(),
             SYS_FORESTQUEST => self.map.forest_quest.stage(number),
             SYS_DWARFSIEGE => {
                 if sub_number == 1 {
                     self.map.dwarf_siege.lift()
                 } else if sub_number == 3 {
                     self.map.dwarf_siege.warning()
+                } else if sub_number == 4 {
+                    self.map.dwarf_siege.victory_clock()
                 } else {
                     self.map.dwarf_siege.stage()
                 }

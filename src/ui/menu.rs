@@ -194,6 +194,11 @@ impl Game {
         self.menu_end_frame();
     }
 
+    /// The first event poll after loading can contain keys or pad buttons
+    /// already held down. Use the existing held-until-release menu guard.
+    pub(crate) fn ignore_startup_menu_input(&mut self) {
+        self.menu.is_ignored = true;
+    }
     // ---- who does what
 
     fn menu_begin_frame(&mut self) {
@@ -348,6 +353,11 @@ impl Game {
         self.menu.users[player].focus.item_in(window)
     }
 
+    #[cfg(test)]
+    pub(crate) fn widget_area_for_test(&self, player: usize, window: Ptr, item: u16) -> Option<[f32; 4]> {
+        self.menu.users[player].focus.widget_area_for_test(window, item)
+    }
+
     /// What the buttons of a gamepad mean.  Those that a player uses for something else are left out.
     fn pad_actions(&self, pad: usize) -> Vec<(Action, usize)> {
         let player = self.input.player_device_type.iter().position(|device| *device as usize == pad + 2);
@@ -490,22 +500,8 @@ impl Game {
     }
 
     /// A frame around the widget with the focus.
-    fn draw_focus(&mut self, [left, top, right, bottom]: [f32; 4]) {
-        const THICK: f32 = 1.5;
-        let [low, high] = [[left - THICK, top - THICK], [right + THICK, bottom + THICK]];
-        let brightness = (150.0 + sin(ticks() as f32 * 0.006) * 100.0) as u8;
-        display_texture_off();
-        for (color, [x, y, right, bottom]) in [
-            ([255, 255, 255, 40], [left, top, right, bottom]),
-            ([255, 255, brightness, 255], [low[X], low[Y], high[X], top]),
-            ([255, 255, brightness, 255], [low[X], bottom, high[X], high[Y]]),
-            ([255, 255, brightness, 255], [low[X], top, left, bottom]),
-            ([255, 255, brightness, 255], [right, top, high[X], bottom]),
-        ] {
-            self.display_rectangle(color, [x, y, right, bottom]);
-        }
-        display_texture_on();
-        self.display_color(WHITE);
+    fn draw_focus(&mut self, area: [f32; 4]) {
+        super::theme::focus(area);
     }
 }
 
@@ -613,5 +609,53 @@ impl Game {
             MENU_ITEM => user.focus.item_in(window).map_or(-1, i32::from),
             _ => 0,
         }
+    }
+}
+
+#[cfg(test)]
+#[test]
+fn startup_discarded_inputs_need_release_before_menu_actions() {
+    let mut game = Box::<Game>::default();
+    game.input.key_down[SCANCODE_RETURN] = true;
+    game.input.key_pressed[SCANCODE_RETURN] = true;
+    game.input.window_key_pressed[SCANCODE_RETURN] = true;
+    game.input.mouse_down[BUTTON0] = 1;
+    game.input.mouse_pressed[BUTTON0] = true;
+    for pad in 0..PLAYERS {
+        game.input.joystick_button_down[pad][PAD_A] = true;
+        game.input.joystick_button_pressed[pad][PAD_A] = true;
+    }
+    game.discard_startup_input();
+    assert!(game.input.key_down[SCANCODE_RETURN]);
+    assert!(!game.input.key_pressed[SCANCODE_RETURN]);
+    assert!(!game.input.window_key_pressed[SCANCODE_RETURN]);
+    assert_eq!(game.input.mouse_down[BUTTON0], 1);
+    assert!(!game.input.mouse_pressed[BUTTON0]);
+    for pad in 0..PLAYERS {
+        assert!(game.input.joystick_button_down[pad][PAD_A]);
+        assert!(!game.input.joystick_button_pressed[pad][PAD_A]);
+    }
+    game.menu_begin_frame();
+    for held in game.menu.held.iter().take(PLAYERS + 1) {
+        assert!(held.held().is_empty(), "a button held from loading cannot act");
+    }
+    game.menu_begin_frame();
+    for held in game.menu.held.iter().take(PLAYERS + 1) {
+        assert!(held.held().is_empty(), "must remain ignored until release");
+    }
+    game.input.key_down[SCANCODE_RETURN] = false;
+    for pad in 0..PLAYERS {
+        game.input.joystick_button_down[pad][PAD_A] = false;
+    }
+    game.menu_begin_frame();
+    game.input.key_down[SCANCODE_RETURN] = true;
+    game.input.key_pressed[SCANCODE_RETURN] = true;
+    for pad in 0..PLAYERS {
+        game.input.joystick_button_down[pad][PAD_A] = true;
+        game.input.joystick_button_pressed[pad][PAD_A] = true;
+    }
+    game.menu_begin_frame();
+    for held in game.menu.held.iter().take(PLAYERS + 1) {
+        assert!(held.held().has(Action::Confirm), "a new press after release works");
     }
 }

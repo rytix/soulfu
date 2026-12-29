@@ -42,6 +42,7 @@ pub const MAP_ROOM_DESERT_SEALS: i32 = 22;
 pub const MAP_ROOM_DESERT_CLAIM: i32 = 23;
 pub const MAP_ROOM_DESERT_CONSUME: i32 = 24;
 pub const MAP_ROOM_REMOVE: i32 = 128;
+pub const MAP_ROOM_ADD_WIZARD_TOWER: i32 = 251;
 pub const MAP_ROOM_ADD_DESERT: i32 = 252;
 pub const MAP_ROOM_ADD_FOREST: i32 = 253;
 pub const MAP_ROOM_UPDATE_FLAGS: i32 = 254;
@@ -116,6 +117,7 @@ impl Default for MapState {
 impl Game {
     /// This function clears the map...
     pub fn map_clear(&mut self) {
+        self.encounter.reset();
         self.arena_training = Default::default();
         self.map.num_map_room = 0;
         self.map.forest_quest = ForestQuest::default();
@@ -670,6 +672,23 @@ impl Game {
         }
     }
 
+    /// The Desert generation uses generous world-map spacing. Close those gaps only
+    /// in the small map, around its current room, without changing room silhouettes.
+    pub(super) fn automap_room_center(&self, room: u16, small: bool) -> [f32; 2] {
+        let place = |room: u16| {
+            let data = MAP_ROOM_DATA + room as u32 * 40;
+            [4, 6].map(|field| (self.mem.u16(data + field) as f32 - 32768.0) * 10.0)
+        };
+        let current = self.map.map_current_room;
+        let position = place(room);
+        if small && current < self.map.num_map_room && self.mem[MAP_ROOM_DATA + current as u32 * 40 + 31] == 12 {
+            let origin = place(current);
+            std::array::from_fn(|i| origin[i] + (position[i] - origin[i]) * 0.75)
+        } else {
+            position
+        }
+    }
+
     /// This function draws all of the map rooms that were found by the prime function...  `side` is where the right
     /// side of the screen is, and one of the rooms can be without its icon.
     pub fn map_automap_draw(&mut self, side: [f32; 2], room_without_icon: Option<u16>) {
@@ -688,12 +707,8 @@ impl Game {
         for i in 0..self.map.num_automap_room {
             let room_a = self.map.automap_room_list[i as usize];
             let room_a_srf_file = self.model_slot_get_ptr(MAP_ROOM_DATA + room_a as u32 * 40);
-            self.mem
-                .set_f32(room_a_xyz, (self.mem.u16(MAP_ROOM_DATA + room_a as u32 * 40 + 4) as f32 - 32768.0) * 10.0);
-            self.mem.set_f32(
-                room_a_xyz + 4,
-                (self.mem.u16(MAP_ROOM_DATA + room_a as u32 * 40 + 6) as f32 - 32768.0) * 10.0,
-            );
+            let center = self.automap_room_center(room_a, room_without_icon.is_some());
+            self.mem.set_floats(room_a_xyz, &center);
             self.mem.set_f32(room_a_xyz + 8, 0.0);
             let room_a_rotation = self.mem.u16(MAP_ROOM_DATA + room_a as u32 * 40 + 8);
             for j in 0..5u16 {
@@ -705,14 +720,8 @@ impl Game {
                         || self.mem[MAP_ROOM_DATA + room_b as u32 * 40 + 13] & MAP_ROOM_FLAG_FOUND == 0)
                 {
                     let room_b_srf_file = self.model_slot_get_ptr(MAP_ROOM_DATA + room_b as u32 * 40);
-                    self.mem.set_f32(
-                        room_b_xyz,
-                        (self.mem.u16(MAP_ROOM_DATA + room_b as u32 * 40 + 4) as f32 - 32768.0) * 10.0,
-                    );
-                    self.mem.set_f32(
-                        room_b_xyz + 4,
-                        (self.mem.u16(MAP_ROOM_DATA + room_b as u32 * 40 + 6) as f32 - 32768.0) * 10.0,
-                    );
+                    let center = self.automap_room_center(room_b, room_without_icon.is_some());
+                    self.mem.set_floats(room_b_xyz, &center);
                     self.mem.set_f32(room_b_xyz + 8, 0.0);
                     let room_b_rotation = self.mem.u16(MAP_ROOM_DATA + room_b as u32 * 40 + 8);
 
@@ -771,12 +780,14 @@ impl Game {
                     self.mem.set_f32(vertex_xy + 24, self.mem.f32(room_a_door_xyz) + side_xy[X] - side_xy[Y]);
                     self.mem.set_f32(vertex_xy + 24 + 4, self.mem.f32(room_a_door_xyz + 4) + side_xy[Y] + side_xy[X]);
 
-                    // Use yellow lines for doors from current room...
-                    if room_a == self.map.map_current_room || room_b == self.map.map_current_room {
-                        self.display_color(MED_YELLOW);
+                    // The map uses warm, muted paths from the approved UI palette.
+                    let color = if room_a == self.map.map_current_room || room_b == self.map.map_current_room {
+                        [221, 179, 111, 255]
                     } else {
-                        self.display_color(DARK_YELLOW);
-                    }
+                        [135, 100, 78, 255]
+                    };
+                    self.mem.slice_mut(COLOR_TEMP, 4).copy_from_slice(&color);
+                    self.display_color(COLOR_TEMP);
 
                     display_start_fan();
                     self.display_point(vertex_xy);
@@ -792,36 +803,22 @@ impl Game {
         for i in 0..self.map.num_automap_room {
             let room_a = self.map.automap_room_list[i as usize];
             let room_a_srf_file = self.model_slot_get_ptr(MAP_ROOM_DATA + room_a as u32 * 40);
-            self.mem
-                .set_f32(room_a_xyz, (self.mem.u16(MAP_ROOM_DATA + room_a as u32 * 40 + 4) as f32 - 32768.0) * 10.0);
-            self.mem.set_f32(
-                room_a_xyz + 4,
-                (self.mem.u16(MAP_ROOM_DATA + room_a as u32 * 40 + 6) as f32 - 32768.0) * 10.0,
-            );
+            let center = self.automap_room_center(room_a, room_without_icon.is_some());
+            self.mem.set_floats(room_a_xyz, &center);
             let room_a_rotation = self.mem.u16(MAP_ROOM_DATA + room_a as u32 * 40 + 8);
 
-            // Current room is drawn as bright yellow...
-            if room_a == self.map.map_current_room {
-                self.room_draw_srf(
-                    self.mem.f32(room_a_xyz),
-                    self.mem.f32(room_a_xyz + 4),
-                    0.0,
-                    room_a_srf_file,
-                    YELLOW,
-                    room_a_rotation,
-                    ROOM_MODE_MINIMAP,
-                );
-            } else {
-                self.room_draw_srf(
-                    self.mem.f32(room_a_xyz),
-                    self.mem.f32(room_a_xyz + 4),
-                    0.0,
-                    room_a_srf_file,
-                    DARK_YELLOW,
-                    room_a_rotation,
-                    ROOM_MODE_MINIMAP,
-                );
-            }
+            // Teal current room and muted sandstone/brown discovered rooms. Keep the actual outlines.
+            let color = if room_a == self.map.map_current_room { [67, 184, 176, 255] } else { [119, 83, 66, 255] };
+            self.mem.slice_mut(COLOR_TEMP, 4).copy_from_slice(&color);
+            self.room_draw_srf(
+                self.mem.f32(room_a_xyz),
+                self.mem.f32(room_a_xyz + 4),
+                0.0,
+                room_a_srf_file,
+                COLOR_TEMP,
+                room_a_rotation,
+                ROOM_MODE_MINIMAP,
+            );
         }
 
         // Draw the room overlays...
@@ -835,14 +832,8 @@ impl Game {
                     & (MAP_ROOM_FLAG_DUAL_LEVEL | MAP_ROOM_FLAG_TOWN | MAP_ROOM_FLAG_BOSS | MAP_ROOM_FLAG_VIRTUE)
                     != 0
             {
-                self.mem.set_f32(
-                    room_a_xyz,
-                    (self.mem.u16(MAP_ROOM_DATA + room_a as u32 * 40 + 4) as f32 - 32768.0) * 10.0,
-                );
-                self.mem.set_f32(
-                    room_a_xyz + 4,
-                    (self.mem.u16(MAP_ROOM_DATA + room_a as u32 * 40 + 6) as f32 - 32768.0) * 10.0,
-                );
+                let center = self.automap_room_center(room_a, room_without_icon.is_some());
+                self.mem.set_floats(room_a_xyz, &center);
                 side_xy[X] = -side[Y] * 50.0;
                 side_xy[Y] = side[X] * 50.0;
 
@@ -940,6 +931,9 @@ impl Game {
             MAP_ROOM_LAST_TOWN => self.map.map_last_town_room = value as u16,
             // Remove the last room added...
             MAP_ROOM_REMOVE => self.map_remove_room(),
+            MAP_ROOM_ADD_WIZARD_TOWER => {
+                self.wizard_tower_add(self.map.map_add_from_room);
+            }
             MAP_ROOM_ADD_DESERT => {
                 self.desert_add(self.map.map_add_from_room);
             }
@@ -1031,7 +1025,9 @@ impl Game {
     /// Loads a room into the roombuffer, with its walls and pillars.  Without a room of the map (-1) it's
     /// a test room, and all of its doors spawn...
     pub fn map_enter_room(&mut self, srf_file: Ptr, wall_file: Ptr, room: i32) {
+        self.damage.hostile_aggro.fill(None);
         self.blessing.forget_all();
+        self.mystic.forget_all();
         self.shape_land_all();
         if (0..self.map.num_map_room as i32).contains(&room) {
             // Actual room...
@@ -1058,6 +1054,7 @@ impl Game {
                 object_group: self.room.global_room_active_group,
             });
         }
+        self.encounter_enter(srf_file);
         let backup_object_data = self.script.current_object_data;
         let backup_object_item = self.script.current_object_item;
         self.character_update_all();

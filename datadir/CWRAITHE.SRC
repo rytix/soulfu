@@ -73,8 +73,9 @@ int ModelSetup()
     ModelAssign(self+MODEL_BASE_TEX0, "FILE:BLACK.RGB")
     ModelAssign(self+MODEL_BASE_TEX1, "FILE:YELLOW.RGB")
   if(subtype == 2)
-    // Wraithe
-    ModelAssign(self+MODEL_BASE_TEX0, "FILE:DYELLOW.RGB")
+    // Wraithe only; Ghost, Haunt and Spork retain their shared original.
+    ModelAssign(self+MODEL_BASE_FILE, "FILE:KBWRA.RDY")
+    ModelAssign(self+MODEL_BASE_TEX0, "FILE:KBWVEIL.RGB")
     ModelAssign(self+MODEL_BASE_TEX1, "FILE:RED.RGB")
   if(subtype == 3)
     // Spork Wraithe
@@ -82,9 +83,20 @@ int ModelSetup()
     ModelAssign(self+MODEL_BASE_TEX1, "FILE:MAGENTA.RGB")
   ModelAssign(self+MODEL_BASE_TEX2, "FILE:SHADWRAI.RGB")
   ModelAssign(self+MODEL_BASE_TEX3, "FILE:=EYE1.RGB")
+  if(subtype == 2)
+    ModelAssign(self+MODEL_BASE_TEX3, "FILE:=KBRGAZE.RGB")
   ModelAssign(self+MODEL_BASE_COLOR, YELLOW)
 
   STANDARD.ItemModelSetup(MODEL_RIGHT_FILE)
+
+  // Approved Cellar R3 art: only the exact original subtype, no changes to its behavior.
+  if(subtype == 0)
+    ModelAssign(self+MODEL_BASE_FILE,"FILE:K3GHST.RDY")
+    ModelAssign(self+MODEL_BASE_TEX0,"FILE:K3GHST.RGB")
+    ModelAssign(self+MODEL_BASE_TEX1,"FILE:K3GHSTB.RGB")
+    ModelAssign(self+MODEL_BASE_TEX2,"FILE:K3GHSTD.RGB")
+    ModelAssign(self+MODEL_BASE_TEX3,"FILE:K3GHSTE.RGB")
+    ModelAssign(self+MODEL_BASE_COLOR, WHITE)
 
 //-----------------------------------------------------------------------
 int GetName()

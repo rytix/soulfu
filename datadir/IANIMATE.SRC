@@ -58,6 +58,8 @@ int Effect(int self)
 // Called when item is first used, to start proper animation
 int Event()
   int self
+  if(TWSPELL.LocalWizard())
+    return TWSPELL.BeginCast()
 
   self = FindSelf()
   Effect(self)

@@ -96,6 +96,85 @@ fn every_gate_can_be_used() {
     }
 }
 
+/// Approach each actual non-city Forest graph opening from both lateral lanes,
+/// not by steering back to its center. This exercises heightmap + trigger +
+/// CDOOR script + destination, rather than just checking the artwork.
+#[test]
+fn forest_live_apertures_pass_both_lateral_lanes() {
+    let (mut room,player)=new_map();
+    room.map.forest_quest.set_stage(3,2);
+    room.map.forest_quest.set_stage(4,2);
+    let rooms=forest_rooms(&mut room);
+    let city=room.file("ELFTWN0",SDF_FILE_IS_SRF);
+    for number in rooms {
+        if room.map_get(number,MAP_ROOM_SRF)==Some(city as i32){continue;}
+        for from in neighbors(&room,number) {
+            for sign in [-1.0f32,1.0] {
+                room.call("MAPGEN.SETCURRENTROOM",&[from]);
+                room.call("CDOOR.CHANGEROOM",&[number,0]);
+                remove_monsters(&mut room);
+                room.run(70);
+                assert_eq!(room.map_get(0,MAP_ROOM_CURRENT),Some(number));
+                let gate=nearest_door(&room,room.place(player));
+                let [gx,gy]=room.place(gate);
+                let front=[room.mem.get(gate.front_x()),room.mem.get(gate.front_y())];
+                let side=[-front[Y],front[X]];
+                let offset=sign*(5.25-room.mem.get(player.box_size())).clamp(2.5,4.1);
+                let start=[gx+front[X]*5.0+side[X]*offset,gy+front[Y]*5.0+side[Y]*offset];
+                let z=room.room_heightmap_height(room.common.roombuffer,start[X],start[Y]);
+                assert!((z-room.mem.get(gate.z())).abs()<3.0,"{number}->{from}: side approach floor {z}");
+                room.mem.set_floats(player.ptr(),&[start[X],start[Y],z,start[X],start[Y]]);
+                room.mem.set(player.floor_z(),z);
+                room.mem.set_floats(player.velocity_x().ptr(),&[0.;3]);
+                let spin=room.mem.get(gate.spin()).wrapping_add(32768);
+                room.mem.set(player.spin(),spin);
+                // Keep exact movement criteria; only collect enough native
+                // evidence to distinguish a wall/prop push from steering.
+                let mut trace=Vec::new();
+                let radius=room.mem.get(player.box_size());
+                let srf_ptr=room.map_get(number,MAP_ROOM_SRF).unwrap() as Ptr;
+                let srf_number=room.forest_room_number(srf_ptr);
+                let describe=|room:&TestRoom| {
+                    let mut samples=String::new();
+                    use std::fmt::Write;
+                    let _=writeln!(&mut samples,"room={number} srf-number={:?} gate={:?} front={front:?} radius={radius} start={start:?}",srf_number,[gx,gy]);
+                    for depth in [5.0f32,4.0,3.0,2.0,1.0,0.0,-1.0,-2.0] {
+                        let heights=[-radius, -0.5,0.0,0.5,radius].map(|s|{
+                            let p=[gx+front[X]*depth+side[X]*(offset+s),gy+front[Y]*depth+side[Y]*(offset+s)];
+                            room.room_heightmap_height(room.common.roombuffer,p[X],p[Y])
+                        });
+                        let _=writeln!(&mut samples,"depth {depth}: [inner-to-outer] {heights:?}");
+                    }
+                    for ch in (0..MAX_CHARACTER as u32).map(Character::nth) {
+                        if !room.is_alive(ch)||ch==player||ch==gate{continue;}
+                        let p=room.place(ch);
+                        if (p[X]-gx).hypot(p[Y]-gy)<12.0 {
+                            let _=writeln!(&mut samples,"near entity {} p={p:?} radius={} team={} flags={:#x} more={:#x} script={:#x}",ch.number(),room.mem.get(ch.box_size()),room.mem[ch.team()],room.mem.get(ch.flags()),room.mem[ch.more_flags()],room.object.main_character_script_start[ch.number() as usize]);
+                        }
+                    }
+                    samples
+                };
+                for frame in 0..200 {
+                    room.point([-front[X],-front[Y]]);
+                    room.play(1);
+                    if room.map_get(0,MAP_ROOM_CURRENT)!=Some(number){break;}
+                    let [x,y]=room.place(player);
+                    let lateral=(x-gx)*side[X]+(y-gy)*side[Y];
+                    let depth=(x-gx)*front[X]+(y-gy)*front[Y];
+                    trace.push(format!("frame={frame} lateral={lateral:.3} depth={depth:.3} xyz={:?} vel={:?} floor={:.3} goto={:?} front={:?} gate-action={} gate-z={:.3}",room.mem.get(player.position()),room.mem.get(player.velocity()),room.mem.get(player.floor_z()),[room.mem.get(player.goto_x()),room.mem.get(player.goto_y())],[room.mem.get(player.front_x()),room.mem.get(player.front_y())],room.mem[gate.default_action()],room.mem.get(gate.z())));
+                    assert!((lateral-offset).abs()<1.5,"{number}->{from}: left the lateral lane, lateral={lateral}, wanted={offset}\n{}\n{}",describe(&room),trace.join("\n"));
+                }
+                if room.map_get(0,MAP_ROOM_CURRENT)!=Some(from){
+                    panic!("{number}->{from}: failed passage\n{}\n{}",describe(&room),trace.join("\n"));
+                }
+                room.point([0.;2]);
+                assert_eq!(room.map_get(0,MAP_ROOM_CURRENT),Some(from),
+                    "{number}->{from}: black aperture side {offset} stuck at {:?}",room.place(player));
+            }
+        }
+    }
+}
+
 fn base_model(room: &TestRoom, ch: Character) -> Ptr {
     room.model_slot_get_ptr(ch.base_model().ptr())
 }
@@ -148,7 +227,7 @@ fn its_city_has_shops_at_the_doors() {
     let shops = room.particles("PSHOP");
     assert_eq!(shops.len(), 4);
     room.run(10);
-    let first_item = |room: &TestRoom| room.mem[window.ptr() + 140];
+    let first_item = |room: &TestRoom| room.mem.item(window.shop_item(0));
     assert_eq!(first_item(&room), 0, "nobody is at a door");
     let mut goods = vec![];
     for shop in shops {
@@ -156,6 +235,38 @@ fn its_city_has_shops_at_the_doors() {
         room.mem.set_floats(player.ptr(), &[x + 1.0, y, z]);
         room.run(10);
         assert_eq!(room.mem.get(player.z()).max(z + 1.65), z + 1.65, "not on a roof");
+        let kind = room.mem[shop.misc(7)];
+        let items = (0..6).map(|i| room.mem.item(window.shop_item(i))).collect::<Vec<_>>();
+        match kind {
+            0 => assert_eq!(items, [34, 35, 36, 37, 124, 10]),
+            1 => {
+                assert_eq!(items, [1560, 1588, 1584, 1592, 1548, 10]);
+                assert_eq!(room.call("PSHOP.FORESTWEAPONSHELF", &[window.ptr() as i32]), 1);
+                assert_eq!((0..6).map(|i| room.mem.item(window.shop_item(i))).collect::<Vec<_>>(), [1552, 1568, 1576, 0, 0, 0]);
+                assert_eq!(room.call("PSHOP.FORESTWEAPONSHELF", &[window.ptr() as i32]), 1);
+                assert_eq!((0..6).map(|i| room.mem.item(window.shop_item(i))).collect::<Vec<_>>(), items);
+            }
+            2 => assert_eq!(items, [1536, 1540, 1544, 0, 0, 0]),
+            3 => {
+                assert_eq!(items, [232, 233, 235, 352, 353, 354]);
+                let previous_class = room.mem[player.class()];
+                for class in [1, 2, 5, 8] {
+                    room.mem[player.class()] = class;
+                    for item in [352, 353, 354] {
+                        assert_eq!(room.call_for(player, "CLASSES.CANCARRY", &[player.ptr() as i32, item]), 0);
+                        assert_eq!(room.call_for(player, "CLASSES.CANUSE", &[player.ptr() as i32, item]), 0);
+                        assert_eq!(room.call_for(player, "ARCANE.ISPAGE", &[player.ptr() as i32, item]), 0);
+                    }
+                    room.mem.set(window.stat(5), 0);
+                    room.call_as(window.ptr(), "PSHOP.SETUPSHOPINVENTORY", &[window.ptr() as i32, 3]);
+                    assert_eq!((0..6).map(|i| room.mem.item(window.shop_item(i))).collect::<Vec<_>>(), [232, 236, 237, 239, 233, 235]);
+                }
+                room.mem[player.class()] = previous_class;
+                room.mem.set(window.stat(5), 0);
+                room.call_as(window.ptr(), "PSHOP.SETUPSHOPINVENTORY", &[window.ptr() as i32, 3]);
+            },
+            _ => panic!("Unexpected Forest shop {kind}"),
+        }
         goods.push(first_item(&room));
         // The window closes the shop when they leave
         room.mem.set_floats(player.ptr(), &[0.0, 0.0, floor]);

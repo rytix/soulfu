@@ -6,11 +6,14 @@
 #define CROUCHING 1
 #define LEAPING   2
 #define ROARING   3  // When it comes, see Appear()
+#define ENTERING  4  // Cinematic only, never an attack
 
 #define REACH       3.5
+#define NOSE_REACH  4.4
 #define LEAP_FROM   5.0
 #define LEAP_TO     10.0
 #define LAND_RADIUS 4.0
+#define JAG_COURT 36.0
 
 //-----------------------------------------------------------------------
 int ModelSetup()
@@ -47,6 +50,9 @@ int Leap()
   self.vx = (self.gotox - self.x)*0.08
   self.vy = (self.gotoy - self.y)*0.08
   self.vz = 0.4
+  // A Druid that stays aloft can be pursued by a higher, telegraphed leap.
+  if(self.aimode == 1)
+    self.vz = 0.88
   self.action = ACTION_BASH_LEFT
   self.daction = ACTION_STAND
   self.tetimer = 60
@@ -65,16 +71,78 @@ int Land()
     CFOREST.StrikeArea(self.x, self.y, LAND_RADIUS, -1.0, TRUE, DAMAGE_BASH, 7)
 
 //-----------------------------------------------------------------------
-// Its gate calls this...  The first jump doesn't hurt anybody.
+// Its gate calls this from beyond the trees. Only this temporary introduction
+// disables its collisions; combat AI, normal jumping and movement stay intact.
 int Appear(int jaguar, float x, float y)
   jaguar.aistate = ROARING
   jaguar.gotox = x
   jaguar.gotoy = y
   jaguar.action = ACTION_EXTRA
   jaguar.daction = ACTION_STAND
-  jaguar.tetimer = 60
+  jaguar.tetimer = 26
   jaguar.setimer = 150
   jaguar.intimer = 150
+  jaguar.nctimer = 150
+  jaguar.flags = CHAR_NO_COLLISION
+  jaguar.oflags = jaguar.oflags | OTHER_FLAG_NO_WALL_COLLIDE
+  jaguar.vx = 0.0
+  jaguar.vy = 0.0
+  jaguar.vz = 0.0
+
+//-----------------------------------------------------------------------
+int BeginEntrance()
+  int self
+  self = FindSelf()
+  mode = ENTERING
+  self.action = ACTION_BASH_LEFT
+  self.daction = ACTION_STAND
+  self.tetimer = 54
+  self.charge = 0
+
+//-----------------------------------------------------------------------
+// Absolute altitude eases down only once the cat is inside the tree line.
+// The timer, not a wall collision or combat event, completes the entrance.
+int EntranceFrame()
+  int self
+  float left, frac, floor, z
+  self = FindSelf()
+  self.vx = 0.0
+  self.vy = 0.0
+  self.vz = 0.0
+  if(self.tetimer < 1)
+    return FALSE
+  left = ToFloat(self.tetimer)
+  self.x = self.x+(self.gotox-self.x)/left
+  self.y = self.y+(self.gotoy-self.y)/left
+  frac = left/54.0
+  floor = RoomHeightXY(self.gotox,self.gotoy)
+  z = floor+(15.0-floor)*frac
+  z = z+6.0*frac*(1.0-frac)
+  if(z > 17.5)
+    z = 17.5
+  self.z = z
+  return TRUE
+
+//-----------------------------------------------------------------------
+int FinishEntrance()
+  int self
+  self = FindSelf()
+  self.x = self.gotox
+  self.y = self.gotoy
+  self.z = RoomHeightXY(self.x,self.y)
+  self.vz = 0.0
+  self.oflags = self.oflags & (255-OTHER_FLAG_NO_WALL_COLLIDE)
+  self.flags = CHAR_GRAVITY_ON
+  self.nctimer = 12
+  self.intimer = 12
+  self.setimer = 45
+  self.charge = 0
+  mode = HUNTING
+  self.action = ACTION_BLOCK_END
+  self.daction = ACTION_STAND
+  CFOREST.Stop()
+  PlaySound("FILE:JAGLEAP.RAW",256,235)
+  PDUST.Effect(20)
 
 //-----------------------------------------------------------------------
 int StartLeap(int target)
@@ -85,16 +153,92 @@ int StartLeap(int target)
   y = target.y - self.y
   distance = sqrt(x*x + y*y)
   // Lands in front of the target, because their bodies would stop it earlier...
-  part = (distance-2.3)/distance
+  part = 0.0
+  if(distance > 2.3)
+    part = (distance-2.3)/distance
   x = self.x + x*part
   y = self.y + y*part
-  if(!CFOREST.Attack(ACTION_BLOCK_BEGIN, 150))
+  distance = sqrt(x*x+y*y)
+  if(distance > JAG_COURT)
+    x = x*JAG_COURT/distance
+    y = y*JAG_COURT/distance
+  if(!CFOREST.Attack(ACTION_BLOCK_BEGIN, 126))
     return FALSE
+  self.aimode = 0
+  if(CFOREST.IsFlyingDruid(target))
+    self.aimode = 1
   Crouch(x, y, 36)
   PJWARN.Ring(x, y, LAND_RADIUS, FALSE)
   return TRUE
 
 //-----------------------------------------------------------------------
+// The longer visual nose only grants extra reach in a narrow forward cone.
+// The established melee cone, damage, recovery and airborne reach are unchanged.
+int BiteInReach(int target, float aim)
+  if(CFOREST.InReach(target,REACH,aim))
+    return TRUE
+  return CFOREST.InReach(target,NOSE_REACH,0.95)
+
+//-----------------------------------------------------------------------
+// Keep the movement destination (and any intermediate path waypoint) inside
+// the arena. Native terrain checks and the unchanged body collider still apply.
+int LimitGoal()
+  int self
+  float d
+  self = FindSelf()
+  d = sqrt(self.gotox*self.gotox+self.gotoy*self.gotoy)
+  if(d > JAG_COURT)
+    self.gotox = self.gotox*JAG_COURT/d
+    self.gotoy = self.gotoy*JAG_COURT/d
+
+int Goal(float x,float y,int route)
+  int self
+  self = FindSelf()
+  self.gotox = x
+  self.gotoy = y
+  LimitGoal()
+  if(route)
+    if(!FindPath())
+      return FALSE
+    LimitGoal()
+  return CFOREST.CanGo(1.5)
+
+int Pursue(int target)
+  if(Goal(target.x,target.y,TRUE))
+    return TRUE
+  CFOREST.Stop()
+  return FALSE
+
+// The cat stalks round its prey while it cannot strike. Choose the same
+// direction throughout a recovery so it does not jitter, and try the other
+// side only when a local floor path is not usable.
+int RecoveryMove(int target)
+  int self
+  float dx,dy,d,side,x,y
+  self = FindSelf()
+  dx = self.x-target.x
+  dy = self.y-target.y
+  d = sqrt(dx*dx+dy*dy)
+  if(d > 7.0)
+    return Pursue(target)
+  if(d < 0.1)
+    CFOREST.Stop()
+    return FALSE
+  side = 1.0
+  if((FindIndex(self)&1) == 0)
+    side = -1.0
+  x = target.x+(dx*3.6-dy*3.4*side)/d
+  y = target.y+(dy*3.6+dx*3.4*side)/d
+  if(Goal(x,y,FALSE))
+    return TRUE
+  x = target.x+(dx*3.6+dy*3.4*side)/d
+  y = target.y+(dy*3.6-dx*3.4*side)/d
+  if(Goal(x,y,FALSE))
+    return TRUE
+  CFOREST.Stop()
+  STANDARD.AITurnTo(target.x,target.y)
+  return FALSE
+
 int AIScript()
   int self, target
   self = FindSelf()
@@ -104,12 +248,21 @@ int AIScript()
   if(!CFOREST.CanThink())
     return FALSE
   target = CFOREST.FindPrey(26.0)
-  if(!target || self.setimer > 0)
-    // It rests after an attack...
+  if(!target)
     CFOREST.Stop()
     return FALSE
+  if(self.setimer > 0)
+    if(self.setimer <= 12)
+      CFOREST.Stop()
+      STANDARD.AITurnTo(target.x,target.y)
+      return FALSE
+    return RecoveryMove(target)
 
-  if(CFOREST.InReach(target, REACH, 0.9))
+  if(CFOREST.IsFlyingDruid(target))
+    if(CFOREST.IsAhead(target,LEAP_TO,-1.0) && CFOREST.Sees(target))
+      STANDARD.AITurnTo(target.x,target.y)
+      return StartLeap(target)
+  if(BiteInReach(target, 0.9))
     self.tetimer = 14
     return CFOREST.Attack(ACTION_SLASH_LEFT, 56)
   if(CFOREST.IsAhead(target, REACH, -1.0))
@@ -118,7 +271,7 @@ int AIScript()
   if(!CFOREST.IsAhead(target, LEAP_FROM, -1.0) && CFOREST.IsAhead(target, LEAP_TO, 0.92))
     if(CFOREST.Sees(target) && target.z < self.z+2.5 && target.z > self.z-1.5)
       return StartLeap(target)
-  return CFOREST.GoTo(target, 1.5)
+  return Pursue(target)
 
 //-----------------------------------------------------------------------
 int Event()
@@ -129,7 +282,10 @@ int Event()
 
   if(self.event == EVENT_THIRDIARY_TIMER)
     if(mode == ROARING)
-      Crouch(self.gotox, self.gotoy, 24)
+      BeginEntrance()
+      return TRUE
+    if(mode == ENTERING)
+      FinishEntrance()
       return TRUE
     if(mode == CROUCHING)
       Leap()
@@ -140,7 +296,12 @@ int Event()
       return TRUE
     if(CFOREST.Contact(ACTION_SLASH_LEFT))
       PlaySound("FILE:JAGBITE.RAW", 256, 225)
-      CFOREST.Strike(REACH, 0.65, DAMAGE_EDGE, 5)
+      if(BiteInReach(FindTarget(),0.65))
+        CFOREST.Hit(DAMAGE_EDGE,5)
+    return TRUE
+
+  if(mode == ROARING || mode == ENTERING)
+    self.hits = self.hitsmax
     return TRUE
 
   if(self.event == EVENT_FELL_IN_PIT)
@@ -180,6 +341,21 @@ int Refresh()
       FORESTQ.Tell(TEXT_FOREST_BOSS_DEFEATED)
     STANDARD.BossDefeatRefresh()
     return TRUE
+  if(mode == ROARING)
+    self.vx = 0.0
+    self.vy = 0.0
+    self.vz = 0.0
+    return TRUE
+  if(mode == ENTERING)
+    return EntranceFrame()
+  if(mode == LEAPING && self.aimode == 1 && !(self.flags & CHAR_ON_GROUND))
+    if(CFOREST.IsFlyingDruid(FindTarget()))
+      if(CFOREST.InReach(FindTarget(),REACH,-1.0))
+        if(CFOREST.Contact(ACTION_BASH_LEFT))
+          PlaySound("FILE:JAGBITE.RAW",256,225)
+          CFOREST.Hit(DAMAGE_EDGE,5)
+  if(mode == HUNTING)
+    CFOREST.Walk(0.34)
   if(mode == LEAPING && self.rrtimer == 0 && (self.flags & CHAR_ON_GROUND))
     Land()
 
@@ -191,6 +367,7 @@ int Spawn()
   CFOREST.Setup(2.3, 3, 52, 75, 1.0, ITEM_NONE)
   CFOREST.BossHits(52, 14)
   mode = HUNTING
+  self.aimode = 0
   self.keys = 0
   self.money = 0
   self.flags = CHAR_GRAVITY_ON

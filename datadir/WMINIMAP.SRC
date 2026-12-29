@@ -17,10 +17,30 @@ Toggle()
 
 //-----------------------------------------------------------------------
 Open()
+  int i, players, message
+  float x, y, scale
   // The window of the messages does this all the time...
   if(IsOn())
     if(!FindWindow(65535, "FILE:WMINIMAP.RUN"))
-      Spawn(WINDOW, SystemGet(SYS_SCREENPARAMS, 0, 2)*0.5, 0.0, 1.0, "FILE:WMINIMAP.RUN")
+      x = SystemGet(SYS_SCREENPARAMS, 0, 2)*0.5
+      y = 0.0
+      players = 0
+      i = 0
+      while(i < 4)
+        if(SystemGet(SYS_LOCALPLAYER, i, 0) < MAX_CHARACTER)
+          players++
+        i++
+      if(players == 1)
+        // Match the native solo anchor on its very first frame.
+        scale = WSTATUS.WindowUnit()
+        x = SystemGet(SYS_SCREENPARAMS, 0, 2) - 5.65*scale
+        message = FindWindow(65535, "FILE:WMESSAGE.RUN")
+        if(message)
+          y = message.y + 8.75*scale
+        if(y < 0.0)
+          y = 0.0
+        y = y + 1.15*scale
+      Spawn(WINDOW, x, y, 1.0, "FILE:WMINIMAP.RUN")
 
 //-----------------------------------------------------------------------
 Spawn()
@@ -50,6 +70,8 @@ Refresh()
 
   // The border is above the screen, because the mouse can't click through it...
   WindowBorder(FALSE, -4.5, -3.0, 0, 0, BORDER_NONE)
+  // The atlas panel is visual only. Preserve the off-screen native mouse target.
+  WSTATUS.KUR1Region(-0.40,2.60,9.80,9.80,4,4,114,114,"FILE:=KUFIELD.RGB")
   Window3DStart(0.0, 3.0, 9, 9, FALSE)
   Window3DPosition(0.23, 0.23, 3000.0, WIN_FRUSTUM)
   Window3DPosition(x, y, 0.0, WIN_TARGET)

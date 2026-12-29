@@ -607,6 +607,25 @@ impl Game {
         self.input_joysticks();
     }
 
+    /// Events collected during synchronous loading must not choose an item
+    /// in the opening menu. Keep physical held state and pointer location;
+    /// subsequent releases and new presses still work normally.
+    pub(crate) fn discard_startup_input(&mut self) {
+        self.input.key_pressed.fill(false);
+        self.input.key_unpressed.fill(false);
+        self.input.window_key_pressed.fill(false);
+        self.input.mouse_pressed.fill(false);
+        self.input.mouse_unpressed.fill(0);
+        self.input.mouse_last_click_object = NULL;
+        self.input.last_key_pressed = 0;
+        self.input.last_btn_pressed = 0;
+        for i in 0..MAX_JOYSTICK as usize {
+            self.input.joystick_button_pressed[i].fill(false);
+            self.input.joystick_button_unpressed[i].fill(false);
+        }
+        self.input_setup_key_buffer();
+        self.ignore_startup_menu_input();
+    }
     fn input_key(&mut self, scancode: usize, down: bool, character: Option<u8>) {
         if down {
             if !self.input.key_down[scancode] {

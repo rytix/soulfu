@@ -319,3 +319,163 @@ fn six_living_desert_species_can_be_tamed_not_mummies_or_spirits() {
         }
     }
 }
+
+#[test]
+fn test_game_can_collect_real_coin_drops_at_flat_and_uneven_floor() {
+    for (name, drop_at, count) in [
+        ("ARENA000", [0.0f32, 0.0f32], 1usize),
+        ("DESERT15", [20.0, -20.0], 2usize),
+        ("DESERT15", [16.0, 20.0], 4usize),
+    ] {
+        let mut room = TestRoom::new();
+        let file = room.file(name, SDF_FILE_IS_SRF);
+        let walls = room.file("WALLSET0", SDF_FILE_IS_DDD);
+        room.map_enter_room(file, walls, -1);
+        room.obj_setup();
+        let floor = |room: &TestRoom, [x, y]: [f32; 2]| room.room_heightmap_height(room.common.roombuffer, x, y);
+        let z = floor(&room, drop_at);
+        assert!(z.abs() < 30.0, "real walkable floor: {name} {drop_at:?}: {z}");
+        let heroes: Vec<_> = (0..count)
+            .map(|i| {
+                let pos = [drop_at[0], drop_at[1] + 12.0 + i as f32 * 2.0];
+                let hero = if i == 0 { room.spawn_player(pos, 0) } else { room.spawn("CPLAYER", pos, TEAM_GOOD, 0) };
+                room.mem.set_u16(LOCAL_PLAYER_CHARACTER + i as u32 * 2, hero.number());
+                let ground = floor(&room, pos);
+                room.mem.set(hero.z(), ground);
+                room.mem.set(hero.ai_timer(), 0);
+                room.mem.set(hero.invincible_timer(), 0);
+                room.call("WTEST.EQUIP", &[hero.ptr() as i32]);
+                assert_eq!(room.mem.get(hero.money()), 500);
+                hero
+            })
+            .collect();
+        room.call_with_floats("PCOIN.EFFECT", &[1], &[drop_at[0], drop_at[1], z]);
+        for _ in 0..6 {
+            room.run(100);
+            if room.particles("PCOIN").iter().all(|coin| room.mem.get(coin.flags()) & PART_CHAR_COLLISION_ON != 0) {
+                break;
+            }
+        }
+        let coins = room.particles("PCOIN");
+        assert_eq!(coins.len(), 1, "one coin must still be available after falling");
+        let coin = coins[0];
+        let flags = room.mem.get(coin.flags());
+        println!(
+            "{name}: coin flags {flags}, velocity {:?}",
+            [coin.velocity_x(), coin.velocity_y(), coin.velocity_z()].map(|f| room.mem.get(f))
+        );
+        assert_ne!(flags & PART_CHAR_COLLISION_ON, 0, "coin settled normally");
+        let pos = [room.mem.get(coin.x()), room.mem.get(coin.y())];
+        let ground = floor(&room, pos);
+        let coin_z = room.mem.get(coin.z());
+        println!("{name}: coin at {pos:?}, z={coin_z}, floor={ground}");
+        for hero in &heroes {
+            room.mem.set(hero.money(), 1000);
+            room.mem.set(hero.x(), pos[0]);
+            room.mem.set(hero.y(), pos[1]);
+            room.mem.set(hero.z(), ground);
+        }
+        room.run(12);
+        assert_eq!(room.particles("PCOIN").len(), 1, "full wallets do not consume coins");
+        for hero in &heroes {
+            room.mem.set(hero.money(), 500);
+            room.mem.set(hero.x(), pos[0]);
+            room.mem.set(hero.y(), pos[1]);
+            room.mem.set(hero.z(), ground);
+        }
+        room.run(12);
+        assert_eq!(room.particles("PCOIN").len(), 0, "coin is collectable on actual terrain below cap");
+        let total: u16 = heroes.iter().map(|hero| room.mem.get(hero.money())).sum();
+        assert_eq!(total, 500 * count as u16 + 1, "one coin credits the party exactly once");
+        room.run(12);
+        assert_eq!(heroes.iter().map(|hero| room.mem.get(hero.money())).sum::<u16>(), total);
+    }
+}
+// Native collision probes sample around the player's feet, so the player's
+// ground height can be above a smaller coin that is touching the same step.
+#[test]
+fn settled_coin_is_reachable_at_a_climbable_step_but_not_across_a_wall() {
+    for (height, expected_coins) in [(1.0, 0usize), (3.0, 1)] {
+        let mut room = TestRoom::new();
+        room.set_floor(0.0, |_, _| true);
+        room.set_floor(height, |x, _| x >= 0.0);
+        let hero = room.spawn_player([5.0, 0.0], 0);
+        room.mem.set(hero.z(), height);
+        room.mem.set(hero.money(), 500);
+        let script = room.file("PCOIN", SDF_FILE_IS_RUN);
+        room.obj_spawn(PARTICLE, -0.5, 0.0, 1.0, script, MAX_PARTICLE);
+        let coin = room.particles("PCOIN")[0];
+        room.mem[coin.number_shown()] = 1;
+        room.mem.set(coin.width(), 0.75);
+        room.run(180);
+        assert_ne!(room.mem.get(coin.flags()) & PART_CHAR_COLLISION_ON, 0);
+        assert_eq!(room.particles("PCOIN").len(), 1);
+        room.mem.set_floats(hero.ptr(), &[0.3, 0.0, height]);
+        room.mem.set(hero.invincible_timer(), 0);
+        room.mem.set(hero.ai_timer(), 0);
+        room.run(24);
+        let floor = room.mem.get(hero.floor_z());
+        println!("step {height}, hero z {}, floor {floor}, coin z {}", room.mem.get(hero.z()), room.mem.get(coin.z()));
+        assert_eq!(room.particles("PCOIN").len(), expected_coins);
+        assert_eq!(room.mem.get(hero.money()), 501 - expected_coins as u16);
+    }
+}
+
+#[test]
+fn ordinary_desert_fauna_patrol_and_antlion_keeps_ambush() {
+    let mut room = TestRoom::new();
+    for kind in 0..8u8 {
+        room.obj_setup();
+        let mob = room.spawn("CDSMOB", [0.0, 0.0], TEAM_MONSTER, kind * 32);
+        let mut moved: f32 = 0.0;
+        for _ in 0..210 {
+            room.run(1);
+            let [x, y] = room.place(mob);
+            moved = moved.max(x.hypot(y));
+        }
+        assert!(room.is_alive(mob), "desert kind {kind}");
+        if kind == 5 {
+            assert!(moved < 0.1, "hidden antlion moved");
+            assert_eq!(room.mem[mob.alpha()], 0);
+        } else {
+            assert!(moved > 1.2, "kind {kind} did not patrol: {moved}");
+        }
+    }
+}
+
+#[test]
+fn desert_new_hunt_distance_is_archetyped_and_antlion_retains_old_range() {
+    let mut room = TestRoom::new();
+    for kind in 0..8u8 {
+        room.obj_setup();
+        let player = room.victim([0.0, 19.0]);
+        let mob = room.spawn("CDSMOB", [0.0, 0.0], TEAM_MONSTER, kind * 32);
+        room.think(mob);
+        if kind == 5 {
+            assert_ne!(room.mem.get(mob.target()), player.number());
+            assert_eq!(room.mem[mob.alpha()], 0);
+        } else {
+            assert_eq!(room.mem.get(mob.target()), player.number(), "kind {kind}");
+            let [x, y] = room.mem.get(mob.goto());
+            assert!(x.hypot(y) > 1.5, "kind {kind}");
+        }
+    }
+}
+
+#[test]
+fn desert_cobra_uses_real_spit_range_and_fennec_has_shorter_recovery() {
+    let mut room = TestRoom::new();
+    let player = room.victim([0.0, 5.0]);
+    let cobra = room.spawn("CDSMOB", [0.0, 0.0], TEAM_MONSTER, 64);
+    room.think(cobra);
+    assert_eq!(i32::from(room.mem[cobra.action()]), ACTION_BASH_RIGHT, "far target needs spit instead of whiffed bite");
+    assert_eq!(room.mem.get(cobra.second_event_timer()), 72);
+    assert_eq!(room.mem.get(cobra.target()), player.number());
+
+    room.obj_setup();
+    room.victim([0.0, 2.7]);
+    let fennec = room.spawn("CDSMOB", [0.0, 0.0], TEAM_MONSTER, 96);
+    room.think(fennec);
+    assert!(room.mem[fennec.action()] == ACTION_BASH_LEFT || i32::from(room.mem[fennec.action()]) == ACTION_BASH_RIGHT);
+    assert_eq!(room.mem.get(fennec.second_event_timer()), 60);
+}

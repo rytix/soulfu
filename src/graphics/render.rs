@@ -23,6 +23,7 @@ fn cartoon_outline_scale(flags: u16) -> f32 {
 }
 
 pub struct RenderState {
+    pub(crate) avatar_palettes: super::character_palette::AvatarPaletteCache,
     pub global_render_light_color_rgb: [u8; 3],
     pub global_render_light_offset_xy: [f32; 2],
     pub global_bump_char: u16,
@@ -90,6 +91,7 @@ pub struct RdyFrame {
 impl Default for RenderState {
     fn default() -> Self {
         Self {
+            avatar_palettes: Default::default(),
             global_render_light_color_rgb: [0; 3],
             global_render_light_offset_xy: [0.0; 2],
             global_bump_char: 0,
@@ -532,6 +534,9 @@ impl Game {
 
                     // Do the crunching
                     for i in 0..num_vertex {
+                        if i & 63 == 0 {
+                            self.startup_refresh();
+                        }
                         self.render_crunch_vertex(start_data, frame, i, false, detail_level);
                     }
                     for i in 0..num_bone {
@@ -553,6 +558,7 @@ impl Game {
         log!("INFO:   Crunching RDY files...");
         let mut filetype: u8;
         for i in 0..self.datafile.sdf_num_files {
+            self.startup_refresh();
             let index = self.datafile.sdf_index + ((i as u32) << 4);
 
             // Check the type of file to decompress, then hand off to a subroutine...
@@ -1195,6 +1201,13 @@ impl Game {
 
     /// Finds where the joints of the character are on the screen, and if the mouse is over them.  Returns false
     /// if they're all outside of it.
+    // A Druid render pose can differ from the logical skeleton. Mouse and
+    // selection still use native joints, never the visual donor pose.
+    pub(crate) fn render_druid_logical_visibility(&mut self, file: Ptr, frame: u16, bones: Ptr) -> bool {
+        let model = self.rdy_frame(file, frame, 0);
+        self.render_onscreen_joints(&model, bones)
+    }
+
     fn render_onscreen_joints(&mut self, model: &RdyFrame, bone_frame_data: Ptr) -> bool {
         let joint_xyz = bone_frame_data + model.num_bone as u32 * 24;
         if DEVTOOL && self.input.key_down[SCANCODE_F11] {
@@ -1304,7 +1317,14 @@ impl Game {
 
     /// Draws the triangles of a model with each of its textures.
     fn render_rdy_skin(&mut self, model: &RdyFrame, textures: Ptr, alpha: u8, petrify: bool, mut eye_frame: u8) {
-        let color = self.mem.u32(textures + 16);
+        let original_color = self.mem.u32(textures + 16);
+        let palette = self.render.avatar_palettes.texture(
+            &self.mem,
+            self.mem.u32(textures),
+            self.mem.u32(textures + 12),
+            original_color,
+        );
+        let color = if palette.is_some() { 0xFF_FFFF } else { original_color };
         let mut data = model.texture_data;
         for i in 0..MAX_DDD_TEXTURE {
             let texture_mode = self.mem[data];
@@ -1320,7 +1340,11 @@ impl Game {
             let is_enviro = flags & RENDER_ENVIRO_FLAG != 0;
             let is_cartoon = flags & RENDER_CARTOON_FLAG != 0;
             let is_light = flags & RENDER_LIGHT_FLAG != 0;
-            self.render_pick_texture(self.mem.u32(textures + i as u32 * 4), is_enviro, petrify);
+            if let Some(texture) = palette.filter(|_| !(petrify && is_enviro)) {
+                display_pick_texture(texture);
+            } else {
+                self.render_pick_texture(self.mem.u32(textures + i as u32 * 4), is_enviro, petrify);
+            }
             self.render_texture_color(flags, color, alpha, texture_alpha, petrify);
             if flags & RENDER_PAPER_FLAG != 0 {
                 display_paperdoll_on();

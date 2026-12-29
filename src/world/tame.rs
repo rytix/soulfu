@@ -62,7 +62,7 @@ fn species_rank(script: &str, colors: u8, is_boss_room: bool) -> Option<Rank> {
             by_variant([Rank::Common, Rank::Tough, Rank::Late, Rank::Late])
         }
         "CGRUBMUM" | "CROACHIE" => by_variant([Rank::Tough, Rank::Tough, Rank::Late, Rank::Late]),
-        "CWHELP" => Some(Rank::Late),
+        "CWHELP" | "CWTSTRIX" => Some(Rank::Late),
         // The six living Desert creatures share a script. Mummies, spirits and boss rooms never qualify.
         "CDSMOB" if !is_boss_room && colors >> 5 <= 5 => Some(Rank::Tough),
         _ => None,
@@ -310,7 +310,7 @@ impl Game {
     }
 
     /// Animals waiting during taming do not attack through incidental contact.
-    fn tame_holding(&self, animal: Character) -> bool {
+    pub(super) fn tame_holding(&self, animal: Character) -> bool {
         if self.object.main_character_on[animal.number() as usize] == 0 || self.mem[animal.hits()] == 0 {
             return false;
         }

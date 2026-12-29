@@ -64,6 +64,7 @@ pub(crate) struct Campaign {
     map: crate::world::map::MapState,
     objects: crate::world::object::ObjectState,
     blessing: BlessingState,
+    mystic: crate::world::mystic::MysticState,
     shape: ShapeState,
     tame: TameState,
     thrown: ThrownState,
@@ -122,6 +123,7 @@ impl Campaign {
             map: game.map.clone(),
             objects: game.object.clone(),
             blessing: game.blessing.clone(),
+            mystic: game.mystic.clone(),
             shape: game.shape.clone(),
             tame: game.tame.clone(),
             thrown: game.thrown.clone(),
@@ -145,6 +147,7 @@ impl Campaign {
         std::mem::swap(&mut self.map, &mut game.map);
         std::mem::swap(&mut self.objects, &mut game.object);
         std::mem::swap(&mut self.blessing, &mut game.blessing);
+        std::mem::swap(&mut self.mystic, &mut game.mystic);
         std::mem::swap(&mut self.shape, &mut game.shape);
         std::mem::swap(&mut self.tame, &mut game.tame);
         std::mem::swap(&mut self.thrown, &mut game.thrown);
@@ -300,6 +303,7 @@ impl Game {
         let elapsed = self.engine.main_game_frame.wrapping_sub(checkpoint.entry_frame);
         checkpoint.swap(self);
         self.blessing.delay_for_practice(elapsed);
+        self.mystic.delay_for_practice(elapsed);
         self.shape.delay_for_practice(elapsed);
         self.tame.delay_for_practice(elapsed);
         self.arena_training.exit = false;

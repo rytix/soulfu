@@ -31,7 +31,7 @@ layout! {
     WINDOW3D_CAMERA_XYZ: [f32; 3];
     WINDOW3D_TARGET_XYZ: [f32; 3];
     RUN_STRING: [[u8; 256]; 16];
-    SDF_FILE_DATA_PTRS: [Ptr; 6144];
+    SDF_FILE_DATA_PTRS: [Ptr; SDF_LEGACY_FILE_CAPACITY as usize];
     /// The extension strings that the program recognizes
     SDF_EXTENSION: [[u8; 4]; 16];
     MAIN_CHARACTER_DATA: [[u8; CHARACTER_SIZE as usize]; 128];
@@ -137,6 +137,8 @@ layout! {
     TEXT_NETWORK: [u8; 8];
     TEXT_PAGEANIM_DAT: [u8; 13];
     TEXT_SENDING_ROOM_UPDATE_PACKET: [u8; 41];
+    /// Additional file data pointers; all earlier static addresses stay unchanged.
+    SDF_FILE_DATA_PTRS_EXT: [Ptr; (SDF_FILE_CAPACITY - SDF_LEGACY_FILE_CAPACITY) as usize];
 }
 
 pub fn init_statics(mem: &mut Mem) {

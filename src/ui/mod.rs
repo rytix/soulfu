@@ -10,6 +10,8 @@ pub mod aim;
 pub mod backdrop;
 #[cfg(test)]
 mod bag_tests;
+/// Shared special-encounter health display
+pub mod encounter;
 /// Going from button to button without a mouse
 pub mod focus;
 /// The buttons that do something now
@@ -24,6 +26,8 @@ pub mod message;
 pub mod page;
 #[cfg(test)]
 mod score_tests;
+mod startup_art;
+mod theme;
 /// Letters, kanji and lines of text
 pub mod text;
 /// Wheels, to pick one of many things

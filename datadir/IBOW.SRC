@@ -28,6 +28,11 @@ int GetName()
       name = StringLanguage(TEXT_ITEMS_WILDWOOD_BOW)
       damage_low = damage_low+2
       damage_high = damage_high+2
+  if(SystemGet(SYS_ITEMINDEX, 0, 0) == ITEM_FOREST_BOW)
+    name = StringLanguage(TEXT_ITEMS_VINEBOW)
+    damage_low = 1
+    damage_high = 4
+    enchantment = WEAPON_VARIANT_NONE
   if(enchantment == WEAPON_VARIANT_MAGIC)
     damage_low++
     damage_high++
@@ -79,6 +84,11 @@ int ModelSetup()
       ModelAssign(self+grip+4, "FILE:DVALLOY.RGB")
       ModelAssign(self+grip+8, "FILE:DVALLOY.RGB")
       ModelAssign(self+grip+12, "FILE:DVALLOY.RGB")
+    if(SystemGet(SYS_ITEMINDEX, 0, 0) == ITEM_FOREST_BOW)
+      ModelAssign(self+grip, "FILE:FHBOW.RDY")
+      ModelAssign(self+grip+4, "FILE:FHBOW.RGB")
+      ModelAssign(self+grip+8, "FILE:FHBOW.RGB")
+      ModelAssign(self+grip+16, "FILE:=ARROW.RGB")
     // See if we've got a quiver somewhere...
     IQUIVER.ModelTweak()
 
@@ -114,6 +124,8 @@ int FrameEvent()
     type = ARROW_LONG_BOW
   if(IsWildwood())
     type = ARROW_LONG_BOW | ARROW_WILDWOOD
+  if(SystemGet(SYS_ITEMINDEX, 0, 0) == ITEM_FOREST_BOW)
+    type = ARROW_FOREST
   PARROW.Effect(type, vx, vy, vz, TRUE)
 
 //-----------------------------------------------------------------------

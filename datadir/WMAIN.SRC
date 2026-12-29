@@ -67,6 +67,50 @@ DrawHighlight(int cycle, int main_alpha)
   WindowMegaImage(lx,ty,  rx,ty,  rx,by,  lx,by,  0.0,0.0,  1.0,1.0,  white, ALPHA_LIGHT | alpha, "FILE:=RED.RGB")
   
 
+ // R1 atlas geometry never registers a menu target. Native WindowImage does that once.
+PaintMenu(int pic, float xx, float yy, float ww, float hh, int px, int py, int pw, int ph, int opacity)
+  float rx, by, ul, vt, ur, vb
+  if(pic == NULL)
+    return 0
+  rx = xx+ww
+  by = yy+hh
+  ul = (px+0.5)/512.0
+  vt = (py+0.5)/512.0
+  ur = (px+pw-0.5)/512.0
+  vb = (py+ph-0.5)/512.0
+  WindowMegaImage(xx, yy, rx, yy, rx, by, xx, by, ul, vt, ur, vb, WHITE, opacity, pic)
+
+int MainButton(int val, float xx, float yy, float ww, float hh, int tag, int ico, int warn)
+  int plate, oldval
+  float offset, size, len
+  if("FILE:=KUTRIM.RGB" == NULL)
+    return ButtonImage(val, xx, yy, ww, hh, tag)
+  oldval = val
+  if(val < 250)
+    val = WindowImage(xx, yy, ww, hh, NULL, NULL, 1)
+  else
+    WindowImage(xx, yy, ww, hh, NULL, NULL, 0)
+    val--
+  plate = 3
+  offset = 0.0
+  if(val > 0 || warn)
+    plate = 60
+  if(oldval >= 250 || val == 255)
+    plate = 117
+    offset = 0.10
+  PaintMenu("FILE:=KUTRIM.RGB", xx, yy+offset, ww, hh, 3, plate, 416, 52, ALPHA_NONE)
+  size = hh*0.82
+  PaintMenu("FILE:=KUTRIM.RGB", xx+0.32, yy+(hh-size)*0.5+offset, size, size, 432, 3+ico*63, 58, 58, ALPHA_NONE)
+  len = StringLength(tag)
+  WindowString(WHITE, xx+(ww+size-len)*0.5, yy+(hh-1.0)*0.5+offset, tag)
+  return val
+
+int MainFlag(int val, int image, int tag, int selected, float xx, float yy, float ww, float hh)
+  if(val || selected)
+    PaintMenu("FILE:=KUTRIM.RGB", xx-0.12, yy-0.12, ww+0.24, hh+0.24, 3, 403, 104, 104, ALPHA_NONE)
+  val = WindowImage(xx, yy, ww, hh, image, tag, val)
+  return val
+
 //-----------------------------------------------------------------------
 int NumberOfLocalPlayers()
   int i
@@ -106,8 +150,12 @@ Spawn()
   no_players = FALSE
   ticker_alpha = 0
 
+  // Restore the existing SoulFu title music without replaying the removed splash.
+  PlayMusic("FILE:GOODNITE.MUS", FileReadByte("FILE:GOODNITE.MUS",26), MUSIC_PLAY)
+
   // Message of the day...
-  Spawn(WINDOW, 0.0, 0.0, 0.0, "FILE:WBUBBLE.RUN")
+  // The approved castle composition leaves the right side unobstructed.
+  SystemSet(SYS_BACKDROP, 0, 0, TRUE)
 
 
   // Intro...
@@ -120,9 +168,9 @@ Spawn()
 
 //-----------------------------------------------------------------------
 Refresh()
-  int    i, self
+  int    i, self, saved_scale
   float  y, yadd, xpos, xadd
-  float screenx
+  float screenx, unit, left, panel, pitch, tall, mid, logo_w, px, flagsize, footer
 
   screenx = SystemGet(SYS_SCREENPARAMS, 0, 2)
   xadd = screenx / 2
@@ -145,9 +193,9 @@ Refresh()
 
   // Button actions
   if(button1 == 250)
-    StopMusic()
     i = NumberOfLocalPlayers()
     if(i > 0)
+      StopMusic()
       ButtonSound()
       GoPoof(POOF_ALL_OTHER_WINDOWS)
       MAPGEN.Setup()
@@ -168,9 +216,9 @@ Refresh()
       no_players = TRUE
       ResetTickers()
   if(button8 == 250)
-    StopMusic()
     i = NumberOfLocalPlayers()
     if(i > 0)
+      StopMusic()
       ButtonSound()
       GoPoof(POOF_ALL_OTHER_WINDOWS)
       MAPGEN.Setup()
@@ -194,9 +242,9 @@ Refresh()
       no_players = TRUE
       ResetTickers()
   if(button2 == 250)
-    StopMusic()
     i = NumberOfLocalPlayers()
     if(i > 0)
+      StopMusic()
       ButtonSound()
       GoPoof(POOF_ALL_OTHER_WINDOWS)
       Spawn(WINDOW, screenx / 2, 150.0, 1.0, "FILE:WNETMAP.RUN")
@@ -221,7 +269,7 @@ Refresh()
     Spawn(WINDOW, xpos + xadd, 210.0, 3.0, "FILE:WCONTROL.RUN")
     Spawn(WINDOW, screenx / 2, 280.0, 1.0, "FILE:WCLOSER.RUN")
     GoPoof(POOF_SELF)
-  if(button5 == 250)
+  if(button5 == 250 && SystemGet(SYS_DEVTOOL, 0, 0) && CHEAT)
     StopMusic()
     ButtonSound()
     GoPoof(POOF_ALL_OTHER_WINDOWS)
@@ -241,148 +289,128 @@ Refresh()
       SystemSet(SYS_QUITGAME, 0, 0, TRUE)
 
 
-  // Title bar (no drag)
-  TitleBar(FALSE, 0.0, -7.0, StringLanguage(TEXT_MENU_MAIN_MENU))
+  // The layout is measured in virtual screen units, then converted to native letters.
+  // User text scale remains intact; only narrow screens can cap it locally to fit all labels.
+  saved_scale = SystemGet(SYS_WINDOWSCALE, 0, 0)
+  unit = saved_scale/600.0+6.0
+  if(unit > (screenx-16.0)/31.0)
+    unit = (screenx-16.0)/31.0
+    SystemSet(SYS_WINDOWSCALE, 0, 0, (unit-6.0)*600.0)
+    unit = SystemGet(SYS_WINDOWSCALE, 0, 0)/600.0+6.0
+  panel = 174.0
+  if(panel < 22.0*unit)
+    panel = 22.0*unit
+  if(panel > screenx-24.0)
+    panel = screenx-24.0
+  mid = screenx*0.325
+  if(mid < panel*0.5+12.0)
+    mid = panel*0.5+12.0
+  self.x = screenx*0.5
+  self.y = 150.0
+  WindowBorder(FALSE, 0.0, 0.0, 0, 0, 0)
+  left = (mid-panel*0.5-screenx*0.5)/unit
+  mid = (mid-screenx*0.5)/unit
+  panel = panel/unit
+  logo_w = 171.0/unit
+  PaintMenu("FILE:=KUBOOT.RGB", mid-logo_w*0.5, -141.0/unit, logo_w, 59.0/unit, 4, 3, 504, 174, ALPHA_NONE)
+  WindowString(WHITE, mid-StringLength(StringLanguage(TEXT_MENU_MAIN_MENU))*0.5, -82.0/unit, StringLanguage(TEXT_MENU_MAIN_MENU))
 
-
-  // Webpage address...
-  WindowBorder(FALSE, -12.0, 14.3, 24, 1, BORDER_LOW_TITLE)
-  WindowString(WHITE, 0.0, 0.1, "www.AaronBishopGames.com")
-
-
-  // Copyright notice
-  WindowBorder(FALSE, -15.0, 11.5, 30, 2, BORDER_BOX)
-  WindowString(WHITE, 0.0, 0.0, "\127 Copyright 2007, Aaron Bishop")
-  WindowString(WHITE, 15.0-(0.5*StringLength(StringLanguage(TEXT_MENU_RIGHTS_RESERVED))), 1.0, StringLanguage(TEXT_MENU_RIGHTS_RESERVED))
-
-
-  // Main window...  The tools need one more line
-  i = 14
+  y = -70.0/unit
+  pitch = 22.45/unit
+  tall = 21.9/unit
   if(SystemGet(SYS_DEVTOOL, 0, 0) && CHEAT)
-    i = 16
-  WindowBorder(FALSE, -8.0, -7.0, 16, i, BORDER_FULL)
+    pitch = 19.5/unit
+    tall = 19.0/unit
 
-
-  // Button images
+  // Each row has one fixed hit rectangle. The Tools slot keeps its identity when hidden.
   SystemSet(SYS_MENU, MENU_FIRST, 0, TRUE)
-  button1 = ButtonImage(button1, 0.0, 0.0, 16.0, 2.0, StringLanguage(TEXT_MENU_LOCAL_GAME))   // Local Game
-  button8 = ButtonImage(button8, 0.0, 2.0, 16.0, 2.0, StringLanguage(TEXT_MENU_LOAD_GAME))  // Load Game
-  button2 = ButtonImage(button2, 0.0, 4.0, 16.0, 2.0, StringLanguage(TEXT_MENU_NETWORK_GAME))   // Network Game
-  button3 = ButtonImage(button3, 0.0, 6.0, 16.0, 2.0, StringLanguage(TEXT_MENU_SETTINGS))    // Settings
-  button4 = ButtonImage(button4, 0.0, 8.0, 16.0, 2.0, StringLanguage(TEXT_MENU_CONTROLS))   // Controls
-  y = 10.0
+  SystemSet(SYS_CURRENTITEM, 0, 0, 0)
+  button1 = MainButton(button1, left, y, panel, tall, StringLanguage(TEXT_MENU_LOCAL_GAME), 0, FALSE)
+  y = y+pitch
+  button8 = MainButton(button8, left, y, panel, tall, StringLanguage(TEXT_MENU_LOAD_GAME), 1, FALSE)
+  y = y+pitch
+  button2 = MainButton(button2, left, y, panel, tall, StringLanguage(TEXT_MENU_NETWORK_GAME), 2, FALSE)
+  y = y+pitch
+  button3 = MainButton(button3, left, y, panel, tall, StringLanguage(TEXT_MENU_SETTINGS), 3, FALSE)
+  y = y+pitch
+  button4 = MainButton(button4, left, y, panel, tall, StringLanguage(TEXT_MENU_CONTROLS), 4, no_players)
+  y = y+pitch
   if(SystemGet(SYS_DEVTOOL, 0, 0) && CHEAT)
-    button5 = ButtonImage(button5, 0.0, 10.0, 16.0, 2.0, StringLanguage(TEXT_MENU_TOOLS)) // Tools
-    y = 12.0
-  button6 = ButtonImage(button6, 0.0, y, 16.0, 2.0, StringLanguage(TEXT_MENU_HIGH_SCORES))          // High Scores
-  button7 = ButtonImage(button7, 0.0, y+2.0, 16.0, 2.0, StringLanguage(TEXT_MENU_QUIT))   // Quit
-
-
-  // Language Flags
-  y = 11.0
-  yadd = -2.5
-
-  if(flag6 || picked_flag == 6)
-    flag6 = WindowImage(-5.00, y, 4.00, 2.00, "FILE:=POLAND.RGB", "Polski", flag6)
-    if(flag6 == 255)
-      ButtonSound()
-      picked_flag = 6
-      FileWriteByte("FILE:CONFIG.DAT", 67, picked_flag-1)
-      SystemSet(SYS_USERLANGUAGE, 0, 0, picked_flag-1)
-      flag6 = 254
+    button5 = MainButton(button5, left, y, panel, tall, StringLanguage(TEXT_MENU_TOOLS), 5, FALSE)
+    y = y+pitch
   else
-    flag6 = WindowImage(-4.00, y+0.50, 2.00, 1.00, "FILE:=POLAND.RGB", NULL, 0)
-  y = y + yadd
+    button5 = 0
+  SystemSet(SYS_CURRENTITEM, 0, 0, 6)
+  button6 = MainButton(button6, left, y, panel, tall, StringLanguage(TEXT_MENU_HIGH_SCORES), 6, FALSE)
+  y = y+pitch
+  button7 = MainButton(button7, left, y, panel, tall, StringLanguage(TEXT_MENU_QUIT), 7, FALSE)
 
-  if(flag5 || picked_flag == 5)
-    flag5 = WindowImage(-5.00, y, 4.00, 2.00, "FILE:=GERMANY.RGB", "Deutsch", flag5)
-    if(flag5 == 255)
-      ButtonSound()
-      picked_flag = 5
-      FileWriteByte("FILE:CONFIG.DAT", 67, picked_flag-1)
-      SystemSet(SYS_USERLANGUAGE, 0, 0, picked_flag-1)
-      flag5 = 254
-  else
-    flag5 = WindowImage(-4.00, y+0.50, 2.00, 1.00, "FILE:=GERMANY.RGB", NULL, 0)
-  y = y + yadd
+  // The six existing flags retain their reverse registration order and saved language IDs.
+  flagsize = 21.0/unit
+  y = 88.0/unit
+  px = mid+2.5*25.0/unit-flagsize*0.5
+  flag6 = MainFlag(flag6, "FILE:=POLAND.RGB", "Polski", picked_flag == 6, px, y, flagsize, flagsize*0.58)
+  if(flag6 == 255)
+    ButtonSound()
+    picked_flag = 6
+    FileWriteByte("FILE:CONFIG.DAT", 67, picked_flag-1)
+    SystemSet(SYS_USERLANGUAGE, 0, 0, picked_flag-1)
+    flag6 = 254
+  px = px-25.0/unit
 
+  flag5 = MainFlag(flag5, "FILE:=GERMANY.RGB", "Deutsch", picked_flag == 5, px, y, flagsize, flagsize*0.58)
+  if(flag5 == 255)
+    ButtonSound()
+    picked_flag = 5
+    FileWriteByte("FILE:CONFIG.DAT", 67, picked_flag-1)
+    SystemSet(SYS_USERLANGUAGE, 0, 0, picked_flag-1)
+    flag5 = 254
+  px = px-25.0/unit
 
-  if(flag4 || picked_flag == 4)
-    flag4 = WindowImage(-5.00, y, 4.00, 2.00, "FILE:=ITALY.RGB", "Italiano", flag4)
-    if(flag4 == 255)
-      ButtonSound()
-      picked_flag = 4
-      FileWriteByte("FILE:CONFIG.DAT", 67, picked_flag-1)
-      SystemSet(SYS_USERLANGUAGE, 0, 0, picked_flag-1)
-      flag4 = 254
-  else
-    flag4 = WindowImage(-4.00, y+0.50, 2.00, 1.00, "FILE:=ITALY.RGB", NULL, 0)
-  y = y + yadd
+  flag4 = MainFlag(flag4, "FILE:=ITALY.RGB", "Italiano", picked_flag == 4, px, y, flagsize, flagsize*0.58)
+  if(flag4 == 255)
+    ButtonSound()
+    picked_flag = 4
+    FileWriteByte("FILE:CONFIG.DAT", 67, picked_flag-1)
+    SystemSet(SYS_USERLANGUAGE, 0, 0, picked_flag-1)
+    flag4 = 254
+  px = px-25.0/unit
 
+  flag3 = MainFlag(flag3, "FILE:=SPAIN.RGB", "Espa?ol", picked_flag == 3, px, y, flagsize, flagsize*0.58)
+  if(flag3 == 255)
+    ButtonSound()
+    picked_flag = 3
+    FileWriteByte("FILE:CONFIG.DAT", 67, picked_flag-1)
+    SystemSet(SYS_USERLANGUAGE, 0, 0, picked_flag-1)
+    flag3 = 254
+  px = px-25.0/unit
 
-  if(flag3 || picked_flag == 3)
-    flag3 = WindowImage(-5.00, y, 4.00, 2.00, "FILE:=SPAIN.RGB", "Español", flag3)
-    if(flag3 == 255)
-      ButtonSound()
-      picked_flag = 3
-      FileWriteByte("FILE:CONFIG.DAT", 67, picked_flag-1)
-      SystemSet(SYS_USERLANGUAGE, 0, 0, picked_flag-1)
-      flag3 = 254
-  else
-    flag3 = WindowImage(-4.00, y+0.50, 2.00, 1.00, "FILE:=SPAIN.RGB", NULL, 0)
-  y = y + yadd
+  flag2 = MainFlag(flag2, "FILE:=FRANCE.RGB", "Fran?ais", picked_flag == 2, px, y, flagsize, flagsize*0.58)
+  if(flag2 == 255)
+    ButtonSound()
+    picked_flag = 2
+    FileWriteByte("FILE:CONFIG.DAT", 67, picked_flag-1)
+    SystemSet(SYS_USERLANGUAGE, 0, 0, picked_flag-1)
+    flag2 = 254
+  px = px-25.0/unit
 
+  flag1 = MainFlag(flag1, "FILE:=AMERICA.RGB", "English", picked_flag == 1, px, y, flagsize, flagsize*0.58)
+  if(flag1 == 255)
+    ButtonSound()
+    picked_flag = 1
+    FileWriteByte("FILE:CONFIG.DAT", 67, picked_flag-1)
+    SystemSet(SYS_USERLANGUAGE, 0, 0, picked_flag-1)
+    flag1 = 254
+  px = px-25.0/unit
 
-  if(flag2 || picked_flag == 2)
-    flag2 = WindowImage(-5.00, y, 4.00, 2.00, "FILE:=FRANCE.RGB", "Français", flag2)
-    if(flag2 == 255)
-      ButtonSound()
-      picked_flag = 2
-      FileWriteByte("FILE:CONFIG.DAT", 67, picked_flag-1)
-      SystemSet(SYS_USERLANGUAGE, 0, 0, picked_flag-1)
-      flag2 = 254
-  else
-    flag2 = WindowImage(-4.00, y+0.50, 2.00, 1.00, "FILE:=FRANCE.RGB", NULL, 0)
-  y = y + yadd
-
-
-  if(flag1 || picked_flag == 1)
-    flag1 = WindowImage(-5.00, y, 4.00, 2.00, "FILE:=AMERICA.RGB", "English", flag1)
-    if(flag1 == 255)
-      ButtonSound()
-      picked_flag = 1
-      FileWriteByte("FILE:CONFIG.DAT", 67, picked_flag-1)
-      SystemSet(SYS_USERLANGUAGE, 0, 0, picked_flag-1)
-      flag1 = 254
-  else
-    flag1 = WindowImage(-4.00, y+0.50, 2.00, 1.00, "FILE:=AMERICA.RGB", NULL, 0)
-  y = y + yadd
-
-
-  // Highlight controls menu if we don't have any players setup...
-  if(no_players)
-    ticker1 = ticker1 + SystemGet(SYS_MAINFRAMESKIP, 0, 0)*FLASH_RATE
-    ticker2 = ticker2 + SystemGet(SYS_MAINFRAMESKIP, 0, 0)*FLASH_RATE
-    ticker3 = ticker3 + SystemGet(SYS_MAINFRAMESKIP, 0, 0)*FLASH_RATE
-    ticker4 = ticker4 + SystemGet(SYS_MAINFRAMESKIP, 0, 0)*FLASH_RATE
-    ticker5 = ticker5 + SystemGet(SYS_MAINFRAMESKIP, 0, 0)*FLASH_RATE
-    ticker6 = ticker6 + SystemGet(SYS_MAINFRAMESKIP, 0, 0)*FLASH_RATE
-    ticker7 = ticker7 + SystemGet(SYS_MAINFRAMESKIP, 0, 0)*FLASH_RATE
-    ticker8 = ticker8 + SystemGet(SYS_MAINFRAMESKIP, 0, 0)*FLASH_RATE
-    i = ticker_alpha + (SystemGet(SYS_MAINFRAMESKIP, 0, 0)*4)
-    ticker_alpha = i
-    if(ticker_alpha < i)
-      ticker_alpha = 255
-
-    DrawHighlight(ticker1, ticker_alpha)
-    DrawHighlight(ticker2, ticker_alpha)
-    DrawHighlight(ticker3, ticker_alpha)
-    DrawHighlight(ticker4, ticker_alpha)
-    DrawHighlight(ticker5, ticker_alpha)
-    DrawHighlight(ticker6, ticker_alpha)
-    DrawHighlight(ticker7, ticker_alpha)
-    DrawHighlight(ticker8, ticker_alpha)
-
-
-
-//-----------------------------------------------------------------------
+  // Keep the legacy attribution visible, in native text, not baked into the artwork.
+  footer = 109.0/unit
+  left = -screenx*0.5/unit
+  xadd = screenx*0.5/unit
+  y = footer-0.3
+  yadd = 149.0/unit
+  WindowMegaImage(left, y, xadd, y, xadd, yadd, left, yadd, 0.0,0.0,1.0,1.0, BLACK, 160, NULL)
+  WindowString(WHITE, -StringLength("\127 Copyright 2007, Aaron Bishop")*0.5, footer, "\127 Copyright 2007, Aaron Bishop")
+  WindowString(WHITE, -StringLength(StringLanguage(TEXT_MENU_RIGHTS_RESERVED))*0.5, footer+1.05, StringLanguage(TEXT_MENU_RIGHTS_RESERVED))
+  WindowString(WHITE, -StringLength("www.AaronBishopGames.com")*0.5, footer+2.1, "www.AaronBishopGames.com")
+  SystemSet(SYS_WINDOWSCALE, 0, 0, saved_scale)

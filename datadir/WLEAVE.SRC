@@ -130,6 +130,7 @@ Refresh()
 
   // Main window
   WindowBorder(FALSE, -18.0, -1.0, 36, 2, BORDER_FULL)
+  WSTATUS.KUR1Panel(36.0,2.0)
 
 
   // Button images

@@ -9,6 +9,132 @@ pub const ATTACHED_SCALAR_MULTIPLY: f32 = 16.0;
 pub const ATTACHED_SCALAR_DIVIDE: f32 = 0.0625;
 pub const ATTACHED_SCALAR_ADD: i32 = 64;
 
+// Native collision still stops a sword at an abrupt wall or a level floor.
+// An attached blade may graze successive walkable stair treads as it sweeps.
+fn walkable_steps(from: [f32; 2], to: [f32; 2], height: impl Fn(f32, f32) -> f32) -> bool {
+    let length = (to[X] - from[X]).hypot(to[Y] - from[Y]);
+    if !(0.5..=12.0).contains(&length) {
+        return false;
+    }
+    let origin = height(from[X], from[Y]);
+    let mut last = origin;
+    let mut slope = false;
+    let samples = (length * 4.0).ceil() as u32;
+    for i in 1..=samples {
+        let p = i as f32 / samples as f32;
+        let floor = height(from[X] + (to[X] - from[X]) * p, from[Y] + (to[Y] - from[Y]) * p);
+        if !floor.is_finite() || (floor - last).abs() > 1.25 {
+            return false;
+        }
+        slope |= (floor - origin).abs() > 0.4;
+        last = floor;
+    }
+    slope && (last - origin).abs() > 0.4
+}
+
+// JSOVJAG has a long body and raised head, but its movement cylinder must remain
+// narrow enough to navigate. The tail is deliberately not a damage target.
+fn jaguar_hurtbox_contact(offset: [f32; 3], front: [f32; 2], radius: f32) -> bool {
+    let length = front[X].hypot(front[Y]);
+    if length < 0.001 || !length.is_finite() {
+        return false;
+    }
+    let [fx, fy] = front.map(|v| v / length);
+    let along = offset[X] * fx + offset[Y] * fy;
+    let side = offset[X] * fy - offset[Y] * fx;
+    let radius = radius.max(0.0);
+    // Along center, longitudinal half-size, lateral half-size, lower and upper Z.
+    [
+        (-2.60, 1.65, 2.00, 0.0, 3.50), // hindquarters
+        (0.20, 2.50, 2.05, 0.0, 4.50),  // body
+        (3.75, 1.40, 1.35, 1.6, 4.50),  // neck and head
+    ]
+    .iter()
+    .any(|&(center, long, wide, low, high)| {
+        offset[Z] + radius >= low && offset[Z] - radius <= high
+            && ((along - center) / (long + radius)).powi(2)
+                + (side / (wide + radius)).powi(2) <= 1.0
+    })
+}
+
+#[cfg(test)]
+#[test]
+fn sovereign_jaguar_hurtbox_tracks_head_hips_and_facing_not_tail() {
+    let contact = |p| jaguar_hurtbox_contact(p, [0.0, 1.0], 0.12);
+    assert!(contact([0.0, 4.80, 3.0]));
+    assert!(contact([0.0, -3.65, 1.0]));
+    assert!(contact([1.9, 0.0, 3.2]));
+    assert!(!contact([3.15, 0.0, 2.0]));
+    assert!(!contact([0.0, -6.2, 2.0]));
+    assert!(!contact([0.0, 4.8, 0.5]));
+    assert!(!contact([0.0, 0.0, 5.0]));
+    assert!(jaguar_hurtbox_contact([4.8, 0.0, 3.0], [1.0, 0.0], 0.12));
+    assert!(!jaguar_hurtbox_contact([-6.2, 0.0, 2.0], [1.0, 0.0], 0.12));
+}
+
+// The Sentinel's bind mesh is 8.8 ft across its shoulders and arms, while
+// the centered 2.7 ft movement cylinder is needed to navigate the portals.
+// Add only a receiving volume around the visible arms; keep native hull
+// contact as fallback, so prior close hits and movement are not weakened.
+fn sentinel_extra_hurtbox(offset: [f32; 3], front: [f32; 2], radius: f32) -> bool {
+    let length = front[X].hypot(front[Y]);
+    if length < 0.001 || !length.is_finite() {
+        return false;
+    }
+    let [fx, fy] = front.map(|v| v / length);
+    let along = offset[X] * fx + offset[Y] * fy - 0.10;
+    let side = offset[X] * fy - offset[Y] * fx;
+    let radius = radius.max(0.0);
+    [(1.0, 4.0, 3.90), (4.0, 7.6, 4.40), (7.6, 8.9, 4.0)]
+        .iter()
+        .any(|&(low, high, wide)| {
+            offset[Z] + radius >= low && offset[Z] - radius <= high
+                && (along / (2.1 + radius)).powi(2) + (side / (wide + radius)).powi(2) <= 1.0
+        })
+}
+
+#[cfg(test)]
+#[test]
+fn sentinel_extra_hurtbox_matches_arms_without_widening_the_feet() {
+    let contact = |point| sentinel_extra_hurtbox(point, [0.0, 1.0], 0.15);
+    assert!(contact([4.15, 0.1, 6.0]));
+    assert!(contact([-3.85, 0.0, 3.0]));
+    assert!(!contact([4.15, 0.1, 0.5]));
+    assert!(!contact([5.0, 0.1, 6.0]));
+    assert!(!contact([0.0, 3.0, 6.0]));
+    assert!(sentinel_extra_hurtbox([0.1, 4.15, 6.0], [1.0, 0.0], 0.15));
+}
+
+impl Game {
+    fn particle_melee_on_steps(&self, index: u16, part: Particle, flags: u16) -> bool {
+        if flags & PART_STUCK_ON == 0 {
+            return false;
+        }
+        let attack = self.sdf_find_filetype("PATTACK", SDF_FILE_IS_RUN);
+        if attack == NULL || self.object.main_particle_script_start[index as usize] != self.sdf_index_get_data(attack) {
+            return false;
+        }
+        let owner = self.mem.get(part.owner());
+        if owner >= MAX_CHARACTER || self.object.main_character_on[owner as usize] == 0 {
+            return false;
+        }
+        let owner = Character::nth(owner as u32);
+        let from = [self.mem.get(owner.x()), self.mem.get(owner.y())];
+        let to = [self.mem.get(part.x()), self.mem.get(part.y())];
+        walkable_steps(from, to, |x, y| self.room_heightmap_height(self.common.roombuffer, x, y))
+    }
+}
+
+#[cfg(test)]
+#[test]
+fn melee_step_collision_keeps_real_floor_and_walls() {
+    let from = [0.0, 0.0];
+    let to = [5.0, 0.0];
+    assert!(!walkable_steps(from, to, |_, _| 0.0));
+    assert!(walkable_steps(from, to, |x, _| (x / 1.4).floor()));
+    assert!(walkable_steps(from, to, |x, _| -(x / 1.4).floor()));
+    assert!(!walkable_steps(from, to, |x, _| if x > 2.0 { 4.0 } else { 0.0 }));
+}
 impl Game {
     /// This function attaches a particle to a given character, returning TRUE if it worked,
     /// or FALSE if it didn't...  World bone frame information must've been generated for character
@@ -949,10 +1075,81 @@ impl Game {
         display_cull_on();
     }
 
+    /// A settled coin can touch the same walkable step as a player's collision
+    /// circle even when the player's feet are above the small flat coin. Keep
+    /// the existing horizontal collision, money event and ownership checks.
+    fn settled_coin_touches_step(&self, ch: Character, part: Particle, script: Ptr) -> bool {
+        use crate::world::character_update::CLIMB_HEIGHT;
+        let flags = self.mem.get(part.flags());
+        if flags & (PART_SLOW_ON | PART_FLAT_ON | PART_CHAR_COLLISION_ON)
+            != (PART_SLOW_ON | PART_FLAT_ON | PART_CHAR_COLLISION_ON)
+            || flags & (PART_GRAVITY_ON | PART_WALL_COLLISION_ON | PART_STUCK_ON) != 0
+            || self.mem[ch.team()] != TEAM_GOOD
+            || self.mem.get(ch.flags()) & CHAR_ON_GROUND == 0
+        {
+            return false;
+        }
+        let index = self.sdf_find_filetype("PCOIN", SDF_FILE_IS_RUN);
+        if index == NULL || self.sdf_index_get_data(index) != script {
+            return false;
+        }
+        let [x, y, z] = [ch.x(), ch.y(), ch.z()].map(|field| self.mem.get(field));
+        let [cx, cy, cz] = [part.x(), part.y(), part.z()].map(|field| self.mem.get(field));
+        let floor = |x, y| self.room_heightmap_height(self.common.roombuffer, x, y);
+        let coin_floor = floor(cx, cy);
+        let player_floor = floor(x, y);
+        let support = self.mem.get(ch.floor_z());
+        if coin_floor <= -ROOM_HEIGHTMAP_Z
+            || player_floor <= -ROOM_HEIGHTMAP_Z
+            || (cz - coin_floor).abs() > 0.4
+            || (z - support).abs() > 0.3
+            || (support - coin_floor).abs() > CLIMB_HEIGHT
+            || (player_floor - coin_floor).abs() > CLIMB_HEIGHT
+        {
+            return false;
+        }
+        // A wall or a gap between the two is not a reachable step. A narrow
+        // solid door may not be represented in the floor heightmap.
+        let low = coin_floor.min(player_floor) - 0.25;
+        let high = coin_floor.max(support).max(player_floor) + 0.125;
+        if !(1..8).all(|i| {
+            let t = i as f32 / 8.0;
+            let h = floor(cx + (x - cx) * t, cy + (y - cy) * t);
+            h >= low && h <= high
+        }) {
+            return false;
+        }
+        for door in (0..MAX_CHARACTER as u32).map(Character::nth) {
+            if self.object.main_character_on[door.number() as usize] == 0
+                || self.mem[door.more_flags()] & MORE_FLAG_DOOR == 0
+                || self.mem[door.default_action()] == ACTION_KNOCK_OUT
+            {
+                continue;
+            }
+            let [dx, dy] = [self.mem.get(door.x()), self.mem.get(door.y())];
+            let [fx, fy] = [self.mem.get(door.front_x()), self.mem.get(door.front_y())];
+            let a = (cx - dx) * fx + (cy - dy) * fy;
+            let b = (x - dx) * fx + (y - dy) * fy;
+            if a * b <= 0.0 && (a - b).abs() > 0.0001 {
+                let t = a / (a - b);
+                let rx = cx + (x - cx) * t - dx;
+                let ry = cy + (y - cy) * t - dy;
+                if rx * rx + ry * ry < self.mem.get(door.box_size()).powi(2) {
+                    return false;
+                }
+            }
+        }
+        true
+    }
+
     /// This function moves the particles in the room, calls their refreshes, updates
     /// timers, etc.
     pub fn particle_update_all(&mut self) {
         self.thrown_update();
+        let jaguar_index = self.sdf_find_filetype("CSOVJAG", SDF_FILE_IS_RUN);
+        let jaguar_script = if jaguar_index == NULL { NULL } else { self.sdf_index_get_data(jaguar_index) };
+        let sentinel_index = self.sdf_find_filetype("CWTSENT", SDF_FILE_IS_RUN);
+        let sentinel_script = if sentinel_index == NULL { NULL } else { self.sdf_index_get_data(sentinel_index) };
         // Update all of the particles...
         let mut fast_count: u16 = 0;
         let mut joint: [u16; 2] = [0; 2];
@@ -1170,7 +1367,9 @@ impl Game {
                     let mut x = self.mem.get(part.x());
                     let y = self.mem.get(part.y());
                     let z = self.room_heightmap_height(self.common.roombuffer, x, y);
-                    if z > self.mem.get(part.z()) - self.mem.get(part.collision_size()) {
+                    if z > self.mem.get(part.z()) - self.mem.get(part.collision_size())
+                        && !self.particle_melee_on_steps(i, part, flags)
+                    {
                         // Bottom of particle (gotten using colsize) is below the floor...
                         x = self.mem.get(part.velocity_z()); // vz...
                         x = x.abs();
@@ -1296,6 +1495,36 @@ impl Game {
                         let character = self.character.character_collision_list[j as usize];
                         let ch = Character::nth(character as u32);
 
+                        // Boss-specific receiving shapes keep their separate movement cylinders.
+                        // Character movement, other actors and the native hit/block events stay unchanged.
+                        let actor_contact = if jaguar_script != NULL
+                            && self.object.main_character_script_start[character as usize] == jaguar_script
+                        {
+                            Some(jaguar_hurtbox_contact(
+                                [
+                                    self.mem.get(part.x()) - self.mem.get(ch.x()),
+                                    self.mem.get(part.y()) - self.mem.get(ch.y()),
+                                    self.mem.get(part.z()) - self.mem.get(ch.z()),
+                                ],
+                                [self.mem.get(ch.front_x()), self.mem.get(ch.front_y())],
+                                collide_distance,
+                            ))
+                        } else if sentinel_script != NULL
+                            && self.object.main_character_script_start[character as usize] == sentinel_script
+                            && sentinel_extra_hurtbox(
+                                [
+                                    self.mem.get(part.x()) - self.mem.get(ch.x()),
+                                    self.mem.get(part.y()) - self.mem.get(ch.y()),
+                                    self.mem.get(part.z()) - self.mem.get(ch.z()),
+                                ],
+                                [self.mem.get(ch.front_x()), self.mem.get(ch.front_y())],
+                                collide_distance,
+                            )
+                        {
+                            Some(true)
+                        } else {
+                            None
+                        };
                         // X and Y collision...
                         let x = self.mem.get(ch.x()) - self.mem.get(part.x());
                         let y = self.mem.get(ch.y()) - self.mem.get(part.y());
@@ -1303,12 +1532,19 @@ impl Game {
                         let mut z = self.mem.get(ch.box_size());
                         z += collide_distance;
                         z = z * z; // distance to check square'd...
-                        if distance < z {
+                        if actor_contact.unwrap_or(distance < z) {
                             distance = self.mem.get(ch.z()) - self.mem.get(part.z());
                             if distance < 0.0 {
                                 distance = -(distance + self.mem[ch.height()] as f32);
                             }
-                            if distance < collide_distance {
+                            if actor_contact.unwrap_or_else(|| {
+                                distance < collide_distance
+                                    || self.settled_coin_touches_step(
+                                        ch,
+                                        part,
+                                        self.object.main_particle_script_start[i as usize],
+                                    )
+                            }) {
                                 // Make sure character isn't invincible, or the particle's owner...
                                 // ((character.invincible == 0) || (part.flags & PART_IGNORE_INTIMER)) && (((particle.owner != character.index) && (particle.owner != character.rider)) || ((particle.flags & PART_HIT_OWNER_ON) && !(character.vflags & VIRTUE_FLAG_IMMUNE)) )
                                 if (self.mem.get(ch.invincible_timer()) == 0

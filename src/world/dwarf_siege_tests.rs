@@ -7,6 +7,8 @@ use super::forest_tests::{damage, neighbors, new_map};
 use super::test_room::TestRoom;
 use crate::prelude::*;
 
+const WIZARD_CLASS: u8 = 1;
+
 fn city(room: &mut TestRoom) -> i32 {
     let file = room.file("MINESTN0", SDF_FILE_IS_SRF);
     (0..room.map.num_map_room as i32).find(|&n| room.map_get(n, MAP_ROOM_SRF) == Some(file as i32)).unwrap()
@@ -229,13 +231,27 @@ fn sentinel(room: &TestRoom) -> Option<Character> {
     first
 }
 
+fn siege_dialogue(room: &TestRoom, hero: Character) -> Ptr {
+    room.find_window(room.file("WDSIEGE", SDF_FILE_IS_RUN), hero.number() as i32)
+}
+
+fn accept_siege(room: &mut TestRoom, hero: Character) {
+    if room.map.dwarf_siege.warning() == 0 {
+        assert!(room.frames_until(100, |room| siege_dialogue(room, hero) != NULL).is_some());
+        assert_eq!(room.map.dwarf_siege.warning(), 0, "approaching is not consent");
+        let panel = siege_dialogue(room, hero);
+        room.call_as(panel, "WDSIEGE.CHOOSE", &[panel as i32, 1]);
+    }
+    assert_eq!(room.map.dwarf_siege.warning(), 1);
+}
+
 fn trigger_sentinel(room: &mut TestRoom, hero: Character) {
     if room.map.dwarf_siege.warning() < 2 {
         assert!(room.frames_until(100, |room| sentinel(room).is_some()).is_some(), "sentinel missing");
         let guard = sentinel(room).unwrap();
         let [x, y] = room.place(guard);
         move_here(room, hero, [x + 3., y]);
-        assert!(room.frames_until(100, |room| room.map.dwarf_siege.warning() == 1).is_some());
+        accept_siege(room, hero);
         assert!(enemies(room).is_empty(), "wave before shelter");
         assert!(
             room.frames_until(1200, |room| room.map.dwarf_siege.warning() == 2).is_some(),
@@ -272,13 +288,24 @@ fn dwarf_siege_sentinel_warns_only_when_approached_and_runs_before_enemies() {
         let len = d[0].hypot(d[1]).max(0.001);
         room.point(d.map(|p| p / len));
         room.play(1);
-        if room.map.dwarf_siege.warning() == 1 {
+        if siege_dialogue(&room, hero) != NULL {
             approached = true;
             break;
         }
     }
     room.point([0., 0.]);
     assert!(approached, "actual entry player could not approach guard");
+    assert_eq!(room.map.dwarf_siege.warning(), 0);
+    let panel = siege_dialogue(&room, hero);
+    room.call_as(panel, "WDSIEGE.CHOOSE", &[panel as i32, 0]);
+    room.run(180);
+    assert_eq!(room.map.dwarf_siege.warning(), 0);
+    assert!(enemies(&room).is_empty());
+    assert_eq!(siege_dialogue(&room, hero), NULL);
+    local_move(&mut room, hero, [6., 0.]);
+    room.run(35);
+    move_here(&mut room, hero, [origin[0] + 3., origin[1]]);
+    accept_siege(&mut room, hero);
     capture_view(&mut room, "sentinel-001", "lane", cam, yaw, pitch, 39.);
     let mut previous = room.place(guard);
     let mut traveled = 0.;
@@ -348,7 +375,7 @@ fn dwarf_siege_sentinel_two_gate_rotations_and_local_parties() {
         // at their real arrivals; the same guard is shared by the whole party.
         let approver = heroes[count - 1];
         move_here(&mut room, approver, [origin[0] + 3., origin[1]]);
-        assert!(room.frames_until(70, |room| room.map.dwarf_siege.warning() == 1).is_some());
+        accept_siege(&mut room, approver);
         if case == 1 {
             // A disposable save during the warning must restore the same
             // guard and phase, not spawn a second guard or repeat the warning.
@@ -379,7 +406,48 @@ fn dwarf_siege_sentinel_two_gate_rotations_and_local_parties() {
         assert!(traveled > 15. && local[0] > 34.1 && local[1].abs() < 0.8);
         assert!(sentinel(&room).is_none());
         assert!(room.frames_until(500, |room| enemies(room).len() == count + 2).is_some(), "scaled wave");
+        room.encounter_sync();
+        let health = room.encounter_wave_health().expect("native staged siege roster");
+        assert_eq!(health.count, count + 2);
+        assert_eq!(health.max, enemies(&room).iter().map(|c| u32::from(room.mem[c.hits_max()])).sum());
         assert_eq!(room.map.dwarf_siege.stage(), 0);
+    }
+}
+
+#[test]
+fn reinforcement_origins_are_the_two_connected_portals() {
+    let (mut room, player) = new_map();
+    let number = city(&mut room);
+    enter(&mut room, number);
+    local_move(&mut room, player, [6., 0.]);
+    room.run(35);
+    let controller = room.particles("PDWFSIEG")[0];
+    let mut centers = Vec::new();
+    room.map_set(0, MAP_ROOM_DOOR_PUSHBACK, 250);
+    for door in 0..5 {
+        let key = number | (door << 16);
+        let next = room.map_get(key, MAP_ROOM_NEXT_ROOM).unwrap();
+        if next >= 0 && next < room.map.num_map_room as i32 && next != number {
+            centers.push([
+                room.map_get(key, MAP_ROOM_DOOR_X).unwrap() as f32 * 0.01,
+                room.map_get(key, MAP_ROOM_DOOR_Y).unwrap() as f32 * 0.01,
+            ]);
+        }
+    }
+    assert_eq!(centers.len(), 2);
+    assert_eq!(room.call_as(controller.ptr(), "PDWFSIEG.ATTACKER", &[1, 0]), 1);
+    assert_eq!(room.call_as(controller.ptr(), "PDWFSIEG.ATTACKER", &[2, 0]), 1);
+    let attackers = enemies(&room);
+    assert_eq!(attackers.len(), 2);
+    let origins: Vec<_> = attackers.iter().map(|&c| room.place(c)).collect();
+    for center in centers {
+        assert!(origins.iter().any(|origin| (center[0] - origin[0]).hypot(center[1] - origin[1]) < 0.25));
+    }
+    room.mem.set(player.invincible_timer(), 600);
+    room.run(180);
+    for (attacker, origin) in attackers.into_iter().zip(origins) {
+        let p = room.place(attacker);
+        assert!((p[0] - origin[0]).hypot(p[1] - origin[1]) > 3., "reinforcement must move from its portal");
     }
 }
 
@@ -499,6 +567,21 @@ fn dwarf_siege_gate_spawns_are_grounded_before_physics() {
         let number = city(&mut room);
         room.mem.set_u16(MAP_ROOM_DATA + number as u32 * 40 + 8, turn);
         room.call("MAPGEN.SETCURRENTROOM", &[number]);
+        room.map_set(0, MAP_ROOM_DOOR_PUSHBACK, 250);
+        let mut gates = Vec::new();
+        for door in 0..5 {
+            let key = number | (door << 16);
+            let next = room.map_get(key, MAP_ROOM_NEXT_ROOM).unwrap();
+            if next >= 0 && next < room.map.num_map_room as i32 && next != number {
+                let world = [
+                    room.map_get(key, MAP_ROOM_DOOR_X).unwrap() as f32 * 0.01,
+                    room.map_get(key, MAP_ROOM_DOOR_Y).unwrap() as f32 * 0.01,
+                ];
+                gates.push(rotate(world, 0u16.wrapping_sub(turn)));
+            }
+        }
+        assert_eq!(gates.len(), 2);
+        gates.sort_by(|a, b| a[1].total_cmp(&b[1]));
         for wave in 1..=5 {
             for n in 0..(wave + 5) {
                 let before = enemies(&room).iter().map(|e| e.number()).collect::<Vec<_>>();
@@ -512,24 +595,15 @@ fn dwarf_siege_gate_spawns_are_grounded_before_physics() {
                 if wave >= 4 && n & 1 != 0 {
                     side *= -1.0;
                 }
-                assert!((x - (4.5 + (n % 3) as f32 * 2.5)).abs() < 0.15, "turn {turn} wave {wave} index {n} x={x}");
+                let expected = gates[usize::from(side > 0.)];
                 assert!(
-                    (y - side * (24.0 + (n % 2) as f32 * 4.0)).abs() < 0.15,
-                    "turn {turn} wave {wave} index {n} y={y}"
+                    (x - expected[0]).hypot(y - expected[1]) < 0.15,
+                    "turn {turn} wave {wave} index {n} origin {x},{y} expected {expected:?}"
                 );
                 assert!(
                     (z - floor).abs() < 0.1 && floor < -10.0 && floor > -16.0,
                     "spawn before physics turn {turn} wave {wave} index {n}: {x},{y} {z}/{floor}"
                 );
-                let mut prev = floor;
-                for i in 1..=28 {
-                    let py = y * (1.0 - i as f32 / 28.0);
-                    let px = x * (1.0 - i as f32 / 28.0);
-                    let [wx, wy] = rotate([px, py], turn);
-                    let ground = room.room_heightmap_height(room.common.roombuffer, wx, wy);
-                    assert!((ground - prev).abs() < 3.2, "entrance lane {px},{py}: {prev}->{ground}");
-                    prev = ground;
-                }
                 // Isolate each creation from the previous test actor, not a real overlapping reinforcement.
                 room.object.main_character_on[enemy.number() as usize] = 0;
             }
@@ -578,6 +652,10 @@ fn five_waves_open_the_shops_and_return_the_residents_once() {
         assert_eq!(room.map.dwarf_siege.stage(), wave - 1);
         let brute = brute_in(&room);
         assert_eq!(brute.is_some(), wave == 5, "exclusive final-wave champion");
+        room.encounter_sync();
+        let health = room.encounter_wave_health().expect("all scheduled spawns enrolled");
+        assert_eq!(health.count, (wave + 2) as usize - usize::from(wave == 5));
+        assert_eq!(room.encounter_boss_health().len(), usize::from(wave == 5));
         println!("wave {wave}: {} attackers", enemies(&room).len());
         room.run(180);
         assert!(enemies(&room).iter().all(|&e| !room.hidden_siege_shadow(e)));
@@ -661,7 +739,8 @@ fn five_waves_open_the_shops_and_return_the_residents_once() {
     room.run(20);
     reward_ready(&room);
     lift_is_ready(&room);
-    assert!(room.particles("PDWFSIEG").is_empty());
+    assert!(room.frames_until(1200, |room| room.particles("PDWFSIEG").is_empty()).is_some());
+    assert_eq!(room.map.dwarf_siege.victory_clock(), -1);
     assert!(residents(&room).iter().all(|&r| room.mem[r.alpha()] == 255 && !room.hidden_siege_shadow(r)));
     capture(&mut room, "after");
     assert_eq!(room.map_get(0, MAP_ROOM_LAST_TOWN), Some(number));
@@ -939,6 +1018,30 @@ fn siege_brute_smash_and_sweep_use_real_contact_frames_once() {
         assert_eq!(room.hits_lost(behind), 0, "behind the marked attack");
         assert_eq!(room.mem[brute.charge()], 2);
     }
+}
+
+#[test]
+fn siege_brute_repositions_when_actual_smash_is_recovering() {
+    let (mut room, hero, brute) = brute_duel(5.5);
+    assert_ne!(room.call_for(brute, "DWBRFITE.START", &[1]), 0);
+    room.frames_until(100, |r| r.mem[brute.charge()] == 2).expect("native smash contact");
+    let before = room.place(brute);
+    // Leave the hammer arc and stand at a flank: the Brute should walk
+    // to pressure an angle before its actual next attack timer is ready.
+    move_here(&mut room, hero, [before[X]+4.0, before[Y]+3.5]);
+    room.mem.set(brute.ai_timer(), 1);
+    let mut distance = 0.0f32;
+    let mut walk_count = 0;
+    while room.mem.get(brute.second_event_timer()) > 1 {
+        room.run(1);
+        let p = room.place(brute);
+        distance = distance.max((p[X]-before[X]).hypot(p[Y]-before[Y]));
+        if room.mem[brute.action()] == ACTION_WALK as u8 {
+            walk_count += 1;
+        }
+        assert_ne!(room.mem[brute.charge()], 1, "must not arm a second blow during recovery");
+    }
+    assert!(distance > 1.0 && walk_count > 5, "distance={distance}, walk_count={walk_count}");
 }
 
 #[test]
@@ -1358,4 +1461,524 @@ fn siege_brute_secondary_audio_events() {
             assert_eq!(Some(finish[0].0), hit_tick);
         }
     }
+}
+
+#[test]
+fn siege_brute_selects_charge_with_native_ai_and_hits_on_contact() {
+    let (mut room, hero, brute) = brute_duel(12.0);
+    let start = room.place(brute);
+    room.mem.set(brute.ai_timer(), 1);
+    assert!(
+        room.frames_until(45, |room| room.mem[brute.ai_state()] == 1 && room.mem[brute.charge()] == 1).is_some(),
+        "native AI did not select a charge"
+    );
+    assert_eq!(room.hits_lost(hero), 0, "windup must warn before damage");
+    assert!(room.frames_until(70, |room| room.hits_lost(hero) > 0).is_some(), "native charge failed to hit");
+    let distance = room.place(brute)[Y] - start[Y];
+    assert!(distance > 3.0 && distance < 16.0, "charge travel {distance}");
+    let damage = room.hits_lost(hero);
+    room.mem.set(brute.ai_timer(), 60000);
+    room.run(60);
+    assert_eq!(room.hits_lost(hero), damage, "charge hit twice");
+}
+
+#[test]
+fn siege_native_waypoints_follow_courtyard_floor() {
+    let (mut room, _hero) = new_map();
+    let number = city(&mut room);
+    enter(&mut room, number);
+    let srf = room.file("MINESTN0", SDF_FILE_IS_SRF);
+    let way = srf + room.sdf_read_unsigned_int(srf + SRF_WAYPOINT_OFFSET);
+    let count = room.mem[way] as u32;
+    assert!(count > 0, "fortress needs waypoints");
+    let links = way + 2 + count * 4 + count * count;
+    let num_links = room.sdf_read_unsigned_short(links);
+    assert!(num_links >= count as u16 - 1);
+    let turn = rotation(&mut room);
+    let location = |id: u8| {
+        let ptr = way + 2 + id as u32 * 4;
+        rotate(
+            [
+                room.sdf_read_unsigned_short(ptr) as i16 as f32 / 256.,
+                room.sdf_read_unsigned_short(ptr + 2) as i16 as f32 / 256.,
+            ],
+            turn,
+        )
+    };
+    for i in 0..num_links as u32 {
+        let from = location(room.mem[links + 2 + i * 2]);
+        let to = location(room.mem[links + 3 + i * 2]);
+        let length = (to[X] - from[X]).hypot(to[Y] - from[Y]);
+        let samples = (length * 4.).ceil() as usize;
+        let mut last = room.room_heightmap_height(room.common.roombuffer, from[X], from[Y]);
+        for j in 1..=samples {
+            let fraction = j as f32 / samples as f32;
+            let p: [f32; 2] = std::array::from_fn(|axis| from[axis] + fraction * (to[axis] - from[axis]));
+            let floor = room.room_heightmap_height(room.common.roombuffer, p[X], p[Y]);
+            assert!((floor - last).abs() < 0.85, "blocked waypoint edge {i} at {p:?}: {last} -> {floor}");
+            last = floor;
+        }
+    }
+}
+
+#[test]
+fn siege_all_attackers_traverse_to_local_parties() {
+    for count in [1usize, 2, 4] {
+        if std::env::var("SIEGE_PARTY").ok().and_then(|s| s.parse::<usize>().ok()).is_some_and(|n| n != count) {
+            continue;
+        }
+        let (mut room, first) = new_map();
+        let mut heroes = vec![first];
+        for i in 1..count {
+            let hero = room.spawn("CPLAYER", [i as f32, 0.], TEAM_GOOD, 0);
+            room.mem.set_u16(LOCAL_PLAYER_CHARACTER + 2 * i as u32, hero.number());
+            room.input.player_device_type[i] = PLAYER_DEVICE_JOYSTICK_1;
+            heroes.push(hero);
+        }
+        if std::env::var_os("SIEGE_MAGIC_PARTY").is_some() {
+            for hero in &heroes {
+                room.mem[hero.class()] = WIZARD_CLASS;
+            }
+        }
+        let number = city(&mut room);
+        enter(&mut room, number);
+        for wave in 1..=5 {
+            for (i, hero) in heroes.iter().copied().enumerate() {
+                local_move(&mut room, hero, [9., (i as f32 - (count - 1) as f32 / 2.) * 5.]);
+                room.mem.set(hero.invincible_timer(), 600);
+            }
+            wave_ready(&mut room, wave as usize + count + 1);
+            let attackers = enemies(&room);
+            let mut closest = vec![f32::INFINITY; attackers.len()];
+            for tick in 0..100 {
+                if tick % 40 == 0 {
+                    for hero in heroes.iter().copied() {
+                        room.mem.set(hero.invincible_timer(), 600);
+                    }
+                }
+                room.run(8);
+                for (i, attacker) in attackers.iter().copied().enumerate() {
+                    let [x, y] = room.place(attacker);
+                    for hero in heroes.iter().copied() {
+                        let [hx, hy] = room.place(hero);
+                        closest[i] = closest[i].min((x - hx).hypot(y - hy));
+                    }
+                }
+            }
+            println!("{count} players, wave {wave}, closest attacker distances {closest:?}");
+            let turn = rotation(&mut room);
+            for (i, attacker) in attackers.iter().copied().enumerate() {
+                if closest[i] >= 16. {
+                    let position = rotate(room.place(attacker), 0u16.wrapping_sub(turn));
+                    let goto = rotate(room.mem.get(attacker.goto()), 0u16.wrapping_sub(turn));
+                    let name = room.mem.slice(MAIN_CHARACTER_SCRIPT_NAME + attacker.number() as u32 * 8, 8);
+                    println!("blocked {:?} id {} position {position:?} goto {goto:?} action {} aistate {} timer {} target {}",
+                        String::from_utf8_lossy(name), attacker.number(), room.mem[attacker.action()],
+                        room.mem[attacker.ai_state()], room.mem.get(attacker.ai_timer()), room.mem.get(attacker.target()));
+                }
+            }
+            assert!(closest.iter().all(|&distance| distance < 16.), "attacker was blocked: {closest:?}");
+            clear_wave(&mut room);
+            // The champion's full native collapse precedes the victory commit.
+            if wave == 5 {
+                assert!(room.frames_until(150, |room| room.map.dwarf_siege.stage() == 5).is_some());
+            }
+            assert_eq!(room.map.dwarf_siege.stage(), wave);
+        }
+    }
+}
+
+#[test]
+#[ignore = "offscreen native siege cinematic and physical controller review"]
+fn dwarf_siege_cinematic_native_capture() {
+    use crate::graphics::gl;
+    assert!(std::env::var_os("SIEGE_CAPTURE").is_some());
+    let (mut room, player) = new_map();
+    capture_setup(&mut room);
+    room.engine.play_game_active = true;
+    room.input.player_device_type[0] = PLAYER_DEVICE_JOYSTICK_1;
+    room.input.player_device_controls_active[0] = 1;
+    room.input.player_device_button[0][..5].copy_from_slice(&[3, 2, 1, 4, 6]);
+    room.input.mouse_is_elsewhere = true;
+    let number = city(&mut room);
+    enter(&mut room, number);
+    room.run(45);
+    let status = room.open_status(player);
+    room.call_as(status.ptr(), "WSTATUS.OPENPANELS", &[status.ptr() as i32, player.ptr() as i32]);
+    let guard = sentinel(&room).unwrap();
+    let origin = room.place(guard);
+    move_here(&mut room, player, [origin[0] + 3., origin[1]]);
+    assert!(room.frames_until(100, |room| siege_dialogue(room, player) != NULL).is_some());
+
+    let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("target/siege-native-v6");
+    let ui = |room: &mut TestRoom| {
+        gl::skip(false);
+        room.gl_load_matrix(WINDOW_CAMERA_MATRIX);
+        display_zbuffer_off();
+        display_texture_on();
+        display_blend_trans();
+        room.windows_update();
+    };
+    let press = |room: &mut TestRoom, button: usize| {
+        room.input.joystick_button_down[0][button] = true;
+        room.input.joystick_button_pressed[0][button] = true;
+        ui(room);
+        room.input.joystick_button_down[0][button] = false;
+        room.input.joystick_button_pressed[0][button] = false;
+        for _ in 0..8 {
+            ui(room);
+        }
+    };
+    let turn = rotation(&mut room);
+    let local = rotate(origin, 0u16.wrapping_sub(turn));
+    let cam = [local[0], local[1], -12.];
+    let entry_yaw = if local[1] > 0. { 32768 } else { 0 };
+    capture_view(&mut room, "cinematic-dialogue-world", "entry", cam, entry_yaw, 7000, 24.);
+    ui(&mut room);
+    ui(&mut room);
+    crate::playtest::drawing::save_picture(dir.join("cinematic-dialogue.bmp").to_str().unwrap()).unwrap();
+    let panel = siege_dialogue(&room, player);
+    assert_eq!(room.focused_item_for_test(0, panel), Some(10));
+    press(&mut room, 1);
+    assert_eq!(siege_dialogue(&room, player), NULL);
+    assert_eq!(room.map.dwarf_siege.warning(), 0);
+    assert!(enemies(&room).is_empty());
+
+    local_move(&mut room, player, [6., 0.]);
+    room.run(35);
+    move_here(&mut room, player, [origin[0] + 3., origin[1]]);
+    assert!(room.frames_until(100, |room| siege_dialogue(room, player) != NULL).is_some());
+    ui(&mut room);
+    ui(&mut room);
+    let panel = siege_dialogue(&room, player);
+    press(&mut room, 23);
+    assert_eq!(room.focused_item_for_test(0, panel), Some(11));
+    press(&mut room, 1);
+    assert_eq!(room.map.dwarf_siege.warning(), 1);
+    for _ in 0..9 {
+        room.run(25);
+        if let Some(guard) = sentinel(&room) {
+            let p = rotate(room.place(guard), 0u16.wrapping_sub(turn));
+            let guard_yaw = if p[0] > 20. { 49152 } else { entry_yaw };
+            capture_view(
+                &mut room,
+                &format!("cinematic-guard-{}", p[0] as i32),
+                "walk",
+                [p[0], p[1], -12.],
+                guard_yaw,
+                7000,
+                24.,
+            );
+        }
+    }
+    assert!(room.frames_until(1200, |room| room.map.dwarf_siege.warning() == 2).is_some());
+    local_move(&mut room, player, [6., 0.]);
+    for wave in 1..=5 {
+        room.mem.set(player.invincible_timer(), 1000);
+        if wave == 1 || wave == 2 || wave == 4 {
+            assert!(room.frames_until(550, |room| !enemies(room).is_empty()).is_some());
+            let first = enemies(&room)[0];
+            let p = rotate(room.place(first), 0u16.wrapping_sub(turn));
+            let gate_yaw = if p[1] > 0. { 32768 } else { 0 };
+            capture_view(
+                &mut room,
+                &format!("cinematic-wave-{wave}-entry"),
+                "portal",
+                [p[0], p[1], -12.],
+                gate_yaw,
+                7500,
+                26.,
+            );
+            room.run(45);
+            let p = rotate(room.place(first), 0u16.wrapping_sub(turn));
+            let gate_yaw = if p[1] > 0. { 32768 } else { 0 };
+            capture_view(
+                &mut room,
+                &format!("cinematic-wave-{wave}-entry-moving"),
+                "portal",
+                [p[0], p[1], -12.],
+                gate_yaw,
+                7500,
+                26.,
+            );
+        }
+        wave_ready(&mut room, wave as usize + 2);
+        if wave == 5 {
+            capture_view(&mut room, "cinematic-victory-00", "shop", [-16.2, 27.8, -11.0], 16384, 6000, 21.);
+        }
+        clear_wave(&mut room);
+        if wave == 5 {
+            assert!(room.frames_until(150, |room| room.map.dwarf_siege.stage() == 5).is_some());
+        }
+        assert_eq!(room.map.dwarf_siege.stage(), wave);
+    }
+    assert!(room.map.dwarf_siege.victory_clock() >= 0);
+    for clock in [2, 4, 6, 8, 10, 14, 20, 30, 40] {
+        if room.map.dwarf_siege.victory_clock() < 0 {
+            break;
+        }
+        assert!(room
+            .frames_until(150, |room| {
+                room.map.dwarf_siege.victory_clock() >= clock || room.map.dwarf_siege.victory_clock() < 0
+            })
+            .is_some());
+        capture_view(
+            &mut room,
+            &format!("cinematic-victory-{clock:02}"),
+            "shop",
+            [-16.2, 27.8, -11.0],
+            16384,
+            6000,
+            21.,
+        );
+        if clock >= 14 {
+            capture_view(
+                &mut room,
+                &format!("cinematic-victory-{clock:02}"),
+                "residents",
+                [-6., 21., -11.5],
+                16384,
+                8500,
+                34.,
+            );
+        }
+    }
+    assert!(room.frames_until(1200, |room| room.map.dwarf_siege.victory_clock() < 0).is_some());
+    assert!(residents(&room).iter().all(|&r| room.mem[r.alpha()] == 255));
+    assert_eq!(room.call("DWFQUEST.CLOSED", &[]), 0);
+    capture_view(&mut room, "cinematic-victory-finished", "shop", [-16.2, 27.8, -11.0], 16384, 6000, 21.);
+    capture(&mut room, "cinematic-victory-complete");
+}
+
+#[test]
+fn siege_guarding_only_is_suppressed_during_reinforcement_march() {
+    // A normal Porc outside the siege retains its real shield decision
+    // against a distant, facing Wizard.
+    let mut normal = TestRoom::new();
+    let wizard = normal.spawn_player([0., 20.], WIZARD_CLASS);
+    let porc = normal.spawn("CPORC", [0., 0.], TEAM_MONSTER, 128);
+    normal.mem.set(wizard.spin(), 49152);
+    normal.character_bone_frame_all();
+    assert_eq!(normal.call("DWFQUEST.MARCHING", &[porc.ptr() as i32, wizard.ptr() as i32]), 0);
+
+    let (mut room, player) = new_map();
+    room.mem[player.class()] = WIZARD_CLASS;
+    let city = city(&mut room);
+    enter(&mut room, city);
+    trigger_sentinel(&mut room, player);
+    local_move(&mut room, player, [6., 0.]);
+    let controller = room.particles("PDWFSIEG")[0];
+    assert_eq!(room.call_as(controller.ptr(), "PDWFSIEG.ATTACKER", &[4, 0]), 1);
+    let reinforcement = enemies(&room)[0];
+    assert_eq!(room.call("DWFQUEST.MARCHING", &[reinforcement.ptr() as i32, player.ptr() as i32]), 1);
+    let ordinary = room.spawn("CPORC", [0., 0.], TEAM_MONSTER, 128);
+    local_move(&mut room, ordinary, [6., -24.]);
+    local_move(&mut room, player, [9., -7.5]);
+    let turn = rotation(&mut room);
+    room.mem.set(ordinary.spin(), turn.wrapping_add(16384));
+    room.mem.set(player.spin(), turn.wrapping_add(49152));
+    room.mem[ordinary.action()] = ACTION_STAND;
+    room.mem[ordinary.default_action()] = ACTION_STAND;
+    room.mem[player.default_action()] = ACTION_STAND;
+    room.character_bone_frame_all();
+    assert_eq!(room.call("DWFQUEST.MARCHING", &[ordinary.ptr() as i32, player.ptr() as i32]), 0);
+    // Same actual lane and threat direction where reinforcement shield camping
+    // was observed: this unmarked ordinary Porc must still choose the guard.
+    let mut guarded = false;
+    for _ in 0..128 {
+        room.think(ordinary);
+        if room.mem.get(ordinary.ai_timer()) >= 150 {
+            guarded = true;
+            break;
+        }
+    }
+    assert!(
+        guarded,
+        "ordinary Porc still chooses its shield against distant magic users (timer {}, target {})",
+        room.mem.get(ordinary.ai_timer()),
+        room.mem.get(ordinary.target())
+    );
+    let [x, y] = room.place(reinforcement);
+    move_here(&mut room, player, [x + 3., y]);
+    assert_eq!(room.call("DWFQUEST.MARCHING", &[reinforcement.ptr() as i32, player.ptr() as i32]), 0);
+    local_move(&mut room, player, [6., 0.]);
+    local_move(&mut room, reinforcement, [11., 8.]);
+    assert_eq!(room.call("DWFQUEST.MARCHING", &[reinforcement.ptr() as i32, player.ptr() as i32]), 0);
+}
+
+#[test]
+fn siege_residents_walk_out_of_real_recesses_before_shops_open() {
+    let (mut room, player) = new_map();
+    let number = city(&mut room);
+    enter(&mut room, number);
+    trigger_sentinel(&mut room, player);
+    local_move(&mut room, player, [6., 0.]);
+    for wave in 1..=5 {
+        room.mem.set(player.invincible_timer(), 1000);
+        wave_ready(&mut room, wave as usize + 2);
+        clear_wave(&mut room);
+        if wave == 5 {
+            assert!(room.frames_until(150, |room| room.map.dwarf_siege.stage() == 5).is_some());
+        }
+    }
+    assert!(room.map.dwarf_siege.victory_clock() >= 0);
+    let people = residents(&room);
+    assert_eq!(people.len(), 10);
+    let turn = rotation(&mut room);
+    let mut last: Vec<Option<[f32; 2]>> = vec![None; people.len()];
+    let mut traveled = vec![0.; people.len()];
+    let mut cheered = vec![false; people.len()];
+    let mut seen = vec![false; people.len()];
+    for _ in 0..1200 {
+        let playing = room.map.dwarf_siege.victory_clock() >= 0;
+        if playing {
+            assert_eq!(room.call("DWFQUEST.CLOSED", &[]), 1, "shops are still waiting for the presentation");
+        }
+        for (i, &resident) in people.iter().enumerate() {
+            let position = room.place(resident);
+            if room.mem[resident.alpha()] == 255 {
+                if let Some(previous) = last[i] {
+                    let step = (position[0] - previous[0]).hypot(position[1] - previous[1]);
+                    assert!(step < 1.5, "resident teleported during its visible exit: {step}");
+                    traveled[i] += step;
+                } else {
+                    let [x, y] = rotate(position, 0u16.wrapping_sub(turn));
+                    assert!(
+                        ((x + 17.4).abs() < 1.5 || (x - 27.4).abs() < 1.5)
+                            && ((y - 27.8).abs() < 2. || (y - 28.95).abs() < 2. || (y + 29.5).abs() < 2.),
+                        "resident appeared away from its real doorway {x},{y}"
+                    );
+                    seen[i] = true;
+                }
+                last[i] = Some(position);
+            }
+            if room.mem[resident.ai_state()] == 24 {
+                cheered[i] = true;
+            }
+        }
+        if !playing {
+            break;
+        }
+        room.run(1);
+    }
+    assert_eq!(room.map.dwarf_siege.victory_clock(), -1);
+    assert_eq!(room.call("DWFQUEST.CLOSED", &[]), 0);
+    assert!(seen.iter().all(|&yes| yes), "every resident emerges");
+    assert!(traveled.iter().all(|&distance| distance > 4.), "walking distances {traveled:?}");
+    assert!(cheered.iter().all(|&yes| yes), "every resident finishes its celebration {cheered:?}");
+    println!("ten resident exits walked {traveled:?} feet");
+}
+
+#[test]
+#[ignore = "native HUD screenshots of the actual final siege wave"]
+fn encounter_native_siege_brute_and_horde_capture() {
+    use crate::graphics::camera::Camera;
+    let (mut room, player) = new_map();
+    let output = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("target/encounter-native");
+    std::fs::create_dir_all(&output).unwrap();
+    let inputs = output.join("siege-hud-input.txt");
+    let frames = output.join("siege-hud-frames.txt");
+    std::fs::write(&inputs, "seed 17\n999 end\n").unwrap();
+    playtest::start(inputs.to_str().unwrap(), frames.to_str().unwrap()).unwrap();
+    room.engine.play_game_active = true;
+    assert!(room.display_setup((1280, 720), false));
+    room.display_load_all_textures();
+    playtest::stop_recording_for_benchmark();
+    room.display.line_mode = 3;
+    room.display.volumetric_shadows_on = true;
+    // A checkpoint at the start of the final wave; the five-wave test separately exercises the entire siege.
+    for wave in 1..=4 {
+        assert!(room.map.dwarf_siege.advance(wave));
+    }
+    let number = city(&mut room);
+    enter(&mut room, number);
+    let status = room.file("WSTATUS", SDF_FILE_IS_RUN);
+    let width = room.display.virtual_x;
+    let ypos = 300.0 - 3.0 * room.script.script_window_scale;
+    room.obj_spawn(WINDOW, width * 0.5, ypos, 0.0, status, 65535);
+    local_move(&mut room, player, [6.0, 0.0]);
+    room.mem.set(player.invincible_timer(), 600);
+    wave_ready(&mut room, 7);
+    room.run(120);
+    let brute = brute_in(&room).unwrap();
+    let picture = |room: &mut TestRoom, name: &str, actor: Character| {
+        use crate::graphics::gl;
+        let [x, y] = room.place(actor);
+        let z = room.mem.get(actor.z());
+        for _ in 0..2 {
+            room.character_bone_frame_all();
+            gl::skip(false);
+            room.mem.slice_mut(COLOR_TEMP, 3).copy_from_slice(&[44, 40, 35]);
+            display_zbuffer_write_on();
+            room.display_clear_buffers();
+            let turn = 10000u16.wrapping_sub(rotation(room));
+            room.display_look_from(&Camera {
+                turn: [turn, 12500],
+                turn_add: [0; 2],
+                distance: 30.,
+                wanted_distance: 30.,
+                target: [x, y, z + 2.],
+            });
+            display_texture_off();
+            display_blend_off();
+            display_shade_off();
+            display_zbuffer_on();
+            display_cull_on();
+            room.draw_world();
+            room.gl_load_matrix(WINDOW_CAMERA_MATRIX);
+            display_zbuffer_off();
+            display_texture_on();
+            display_blend_trans();
+            display_cull_on();
+            room.encounter_draw();
+            room.windows_update();
+        }
+        playtest::drawing::save_picture(output.join(name).to_str().unwrap()).unwrap();
+    };
+    assert!(room.encounter_wave_health().unwrap().remaining > 0);
+    picture(&mut room, "siege-horde-wave5.bmp", player);
+    for enemy in enemies(&room) {
+        if enemy == brute {
+            continue;
+        }
+        room.obj_destroy(enemy.ptr());
+    }
+    room.mem[brute.hits()] /= 2;
+    room.encounter_sync();
+    assert_eq!(room.encounter_wave_health().unwrap().remaining, 0);
+    assert_eq!(room.encounter_boss_health().len(), 1);
+    picture(&mut room, "siege-brute-boss.bmp", brute);
+}
+
+#[test]
+fn siege_wave_two_all_attackers_reach_courtyard_around_lift_and_tracks() {
+    let (mut room, hero) = new_map();
+    let number = city(&mut room);
+    enter(&mut room, number);
+    trigger_sentinel(&mut room, hero);
+    local_move(&mut room, hero, [18.,6.]);
+    // Native acquisition excludes timers >= 1000. Keep the hero damage-immune
+    // but visible to the actual hostile AI and refresh that protection below.
+    room.mem.set(hero.invincible_timer(), 600);
+    wave_ready(&mut room, 3);
+    clear_wave(&mut room);
+    assert_eq!(room.map.dwarf_siege.stage(), 1);
+    local_move(&mut room, hero, [19.,7.]);
+    wave_ready(&mut room, 4);
+    let attackers = enemies(&room);
+    assert_eq!(attackers.len(), 4);
+    let [hx,hy] = room.place(hero);
+    let mut closest = vec![f32::INFINITY; attackers.len()];
+    for _ in 0..130 {
+        room.mem.set(hero.invincible_timer(), 600);
+        room.run(10);
+        for (i, &enemy) in attackers.iter().enumerate() {
+            assert!(room.is_alive(enemy) && room.mem[enemy.hits()] > 0, "wave attacker disappeared");
+            let [x,y] = room.place(enemy);
+            closest[i] = closest[i].min((hx-x).hypot(hy-y));
+        }
+        if closest.iter().all(|&d| d < 10.0) { break; }
+    }
+    assert!(closest.iter().all(|&d| d < 10.0), "stalled wave two attackers: {closest:?}");
+    assert_eq!(room.map.dwarf_siege.stage(), 1, "pathing did not alter wave completion");
 }

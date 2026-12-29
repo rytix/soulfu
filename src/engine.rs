@@ -126,6 +126,8 @@ impl Game {
         self.engine.main_video_frame = 0;
         self.engine.main_video_frame_skipped = 0;
         self.engine.quitgame = 0;
+        // Controller setup already polled held buttons before the first frame.
+        self.discard_startup_input();
         while self.engine.quitgame as i32 == 0 {
             self.main_timer_start(); // Game timer...
 
@@ -229,6 +231,7 @@ impl Game {
             if self.menu.has_backdrop && !self.engine.play_game_active {
                 self.backdrop_draw();
             }
+            self.encounter_draw();
             self.hints_draw();
             self.windows_update();
 
@@ -384,6 +387,9 @@ impl Game {
             // Reset our input...  Do once per display
             self.input_reset_window_key_pressed();
             self.input_read();
+            if self.engine.main_video_frame == 0 {
+                self.discard_startup_input();
+            }
             self.sound.update(&self.mem);
             // !!!BAD!!!
             // !!!BAD!!!

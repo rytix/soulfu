@@ -110,8 +110,14 @@ Spawn()
   LANGUAGE.Setup()
 
 
-  // Pop up the resolution test...
-  Spawn(WINDOW, SystemGet(SYS_SCREENPARAMS, 0, 2) * 0.5, 150.0, 1.0, "FILE:WSCREEN.RUN")
+  // Loading has completed before WSTART spawns. Show the real video-mode
+  // confirmation only when settings require it; all other starts go straight
+  // to the menu, regardless of the old optional-intro flag.
+  SystemSet(SYS_CURSORDRAW, 0, 0, TRUE)
+  if(FileReadByte(file, 73))
+    Spawn(WINDOW, SystemGet(SYS_SCREENPARAMS, 0, 2) * 0.5, 150.0, 1.0, "FILE:WSCREEN.RUN")
+  else
+    Spawn(WINDOW, SystemGet(SYS_SCREENPARAMS, 0, 2) * 0.5, 150.0, 1.0, "FILE:WMAIN.RUN")
   GoPoof(POOF_SELF)
 
 

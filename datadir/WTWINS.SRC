@@ -21,6 +21,8 @@ Refresh()
     // It's in the same place...
     return 0
 
+  if(SystemGet(SYS_ENCOUNTER, 0, 0))
+    return 0
   count = PTWINS.NumberDefeated()
   StringClear(String(0))
   if(count < 2)

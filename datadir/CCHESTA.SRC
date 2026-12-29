@@ -158,6 +158,9 @@ int UnlockEffect(int self, int target, int cost_key)
 
 
   subtype = self.eqcol01 >> 6
+  if(subtype == 3 && WTBOSS.IsGuarded(MAPGEN.GetCurrentRoom()))
+    WTBOSS.Hint(self,FindIndex(target))
+    return FALSE
   if(cost_key && target.keys == 0 && target.team == TEAM_GOOD && target.aitimer == 0)
     ChestHint(self, target, TEXT_HINTS_LOCKED)
   if((target.keys > 0 || cost_key == FALSE) && target.team == TEAM_GOOD && target.aitimer == 0)

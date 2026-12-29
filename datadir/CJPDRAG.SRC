@@ -26,14 +26,21 @@ int AIScript()
   self.aitimer = 8
   if(!CFOREST.CanThink())
     return FALSE
-  target = CFOREST.FindPrey(22.0)
+  if(CFOREST.RoamingHostile())
+    target = CFOREST.RoamPrey(30.0)
+  else
+    target = CFOREST.FindPrey(22.0)
   if(target)
     if(CFOREST.Sees(target))
       if(CFOREST.IsAhead(target, 3.95, 0.92))
+        if(CFOREST.RoamingHostile())
+          self.tetimer = 0
+          return CFOREST.Attack(ACTION_SLASH_RIGHT, 78)
         return CFOREST.Attack(ACTION_SLASH_RIGHT, 92)
-      return CFOREST.GoTo(target, 0.0)
-  CFOREST.Stop()
-  return FALSE
+      return CFOREST.RoamPursue(target, 0.0)
+    if(CFOREST.RoamingHostile())
+      return CFOREST.RoamPursue(target, 0.0)
+  return CFOREST.RoamIdle(3.0)
 
 //-----------------------------------------------------------------------
 int FlyAttack()
@@ -59,6 +66,7 @@ int FrameEvent()
 
 //-----------------------------------------------------------------------
 int Event()
+  CFOREST.RoamEvent()
   CFOREST.EventInPlace("FILE:DRGHURT.RAW", "FILE:DRGDEAD.RAW", 53)
 
 //-----------------------------------------------------------------------

@@ -193,6 +193,7 @@ Refresh()
 
   // Main window
   WindowBorder(FALSE, -20.0, -10.0, 40, 20, BORDER_FULL)
+  WSTATUS.KUR1Panel(40.0,20.0)
 
 
   // Scrollbar...

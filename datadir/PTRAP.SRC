@@ -124,6 +124,7 @@ int Refresh()
       // Statue/Spawn trap has no characters to act on...
       // May happen if trap was sprung on a previous visit
       // to the current room...
+      SystemSet(SYS_ENCOUNTER, 1, self, 0)
       GoPoof(POOF_SELF)
     self.misc6 = TRUE
     self.timer = 60
@@ -177,6 +178,7 @@ int Refresh()
               SystemSet(SYS_RESERVECHARACTER, FALSE, 0, j)
               if(self.team == TEAM_EVIL)
                 child.team = TEAM_MONSTER
+              SystemSet(SYS_ENCOUNTER, 0, self, child)
               found = TRUE
               if(child.alpha == 255)
                 PINVIS.FadeInEffect(child)
@@ -218,6 +220,7 @@ int Refresh()
                 StringAppend(DEBUG_STRING, "MOUNT SPAWN", 256)
           j++
         if(found == FALSE)
+          SystemSet(SYS_ENCOUNTER, 1, self, 0)
           self.misc4 = TRUE
           self.timer = 50
       if(self.misc7 == ARROW_TRAP || self.misc7 == FLAME_TRAP || self.misc7 == GRONNADE_TRAP)
@@ -306,6 +309,7 @@ int Refresh()
                 if(other)
                   other.spin = target.spin
                   other.aitimer = 1
+                  SystemSet(SYS_ENCOUNTER, 0, self, other)
               if(type == 3)
                 // Carrion...
                 child = Spawn(CHARACTER, target.x, target.y, target.z, "FILE:CCARRION.RUN")
@@ -327,12 +331,14 @@ int Refresh()
                 child.spin = target.spin
                 child.aitimer = 1
                 FileWriteByte(child, 249, map_object)
+                SystemSet(SYS_ENCOUNTER, 0, self, child)
               self.target = i
               DamageTarget(DAMAGE_EDGE, 20, 0)
               i = MAX_CHARACTER
               found = TRUE
           i++
         if(found == FALSE)
+          SystemSet(SYS_ENCOUNTER, 1, self, 0)
           self.misc4 = TRUE
           self.timer = 50
       if(self.misc7 == BARREL_TRAP)
@@ -351,12 +357,14 @@ int Refresh()
                 child.spin = target.spin
                 child.aitimer = 1
                 child.action = ACTION_ATTACK_FAIL
+                SystemSet(SYS_ENCOUNTER, 0, self, child)
               self.target = i
               DamageTarget(DAMAGE_EDGE, 20, 0)
               i = MAX_CHARACTER
               found = TRUE
           i++
         if(found == FALSE)
+          SystemSet(SYS_ENCOUNTER, 1, self, 0)
           self.misc4 = TRUE
           self.timer = 50
 

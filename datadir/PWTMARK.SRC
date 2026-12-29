@@ -1,0 +1,80 @@
+// Expanding magical impact; all spawned particles are cosmetic, with no hit flags.
+int GrandBurst(float x,float y,float z,float radius,int impact)
+  int i,child
+  float a,u,v
+  Ring(x,y,radius,TRUE,"FILE:=WTSIG.RGB")
+  Flash(x,y,z+1.5,radius*1.2,220,165,255)
+  i = 0
+  while(i < 12)
+    a = i*30.0
+    u = sin(a)
+    v = sin(a+90.0)
+    IARC.Spark(x+u*radius*0.72,y+v*radius*0.72,z+0.5,u*0.08,v*0.08,0.16,1.4,255,12,"FILE:=WTSTAR.RGB",14079487)
+    if(impact && i%3 == 0)
+      Flash(x+u*radius*0.75,y+v*radius*0.75,z+2.5,3.0,255,215,170)
+    i++
+  return TRUE
+
+// Short-lived arcane decals and sparks. The three images are Astra's original assets.
+int Ring(float x,float y,float radius,int impact,int image)
+  int self,child
+  self = FindSelf()
+  child = Spawn(PARTICLE,x,y,RoomHeightXY(x,y)+0.08,"FILE:PWTMARK.RUN")
+  if(child)
+    child.owner = FindIndex(self)
+    child.image = image
+    child.flags = PART_SPIN_ON | PART_FLAT_ON | PART_LIGHT_ON
+    child.width = radius*2.0
+    child.length = child.width
+    child.misc1 = impact
+    child.red = 160
+    child.green = 130
+    child.blue = 255
+    child.alpha = 170
+    if(impact)
+      child.red = 255
+      child.green = 220
+      child.blue = 115
+      child.alpha = 240
+  return child
+
+int Flash(float x,float y,float z,float size,int red,int green,int blue)
+  int child
+  child = Spawn(PARTICLE,x,y,z,"FILE:PWTMARK.RUN")
+  if(child)
+    child.image = "FILE:=WTSTAR.RGB"
+    child.flags = PART_SPIN_ON | PART_LIGHT_ON
+    child.width = size
+    child.length = size
+    child.red = red
+    child.green = green
+    child.blue = blue
+    child.alpha = 240
+    child.misc1 = 1
+  return child
+
+int Spawn()
+  int self
+  self = FindSelf()
+  self.timer = 1
+  self.misc2 = 0
+  self.image = "FILE:=WTSIG.RGB"
+  self.flags = PART_SPIN_ON | PART_LIGHT_ON
+
+int Refresh()
+  int self,owner
+  self = FindSelf()
+  self.timer = 1
+  self.misc2++
+  if(self.misc1)
+    if(self.misc2 >= 18)
+      GoPoof(POOF_SELF)
+      return TRUE
+    self.alpha = 240-self.misc2*12
+    return TRUE
+  owner = FindOwner()
+  if(!owner || owner.charge != 1 || self.misc2 > 125)
+    GoPoof(POOF_SELF)
+    return TRUE
+  self.alpha = 140+(1.0+sin(self.misc2*12.0))*45.0
+  return TRUE

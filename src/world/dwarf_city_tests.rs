@@ -209,3 +209,117 @@ fn dwarf_residents_walk_but_gate_sentries_stay_at_their_posts() {
         }
     }
 }
+
+// Native fortress geometry, not an invented wall; static regression only until GPU is free.
+#[test]
+fn dwarf_city_cutaway_preserves_camera_orbit_per_local_view() {
+    use crate::graphics::camera::Camera;
+    let mut room = TestRoom::new();
+    room.engine.play_game_active = true;
+    let srf = room.file("MINESTN0", SDF_FILE_IS_SRF);
+    let walls = room.file("WALLSET0", SDF_FILE_IS_DDD);
+    room.map_enter_room(srf, walls, -1);
+    let heroes = [room.spawn_player([6., -43.], 0), room.spawn_player([6., 43.], 1)];
+    for (i, hero) in heroes.iter().enumerate() {
+        room.mem.set_u16(LOCAL_PLAYER_CHARACTER + i as u32 * 2, hero.number());
+        room.input.player_device_type[i] = PLAYER_DEVICE_KEYBOARD;
+        // TestRoom spawns at z=0 before the native room's floor is applied.
+        // Establish the actual surface before isolating camera-only changes.
+        let [x, y] = room.place(*hero);
+        let floor = room.room_heightmap_height(room.common.roombuffer, x, y);
+        room.mem.set(hero.z(), floor);
+        room.mem.set(hero.floor_z(), floor);
+        assert_eq!(room.mem.get(hero.z()), floor);
+    }
+    assert!(room.room.wizard_camera.as_ref().unwrap().uses_cutaway());
+    let mut cutaways = 0;
+    for view in [Some(0), Some(1), None] {
+        room.split.shown = view;
+        let hero = heroes[view.unwrap_or(0)];
+        let [x, y] = room.place(hero);
+        let floor = room.mem.get(hero.z());
+        for yaw in (0..=57344u16).step_by(4096) {
+            for pitch in [1800, 4500, 8000] {
+                let camera = Camera {
+                    turn: [yaw, pitch], turn_add: [0; 2], distance: 35.,
+                    wanted_distance: 35., target: [x, y, floor + 3.2],
+                };
+                room.set_shared_camera(&camera);
+                assert_eq!(room.mem.floats::<3>(CAMERA_XYZ), camera.place());
+                let cache = room.room.wizard_camera.as_ref().unwrap();
+                cutaways += usize::from(!cache.hidden().is_empty());
+            }
+        }
+    }
+    assert!(cutaways > 0, "fortress walls must be masked on at least one real camera ray");
+    // Drawing-only masks cannot change terrain collision at the actual player location.
+    for hero in heroes {
+        let [x, y] = room.place(hero);
+        let floor = room.room_heightmap_height(room.common.roombuffer, x, y);
+        assert!((room.mem.get(hero.z()) - floor).abs() < 1.0);
+    }
+}
+
+#[test]
+fn dwarf_city_stair_rear_gap_has_a_walkable_landing_extension() {
+    let mut room = TestRoom::new();
+    let srf = room.file("MINESTN0", SDF_FILE_IS_SRF);
+    let walls = room.file("WALLSET0", SDF_FILE_IS_DDD);
+    room.map_enter_room(srf, walls, -1);
+    let terrain = |r: &TestRoom, x, y| r.room_heightmap_height(r.common.roombuffer, x, y);
+    for ix in 108..136 {
+        let x = ix as f32 * 0.25;
+        // Native rasterization uses half-open triangle rows at 4 samples/ft.
+        // The actual missing floor was y=24.25, old z=-14.272 near x=28.
+        // The next row already belongs to existing masonry fascia (slot 28,
+        // triangle 76); its source y=24.699 rounds down to y=24.5 and
+        // its z=-4.350586 intentionally blocks walking INTO the shop roof.
+        let tread = terrain(&room, x, 24.0);
+        let closed = terrain(&room, x, 24.25);
+        let wall = terrain(&room, x, 24.5);
+        assert!((-7.0..-6.5).contains(&closed), "rear gap at {x}: {closed}");
+        assert!((tread - closed).abs() < 0.15, "mismatched landing at {x}: {tread} vs {closed}");
+        assert!(wall > closed + 1.85, "masonry should stop the player before the roof at {x}: {wall}");
+    }
+    // Actually try to walk into the former gap beside the stair. The existing
+    // higher shop masonry is the end of the path, not a surface to climb onto.
+    let player = room.spawn_player([28.5, 22.5], 0);
+    let z = terrain(&room, 28.5, 22.5);
+    room.mem.set_floats(player.ptr(), &[28.5, 22.5, z, 28.5, 22.5]);
+    room.mem.set(player.floor_z(), z);
+    room.run(4);
+    let mut nearest = room.place(player)[Y];
+    for _ in 0..90 {
+        let [x, y] = room.place(player);
+        let dx = 28.5 - x;
+        let dy = 25.0 - y;
+        let d = dx.hypot(dy);
+        if d > 0.01 {
+            room.point([dx / d, dy / d]);
+        }
+        room.play(1);
+        nearest = nearest.max(room.place(player)[Y]);
+        assert!(room.mem.get(player.z()) > -9.0, "fell into the rear shop gap");
+    }
+    room.point([0.0; 2]);
+    assert!(nearest > 22.8 && nearest < 24.6, "wrong rear wall contact: {nearest}");
+    // Step back out of the dead-end, then traverse the neighboring flight.
+    // A trapped player cannot complete both routes using ordinary control.
+    for target in [[28.5_f32, 22.0_f32], [32.0, 23.0]] {
+        for _ in 0..180 {
+            let [x, y] = room.place(player);
+            let dx = target[X] - x;
+            let dy = target[Y] - y;
+            let d = dx.hypot(dy);
+            if d < 0.65 {
+                break;
+            }
+            room.point([dx / d, dy / d]);
+            room.play(1);
+            assert!(room.mem.get(player.z()) > -9.0, "fell while escaping the wall");
+        }
+        room.point([0.0; 2]);
+        let [x, y] = room.place(player);
+        assert!((target[X] - x).hypot(target[Y] - y) < 1.25, "trapped near {x},{y}; cannot reach {target:?}");
+    }
+}

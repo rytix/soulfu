@@ -1,0 +1,570 @@
+// Grand Arcanist: a mobile caster with fixed cast locations, safe blink and false echoes.
+#define WT_BOLT 1
+#define WT_CIRCLE 2
+#define WT_BLINK 3
+#define WT_MIRROR 4
+#define WT_MIRROR_REPEAT 5
+#define WT_MIRROR_TICKS 720
+
+int ModelSetup()
+  CFOREST.ModelSetup("FILE:WTMAGUS.RDY","FILE:WTMAGUS.RGB")
+
+int GetName()
+  CFOREST.GetName(TEXT_NAMES_GRAND_ARCANIST)
+
+int ButtonEvent()
+  ButtonHandled()
+
+// World-facing poses and the approved triangle stay fixed during the search.
+int HoldMirror()
+  int self
+  self = FindSelf()
+  self.x = self.gotox
+  self.y = self.gotoy
+  self.z = RoomHeightXY(self.x,self.y)
+  self.vx = 0.0
+  self.vy = 0.0
+  self.vz = 0.0
+  return TRUE
+
+// Remove only this mage's echoes, immediately, including on lethal hits.
+int EndMirror()
+  int self,i,other,oldtarget
+  self = FindSelf()
+  // A true hit or timeout cancels a pending mirror recast, never starts a fresh split.
+  if(self.chosen && (self.aimode == WT_MIRROR || self.aimode == WT_MIRROR_REPEAT))
+    self.aimode = 0
+  self.chosen = 0
+  self.tetimer = 0
+  oldtarget = self.target
+  i = 0
+  while(i < MAX_CHARACTER)
+    other = FindByIndex(i)
+    if(other && other != self)
+      if(other.owner == FindIndex(self) && SystemGet(SYS_CHARACTERSCRIPTFILE,0,i) == "FILE:CWTECHO.RUN")
+        // A particle collision list can still contain this slot for this tick.
+        other.flags = other.flags | CHAR_NO_COLLISION
+        other.nctimer = 65535
+        other.intimer = 65535
+        other.boxsize = 0.0
+        self.target = i
+        GoPoof(POOF_TARGET)
+    i++
+  self.target = oldtarget
+  return TRUE
+
+// The boss refreshes after advancing its animation. Echoes can be in lower or
+// higher slots, so the boss also synchronizes them even if they updated first.
+int SyncMirrors()
+  int self,i,other
+  self = FindSelf()
+  i = 0
+  while(i < MAX_CHARACTER)
+    other = FindByIndex(i)
+    if(other && other != self)
+      if(other.owner == FindIndex(self) && SystemGet(SYS_CHARACTERSCRIPTFILE,0,i) == "FILE:CWTECHO.RUN")
+        other.action = self.action
+        other.daction = self.daction
+        other.frame = self.frame
+        other.eframe = self.eframe
+        other.mframe = self.mframe
+    i++
+  return TRUE
+
+int Start(int attack)
+  int self,action,pause,target
+  self = FindSelf()
+  if(attack < WT_BOLT || attack > WT_MIRROR)
+    return FALSE
+  if(self.chosen || !WTBOSS.CanThink())
+    return FALSE
+  action = ACTION_MAGIC
+  pause = 92
+  if(attack == WT_CIRCLE)
+    action = ACTION_SPECIAL_1
+    pause = 120
+  if(attack == WT_BLINK)
+    action = ACTION_SPECIAL_2
+    pause = 92
+  if(attack == WT_MIRROR)
+    action = ACTION_SPECIAL_3
+    pause = 124
+  if(!CFOREST.Attack(action,pause))
+    return FALSE
+  self.aimode = attack
+  self.flags = self.flags | CHAR_FINISH_ACTION
+  if(attack == WT_BOLT)
+    WTBOSFX.Play(23)
+    PWTMARK.Flash(self.x+self.sidex*3.1+self.frontx*2.0,self.y+self.sidey*3.1+self.fronty*2.0,self.z+7.4,4.0,190,120,255)
+  if(attack == WT_CIRCLE)
+    // Lock the seal to the target at windup; keep exactly the same warning and
+    // damage point even if the player moves. The player can evade normally.
+    self.gotox = self.x+self.frontx*4.62
+    self.gotoy = self.y+self.fronty*4.62
+    target = FindTarget()
+    if(target && target.hits > 0)
+      self.gotox = target.x
+      self.gotoy = target.y
+    PWTMARK.Ring(self.gotox,self.gotoy,6.6,FALSE,"FILE:=WTSIG.RGB")
+  return TRUE
+
+int Bolt(int mirror)
+  int self,target,i,other,child
+  float x,y,z
+  self = FindSelf()
+  target = FindTarget()
+  if(!target || target.hits == 0)
+    target = CFOREST.FindPrey(32.0)
+  if(mirror)
+    x = self.x+self.sidex*3.173+self.frontx*1.708
+    y = self.y+self.sidey*3.173+self.fronty*1.708
+    z = self.z+9.833
+  else
+    x = self.x+self.sidex*1.623+self.frontx*5.442
+    y = self.y+self.sidey*1.623+self.fronty*5.442
+    z = self.z+6.369
+  PWTMARK.Flash(x,y,z,4.2,220,165,255)
+  if(target)
+    PWTBOLT.Fire(x,y,z,target)
+  if(mirror && self.chosen)
+    // Release all three shots on the same authored frame, with the same target,
+    // visual burst, collision and flight duration. Only genuine damage differs.
+    i = 0
+    while(i < MAX_CHARACTER)
+      other = FindByIndex(i)
+      if(other && other != self)
+        if(other.owner == FindIndex(self) && SystemGet(SYS_CHARACTERSCRIPTFILE,0,i) == "FILE:CWTECHO.RUN")
+          x = other.x+other.sidex*3.173+other.frontx*1.708
+          y = other.y+other.sidey*3.173+other.fronty*1.708
+          z = other.z+9.833
+          PWTMARK.Flash(x,y,z,4.2,220,165,255)
+          if(target)
+            child = PWTBOLT.Fire(x,y,z,target)
+            if(child)
+              child.owner = i
+              child.misc2 = 1
+      i++
+  return TRUE
+
+int Relocate()
+  int self,target,i
+  float x,y,sign,dx,dy
+  self = FindSelf()
+  sign = 1.0
+  target = FindTarget()
+  if(target)
+    dx = target.x-self.x
+    dy = target.y-self.y
+    if(dx*self.sidex+dy*self.sidey > 0.0)
+      sign = -1.0
+  i = 0
+  while(i < 3)
+    x = self.x+self.sidex*7.8*sign
+    y = self.y+self.sidey*7.8*sign
+    if(i == 2)
+      x = self.x-self.frontx*7.8
+      y = self.y-self.fronty*7.8
+    if(MirrorSpot(x,y,self.z))
+      self.x = x
+      self.y = y
+      self.z = RoomHeightXY(x,y)
+      self.vz = 0.0
+      CFOREST.Stop()
+      PWTMARK.Ring(self.x,self.y,3.0,TRUE,"FILE:=WTSIG.RGB")
+      return TRUE
+    sign = 0.0-sign
+    i++
+  // If all landing places are obstructed he reappears in the original position.
+  return FALSE
+
+// The central arena is walkable within the same conservative 14-foot radial limit
+// used by normal blink. Test the full body footprint and existing solid actors.
+int MirrorSpot(float x,float y,float z)
+  int self,other,i
+  float floor,dx,dy,clearance
+  self = FindSelf()
+  if(!WTBOSS.SafePlace(x,y,z,2.3))
+    return FALSE
+  floor = RoomHeightXY(x,y)
+  if(RoomHeightXY(x+1.6,y+1.6) < floor-0.9 || RoomHeightXY(x+1.6,y+1.6) > floor+0.9)
+    return FALSE
+  if(RoomHeightXY(x+1.6,y-1.6) < floor-0.9 || RoomHeightXY(x+1.6,y-1.6) > floor+0.9)
+    return FALSE
+  if(RoomHeightXY(x-1.6,y+1.6) < floor-0.9 || RoomHeightXY(x-1.6,y+1.6) > floor+0.9)
+    return FALSE
+  if(RoomHeightXY(x-1.6,y-1.6) < floor-0.9 || RoomHeightXY(x-1.6,y-1.6) > floor+0.9)
+    return FALSE
+  i = 0
+  while(i < MAX_CHARACTER)
+    other = FindByIndex(i)
+    if(other && other != self)
+      if(!(other.flags & CHAR_NO_COLLISION))
+        dx = other.x-x
+        dy = other.y-y
+        clearance = self.boxsize+other.boxsize+0.65
+        if(dx*dx+dy*dy < clearance*clearance)
+          return FALSE
+    i++
+  return TRUE
+
+int MirrorSpin(float x,float y,int target)
+  int self
+  self = FindSelf()
+  if(!target)
+    return self.spin
+  return (SystemGet(SYS_ARCTANANGLE,(target.y-y)*100.0,(x-target.x)*100.0)*65536/360)
+
+int Split()
+  int self,child,i,real,target,players,other,attempt,found,first,second,free
+  float x,y,cx,cy,dist,radius,phase,angle,baseangle,rx,ry
+  self = FindSelf()
+  target = FindTarget()
+  // Bias the center a little towards the living party, keeping the triangle well
+  // inside the central floor. An equilateral triangle is never a line of copies.
+  cx = 0.0
+  cy = 0.0
+  players = 0
+  free = 0
+  i = 0
+  while(i < MAX_CHARACTER)
+    other = FindByIndex(i)
+    if(!other)
+      free++
+    else
+      if(IndexIsLocalPlayer(i))
+        if(other.team == TEAM_GOOD && other.hits > 0)
+          cx = cx+other.x
+          cy = cy+other.y
+          players++
+    i++
+  if(free < 2)
+    return FALSE
+  if(players)
+    cx = cx*0.18/players
+    cy = cy*0.18/players
+  dist = sqrt(cx*cx+cy*cy)
+  if(dist > 1.5)
+    cx = cx*1.5/dist
+    cy = cy*1.5/dist
+  baseangle = RollDice(1,360)-1
+  found = FALSE
+  attempt = 0
+  while(attempt < 12 && !found)
+    radius = 11.5
+    if(attempt >= 4)
+      radius = 10.0
+    if(attempt >= 8)
+      radius = 8.5
+      cx = 0.0
+      cy = 0.0
+    phase = baseangle+(attempt%4)*30.0
+    found = TRUE
+    i = 0
+    while(i < 3)
+      angle = phase+120.0*i
+      x = cx+sin(angle)*radius
+      y = cy+sin(angle+90.0)*radius
+      if(!MirrorSpot(x,y,self.z))
+        found = FALSE
+      i++
+    attempt++
+  // Never put an actor through a wall, on a player or on a chest. If a complete
+  // triangle cannot fit, retain the ordinary single caster for this attack.
+  if(!found)
+    return FALSE
+  real = RollDice(1,3)-1
+  first = 0
+  second = 0
+  i = 0
+  while(i < 3)
+    angle = phase+120.0*i
+    x = cx+sin(angle)*radius
+    y = cy+sin(angle+90.0)*radius
+    if(i == real)
+      rx = x
+      ry = y
+    else
+      SetSpawnTeam(TEAM_MONSTER)
+      child = Spawn(CHARACTER,x,y,RoomHeightXY(x,y),"FILE:CWTECHO.RUN")
+      if(child)
+        child.owner = FindIndex(self)
+        child.aimode = i
+        child.spin = MirrorSpin(x,y,target)
+        child.frame = self.frame
+        child.action = self.action
+        child.daction = self.daction
+        child.gotox = x
+        child.gotoy = y
+        child.hitsmax = self.hitsmax
+        child.hits = self.hits
+        child.hitstap = self.hitstap
+        child.height = self.height
+        child.theight = self.theight
+        child.boxsize = self.boxsize
+        child.bright = self.bright
+        if(!first)
+          first = child
+        else
+          second = child
+    i++
+  // The genuine mage does not move unless both images were created successfully.
+  if(!first || !second)
+    EndMirror()
+    return FALSE
+  self.x = rx
+  self.y = ry
+  self.z = RoomHeightXY(rx,ry)
+  self.spin = MirrorSpin(rx,ry,target)
+  CFOREST.Stop()
+  // chosen is the boss-local HP snapshot, nonzero while the images exist.
+  // Frame events precede timer countdown; keep 720 whole ticks after this split.
+  self.chosen = self.hits
+  self.tetimer = WT_MIRROR_TICKS+1
+  i = 0
+  while(i < 3)
+    angle = phase+120.0*i
+    x = cx+sin(angle)*radius
+    y = cy+sin(angle+90.0)*radius
+    PWTMARK.GrandBurst(x,y,RoomHeightXY(x,y)+0.5,3.0,0)
+    i++
+  return TRUE
+
+int FrameEvent()
+  int self
+  float x,y
+  self = FindSelf()
+  if(self.action == ACTION_SPECIAL_0 && self.aistate == 0)
+    if(self.event & 1)
+      WTBOSFX.Play(21)
+      PWTMARK.Flash(self.x,self.y,self.z+5.0,3.0,190,120,255)
+    if(self.event & 2)
+      WTBOSFX.Play(22)
+    if(self.event & 4)
+      WTBOSS.Arrived()
+    return TRUE
+  if(self.action == ACTION_MAGIC && self.aimode == WT_BOLT)
+    if(self.event & 8)
+      if(CFOREST.Contact(ACTION_MAGIC))
+        WTBOSFX.Play(24)
+        Bolt(FALSE)
+    return TRUE
+  if(self.action == ACTION_SPECIAL_1 && self.aimode == WT_CIRCLE)
+    x = self.gotox
+    y = self.gotoy
+    if(self.event & 1)
+      WTBOSFX.Play(25)
+      PWTMARK.Flash(x,y,RoomHeightXY(x,y)+0.22,2.0,190,125,255)
+    if(self.event & 8)
+      if(CFOREST.Contact(ACTION_SPECIAL_1))
+        WTBOSFX.Play(26)
+        PWTMARK.GrandBurst(x,y,RoomHeightXY(x,y)+0.6,6.6,1)
+        SystemSet(SYS_SCREENSHAKE,0,4,10)
+        CFOREST.BossStrikeArea(x,y,6.6,-1.0,FALSE,DAMAGE_VOLT,8)
+    return TRUE
+  if(self.action == ACTION_SPECIAL_2 && self.aimode == WT_BLINK)
+    if(self.event & 1)
+      if(self.charge == 1)
+        WTBOSFX.Play(27)
+        PWTMARK.GrandBurst(self.x,self.y,self.z+0.5,3.0,0)
+        self.alpha = 0
+        self.nctimer = 18
+        self.intimer = 18
+    if(self.event & 8)
+      if(self.charge == 1 && self.alpha == 0)
+        Relocate()
+    if(self.event & 2)
+      self.alpha = 255
+      self.intimer = 0
+      self.nctimer = 0
+      self.charge = 2
+      PWTMARK.GrandBurst(self.x,self.y,self.z+0.5,3.8,0)
+      SystemSet(SYS_SCREENSHAKE,0,2,6)
+      WTBOSFX.Play(28)
+    return TRUE
+  if(self.action == ACTION_SPECIAL_3 && (self.aimode == WT_MIRROR || self.aimode == WT_MIRROR_REPEAT))
+    if(self.event & 1)
+      if(self.charge == 1)
+        WTBOSFX.Play(29)
+        if(self.aimode == WT_MIRROR && !self.chosen)
+          Split()
+    if(self.event & 8)
+      if(CFOREST.Contact(ACTION_SPECIAL_3))
+        WTBOSFX.Play(30)
+        Bolt(TRUE)
+    if(self.event & 2)
+      WTBOSFX.Play(31)
+    return TRUE
+  if(self.action == ACTION_EXTRA && (self.event & 1))
+    WTBOSFX.Play(32)
+    return TRUE
+  if(self.action == ACTION_KNOCK_OUT_BEGIN && self.aistate == 2)
+    if(self.event & 1)
+      WTBOSFX.Play(35)
+    if(self.event & 8)
+      WTBOSFX.Play(34)
+    if(self.event & 2)
+      PWTMARK.Flash(self.x,self.y,self.z+1.6,2.5,155,75,255)
+    if(self.event & 4)
+      self.aistate = 3
+    return TRUE
+  return TRUE
+
+int Reposition(int target,int retreat)
+  int self,i
+  float dx,dy,distance,x,y,radial,side
+  self = FindSelf()
+  dx = self.x-target.x
+  dy = self.y-target.y
+  distance = sqrt(dx*dx+dy*dy)
+  if(distance < 0.1)
+    dx = 0.0-self.frontx
+    dy = 0.0-self.fronty
+    distance = 1.0
+  dx = dx/distance
+  dy = dy/distance
+  side = 1.0
+  if(self.aimode%2)
+    side = -1.0
+  i = 0
+  while(i < 3)
+    if(retreat && i == 0)
+      x = self.x+dx*6.0
+      y = self.y+dy*6.0
+    else
+      x = self.x-dy*6.0*side
+      y = self.y+dx*6.0*side
+      side = 0.0-side
+    radial = sqrt(x*x+y*y)
+    if(radial > 12.0)
+      x = x*12.0/radial
+      y = y*12.0/radial
+    if(MirrorSpot(x,y,self.z))
+      if((x-self.x)*(x-self.x)+(y-self.y)*(y-self.y) > 4.0)
+        self.gotox = x
+        self.gotoy = y
+        if(FindPath())
+          if(CFOREST.CanGo(0.8))
+            return TRUE
+    i++
+  CFOREST.Stop()
+  STANDARD.AITurnTo(target.x,target.y)
+  return FALSE
+
+// A prolonged mirror phase is no longer ten seconds of idle copies. Repeat
+// the same fully telegraphed cast, with one real and two harmless bolts.
+int RepeatMirror()
+  int self,target
+  self = FindSelf()
+  if(!self.chosen || self.setimer || !WTBOSS.CanThink())
+    return FALSE
+  target = CFOREST.FindPrey(45.0)
+  if(!target)
+    return FALSE
+  // No re-split or new timer: the original 720 ticks remain authoritative.
+  if(CFOREST.Attack(ACTION_SPECIAL_3,144))
+    self.aimode = WT_MIRROR_REPEAT
+    self.flags = self.flags | CHAR_FINISH_ACTION
+    return TRUE
+  return FALSE
+
+int AIScript()
+  int self,target,attack,i
+  float dx,dy,distance
+  self = FindSelf()
+  self.aitimer = 5
+  if(self.chosen)
+    return HoldMirror()
+  if(!WTBOSS.CanThink())
+    return FALSE
+  target = CFOREST.FindPrey(45.0)
+  if(!target)
+    CFOREST.Stop()
+    return FALSE
+  dx = target.x-self.x
+  dy = target.y-self.y
+  distance = sqrt(dx*dx+dy*dy)
+  if(self.setimer == 0)
+    if(distance < 5.5 && self.aimode != WT_BLINK)
+      return Start(WT_BLINK)
+    if(!CFOREST.IsAhead(target,26.0,0.72))
+      STANDARD.AITurnTo(target.x,target.y)
+      return FALSE
+    attack = self.aimode
+    i = 0
+    while(i < 4)
+      attack++
+      if(attack > WT_MIRROR)
+        attack = WT_BOLT
+      if(attack == WT_BOLT && distance > 5.0 && distance < 26.0)
+        return Start(attack)
+      if(attack == WT_CIRCLE && distance < 17.0)
+        return Start(attack)
+      if(attack == WT_BLINK && distance < 8.0)
+        return Start(attack)
+      if(attack == WT_MIRROR && distance > 5.0 && distance < 20.0)
+        return Start(attack)
+      i++
+  if(distance < 11.0)
+    return Reposition(target,TRUE)
+  if(distance < 23.0 && self.setimer)
+    return Reposition(target,FALSE)
+  return WTBOSS.GoNear(target,12.0)
+
+int Refresh()
+  int self
+  self = FindSelf()
+  self.timer = 1
+  if(self.aistate == 3)
+    return WTBOSS.Defeat()
+  if(self.aistate == 2)
+    CFOREST.Stop()
+    return TRUE
+  WTBOSS.MoveFlags()
+  if(self.chosen)
+    RepeatMirror()
+    SyncMirrors()
+    return HoldMirror()
+  if(self.aistate == 1)
+    CFOREST.Walk(0.19)
+  return TRUE
+
+int Event()
+  int self,kind
+  self = FindSelf()
+  if(self.event == EVENT_THIRDIARY_TIMER && self.chosen)
+    return EndMirror()
+  if(self.event == EVENT_FELL_IN_PIT)
+    if(self.chosen)
+      EndMirror()
+    WTBOSS.Pit()
+    self.alpha = 255
+    self.nctimer = 0
+    return TRUE
+  if(self.event == EVENT_DAMAGED)
+    // Raw incoming damage can be absorbed by resistance. HP loss (including
+    // wounds) is the only successful hit, not zero-damage events or fake hits.
+    if(self.chosen)
+      if(self.hits >= self.chosen)
+        return TRUE
+      EndMirror()
+    kind = WTBOSS.Damage()
+    if(kind == 2)
+      WTBOSFX.Play(33)
+    return TRUE
+  return TRUE
+
+int Spawn()
+  int self
+  self = FindSelf()
+  WTBOSS.Setup(2.3,10,80,18,102)
+  self.str = 24
+  self.dex = 19
+  self.int = 45
+  self.vspin = 1100
+  self.defedge = 1
+  self.defbash = 1
+  self.defacid = 1
+  self.deffire = 3
+  self.defice = 3
+  self.defvolt = 4
+  ModelSetup()

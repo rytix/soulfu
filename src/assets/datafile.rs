@@ -5,7 +5,7 @@
 use crate::prelude::*;
 
 pub const SDF_HEADER_SIZE: i32 = 64; // Size of the datafile.sdf header
-pub const SDF_EXTRA_INDEX: i32 = 32768; // Allow up to (##/16) files to be sdf_add_file()'d to the index
+pub const SDF_EXTRA_INDEX: i32 = 32768; // Legacy reserve, in bytes
 pub const SDF_ALL: u8 = 255; // For decompressing all files...
 pub const SDF_FLAG_WAS_UPDATED: u8 = 128; // Upper 4 bits...
 pub const SDF_FLAG_NO_UPDATE: u8 = 64; // Upper 4 bits...
@@ -25,12 +25,46 @@ pub const SDF_FILE_IS_PCX: u8 = 11; // Lower 4 bits...  File is a PCX texture
 pub const SDF_FILE_IS_LAN: u8 = 12; // Lower 4 bits...  File is a Language text file
 pub const SDF_FILE_IS_DDD: u8 = 13; // Lower 4 bits...  File is a 3D model file
 pub const SDF_FILE_IS_RDY: u8 = 14; // Lower 4 bits...  File is a 3D model file, ready for use
-pub const SDF_MAX_FILES: i32 = 4096 + SDF_EXTRA_INDEX / 16;
+pub const SDF_MAX_FILES: i32 = SDF_FILE_CAPACITY;
 pub const TEXT_SIZE: i32 = 131072;
 pub const OBFUSCATEA: u8 = 97;
 pub const OBFUSCATEB: u8 = 11;
 pub const OBFUSCATEC: u8 = 53;
 pub const OBFUSCATED: u8 = 37;
+
+/// Each compressed file adds one entry when the archive is decoded.
+pub(super) fn sdf_needs_decode(filetype: u8) -> bool {
+    matches!(filetype, SDF_FILE_IS_JPG | SDF_FILE_IS_OGG | SDF_FILE_IS_PCX | SDF_FILE_IS_DDD)
+}
+
+/// Keep the legacy allocation when it fits. CONFIG.DAT may be replaced before decoding.
+pub(super) fn sdf_load_reserve(packed: usize, decoded: usize) -> Option<i32> {
+    let remaining = (SDF_MAX_FILES as usize).checked_sub(packed)?;
+    let required = decoded.checked_add(1)?;
+    if required > remaining {
+        return None;
+    }
+    let legacy_remaining = (SDF_LEGACY_FILE_CAPACITY as usize).saturating_sub(packed);
+    let legacy = legacy_remaining.min((SDF_EXTRA_INDEX / 16) as usize);
+    Some(if required <= legacy {
+        legacy
+    } else if required <= legacy_remaining {
+        legacy_remaining
+    } else {
+        remaining
+    } as i32)
+}
+
+/// Address of one native file-data pointer, including the appended range.
+/// Retains the addresses of the original 6144 slots and all other statics.
+fn sdf_data_ptr_slot(num: u32) -> Ptr {
+    assert!(num < SDF_MAX_FILES as u32);
+    if num < SDF_LEGACY_FILE_CAPACITY as u32 {
+        SDF_FILE_DATA_PTRS + num * 4
+    } else {
+        SDF_FILE_DATA_PTRS_EXT + (num - SDF_LEGACY_FILE_CAPACITY as u32) * 4
+    }
+}
 
 pub struct DatafileState {
     pub sdf_index: Ptr,
@@ -76,7 +110,7 @@ impl Game {
     pub fn sdf_index_get_data(&self, index: Ptr) -> Ptr {
         let num = self.sdf_index_to_num(index);
         if (0..SDF_MAX_FILES).contains(&num) {
-            return self.mem.u32(SDF_FILE_DATA_PTRS + num as u32 * 4);
+            return self.mem.u32(sdf_data_ptr_slot(num as u32));
         }
         NULL
     }
@@ -91,21 +125,21 @@ impl Game {
     pub fn sdf_index_set_data(&mut self, index: Ptr, data: Ptr) {
         let num = self.sdf_index_to_num(index);
         if (0..SDF_MAX_FILES).contains(&num) {
-            self.mem.set_u32(SDF_FILE_DATA_PTRS + num as u32 * 4, data);
+            self.mem.set_u32(sdf_data_ptr_slot(num as u32), data);
         }
     }
 
     /// Get/set by file number
     pub fn sdf_get_file_data(&self, num: i32) -> Ptr {
         if (0..SDF_MAX_FILES).contains(&num) {
-            return self.mem.u32(SDF_FILE_DATA_PTRS + num as u32 * 4);
+            return self.mem.u32(sdf_data_ptr_slot(num as u32));
         }
         NULL
     }
 
     pub fn sdf_set_file_data(&mut self, num: i32, data: Ptr) {
         if (0..SDF_MAX_FILES).contains(&num) {
-            self.mem.set_u32(SDF_FILE_DATA_PTRS + num as u32 * 4, data);
+            self.mem.set_u32(sdf_data_ptr_slot(num as u32), data);
         }
     }
 
@@ -221,8 +255,8 @@ impl Game {
 
                 let flags = self.mem[index + 4];
                 if flags & 15 != SDF_FILE_IS_UNUSED {
-                    let memory = self.mem.u32(SDF_FILE_DATA_PTRS + i as u32 * 4);
-                    self.mem.set_u32(SDF_FILE_DATA_PTRS + i as u32 * 4, NULL);
+                    let memory = self.mem.u32(sdf_data_ptr_slot(i as u32));
+                    self.mem.set_u32(sdf_data_ptr_slot(i as u32), NULL);
                     self.mem.free(memory);
                 }
             }
@@ -230,6 +264,7 @@ impl Game {
             // Now get rid of the index
             log!("INFO:     deallocation of the sdf archive file index");
             self.mem.free(self.datafile.sdf_index);
+            self.datafile.sdf_index = NULL;
         }
 
         if self.datafile.sdf_is_loaded != 0 {
@@ -259,6 +294,10 @@ impl Game {
     }
 
     pub fn sdf_create(&mut self, num_files: u32) -> bool {
+        if num_files > SDF_MAX_FILES as u32 {
+            log!("ERROR:  Too many files in the archive index");
+            return false;
+        }
         let mut retval = false;
 
         // unload any previous sdf archive
@@ -266,7 +305,7 @@ impl Game {
 
         if self.datafile.sdf_is_loaded == 0 {
             self.datafile.sdf_num_files = num_files as i32; // The number of files in the datafile after it has been loaded
-            self.datafile.sdf_extra_files = SDF_EXTRA_INDEX >> 4; // The number of files we can still add
+            self.datafile.sdf_extra_files = (SDF_EXTRA_INDEX >> 4).min(SDF_MAX_FILES - num_files as i32);
             self.datafile.sdf_can_save = 0; // Has the datafile been decompressed?
 
             retval = true;
@@ -276,6 +315,12 @@ impl Game {
     }
 
     pub fn sdf_allocate(&mut self) -> bool {
+        let count = self.datafile.sdf_num_files;
+        let reserve = self.datafile.sdf_extra_files;
+        if count < 0 || reserve < 0 || !count.checked_add(reserve).is_some_and(|n| n <= SDF_MAX_FILES) {
+            log!("ERROR:  Archive index exceeds the file pointer table");
+            return false;
+        }
         // if there was a blank SDF before, create the index
         if NULL == self.datafile.sdf_index {
             // Get memory for the file index, 16 bytes per entry + some extra...
@@ -288,7 +333,15 @@ impl Game {
         NULL != self.datafile.sdf_index
     }
 
+    pub(crate) fn sdf_has_index_room(&self) -> bool {
+        self.datafile.sdf_extra_files > 0 && (0..SDF_MAX_FILES).contains(&self.datafile.sdf_num_files)
+    }
+
     pub fn sdf_get_new_index(&mut self) -> Ptr {
+        if !self.sdf_has_index_room() {
+            log!("ERROR:  No room left in the archive index");
+            return NULL;
+        }
         let mut retval: Ptr = NULL;
 
         // make sure that there is a valid index
@@ -307,8 +360,7 @@ impl Game {
     /// This function attempts to add a file from disk to the memory resident copy of
     /// datafile.sdf, by creating an index for the new file and requesting memory for
     /// its contents.  This function doesn't reuse space from deleted files or realloc
-    /// more index space, because that would be a hassle.  So...  Only SDF_EXTRA_INDEX/16
-    /// files may be added to the index before closing the program.  The function returns
+    /// more index space.  Files may be added until the reserved index space is filled.  The function returns
     /// FALSE if something blew up, or TRUE if the file was added correctly.  Note that
     /// the extension to the sdf_filename must be one of the valid types...  Also note that
     /// trying to replace an existing sdf_filename may cause it to be sdf_delete_file()'d.
@@ -323,6 +375,11 @@ impl Game {
             input_filename = sdf_filename;
         }
 
+        if !self.sdf_has_index_room() {
+            log!("ERROR:  No room left in the archive index");
+            self.mem.leave(stack);
+            return false;
+        }
         // Delete any existing files with the given name
         self.sdf_delete_file(sdf_filename);
 
@@ -331,7 +388,7 @@ impl Game {
         let mut filesize: i32;
         let mut readchar: u8 = 0;
         let mut nextchar: i32;
-        if self.datafile.sdf_extra_files > 0 {
+        if self.sdf_has_index_room() {
             // Try to open the file on disk
             let openfile = self.fopen(input_filename, "rb");
             if openfile != NULL {
@@ -389,6 +446,12 @@ impl Game {
                         if memory != NULL {
                             // Create a new index
                             index = self.sdf_get_new_index();
+                            if index == NULL {
+                                self.mem.free(memory);
+                                self.files.close(openfile);
+                                self.mem.leave(stack);
+                                return false;
+                            }
 
                             // Fill in the data
                             self.sdf_index_set_data(index, memory);
@@ -560,7 +623,7 @@ impl Game {
                     if self.datafile.sdf_should_save[(flags & 15) as usize] != 0 {
                         // Get the size and memory location
                         {
-                            let fdata = self.mem.u32(SDF_FILE_DATA_PTRS + i as u32 * 4);
+                            let fdata = self.mem.u32(sdf_data_ptr_slot(i as u32));
                             let size = self.sdf_read_unsigned_int(read + 4) & 0x00FFFFFF;
 
                             for j in 0..size {
@@ -610,9 +673,14 @@ impl Game {
         while i < self.datafile.sdf_num_files {
             let index = self.datafile.sdf_index + ((i as u32) << 4);
 
-            // Draw the loading screen...
-            if draw_loadin && i & 63 == 63 {
-                self.display_loadin(0.50 * i as f32 / self.datafile.sdf_num_files as f32);
+            // Real progress milestones remain unchanged; intermediate frames
+            // redraw the same value while individual assets decode.
+            if draw_loadin {
+                if i & 63 == 63 {
+                    self.display_loadin(0.50 * i as f32 / self.datafile.sdf_num_files as f32);
+                } else {
+                    self.startup_refresh();
+                }
             }
 
             // Check the type of file to decompress, then hand off to a subroutine...
@@ -641,7 +709,15 @@ impl Game {
                             self.mem.set_str(delete_name, &format!("{}.RGB", self.mem.str(filename)));
                             self.sdf_delete_file(delete_name);
                         }
-                        lastoneworked = self.decode_pcx(index, filename);
+                        // The one bootstrap atlas may already have its RGB record.
+                        // An ordinary archive decode or a hot reload still uses the usual path.
+                        if !(draw_loadin
+                            && mask == SDF_ALL
+                            && self.mem.str(filename) == "=KUBOOT"
+                            && self.sdf_find_filetype("=KUBOOT", SDF_FILE_IS_RGB) != NULL)
+                        {
+                            lastoneworked = self.decode_pcx(index, filename);
+                        }
                     }
 
                     SDF_FILE_IS_DDD => {
@@ -675,7 +751,7 @@ impl Game {
         // First find the index information for the file, by checking every entry we've got...
         let mut index = self.datafile.sdf_index;
         for i in 0..self.datafile.sdf_num_files {
-            let file_start = self.mem.u32(SDF_FILE_DATA_PTRS + i as u32 * 4);
+            let file_start = self.mem.u32(sdf_data_ptr_slot(i as u32));
             let mut file_size = self.sdf_read_unsigned_int(index + 4) as i32 & 0x00FFFFFF;
             let file_type = self.mem[index + 4];
             if file_type & 15 == SDF_FILE_IS_SRC || file_type & 15 == SDF_FILE_IS_TXT {
@@ -814,7 +890,7 @@ impl Game {
             let index = self.datafile.sdf_index + ((i as u32) << 4);
 
             if SDF_FILE_IS_UNUSED != self.mem[index + 4] & 15
-                && self.mem.u32(SDF_FILE_DATA_PTRS + i as u32 * 4) == file_start
+                && self.mem.u32(sdf_data_ptr_slot(i as u32)) == file_start
             {
                 return i;
             }
@@ -932,12 +1008,27 @@ impl Game {
         let digits: String = archive[32..48].iter().map(|c| *c as char).take_while(|c| c.is_ascii_digit()).collect();
         let num_files: usize = digits.parse().unwrap_or(0);
         log!("INFO:   {num_files} files in datafile");
-        let data_start = header + (num_files << 4) + 16;
-        if num_files == 0 || num_files > SDF_MAX_FILES as usize || archive.len() < data_start {
-            log!("ERROR:  No files in DATAFILE.SDF");
+        if num_files == 0 || num_files > SDF_MAX_FILES as usize {
+            log!("ERROR:  Invalid file count in DATAFILE.SDF");
             return false;
         }
-        self.sdf_create(num_files as u32);
+        let data_start = header + (num_files << 4) + 16;
+        if archive.len() < data_start {
+            log!("ERROR:  Incomplete archive index");
+            return false;
+        }
+        let decoded = archive[header..data_start - 16]
+            .chunks_exact(16)
+            .filter(|entry| sdf_needs_decode(entry[4].wrapping_sub(OBFUSCATEB) & 15))
+            .count();
+        let Some(reserve) = sdf_load_reserve(num_files, decoded) else {
+            log!("ERROR:  Archive has {num_files} files and needs {decoded} decoded files plus a configuration slot");
+            return false;
+        };
+        if !self.sdf_create(num_files as u32) {
+            return false;
+        }
+        self.datafile.sdf_extra_files = reserve;
         if !self.sdf_allocate() {
             log!("ERROR:  Out of memory when loading file index");
             return false;
@@ -972,8 +1063,6 @@ impl Game {
             self.sdf_set_file_data(i as i32, data);
         }
 
-        // Figure out how many more files we can add
-        self.datafile.sdf_extra_files = SDF_EXTRA_INDEX >> 4;
         self.datafile.sdf_can_save = 1;
 
         // Just in case flags are messed up...
@@ -984,7 +1073,7 @@ impl Game {
     /// Adds a decompressed version of a file to the archive.
     pub fn sdf_add_decoded(&mut self, filename: Ptr, filetype: u8, contents: &[u8]) -> bool {
         // Make sure we have room in the index for a new file
-        if self.datafile.sdf_extra_files <= 0 {
+        if !self.sdf_has_index_room() {
             log!("ERROR:  No room left to add file, program must be restarted");
             return false;
         }
@@ -995,6 +1084,10 @@ impl Game {
         }
         self.mem.slice_mut(data, contents.len() as u32).copy_from_slice(contents);
         let index = self.sdf_get_new_index();
+        if index == NULL {
+            self.mem.free(data);
+            return false;
+        }
         self.sdf_index_set_data(index, data);
         self.sdf_write_unsigned_int(index + 4, contents.len() as u32);
         self.mem[index + 4] = filetype;
@@ -1018,6 +1111,140 @@ impl Game {
         self.mem.fill(HOME_PATH, 0, 1024);
         self.mem.slice_mut(HOME_PATH, path.len() as u32).copy_from_slice(path.as_bytes());
         HOME_PATH
+    }
+}
+
+#[cfg(test)]
+mod capacity_tests {
+    use super::*;
+
+    #[test]
+    fn archive_reserve_preserves_legacy_and_stops_at_the_pointer_table() {
+        assert_eq!(sdf_load_reserve(3013, 1945), Some(2048));
+        assert_eq!(sdf_load_reserve(3132, 2055), Some(3012));
+        assert_eq!(sdf_load_reserve(3258, 2171), Some(2886));
+        assert_eq!(sdf_load_reserve(3072, 3071), Some(3072));
+        assert_eq!(sdf_load_reserve(3072, 3072), Some(5120));
+        assert_eq!(sdf_load_reserve(6143, 0), Some(1));
+        assert_eq!(sdf_load_reserve(6144, 0), Some(2048));
+        assert_eq!(sdf_load_reserve(6145, 0), Some(2047));
+        assert_eq!(sdf_load_reserve(3638, 2558), Some(4554));
+        assert_eq!(sdf_load_reserve(4096, 4095), Some(4096));
+        assert_eq!(sdf_load_reserve(4096, 4096), None);
+        assert_eq!(sdf_load_reserve(8191, 0), Some(1));
+        assert_eq!(sdf_load_reserve(8192, 0), None);
+        assert_eq!(sdf_load_reserve(8193, 0), None);
+        assert_eq!(sdf_load_reserve(1, usize::MAX), None);
+        assert_eq!(sdf_load_reserve(usize::MAX, 0), None);
+    }
+
+    #[test]
+    fn expanded_pointer_bank_preserves_existing_static_layout() {
+        assert_eq!(SDF_EXTENSION, SDF_FILE_DATA_PTRS + SDF_LEGACY_FILE_CAPACITY as u32 * 4);
+        assert!(SDF_FILE_DATA_PTRS_EXT > MAIN_WINDOW_DATA);
+        assert_eq!(sdf_data_ptr_slot(6143), SDF_FILE_DATA_PTRS + 6143 * 4);
+        assert_eq!(sdf_data_ptr_slot(6144), SDF_FILE_DATA_PTRS_EXT);
+        assert_eq!(sdf_data_ptr_slot(8191), SDF_FILE_DATA_PTRS_EXT + 2047 * 4);
+        let mut game = Box::<Game>::default();
+        for (slot, pointer) in [(6143, 1234), (6144, 5678), (8191, 9999)] {
+            game.sdf_set_file_data(slot, pointer);
+            assert_eq!(game.sdf_get_file_data(slot), pointer);
+        }
+        assert_eq!(game.sdf_get_file_data(8192), NULL);
+    }
+
+    /// A valid 8 by 8 PCX, with palette entry zero colored violet.
+    fn pcx() -> Vec<u8> {
+        let mut data = vec![0; 128 + 64 + 769];
+        data[0] = 10;
+        data[1] = 5;
+        data[2] = 1;
+        data[3] = 8;
+        data[8] = 7;
+        data[10] = 7;
+        data[65] = 1;
+        data[66] = 8;
+        data[192] = 12;
+        data[193..196].copy_from_slice(&[70, 40, 90]);
+        data
+    }
+
+    /// A packed archive with real compressed textures and optionally a default configuration.
+    fn archive(count: usize, config: bool) -> Vec<u8> {
+        let mut archive = vec![b'-'; SDF_HEADER_SIZE as usize];
+        archive[..32].copy_from_slice(b"----------------SOULFU DATA FILE");
+        let digits = count.to_string();
+        archive[32..32 + digits.len()].copy_from_slice(digits.as_bytes());
+        let pcx = pcx();
+        let mut contents = Vec::new();
+        for i in 0..count {
+            let (name, ty, data) = if config && i == 0 {
+                ("CONFIG\0\0".to_string(), SDF_FILE_IS_DAT, &[1, 2, 3][..])
+            } else {
+                (format!("P{i:07}"), SDF_FILE_IS_PCX, pcx.as_slice())
+            };
+            let mut entry = [0; 16];
+            entry[..4].copy_from_slice(&(contents.len() as u32).to_be_bytes());
+            entry[4..8].copy_from_slice(&(u32::from(ty) << 24 | data.len() as u32).to_be_bytes());
+            entry[8..].copy_from_slice(name.as_bytes());
+            archive.extend(entry.iter().enumerate().map(|(j, byte)| {
+                byte.wrapping_add(match j {
+                    0..=3 => OBFUSCATEA,
+                    4..=7 => OBFUSCATEB,
+                    _ => OBFUSCATEC,
+                })
+            }));
+            contents.extend(data.iter().map(|byte| byte.wrapping_add(OBFUSCATED)));
+        }
+        archive.extend([b'-'; 16]);
+        archive.extend(contents);
+        archive
+    }
+
+    #[test]
+    fn expanded_archive_decodes_to_the_exact_limit_and_keeps_config_when_full() {
+        let dir = std::env::temp_dir();
+        let path = dir.join(format!("soulfu-sdf-capacity-{}.sdf", std::process::id()));
+        let config = dir.join(format!("soulfu-sdf-capacity-{}.cfg", std::process::id()));
+        let mut game = Box::<Game>::default();
+        std::fs::write(&path, archive(2, true)).unwrap();
+        assert!(game.sdf_load(path.to_str().unwrap()));
+        assert_eq!(game.datafile.sdf_extra_files, 2048);
+
+        // Reloading must allocate the new index rather than reuse the smaller freed one.
+        std::fs::write(&path, archive(4096, true)).unwrap();
+        assert!(game.sdf_load(path.to_str().unwrap()));
+        assert_eq!(game.datafile.sdf_extra_files, 4096);
+        std::fs::write(&config, [4, 5, 6]).unwrap();
+        assert!(game.load_config(&config));
+        game.sdf_decode(SDF_ALL, false);
+        assert_eq!(game.datafile.sdf_num_files, SDF_MAX_FILES);
+        assert_eq!(game.datafile.sdf_extra_files, 0);
+        let last = game.sdf_find_filetype("P0004095", SDF_FILE_IS_RGB);
+        assert_ne!(last, NULL);
+        assert_eq!(game.sdf_index_to_num(last), SDF_MAX_FILES - 1);
+        assert_eq!(&game.sdf_file(last)[10..13], &[70, 40, 90]);
+        let first = game.sdf_find_filetype("P0000001", SDF_FILE_IS_RGB);
+        assert_ne!(first, NULL);
+        assert_eq!(game.sdf_file(first), game.sdf_file(last));
+        assert_eq!(game.sdf_get_new_index(), NULL);
+        assert!(!game.sdf_create(SDF_MAX_FILES as u32 + 1));
+        assert_eq!(game.datafile.sdf_num_files, SDF_MAX_FILES);
+        let current = game.sdf_find_index("CONFIG.DAT");
+        assert_eq!(game.sdf_file(current), &[4, 5, 6]);
+        std::fs::write(&config, [7, 8, 9]).unwrap();
+        assert!(!game.load_config(&config));
+        assert_eq!(game.sdf_find_index("CONFIG.DAT"), current);
+        assert_eq!(game.sdf_file(current), &[4, 5, 6]);
+
+        // One more compressed texture would exceed the physical file pointer table.
+        std::fs::write(&path, archive(4096, false)).unwrap();
+        assert!(!game.sdf_load(path.to_str().unwrap()));
+        assert_eq!(game.datafile.sdf_num_files, SDF_MAX_FILES);
+        assert_eq!(game.sdf_find_filetype("P0004095", SDF_FILE_IS_RGB), last);
+        assert_eq!(game.sdf_file(current), &[4, 5, 6]);
+        std::fs::remove_file(path).unwrap();
+        std::fs::remove_file(config).unwrap();
     }
 }
 

@@ -1,0 +1,88 @@
+// Recorded original Tower boss effects. Every cue is a spatial, one-shot native sample.
+// Volume follows the usual game option and distance falloff; no flight or ambient loops.
+int Play(int cue)
+  if(cue == 1)
+    PlaySound("FILE:WTSIGT.RAW",256,185)
+    return TRUE
+  if(cue == 2)
+    PlaySound("FILE:WTSRISE.RAW",256,185)
+    return TRUE
+  if(cue == 3)
+    PlaySound("FILE:WTSSTP1.RAW",256,145)
+    return TRUE
+  if(cue == 4)
+    PlaySound("FILE:WTSSTP2.RAW",256,145)
+    return TRUE
+  if(cue == 5)
+    PlaySound("FILE:WTSCHRG.RAW",256,185)
+    return TRUE
+  if(cue == 6)
+    PlaySound("FILE:WTSCRSH.RAW",256,215)
+    return TRUE
+  if(cue == 7)
+    PlaySound("FILE:WTSSWEP.RAW",256,185)
+    return TRUE
+  if(cue == 8)
+    PlaySound("FILE:WTSSWIM.RAW",256,205)
+    return TRUE
+  if(cue == 9)
+    PlaySound("FILE:WTSSTOP.RAW",256,215)
+    return TRUE
+  if(cue == 10)
+    PlaySound("FILE:WTSWAVE.RAW",256,175)
+    return TRUE
+  if(cue == 11)
+    PlaySound("FILE:WTSHURT.RAW",256,155)
+    return TRUE
+  if(cue == 12)
+    PlaySound("FILE:WTSSTUN.RAW",256,165)
+    return TRUE
+  if(cue == 13)
+    PlaySound("FILE:WTSDEAD.RAW",256,215)
+    return TRUE
+  if(cue == 21)
+    PlaySound("FILE:WTMREV.RAW",256,175)
+    return TRUE
+  if(cue == 22)
+    PlaySound("FILE:WTMBOOK.RAW",256,145)
+    return TRUE
+  if(cue == 23)
+    PlaySound("FILE:WTMBCHG.RAW",256,165)
+    return TRUE
+  if(cue == 24)
+    PlaySound("FILE:WTMBOLT.RAW",256,185)
+    return TRUE
+  if(cue == 25)
+    PlaySound("FILE:WTMCIRC.RAW",256,170)
+    return TRUE
+  if(cue == 26)
+    PlaySound("FILE:WTMCIMP.RAW",256,200)
+    return TRUE
+  if(cue == 27)
+    PlaySound("FILE:WTMVAN.RAW",256,170)
+    return TRUE
+  if(cue == 28)
+    PlaySound("FILE:WTMREAP.RAW",256,170)
+    return TRUE
+  if(cue == 29)
+    PlaySound("FILE:WTMSPLT.RAW",256,175)
+    return TRUE
+  if(cue == 30)
+    PlaySound("FILE:WTMECHO.RAW",256,185)
+    return TRUE
+  if(cue == 31)
+    PlaySound("FILE:WTMRECL.RAW",256,155)
+    return TRUE
+  if(cue == 32)
+    PlaySound("FILE:WTMHURT.RAW",256,150)
+    return TRUE
+  if(cue == 33)
+    PlaySound("FILE:WTMSTUN.RAW",256,165)
+    return TRUE
+  if(cue == 34)
+    PlaySound("FILE:WTMDEAD.RAW",256,210)
+    return TRUE
+  if(cue == 35)
+    PlaySound("FILE:WTMSHUT.RAW",256,145)
+    return TRUE
+  return FALSE

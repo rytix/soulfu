@@ -6,6 +6,8 @@
 
 /// A camera that follows somebody
 pub mod camera;
+mod character_appearance_data;
+mod character_palette;
 /// The screen: drawing settings, fading and the camera
 pub mod display;
 /// The functions of OpenGL that the original game used

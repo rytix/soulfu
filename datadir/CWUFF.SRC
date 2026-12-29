@@ -261,7 +261,7 @@ int FrameEvent()
 
 
 //-----------------------------------------------------------------------
-int ModelSetup()
+int ClassicModelSetup()
   int self, subtype, skin_color, hair_color, eye_color, teeth_color, two_heads
   self = FindSelf()
   subtype = (self.eqcol01>>6)
@@ -320,6 +320,29 @@ int ModelSetup()
   ModelAssign(self+MODEL_HEAD_TEX2, "FILE:WHITE.RGB")
   STANDARD.EyeSetup(self+MODEL_HEAD_TEX3, self.team)
   ModelAssign(self+MODEL_HEAD_COLOR, eye_color)
+
+
+//-----------------------------------------------------------------------
+// Actual Wuffs and the Wuff monster preview use the same updated appearance.
+// Other characters that borrow the old rig call ClassicModelSetup directly.
+int ModelSetup()
+  int self, subtype, two_heads
+  self = FindSelf()
+  ClassicModelSetup()
+  subtype = self.eqcol01>>6
+  two_heads = self.eqcol01 & 8
+  if(subtype == 0 && !two_heads)
+    ModelAssign(self+MODEL_CHEST_FILE, "FILE:WFCLBODY.RDY")
+    ModelAssign(self+MODEL_CHEST_TEX0, "FILE:WFCLSKIN.RGB")
+    ModelAssign(self+MODEL_CHEST_TEX1, "FILE:WFCLHAIR.RGB")
+    ModelAssign(self+MODEL_CHEST_TEX2, "FILE:=WFCLFUR.RGB")
+    ModelAssign(self+MODEL_CHEST_TEX3, "FILE:WFCLFORM.RGB")
+    ModelAssign(self+MODEL_HEAD_FILE, "FILE:WFCLNOSE.RDY")
+    ModelAssign(self+MODEL_HEAD_TEX1, "FILE:WFCLNOS.RGB")
+    if(self.team == TEAM_NEUTRAL || self.team == TEAM_GOOD)
+      ModelAssign(self+MODEL_HEAD_TEX3, "FILE:=WFCLCAL.RGB")
+    else
+      ModelAssign(self+MODEL_HEAD_TEX3, "FILE:=WFCLANG.RGB")
 
 
 //-----------------------------------------------------------------------

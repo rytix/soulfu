@@ -21,18 +21,25 @@ int AIScript()
   self.aitimer = 4
   if(!CFOREST.CanThink())
     return FALSE
-  target = CFOREST.FindPrey(22.0)
+  if(CFOREST.RoamingHostile())
+    target = CFOREST.RoamPrey(30.0)
+  else
+    target = CFOREST.FindPrey(22.0)
   if(target)
     if(CFOREST.Sees(target))
       if(CFOREST.InReach(target, REACH, 0.86))
+        if(CFOREST.RoamingHostile())
+          self.tetimer = 0
+          return CFOREST.Attack(ACTION_BASH_LEFT, 58)
         return CFOREST.Attack(ACTION_BASH_LEFT, 64)
       if(CFOREST.IsAhead(target, REACH, -1.0))
         // Close enough, but it has to turn first...
         STANDARD.AITurnTo(target.x, target.y)
         return FALSE
-      return CFOREST.GoTo(target, 3.0)
-  CFOREST.Stop()
-  return FALSE
+      return CFOREST.RoamPursue(target, 3.0)
+    if(CFOREST.RoamingHostile())
+      return CFOREST.RoamPursue(target, 3.0)
+  return CFOREST.RoamIdle(3.0)
 
 //-----------------------------------------------------------------------
 int FrameEvent()
@@ -45,6 +52,7 @@ int FrameEvent()
 
 //-----------------------------------------------------------------------
 int Event()
+  CFOREST.RoamEvent()
   CFOREST.EventInPlace("FILE:CNTHURT.RAW", "FILE:CNTDEAD.RAW", 32)
 
 //-----------------------------------------------------------------------

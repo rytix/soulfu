@@ -63,6 +63,10 @@ impl Game {
                 return false;
             }
         }
+        if !self.sdf_has_index_room() {
+            log!("ERROR:  No room to replace CONFIG.DAT, keeping the existing settings");
+            return false;
+        }
         self.sdf_delete_file("CONFIG.DAT");
         let stack = self.mem.enter();
         let name = self.mem.alloca(16);
@@ -154,6 +158,7 @@ impl Game {
         self.setup_display()?;
 
         // Draw a please wait type of thing onscreen...
+        self.prepare_startup_atlas();
         self.display_loadin(0.0);
         self.sine_table_setup();
         if !self.random_setup(self.random.game_seed as _) {
@@ -182,13 +187,16 @@ impl Game {
 
         self.damage_setup();
         self.input_setup();
+        self.startup_refresh();
         self.sound_setup();
+        self.startup_refresh();
         self.page_setup();
         self.render_shadow_setup();
+        self.startup_refresh();
         self.water_setup();
         self.water_drown_delay_setup();
         self.character_action_setup();
-        self.display_load_all_textures();
+        self.display_load_startup_textures();
         self.display_loadin(1.00);
 
         // Start by spawning the first window object...  Main menu/Title...

@@ -740,6 +740,8 @@ fn ammo_hud_tracks_equipped_weapons_and_independent_types() {
             room.equip(*p, 0, 56 + (i % 4) as u16);
             room.equip(*p, RIGHT, GONNE);
             assert_eq!(room.call("WSTATUS.AMMOROWS", &[addr]), 2);
+            let mana = if room.mem[p.mana_max()] > 0 { 1 } else { 0 };
+            assert_eq!(room.call("WSTATUS.COMBATRESOURCEROWS", &[addr]), 2 + mana);
             assert_eq!(room.call("WSTATUS.ARROWAMMO", &[addr]), 11);
             assert_eq!(room.call("WSTATUS.GUNAMMOTYPE", &[addr]), 1);
             assert_eq!(room.ammo_get(addr, 0), 12 + i as i32);
@@ -756,6 +758,7 @@ fn ammo_hud_tracks_equipped_weapons_and_independent_types() {
             assert_eq!(room.call("WSTATUS.ARROWAMMO", &[addr]), 11);
             room.equip(*p, 0, 0);
             assert_eq!(room.call("WSTATUS.AMMOROWS", &[addr]), 0);
+            assert_eq!(room.call("WSTATUS.COMBATRESOURCEROWS", &[addr]), mana);
             assert_eq!(room.ammo_get(addr, 0), 12 + i as i32, "do not delete legacy stock");
         }
     }

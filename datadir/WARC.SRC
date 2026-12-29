@@ -98,7 +98,10 @@ int Radial(int panel, int hero)
   n = FindIndex(hero)
   pick = SystemGet(SYS_WHEEL, n, WHEEL_PICKED)
   before = WWHEEL.Begin(panel, n)
-  WWHEEL.Picture("FILE:=ARCWHL.RGB", 0.0, 0.0, 12.0, WHITE)
+  if("FILE:=KUFIELD.RGB")
+    WSTATUS.KUR1Region(-12.0,-12.0,24.0,24.0,4,222,280,280,"FILE:=KUFIELD.RGB")
+  else
+    WWHEEL.Picture("FILE:=ARCWHL.RGB", 0.0, 0.0, 12.0, WHITE)
   i = 1
   while(i <= 5)
     id = SystemGet(SYS_ARCANE, n, 9+i)
@@ -106,6 +109,8 @@ int Radial(int panel, int hero)
     x = sin(a)*8.5
     y = 0.0-sin(90.0+a)*8.5
     shade = Tint(hero, id)
+    if("FILE:=KUFIELD.RGB")
+      WWHEEL.ArtSocket(x,y,2.65+(0.65*(pick == i)),(pick == i))
     if(pick == i)
       WWHEEL.Caption(16768128, -2.0, SlotName(n, 9+i))
       if(id)
@@ -135,33 +140,209 @@ int Radial(int panel, int hero)
     WWHEEL.Caption(16768128, -2.0, StringLanguage(TEXT_BUTTONS_CANCEL))
   SystemSet(SYS_WINDOWSCALE, 0, 0, before)
 
+// Use the same native menu font on the grimoire, with measured proportional
+// bounds so its original two-page layout and language strings still fit.
+float BookAdvance(int glyph, float size)
+  int l, r
+  if(glyph == 32)
+    return (size*0.27)
+  l = FileReadByte("FILE:GRMGLYPH.DAT",glyph*2)
+  r = FileReadByte("FILE:GRMGLYPH.DAT",glyph*2+1)
+  return ((r-l+0.5)*size/16.0)
+
+float BookMeasure(int text, float size)
+  int i, count, glyph
+  float width
+  count = StringLength(text)
+  if(count > 96)
+    count = 96
+  i = 0
+  width = 0.0
+  while(i < count)
+    glyph = StringGetValue(text,i)&255
+    width = width+BookAdvance(glyph,size)
+    i++
+  return width
+
+int BookDraw(int color, float x, float y, float size, int text)
+  int i, count, glyph, l, r
+  float width, left, top, right, bottom, advance
+  count = StringLength(text)
+  if(count > 96)
+    count = 96
+  i = 0
+  while(i < count)
+    glyph = StringGetValue(text,i)&255
+    advance = size*0.27
+    if(glyph != 32)
+      l = FileReadByte("FILE:GRMGLYPH.DAT",glyph*2)
+      r = FileReadByte("FILE:GRMGLYPH.DAT",glyph*2+1)
+      left = ((glyph&15)*16+l+0.15)/256.0
+      right = ((glyph&15)*16+r-0.15)/256.0
+      top = ((glyph>>4)*16+0.15)/256.0
+      bottom = ((glyph>>4)*16+15.85)/256.0
+      width = (r-l)*size/16.0
+      advance = width+size*0.5/16.0
+      WindowMegaImage(x,y,x+width,y,x+width,y+size,x,y+size,left,top,right,bottom,color,ALPHA_TRANS|255,"FILE:=ASCII.RGB")
+    x = x+advance
+    i++
+  return 0
+
+int BookText(int color, float x, float y, float size, float limit, int text)
+  float width
+  width = BookMeasure(text,size)
+  if(width > limit && limit > 0.0)
+    size = size*limit/width
+  BookDraw(color,x,y,size,text)
+  return 0
+int BookCenter(int color, float x, float y, float size, float limit, int text)
+  float width
+  width = BookMeasure(text,size)
+  if(width > limit && limit > 0.0)
+    size = size*limit/width
+    width = limit
+  BookDraw(color,x-width*0.5,y,size,text)
+  return 0
+
+ // High-resolution book-only font. Four native 512^2 masks, 64-pixel glyph cells.
+float BookAdvanceSharp(int glyph, float size)
+  int l,r
+  if(glyph == 32)
+    return (size*0.27)
+  l = FileReadByte("FILE:GRMHIADV.DAT",glyph*2)
+  r = FileReadByte("FILE:GRMHIADV.DAT",glyph*2+1)
+  return ((r-l+1.5)*size/64.0)
+
+float BookMeasureSharp(int text,float size)
+  int i,count,glyph
+  float width
+  count = StringLength(text)
+  if(count > 96)
+    count = 96
+  i = 0
+  width = 0.0
+  while(i < count)
+    glyph = StringGetValue(text,i)&255
+    width = width+BookAdvanceSharp(glyph,size)
+    i++
+  return width
+
+int BookDrawSharp(int color,float x,float y,float size,int text)
+  int i,count,glyph,l,r,sheet,local,image
+  float width,left,top,right,bottom,advance
+  count = StringLength(text)
+  if(count > 96)
+    count = 96
+  i = 0
+  while(i < count)
+    glyph = StringGetValue(text,i)&255
+    advance = size*0.27
+    if(glyph != 32)
+      l = FileReadByte("FILE:GRMHIADV.DAT",glyph*2)
+      r = FileReadByte("FILE:GRMHIADV.DAT",glyph*2+1)
+      sheet = glyph>>6
+      local = glyph&63
+      image = "FILE:LITEGF0.RGB"
+      if(sheet == 1)
+        image = "FILE:LITEGF1.RGB"
+      if(sheet == 2)
+        image = "FILE:LITEGF2.RGB"
+      if(sheet == 3)
+        image = "FILE:LITEGF3.RGB"
+      left = ((local&7)*64+l+0.5)/512.0
+      right = ((local&7)*64+r-0.5)/512.0
+      top = ((local>>3)*64+0.5)/512.0
+      bottom = ((local>>3)*64+63.5)/512.0
+      width = (r-l)*size/64.0
+      advance = width+size*1.5/64.0
+      WindowMegaImage(x,y,x+width,y,x+width,y+size,x,y+size,left,top,right,bottom,color,ALPHA_TRANS|255,image)
+    x = x+advance
+    i++
+  return 0
+
+int BookTextSharp(int color,float x,float y,float size,float limit,int text)
+  float width
+  if("FILE:GRMHIADV.DAT" == NULL || "FILE:LITEGF0.RGB" == NULL)
+    return BookText(color,x,y,size,limit,text)
+  width = BookMeasureSharp(text,size)
+  if(width > limit && limit > 0.0)
+    size = size*limit/width
+  BookDrawSharp(color,x,y,size,text)
+  return 0
+
+int BookCenterSharp(int color,float x,float y,float size,float limit,int text)
+  float width
+  if("FILE:GRMHIADV.DAT" == NULL || "FILE:LITEGF0.RGB" == NULL)
+    return BookCenter(color,x,y,size,limit,text)
+  width = BookMeasureSharp(text,size)
+  if(width > limit && limit > 0.0)
+    size = size*limit/width
+    width = limit
+  BookDrawSharp(color,x-width*0.5,y,size,text)
+  return 0
+
+
+
+int BookShade(int color, int alpha, float x, float y, float w, float h)
+  WindowMegaImage(x,y,x+w,y,x+w,y+h,x,y+h,0.0,0.0,1.0,1.0,color,ALPHA_TRANS|alpha,NULL)
+
+int BookRule(float x, float y, float w)
+  WBAG.PadRect(11702617,x,y,w,0.08)
+  WBAG.PadRect(16312764,x,y+0.09,w,0.05)
+
 int CountLabel(int label, int value, float x, float y)
   StringClear(String(2))
-  StringAppend(String(2), StringLanguage(TEXT_ARCANE_LABELS+label), 32)
-  StringAppend(String(2), " ", 32)
-  StringAppendNumber(String(2), value, 32)
-  WindowString(BLACK, x, y, String(2))
+  StringAppend(String(2),StringLanguage(TEXT_ARCANE_LABELS+label),32)
+  StringAppend(String(2),": ",32)
+  StringAppendNumber(String(2),value,32)
+  BookTextSharp(3483419,x,y,1.28,8.9,String(2))
+
+int BookCount(int label, int value, float x, float y)
+  BookCenterSharp(7759180,x,y,1.18,5.6,StringLanguage(TEXT_ARCANE_LABELS+label))
+  BookCenterSharp(4599838,x,y+1.08,1.68,5.6,Number(value))
 
 int BookOutline(float x, float y, float w, float h, int color)
-  WBAG.PadRect(color,x,y,w,0.08)
-  WBAG.PadRect(color,x,y+h-0.08,w,0.08)
-  WBAG.PadRect(color,x,y,0.08,h)
-  WBAG.PadRect(color,x+w-0.08,y,0.08,h)
+  WBAG.PadRect(color,x,y,w,0.10)
+  WBAG.PadRect(color,x,y+h-0.10,w,0.10)
+  WBAG.PadRect(color,x,y,0.10,h)
+  WBAG.PadRect(color,x+w-0.10,y,0.10,h)
 
 int BookButton(int id, float x, float y, float w, float h, int caption, int picked)
-  int click, focused
-  SystemSet(SYS_CURRENTITEM, 0, 0, id)
+  int click, focused, textcolor, plate
+  SystemSet(SYS_CURRENTITEM,0,0,id)
   click = WindowImage(x,y,w,h,NULL,NULL,0)
-  focused = SystemGet(SYS_MENU, MENU_FOCUSED, 0)
-  if(picked)
-    BookOutline(x,y,w,h,9927783)
-  if(focused)
-    BookOutline(x-0.08,y-0.08,w+0.16,h+0.16,6442258)
-  CenterString(BLACK, x+w*0.5,y+0.36,caption)
+  focused = SystemGet(SYS_MENU,MENU_FOCUSED,0)
+  textcolor = 16773582
+  if("FILE:=KUTRIM.RGB")
+    plate = 3
+    if(picked || id == 80 || id == 40 || focused || click)
+      plate = 60
+    if(click == 255)
+      plate = 117
+    DrawMenuPlate(x,y,w,h,plate,FALSE)
+  else
+    WBAG.PadRect(4139036,x,y,w,h)
+    BookOutline(x,y,w,h,10317106)
+  BookCenterSharp(textcolor,x+w*0.5,y+(h-1.4)*0.5,1.4,w-0.30,caption)
   return (click == 255)
 
+
+// Move immediately when the widget already exists. New destinations may only be
+// registered after the next draw (for example, the first learned spell).
+int BookFocus(int panel, int target)
+  panel.stat05l = target
+  if(!SystemGet(SYS_MENU, MENU_HERE, 0))
+    SystemSet(SYS_MENU, MENU_HERE, 0, panel)
+  SystemSet(SYS_MENU, MENU_ITEM, 0, target)
+  if(SystemGet(SYS_MENU, MENU_ITEM, 0) == target)
+    panel.stat05l = 0
+
+int FinishChoice(int panel, int n)
+  panel.stat03l = 0
+  BookFocus(panel, ReturnToPage(panel,n))
+
 int Rows(int panel, int hero, int n)
-  int i, p, id, state, click, focused, rows
+  int i, p, id, state, click, focused, rows, chosen
   float y
   i = 0
   rows = 6
@@ -170,35 +351,42 @@ int Rows(int panel, int hero, int n)
   while(i < rows)
     p = panel.stat01l*6+i
     id = ARCANE.Orb(p)
-    state = SystemGet(SYS_ARCANE, n, 100+p)
-    y = 3.9+i*2.7
+    state = SystemGet(SYS_ARCANE,n,100+p)
+    y = 4.85+i*2.50
     focused = FALSE
-    // Unbroken paper between spell rows. The selected and focused rows alone have a frame.
     if(state)
-      SystemSet(SYS_CURRENTITEM, 0, 0, 20+i)
-      click = WindowImage(1.45,y-0.15,20.0,2.55,NULL,NULL,0)
-      focused = SystemGet(SYS_MENU, MENU_FOCUSED, 0)
+      SystemSet(SYS_CURRENTITEM,0,0,20+i)
+      click = WindowImage(1.65,y-0.04,19.55,2.34,NULL,NULL,49)
+      focused = SystemGet(SYS_MENU,MENU_FOCUSED,0)
+      if(!panel.stat03l)
+        if(focused || (click && SystemGet(SYS_MENU,MENU_DEVICE,0) == 0))
+          panel.stat02l = i
       if(click == 255)
         panel.stat02l = i
         panel.stat03l = 0
         if(state == 3)
           panel.stat03l = p+1
-        PlayCenterSound("FILE:ARCS11.RAW", 256, 170)
-      SpellIcon(hero, id, 2.85,y+1.0,0.95)
-      WindowString(BLACK, 4.55,y+0.47,StringLanguage(TEXT_ARCANE_PAGES+p))
-      if(panel.stat02l == i)
-        BookOutline(1.45,y-0.15,20.0,2.55,9927783)
+          BookFocus(panel,60)
+        PlayCenterSound("FILE:ARCS11.RAW",256,170)
+      chosen = (panel.stat02l == i)
+      if(chosen)
+        BookShade(10317106,58,1.65,y-0.04,19.55,2.34)
+        BookOutline(1.65,y-0.04,19.55,2.34,10317106)
+        WBAG.PadRect(10317106,1.75,y+0.10,0.16,2.04)
         if(state == 3 && panel.stat03l == p+1)
-          BookOutline(1.60,y,19.7,2.25,10050826)
-          BookOutline(1.75,y-0.06,2.2,2.15,12092939)
-          CenterString(10050826,20.35,y+0.47,">")
+          BookOutline(1.79,y+0.10,19.27,2.06,14067545)
+          BookCenterSharp(4139036,20.22,y+0.28,1.62,1.1,">")
       if(focused)
-        BookOutline(1.35,y-0.25,20.2,2.75,6442258)
+        BookOutline(1.58,y-0.11,19.69,2.48,14067545)
+      SpellIcon(hero,id,2.93,y+1.13,0.99)
+      BookTextSharp(3483419,4.45,y+0.30,1.55,15.10,StringLanguage(TEXT_ARCANE_PAGES+p))
     else
-      BookOutline(1.9,y+0.05,1.9,1.9,9927783)
-      CenterString(BLACK, 2.85,y+0.47,"?")
-      WindowString(BLACK, 4.55,y+0.47,StringLanguage(TEXT_ARCANE_LABELS))
+      BookShade(7759180,28,2.02,y+0.18,1.83,1.83)
+      BookOutline(2.02,y+0.18,1.83,1.83,11702617)
+      BookCenterSharp(7759180,2.93,y+0.31,1.50,1.45,"?")
+      BookTextSharp(7759180,4.45,y+0.30,1.48,15.10,StringLanguage(TEXT_ARCANE_LABELS))
     i++
+
 // Spell projectiles use the same charge calculation as PDELAY, not inventory weapon damage.
 // Values below are raw damage before defenses; area, wound, status and repeated hits vary.
 int PowerLine(int hero, int id)
@@ -211,8 +399,18 @@ int PowerLine(int hero, int id)
   power = -1
   if(id == 356)
     power = -2
-  if(id == 233 || id == 237 || id == 241 || id == 254 || id == 255 || id == 375)
+  if(id == 233 || id == 237)
     power = -2
+  if(id == 253)
+    power = 0
+  if(id == 234)
+    power = 3
+  if(id == 241 || id == 254)
+    power = 6
+  if(id == 255)
+    power = 4
+  if(id == 375)
+    power = 14
   if(id == 238)
     power = 1
   if(id == 239)
@@ -228,7 +426,7 @@ int PowerLine(int hero, int id)
   StringAppend(String(2), ": ", 64)
   if(id == 355 || id == 357)
     StringAppend(String(2), "4-6", 64)
-    WindowString(BLACK, 23.2, 6.8, String(2))
+    BookTextSharp(3483419,23.75,7.40,1.28,18.1,String(2))
     return TRUE
   if(id == 232)
     StringAppend(String(2), "0-2", 64)
@@ -243,81 +441,95 @@ int PowerLine(int hero, int id)
           StringAppend(String(2), StringLanguage(TEXT_ARCANE_LABELS+31), 64)
         else
           StringAppend(String(2), StringLanguage(TEXT_ARCANE_LABELS+32), 64)
-  WindowString(BLACK, 23.2, 6.8, String(2))
+  BookTextSharp(3483419,23.75,7.40,1.28,18.1,String(2))
 int Section(int label, int count, float x, float y)
+  int i, glyph, previous
   StringClear(String(2))
-  StringAppend(String(2), StringLanguage(TEXT_ARCANE_LABELS+label), 64)
-  StringAppend(String(2), " (", 64)
-  StringAppendNumber(String(2), count, 64)
-  StringAppend(String(2), ")", 64)
-  CenterString(BLACK, x, y, String(2))
+  StringAppend(String(2),StringLanguage(TEXT_ARCANE_LABELS+label),64)
+  StringAppend(String(2)," (",64)
+  StringAppendNumber(String(2),count,64)
+  StringAppend(String(2),")",64)
+  if(label == 28)
+    i = 0
+    previous = 32
+    while(i < StringLength(String(2)))
+      glyph = StringGetValue(String(2),i)
+      if(glyph >= 65 && glyph <= 90 && previous != 32)
+        StringSetValue(String(2),i,glyph+32)
+      previous = glyph
+      i++
+  BookCenterSharp(4599838,x,y,1.46,17.8,String(2))
 
 int FavoriteWheel(int panel, int hero, int n, int id, int enabled, int armed)
   int i, label, focused
-  float a, x, y
-  Section(12, 5, 33.0, 9.7)
-  WWHEEL.Picture("FILE:=ARCWHL.RGB", 33.0, 14.35, 3.0, WHITE)
+  float x, y
+  // Five illuminated bookmarks display the same slots as the combat wheel.
+  BookRule(23.75,10.53,18.15)
+  Section(12,5,32.85,10.70)
   i = 0
   while(i < 5)
-    a = i*72.0
-    x = 33.0+sin(a)*2.02
-    y = 14.35-sin(90.0+a)*2.02
+    x = 25.10+i*3.87
+    y = 13.65
     focused = FALSE
-    if(enabled)
-      SystemSet(SYS_CURRENTITEM, 0, 0, 50+i)
-      if(WindowImage(x-0.77, y-0.77, 1.54, 1.54, NULL, NULL, 0) == 255)
-        SystemSet(SYS_ARCANE, n, 10+i, id)
-        panel.stat03l = panel.stat01l*6+panel.stat02l+1
-        armed = TRUE
-        PlayCenterSound("FILE:ARCS11.RAW", 256, 170)
-      focused = SystemGet(SYS_MENU, MENU_FOCUSED, 0)
-    if(focused)
-      BookOutline(x-0.80,y-0.80,1.60,1.60,16768128)
-    label = SystemGet(SYS_ARCANE, n, 10+i)
+    if(enabled && panel.stat03l)
+      SystemSet(SYS_CURRENTITEM,0,0,50+i)
+      if(WindowImage(x-1.14,y-1.14,2.28,2.28,NULL,NULL,0) == 255)
+        SystemSet(SYS_ARCANE,n,10+i,id)
+        FinishChoice(panel,n)
+        armed = FALSE
+        PlayCenterSound("FILE:ARCS11.RAW",256,170)
+      focused = SystemGet(SYS_MENU,MENU_FOCUSED,0)
+    WWHEEL.Picture("FILE:=EQKEYN.RGB",x,y,1.25,WHITE)
+    label = SystemGet(SYS_ARCANE,n,10+i)
     if(armed)
-      BookOutline(x-0.74,y-0.74,1.48,1.48,12092939)
+      BookOutline(x-1.18,y-1.18,2.36,2.36,10317106)
       if(label == id)
-        BookOutline(x-0.66,y-0.66,1.32,1.32,10050826)
+        BookOutline(x-1.08,y-1.08,2.16,2.16,14067545)
+    if(focused)
+      BookOutline(x-1.25,y-1.25,2.50,2.50,14067545)
     if(label)
-      SpellIcon(hero, label, x,y,0.67)
+      SpellIcon(hero,label,x,y,1.04)
     else
-      // Match the native gold-framed spell icon instead of a white plate.
-      WWHEEL.Picture("FILE:=ISPELL.RGB", x,y,0.67,WHITE)
-      CenterString(16768128, x,y-0.45,Number(i+1))
+      WWHEEL.Picture("FILE:=IGNONE.RGB",x,y,1.02,7895160)
+    BookCenterSharp(7759180,x,y+1.22,1.04,2.2,Number(i+1))
     i++
+
 
 int BindAction(int panel, int hero, int n, int id, int enabled, int armed, int slot, float x, float y)
   int focus, label
   focus = FALSE
-  if(enabled)
+  if(enabled && panel.stat03l)
     SystemSet(SYS_CURRENTITEM, 0, 0, 60+slot)
-    if(WindowImage(x-1.05,y-1.05,2.1,2.1,NULL,NULL,0) == 255)
+    if(WindowImage(x-1.19,y-1.19,2.38,2.38,NULL,NULL,0) == 255)
       if(SystemGet(SYS_ARCANE, n, 15+slot) == id)
         SystemSet(SYS_ARCANE, n, 7, 15+slot)
       else
         SystemSet(SYS_ARCANE, n, 15+slot, id)
-      panel.stat03l = panel.stat01l*6+panel.stat02l+1
-      armed = TRUE
+      FinishChoice(panel,n)
+      armed = FALSE
       PlayCenterSound("FILE:ARCS11.RAW", 256, 170)
     focus = SystemGet(SYS_MENU, MENU_FOCUSED, 0)
-  WWHEEL.Picture("FILE:=EQKEYN.RGB", x,y,1.18,WHITE)
+    if(armed && (panel.stat05l == 60+slot || SystemGet(SYS_MENU, MENU_ITEM, 0) == 60+slot))
+      focus = TRUE
+  WWHEEL.Picture("FILE:=EQKEYN.RGB", x,y,1.24,WHITE)
   if(focus)
-    BookOutline(x-1.2,y-1.2,2.4,2.4,6442258)
+    BookOutline(x-1.25,y-1.25,2.50,2.50,14067545)
   label = SystemGet(SYS_ARCANE, n, 15+slot)
   if(armed)
-    BookOutline(x-1.06,y-1.06,2.12,2.12,12092939)
+    BookOutline(x-1.15,y-1.15,2.30,2.30,10317106)
     if(label == id)
-      BookOutline(x-0.98,y-0.98,1.96,1.96,10050826)
+      BookOutline(x-1.04,y-1.04,2.08,2.08,14067545)
   if(label)
-    SpellIcon(hero, label, x,y,0.9)
+    SpellIcon(hero, label, x,y,1.00)
   else
-    WWHEEL.Picture("FILE:=IGNONE.RGB", x,y,0.9,7895160)
+    WWHEEL.Picture("FILE:=IGNONE.RGB", x,y,1.00,7895160)
 
 int MagePad(int panel, int hero, int n, int id, int enabled, int armed)
   int player, i, key, face, mask
   float x, y, tx, ty
   player = WSTATUS.PlayerOf(n)
-  Section(28, 4, 33.0, 17.9)
+  BookRule(23.75,16.05,18.15)
+  Section(28,4,32.85,16.25)
   face = (SystemGet(SYS_PLAYERDEVICE, player, PLAYER_DEVICE_TYPE) > PLAYER_DEVICE_KEYBOARD)
   mask = 0
   i = 0
@@ -335,78 +547,93 @@ int MagePad(int panel, int hero, int n, int id, int enabled, int armed)
     key = SystemGet(SYS_PLAYERDEVICE, player, i)
     if(face)
       // The four face buttons only: same positions as the physical controller.
-      x = 33.0
-      y = 24.35
-      tx = x+1.55
-      ty = y-0.4
+      x = 32.85
+      y = 22.30
+      tx = x+1.90
+      ty = y-0.60
       if(key == 2)
-        x = 35.45
-        y = 22.35
-        tx = x+1.55
-        ty = y-0.4
+        x = 35.80
+        y = 21.10
+        tx = x+1.90
+        ty = y-0.60
       if(key == 3)
-        x = 30.55
-        y = 22.35
-        tx = x-1.55
-        ty = y-0.4
+        x = 29.90
+        y = 21.10
+        tx = x-1.90
+        ty = y-0.60
       if(key == 4)
-        y = 20.35
-        tx = x+1.55
-        ty = y-0.4
+        y = 18.95
+        tx = x+1.90
+        ty = y-0.60
     else
-      x = 25.6+((i&1)*8.6)
-      y = 20.7+((i>>1)*3.4)
-      tx = x+2.3
-      ty = y-0.4
+      x = 26.2+((i&1)*8.7)
+      y = 18.95+((i>>1)*3.55)
+      tx = x+2.00
+      ty = y-0.60
     BindAction(panel, hero, n, id, enabled, armed, i, x,y)
     StringClear(String(2))
     KEYNAMES.Button(String(2), player, i)
     if(face)
-      CenterString(BLACK, tx,ty,String(2))
+      BookCenterSharp(3483419,tx,ty,1.28,2.4,String(2))
     else
-      WindowString(BLACK, tx,ty,String(2))
+      BookTextSharp(3483419,tx,ty,1.25,5.2,String(2))
     i++
 int Detail(int panel, int hero, int n)
-  int p, id, state, req, armed
+  int p, id, state, req, armed, ink
   p = panel.stat01l*6+panel.stat02l
   id = ARCANE.Orb(p)
-  state = SystemGet(SYS_ARCANE, n, 100+p)
+  state = SystemGet(SYS_ARCANE,n,100+p)
+  BookShade(10317106,27,23.55,3.0,18.55,7.20)
+  BookOutline(23.55,3.0,18.55,7.20,11702617)
   if(!state)
-    WindowString(BLACK,23.2,2.8,StringLanguage(TEXT_ARCANE_LABELS))
+    BookShade(7759180,36,23.95,3.65,2.7,2.7)
+    BookOutline(23.95,3.65,2.7,2.7,11702617)
+    BookCenterSharp(7759180,25.3,4.0,2.0,2.1,"?")
+    BookTextSharp(7759180,27.05,3.55,1.75,14.2,StringLanguage(TEXT_ARCANE_LABELS))
   else
-    WindowString(BLACK,23.2,2.8,StringLanguage(TEXT_ARCANE_PAGES+p))
-    WindowString(BLACK,23.2,4.15,StringLanguage(TEXT_ARCANE_USES+p))
-    CountLabel(14, ARCANE.Cost(id),23.2,5.45)
-    req = SystemGet(SYS_ITEMREGISTRYINT, id, 0)
-    CountLabel(15, req,35.0,5.45)
+    SpellIcon(hero,id,25.30,4.66,1.38)
+    BookTextSharp(3483419,27.12,3.45,1.85,14.55,StringLanguage(TEXT_ARCANE_PAGES+p))
+    BookTextSharp(4599838,27.12,5.03,1.22,14.55,StringLanguage(TEXT_ARCANE_USES+p))
+    CountLabel(14,ARCANE.Cost(id),23.75,6.18)
+    req = SystemGet(SYS_ITEMREGISTRYINT,id,0)
+    CountLabel(15,req,33.80,6.18)
     if(hero.int < req)
-      WindowString(BLACK,42.0,5.45,"!")
-    PowerLine(hero, id)
+      BookTextSharp(9189675,41.15,6.18,1.35,0.70,"!")
+    PowerLine(hero,id)
     if(state == 2)
-      if(BookButton(40,23.2,7.95,15.0,1.7,StringLanguage(TEXT_ARCANE_LABELS+2),FALSE))
-        SystemSet(SYS_ARCANE, n, 1, id)
-        PlayCenterSound("FILE:ARCS09.RAW", 256, 170)
+      if(BookButton(40,23.90,8.55,17.70,1.40,StringLanguage(TEXT_ARCANE_LABELS+2),FALSE))
+        SystemSet(SYS_ARCANE,n,1,id)
+        PlayCenterSound("FILE:ARCS09.RAW",256,170)
     else
-      WindowString(BLACK,23.2,8.05,StringLanguage(TEXT_ARCANE_LABELS+state))
+      ink = 4547392
+      if(state == 1)
+        ink = 9189675
+      BookTextSharp(ink,23.75,8.62,1.25,8.2,StringLanguage(TEXT_ARCANE_LABELS+state))
     if(state == 1)
-      WindowString(BLACK,30.7,8.05,StringLanguage(TEXT_ARCANE_GEAR+4+ARCANE.BookTier(p)))
+      BookTextSharp(4599838,31.75,8.62,1.13,9.9,StringLanguage(TEXT_ARCANE_GEAR+4+ARCANE.BookTier(p)))
   if(panel.stat03l != p+1 || state != 3)
     panel.stat03l = 0
   armed = (panel.stat03l == p+1 && state == 3)
   if(armed)
-    SpellIcon(hero, id, 31.6,8.55,0.60)
     StringClear(String(2))
-    // Bag action index 3 is Equip (WBAG.DO_WEAR).
     StringAppend(String(2),StringLanguage(TEXT_BAG_ACTIONS+3),16)
     StringAppend(String(2)," >",16)
-    WindowString(10050826,32.65,8.05,String(2))
-  FavoriteWheel(panel, hero, n, id, (state == 3), armed)
-  MagePad(panel, hero, n, id, (state == 3), armed)
+    BookShade(4139036,235,33.95,8.55,7.73,1.38)
+    BookOutline(33.95,8.55,7.73,1.38,10317106)
+    BookCenterSharp(16773582,37.815,8.56,1.24,7.2,String(2))
+  FavoriteWheel(panel,hero,n,id,armed,armed)
+  armed = (panel.stat03l == p+1 && state == 3)
+  MagePad(panel,hero,n,id,armed,armed)
+
 
 // A book has two pages, not just a rectangular set of equally spaced buttons.
 // Known rows and tier tabs always have a route back from the right-hand page.
 int KnownRow(int panel, int n, int start, int change)
-  while(start >= 0 && start < 6)
+  int rows
+  rows = 6
+  if(panel.stat01l == 5)
+    rows = 3
+  while(start >= 0 && start < rows)
     if(SystemGet(SYS_ARCANE, n, 100+panel.stat01l*6+start))
       return start
     start = start+change
@@ -429,7 +656,7 @@ int OpenRightPage(int panel, int n)
     return 40
   if(state == 3)
     panel.stat03l = panel.stat01l*6+panel.stat02l+1
-    return 54
+    return 60
   return 80
 
 int Navigate(int panel, int n, int tiers)
@@ -437,6 +664,8 @@ int Navigate(int panel, int n, int tiers)
   if(!SystemGet(SYS_MENU, MENU_HERE, 0))
     return 0
   SystemSet(SYS_MENU, MENU_STAY, 0, TRUE)
+  if(panel.stat05l)
+    BookFocus(panel, panel.stat05l)
   item = SystemGet(SYS_MENU, MENU_ITEM, 0)
   way = -1
   if(SystemGet(SYS_MENU, MENU_TAKE, ACT_LEFT))
@@ -491,7 +720,8 @@ int Navigate(int panel, int n, int tiers)
           panel.stat03l = 0
         panel.stat02l = target-20
     else
-      if(way == ACT_LEFT)
+      if(way == ACT_LEFT && (item < 60 || item > 63))
+        panel.stat03l = 0
         target = ReturnToPage(panel,n)
       else
         if(item == 80)
@@ -529,24 +759,18 @@ int Navigate(int panel, int n, int tiers)
           if(face)
             key = SystemGet(SYS_PLAYERDEVICE, player, slot)
             if(way == ACT_RIGHT)
-              if(key == 4)
-                key = 2
-              else
-                if(key == 2)
-                  key = 1
-                else
-                  if(key == 1)
-                    key = 3
-                  else
-                    key = 4
+              key = 2
+            if(way == ACT_LEFT)
+              if(key == 3)
+                panel.stat03l = 0
+                target = ReturnToPage(panel,n)
+              key = 3
             if(way == ACT_UP)
               key = 4
               if(SystemGet(SYS_PLAYERDEVICE, player, slot) == 4)
                 target = 53
             if(way == ACT_DOWN)
               key = 1
-              if(SystemGet(SYS_PLAYERDEVICE, player, slot) == 1)
-                target = 53
             if(target == item)
               i = 0
               while(i < 4)
@@ -555,21 +779,28 @@ int Navigate(int panel, int n, int tiers)
                 i++
           else
             if(way == ACT_RIGHT)
-              target = 60+((slot+1)%4)
+              if(!(slot&1))
+                target = item+1
+            if(way == ACT_LEFT)
+              if(slot&1)
+                target = item-1
+              else
+                panel.stat03l = 0
+                target = ReturnToPage(panel,n)
             if(way == ACT_UP)
               target = 53
               if(slot >= 2)
                 target = item-2
             if(way == ACT_DOWN)
-              target = 53
               if(slot < 2)
                 target = item+2
   if(target != item)
-    SystemSet(SYS_MENU, MENU_ITEM, 0, target)
+    BookFocus(panel, target)
   return 0
 
 int Refresh()
   int panel, hero, n, player, i, sealed, label
+  float unit
   panel = FindSelf()
   n = panel.binding
   hero = FindBinding()
@@ -577,9 +808,23 @@ int Refresh()
     GoPoof(POOF_SELF)
     return 0
   player = WSTATUS.PlayerOf(n)
-  WSTATUS.BeginView(player, 47.0, 29.0)
+  WSTATUS.BeginView(player,50.0,34.0)
+  unit = WSTATUS.WindowUnit()*1.25
+  if(unit > SystemGet(SYS_SCREENPARAMS,0,2)/50.0)
+    unit = SystemGet(SYS_SCREENPARAMS,0,2)/50.0
+  if(unit > WSTATUS.ViewHeight()/34.0)
+    unit = WSTATUS.ViewHeight()/34.0
+  SystemSet(SYS_WINDOWSCALE,0,0,(unit-6.0)*600.0)
   SystemSet(SYS_MENU, MENU_USER, 0, player)
   SystemSet(SYS_MENU, MENU_LAYER, 0, 2)
+  if(SystemGet(SYS_MENU, MENU_HERE, 0))
+    if(SystemGet(SYS_MENU, MENU_TAKE, ACT_BACK))
+      PlayCenterSound("FILE:ARCS08.RAW", 193, 170)
+      if(panel.stat03l)
+        FinishChoice(panel,n)
+      else
+        GoPoof(POOF_SELF)
+        return 0
   Navigate(panel,n,6)
   if(!panel.stat04l)
     panel.stat04l = 1
@@ -588,18 +833,25 @@ int Refresh()
   panel.x = SystemGet(SYS_SCREENPARAMS, 0, 2)*0.5
   panel.y = WSTATUS.ViewHeight()*0.5
   WindowBorder(FALSE, -22.0, -13.0, 44, 26, BORDER_NONE)
-  // Real book textures, straight parallel pages, a quiet center gutter.
-  WindowMegaImage(-0.4,-0.25,22.0,-0.25,22.0,26.45,-0.4,26.45, 0.01,0.0,0.99,1.0, WHITE,ALPHA_NONE,"FILE:=BOOKBG.RGB")
-  WindowMegaImage(22.0,-0.25,44.4,-0.25,44.4,26.45,22.0,26.45, 0.99,0.0,0.01,1.0, WHITE,ALPHA_NONE,"FILE:=BOOKBG.RGB")
-  WindowMegaImage(0.7,0.45,22.0,0.45,22.0,25.8,0.7,25.8, 1.0,0.0,0.0,1.0, WHITE,ALPHA_NONE,"FILE:=PAPER0.RGB")
-  WindowMegaImage(22.0,0.45,43.3,0.45,43.3,25.8,22.0,25.8, 0.0,0.0,1.0,1.0, WHITE,ALPHA_NONE,"FILE:=PAPER1.RGB")
-  WindowMegaImage(21.78,0.45,22.22,0.45,22.22,25.8,21.78,25.8, 0.0,0.0,1.0,1.0, 9927783,ALPHA_TRANS | 90,NULL)
+  // One color-keyed, leather-bound two-page book; the shared native paper
+  // and fonts are not changed.
+  if("FILE:=KUPAGE.RGB")
+    WSTATUS.KUR1Region(-1.8,-2.4,47.6,31.9,3,3,506,253,"FILE:=KUPAGE.RGB")
+  else
+    WindowMegaImage(-0.4,-0.35,44.4,-0.35,44.4,26.45,-0.4,26.45,0.0,0.0,1.0,1.0,WHITE,ALPHA_NONE,"FILE:=GRMBG.RGB")
+  label = SystemGet(SYS_ARCANE,n,0)
+  if(label > 0 && label <= 5)
+    BookCenterSharp(4599838,11.3,0.65,1.95,17.8,StringLanguage(TEXT_ARCANE_GEAR+4+label))
+  else
+    BookCenterSharp(4599838,11.3,0.65,2.0,17.8,StringLanguage(TEXT_ARCANE_LABELS+21))
+  BookRule(1.9,2.72,19.1)
+
   i = 0
   while(i < 6)
     label = TEXT_ARCANE_TIERS+i
     if(i == 5)
       label = TEXT_ARCANE_REGIONAL_TIER
-    if(BookButton(10+i,1.7+i*3.25,1.35,3.05,1.7,StringLanguage(label),(panel.stat01l == i)))
+    if(BookButton(10+i,1.70+i*3.25,3.02,3.05,1.50,StringLanguage(label),(panel.stat01l == i)))
       panel.stat01l = i
       panel.stat03l = 0
       if(i == 5 && panel.stat02l > 2)
@@ -607,7 +859,7 @@ int Refresh()
       ReturnToPage(panel,n)
       PlayCenterSound("FILE:ARCS11.RAW", 256, 170)
     i++
-  CountLabel(7, SystemGet(SYS_ARCANE, n, 0),23.2,1.1)
+  CountLabel(7,SystemGet(SYS_ARCANE,n,0),23.75,1.08)
   Rows(panel, hero, n)
   Detail(panel, hero, n)
   sealed = 0
@@ -616,12 +868,16 @@ int Refresh()
     if(SystemGet(SYS_ARCANE, n, 100+i) == 1)
       sealed++
     i++
-  CountLabel(4,SystemGet(SYS_ARCANE, n, 2),1.9,21.3)
-  CountLabel(5,SystemGet(SYS_ARCANE, n, 3),11.6,21.3)
-  CountLabel(6,sealed,1.9,22.7)
-  if(BookButton(80,36.1,1.0,6.8,1.7,StringLanguage(TEXT_BUTTONS_CANCEL),FALSE) || SystemGet(SYS_MENU, MENU_TAKE, ACT_BACK))
+  BookRule(1.9,20.32,19.1)
+  BookCount(4,SystemGet(SYS_ARCANE,n,2),4.90,20.85)
+  BookCount(5,SystemGet(SYS_ARCANE,n,3),11.35,20.85)
+  BookCount(6,sealed,17.80,20.85)
+  if(BookButton(80,35.70,0.83,6.65,1.68,StringLanguage(TEXT_BUTTONS_CANCEL),FALSE))
     PlayCenterSound("FILE:ARCS08.RAW", 193, 170)
-    GoPoof(POOF_SELF)
+    if(panel.stat03l)
+      FinishChoice(panel,n)
+    else
+      GoPoof(POOF_SELF)
 int Compare(int hero, int tier)
   int current, saving
   current = SystemGet(SYS_ARCANE, FindIndex(hero), 1)

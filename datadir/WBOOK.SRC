@@ -1471,10 +1471,9 @@ Refresh()
 
 
   // Draw the bookmark closer...
-  if(icon0)
-    icon0 = WindowImage(20.00, 16.0, 3.0, 4.0, "FILE:=BOOKMK.RGB", "Close", icon0)
-  else
-    icon0 = WindowImage(20.00, 16.0, 3.0, 3.0, "FILE:=BOOKMK.RGB", NULL, 0)
+  if(icon0 == 0)
+    icon0 = 1
+  icon0 = WindowImage(20.00, 16.0, 3.0, 4.0, "FILE:=BOOKMK.RGB", "Close", icon0)
   if(SystemGet(SYS_MENU, MENU_TAKE, ACT_BACK))
     icon0 = 255
 

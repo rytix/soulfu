@@ -12,7 +12,7 @@ use crate::prelude::*;
 /// Where the right side of the screen is when north is up.
 const NORTH_UP: [f32; 2] = [-1.0, 0.0];
 const INK: [u8; 4] = [20, 16, 24, 255];
-const DOOR_COLOR: [u8; 4] = [200, 160, 0, 255];
+const DOOR_COLOR: [u8; 4] = [221, 179, 111, 255];
 const PLAYER_COLORS: [[u8; 4]; MAX_LOCAL_PLAYER as usize] =
     [[255, 80, 73, 255], [94, 209, 255, 255], [94, 239, 117, 255], [246, 104, 236, 255]];
 /// How far the dark line around a room goes
@@ -103,8 +103,7 @@ impl Game {
 
     /// Where a room is on the map.  Things in the room use the same distances.
     fn map_room_place(&self, room: u16) -> Point {
-        let data = MAP_ROOM_DATA + room as u32 * 40;
-        [4, 6].map(|field| (self.mem.u16(data + field) as f32 - 32768.0) * 10.0)
+        self.automap_room_center(room, true)
     }
 
     /// Where the doors of a room are on the map.

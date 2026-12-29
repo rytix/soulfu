@@ -4,6 +4,7 @@
 
 //! What's in the dungeon, and its rules.
 
+pub mod aggro;
 pub mod ammo;
 pub mod arcane;
 pub mod arcane_target;
@@ -37,6 +38,9 @@ mod desert_art_tests;
 mod desert_gameplay_tests;
 pub mod desert_map;
 pub mod desert_seals;
+#[cfg(test)]
+mod desert_spell_boss_repair_tests;
+mod druid_transition;
 pub mod dwarf_siege;
 #[cfg(test)]
 mod dwarf_siege_tests;
@@ -67,6 +71,9 @@ pub mod magnet;
 pub mod map;
 /// The small map that is always there while playing
 pub mod minimap;
+pub mod mystic;
+#[cfg(test)]
+mod mystic_tests;
 /// Creates and removes characters, particles and windows
 pub mod object;
 #[cfg(test)]
@@ -102,6 +109,8 @@ pub mod test_room;
 /// Weapons that fly, and look like what they are
 pub mod thrown;
 #[cfg(test)]
+mod tower_mobs_tests;
+#[cfg(test)]
 mod weapon_tests;
 #[cfg(test)]
 mod workshop_tests;
@@ -118,3 +127,28 @@ mod staff_motion_tests;
 
 #[cfg(test)]
 mod staff_cast_motion_tests;
+
+#[cfg(test)]
+mod tower_boss_tests;
+
+/// The mandatory Wizard Tower ascent.
+pub mod wizard_tower_map;
+pub(crate) mod wizard_visibility;
+
+#[cfg(test)]
+mod tower_city_shop_door_tests;
+
+#[cfg(test)]
+mod startup_tests;
+
+#[cfg(test)]
+mod consolidated_native_tests;
+
+#[cfg(test)]
+mod wuff_native_tests;
+
+#[cfg(test)]
+mod avatar_r1_tests;
+
+#[cfg(test)]
+mod upper_lower_art_tests;

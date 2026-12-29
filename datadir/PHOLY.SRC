@@ -34,7 +34,8 @@ int Cast(int priest, int target)
   child.vz = z*0.56
   child.misc4 = 2+rank
   child.misc5 = 1+(rank>>1)
-  child.evtimer = 36
+  // Keep the original flight speed and collision, but reach the new aim limit.
+  child.evtimer = 64
   PlaySound("FILE:-CASTA1.RAW", 256, 110)
   return 0
 

@@ -155,6 +155,7 @@ impl Game {
 
     pub(crate) fn load_campaign_data(&mut self, file: u32, log: u32) {
         self.arena_training = Default::default();
+        self.mystic.forget_all();
         // The characters choose their models as soon as they're loaded, and that depends on their items
         // and on the quest
         if !self.load_item_high_bytes(file) {
@@ -164,6 +165,12 @@ impl Game {
         let (ammo, journals) = self.load_extensions(file);
         self.load_map(file, log);
         self.load_characters(file, log, !ammo, !journals);
+        for player in 0..MAX_LOCAL_PLAYER as usize {
+            let number = self.mem.u16(LOCAL_PLAYER_CHARACTER + player as u32 * 2);
+            if number < MAX_CHARACTER && self.mem[Character::nth(number as u32).class()] == 5 {
+                self.wheel_close(player);
+            }
+        }
         self.desert_claim_seals();
         self.load_particles(file, log);
 
@@ -515,6 +522,36 @@ mod tests {
     use super::*;
     use crate::base::field::Field;
     use crate::world::item_slot::ItemSlot;
+
+    #[test]
+    fn archive_file_at_high_index_keeps_the_same_eight_byte_save_name() {
+        let path = std::env::temp_dir().join(format!("soulfu-sdf-save-name-{}.dat", std::process::id()));
+        let mut game = Box::<Game>::default();
+        assert!(game.sdf_create((SDF_MAX_FILES - 1) as u32));
+        assert!(game.sdf_allocate());
+        game.mem.fill(game.datafile.sdf_index, 0, (SDF_MAX_FILES * 16) as u32);
+        let stack = game.mem.enter();
+        let name = game.mem.alloca(9);
+        game.mem.set_str(name, "HIMAPEND");
+        assert!(game.sdf_add_decoded(name, SDF_FILE_IS_SRF, &[1, 2, 3]));
+        let index = game.sdf_find_filetype("HIMAPEND", SDF_FILE_IS_SRF);
+        assert_eq!(game.sdf_index_to_num(index), SDF_MAX_FILES - 1);
+        let data = game.sdf_index_get_data(index);
+        let slot = game.mem.alloca(4);
+        game.model_slot_set_ptr(slot, data);
+        let file = game.fopen(path.to_str().unwrap(), "wb");
+        assert_ne!(file, NULL);
+        assert_eq!(game.save_file_name(slot, file), Some(SDF_MAX_FILES - 1));
+        game.files.close(file);
+        assert_eq!(std::fs::read(&path).unwrap(), b"HIMAPEND");
+        let file = game.fopen(path.to_str().unwrap(), "rb");
+        game.load_file_name(name, file);
+        game.files.close(file);
+        assert_eq!(game.sdf_find_filetype(name, SDF_FILE_IS_SRF), index);
+        assert_eq!(game.model_slot_get_ptr(slot), data);
+        game.mem.leave(stack);
+        std::fs::remove_file(path).unwrap();
+    }
 
     #[test]
     fn desert_extensions_accept_arc1_arc2_ammo_and_siege_in_all_known_orders() {

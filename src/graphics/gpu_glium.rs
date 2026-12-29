@@ -1309,3 +1309,132 @@ fn native_gnome_depth_policy() {
 #[cfg(test)]
 #[path = "desert_campaign_probe.rs"]
 mod desert_campaign_probe;
+
+#[cfg(test)]
+#[path = "tower_campaign_probe.rs"]
+mod tower_campaign_probe;
+
+#[cfg(test)]
+#[test]
+#[ignore = "explicit 1080p character R1 preset 0 versus preset 1 GPU performance benchmark"]
+fn native_avatar_r1_gpu_comparison() {
+    use crate::graphics::{camera::Camera, gl};
+    use crate::prelude::*;
+    use crate::world::test_room::TestRoom;
+    use nadir_core::{IRect, IVec2, UVec2};
+    use nadir_gfx::{BlendMode, Device, PipelineDesc, Sampler, ShaderSource, TextureDesc, TextureFormat, Topology};
+    use std::{path::Path, time::Instant};
+
+    let output = Path::new("target/avatar-r1-gpu");
+    std::fs::create_dir_all(output).unwrap();
+    let inputs = output.join("inputs.txt");
+    std::fs::write(&inputs, "seed 5\n999 end\n").unwrap();
+    crate::playtest::start(inputs.to_str().unwrap(), output.join("frames.txt").to_str().unwrap()).unwrap();
+    assert!(crate::playtest::active());
+    let mut room = TestRoom::new();
+    const WIDTH: usize = 1920;
+    const HEIGHT: usize = 1080;
+    assert!(room.display_setup((WIDTH as u16, HEIGHT as u16), false));
+    room.display_load_all_textures();
+    crate::playtest::stop_recording_for_benchmark();
+    room.platform.set_test_gpu_renderer(true);
+    room.display.line_mode = 3;
+    room.display.volumetric_shadows_on = true;
+    let mut worker = GpuWorker::new().unwrap();
+    let mut device = Device::new_headless().unwrap();
+    let size = UVec2::new(WIDTH as u32, HEIGHT as u32);
+    let picture = device
+        .create_texture(&TextureDesc { label: "Avatar R1 render", size, format: TextureFormat::Rgba8Srgb }, None)
+        .unwrap();
+    let target = device.create_render_target(size, TextureFormat::Rgba8Srgb).unwrap();
+    let pipeline = device.create_pipeline(&PipelineDesc {label:"Present avatar R1 render",shader:ShaderSource{glsl_vs:"#version 330 core\nout vec2 uv;void main(){vec2 corner=vec2(gl_VertexID==1?2.0:0.0,gl_VertexID==2?2.0:0.0);uv=vec2(corner.x,1.0-corner.y);gl_Position=vec4(corner*2.0-1.0,0,1);}",glsl_fs:"#version 330 core\nuniform sampler2D image;in vec2 uv;out vec4 color;void main(){color=vec4(texture(image,uv).rgb,1);}",msl:""},vertex_layouts:&[],uniform_blocks:&[],textures:&["image"],blend:BlendMode::Opaque,topology:Topology::Triangles,target_format:TextureFormat::Rgba8Srgb}).unwrap();
+    let classes = [7u8, 6, 2, 5]; // Upper triangle-count group, measured conservatively.
+    let mut heroes = Vec::new();
+    let positions = [[-3., -3.], [3., -3.], [-3., 3.], [3., 3.]];
+    for i in 0..12 {
+        let a = i as f32 * std::f32::consts::TAU / 12.;
+        room.spawn(if i % 3 == 0 { "CWUFF" } else { "CPORC" }, [a.cos() * 12., a.sin() * 12.], TEAM_MONSTER, 0);
+    }
+    let mut csv = String::from("players,style,average_fps,p95_ms,max_ms,frames_le_16_67ms,total_frames\n");
+    for count in [1usize, 2, 4] {
+        while heroes.len() < count {
+            let i = heroes.len();
+            let h = room.spawn_player(positions[i], classes[i]);
+            for field in [h.helmet(), h.body_armor(), h.leg_armor()] {
+                room.mem.set_item(field, 0);
+            }
+            room.mem.set(h.spin(), 16384);
+            heroes.push(h);
+        }
+        room.run(20);
+        // Fixed populated snapshot, same hero pose, enemies and camera sequence for both styles.
+        // Do not run AI between A and B, so the differences measure only the avatar rendering cost.
+        for (style, variant) in [("preset1", 1u8), ("r1", 0u8)] {
+            for (i, &h) in heroes.iter().enumerate() {
+                assert_eq!(room.call_for(h, "RVPLAYER.DEFAULTLOOK", &[classes[i] as i32]), 1);
+                room.mem[h.equip_colors(0)] |= variant << 4;
+                room.run_function(h, FAST_FUNCTION_MODELSETUP);
+            }
+            room.character_bone_frame_all();
+            let mut times = Vec::new();
+            let mut elapsed = 0.;
+            for frame in 0..48u16 {
+                let start = Instant::now();
+                gl::skip(false);
+                room.mem.slice_mut(COLOR_TEMP, 3).copy_from_slice(&[44, 65, 34]);
+                display_zbuffer_write_on();
+                room.display_clear_buffers();
+                room.display_look_from(&Camera {
+                    turn: [frame.wrapping_mul(2730).wrapping_add(30000), 8000],
+                    turn_add: [0; 2],
+                    distance: 35.,
+                    wanted_distance: 35.,
+                    target: [0., 0., 2.],
+                });
+                display_texture_off();
+                display_blend_off();
+                display_shade_off();
+                display_zbuffer_on();
+                display_cull_on();
+                room.draw_world();
+                let previous = worker.pending().then(|| worker.receive().unwrap());
+                worker.submit(gl::gpu_frame().unwrap()).unwrap();
+                if let Some(image) = previous {
+                    assert_eq!(image.size, (WIDTH, HEIGHT));
+                    device
+                        .update_texture(
+                            picture,
+                            IRect::from_min_size(IVec2::new(0, 0), IVec2::new(WIDTH as i32, HEIGHT as i32)),
+                            &image.pixels,
+                        )
+                        .unwrap();
+                    device.begin_offscreen_frame().unwrap();
+                    {
+                        let mut pass = device.begin_pass(target.into(), None).unwrap();
+                        pass.set_pipeline(pipeline).unwrap();
+                        pass.set_texture(0, picture, Sampler::NearestClamp).unwrap();
+                        pass.draw(0..3, 0..1).unwrap();
+                    }
+                    device.end_offscreen_frame().unwrap();
+                    if frame >= 8 {
+                        let sec = start.elapsed().as_secs_f64();
+                        elapsed += sec;
+                        times.push(sec * 1000.);
+                    }
+                }
+            }
+            let sync = Instant::now();
+            let last = worker.receive().unwrap();
+            assert_eq!(device.read_pixels(target).unwrap().len(), last.pixels.len());
+            elapsed += sync.elapsed().as_secs_f64();
+            times.sort_by(f64::total_cmp);
+            let p95 = times[((times.len() as f64 * 0.95).ceil() as usize) - 1];
+            let max = *times.last().unwrap();
+            let fps = times.len() as f64 / elapsed;
+            let timely = times.iter().filter(|&&t| t <= 1000. / 60.).count();
+            println!("avatars {count} {style}: {fps:.2} FPS p95 {p95:.3} ms max {max:.3} ms {timely}/{} <=16.67ms; real GPU, 12 legacy enemies, fixed populated render",times.len());
+            csv.push_str(&format!("{count},{style},{fps:.3},{p95:.3},{max:.3},{timely},{}\n", times.len()));
+        }
+    }
+    std::fs::write(output.join("comparison.csv"), csv).unwrap();
+}

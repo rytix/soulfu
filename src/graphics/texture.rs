@@ -178,8 +178,53 @@ fn light([red, green, blue, _]: Texel) -> Texel {
 }
 
 impl Game {
+    /// The one optional startup atlas can be decoded and uploaded before all other assets.
+    /// If it is absent or cannot be decoded the loading screen retains its geometric fallback.
+    pub fn prepare_startup_atlas(&mut self) {
+        let index = self.sdf_find_filetype("=KUBOOT", SDF_FILE_IS_PCX);
+        if index == NULL {
+            return;
+        }
+        let stack = self.mem.enter();
+        let filename = self.mem.alloca(9);
+        self.mem.set_str(filename, "=KUBOOT");
+        if self.sdf_find_filetype("=KUBOOT", SDF_FILE_IS_RGB) != NULL || self.decode_pcx(index, filename) {
+            let rgb = self.sdf_find_filetype("=KUBOOT", SDF_FILE_IS_RGB);
+            if rgb != NULL && self.mem[self.sdf_index_get_data(rgb) + 1] & TEXTURE_ON_CARD == 0 {
+                self.display_load_texture(rgb);
+            }
+        }
+        self.mem.leave(stack);
+    }
+
+    /// Only the initial upload may reuse the already uploaded bootstrap image.
+    /// Hot reload and graphics reinitialization use display_load_all_textures unchanged.
+    pub fn display_load_startup_textures(&mut self) {
+        let bootstrap = self.sdf_find_filetype("=KUBOOT", SDF_FILE_IS_RGB);
+        let already_uploaded =
+            bootstrap != NULL && self.mem[self.sdf_index_get_data(bootstrap) + 1] & TEXTURE_ON_CARD != 0;
+        let mut last_draw = std::time::Instant::now();
+        for i in 0..self.datafile.sdf_num_files as u32 {
+            let index = self.datafile.sdf_index + i * 16;
+            if index != bootstrap || !already_uploaded {
+                self.display_load_texture(index);
+            }
+            if playtest::active() {
+                // Preserve the existing recorded startup callback cadence.
+                if i & 63 == 63 && last_draw.elapsed().as_millis() >= 33 {
+                    self.display_loadin(0.9);
+                    last_draw = std::time::Instant::now();
+                }
+            } else {
+                self.startup_refresh();
+            }
+        }
+        self.setup_shadow();
+    }
+
     /// This function loads all of the textures in the datafile onto the graphics card.
     pub fn display_load_all_textures(&mut self) {
+        self.render.avatar_palettes.clear();
         log!("INFO:   Trying to load all textures into graphics memory...");
         for i in 0..self.datafile.sdf_num_files as u32 {
             self.display_load_texture(self.datafile.sdf_index + i * 16);

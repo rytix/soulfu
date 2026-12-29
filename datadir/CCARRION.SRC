@@ -170,6 +170,15 @@ int ModelSetup()
   STANDARD.ItemModelSetup(MODEL_RIGHT_FILE)
 
 
+  // R2: Tengu only. Preserve every native action and equipment slot.
+  if(subtype == 3)
+    ModelAssign(self+MODEL_BASE_FILE,"FILE:KRTENG.RDY")
+    ModelAssign(self+MODEL_BASE_TEX0,"FILE:KRTPLUME.RGB")
+    ModelAssign(self+MODEL_HEAD_FILE,"FILE:KRTFACE.RDY")
+    ModelAssign(self+MODEL_HEAD_TEX0,"FILE:KRTPLUME.RGB")
+    if(self.team == TEAM_MONSTER || self.team == TEAM_EVIL)
+      ModelAssign(self+MODEL_HEAD_TEX3,"FILE:=KRTLOOK.RGB")
+
 //-----------------------------------------------------------------------
 int GetName()
   int self, subtype

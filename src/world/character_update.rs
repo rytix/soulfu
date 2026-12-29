@@ -13,7 +13,7 @@ use crate::base::mem::Mem;
 use crate::prelude::*;
 
 /// How high a step can be without being a wall
-const CLIMB_HEIGHT: f32 = 1.75;
+pub(super) const CLIMB_HEIGHT: f32 = 1.75;
 const WALL_COLLISION_DELAY: u8 = 20;
 const BOUNCE_SCALE: f32 = -0.35;
 const NUMBER_OF_COLLISION_ITERATIONS: u16 = 8;
@@ -100,10 +100,12 @@ impl Game {
                 self.character.grimoire_lift[i as usize] = 0;
             }
         }
+        self.encounter_sync();
     }
 
     fn character_update(&mut self, ch: Character) {
         self.arcane_tick(ch);
+        self.mystic_tick(ch);
         self.grimoire_pose_update(ch);
         self.character_update_eyes(ch);
         self.character_update_mouth(ch);
@@ -266,7 +268,12 @@ impl Game {
             // Twice as fast
             _ => true,
         };
-        if is_skipping && self.mem[ch.action()] != ACTION_BONING && !is_petrified {
+        if is_skipping
+            && self.mem[ch.action()] != ACTION_BONING
+            && !is_petrified
+            && !self.mystic_rune_action(ch)
+            && !self.shape_authored_timing(ch, now.action)
+        {
             let frame = self.mem.get(ch.frame());
             if model.has_next(frame) && now.next_action == now.action {
                 self.mem.set(ch.frame(), frame + 1);
@@ -507,7 +514,8 @@ impl Game {
     /// still has to turn more.
     fn character_turn(&mut self, ch: Character) -> bool {
         let action = self.mem[ch.action()];
-        if !self.character.action_can_turn[(action & (ACTION_MAX as u8 - 1)) as usize]
+        if self.mystic_rune_action(ch)
+            || !self.character.action_can_turn[(action & (ACTION_MAX as u8 - 1)) as usize]
             || self.character_is_petrified(ch)
         {
             return false;
@@ -625,6 +633,7 @@ impl Game {
             let [point_x, point_y] = [x + offset_x + velocity_x, y + offset_y + velocity_y];
             let floor_z = self
                 .dwarf_sentinel_hall_floor(ch, point_x, point_y)
+                .or_else(|| self.dwarf_resident_shop_floor(ch, point_x, point_y))
                 .unwrap_or_else(|| self.room_heightmap_height(self.common.roombuffer, point_x, point_y));
             if floor_z > highest {
                 highest = floor_z;
@@ -642,6 +651,7 @@ impl Game {
         let [x, y, _] = self.mem.get(ch.position());
         let middle_z = self
             .dwarf_sentinel_hall_floor(ch, x, y)
+            .or_else(|| self.dwarf_resident_shop_floor(ch, x, y))
             .unwrap_or_else(|| self.room_heightmap_height(self.common.roombuffer, x, y));
         // In the forest, a sloping surface at the edge of a collision box
         // must not make the feet or an object float above its actual center.
@@ -722,7 +732,10 @@ impl Game {
         }
 
         let steps = now.steps(&self.mem, 1.0);
-        let mut velocity = self.character_direction(ch, steps);
+        let mut velocity = self.character_direction(ch, steps).map(|v| v * self.shape_slow(ch));
+        if self.mystic_chilled(ch.number()) {
+            velocity = velocity.map(|speed| speed * 0.65);
+        }
         if (is_turning && self.mem[ch.more_flags()] & MORE_FLAG_FAST_TURN == 0) || in_water {
             velocity = velocity.map(|i| i * 0.5);
             if in_water && self.room.room_water_type != WATER_TYPE_WATER {
@@ -956,6 +969,7 @@ impl Game {
         self.character_count_down(ch.reload_right_timer());
         if self.character_count_down(ch.ai_timer()) {
             self.character_run(ch, FAST_FUNCTION_AISCRIPT);
+            self.late_hostile_decision(ch);
         }
     }
 
@@ -1032,6 +1046,7 @@ impl Game {
 
     fn character_killed_by(&mut self, ch: Character, attacker: u16) {
         self.blessing.forget(ch.number());
+        self.mystic.forget(ch.number());
         self.damage.global_attacker = attacker;
         self.damage.global_attack_spin = self.mem.get(ch.spin()).wrapping_add(32768);
         self.character_event(ch, EVENT_DAMAGED);

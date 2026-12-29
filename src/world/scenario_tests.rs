@@ -7,9 +7,12 @@
 use super::test_room::TestRoom;
 use crate::prelude::*;
 
-const SCENARIOS: i32 = 21;
-/// Towns, the rooms of the bosses, and the shrine
-const WITHOUT_MONSTERS: [i32; 11] = [1, 3, 4, 5, 6, 14, 15, 17, 18, 19, 20];
+const SCENARIOS: i32 = 59;
+const ORDER: [i32; SCENARIOS as usize] = [6, 7, 33, 34, 35, 8, 36, 37, 38, 0, 1, 2, 3, 4, 5, 39, 9, 40, 41, 42, 43, 44, 16, 17, 18, 19, 20, 45, 10, 46, 47, 48, 49, 50, 11, 51, 52, 53, 54, 12, 15, 55, 56, 57, 21, 27, 22, 23, 24, 25, 26, 28, 29, 30, 31, 32, 58, 13, 14];
+#[path = "cellar_restore_tests.rs"]
+mod cellar_restore_tests;
+/// Scenarios that do not require a group of ordinary monsters: towns, bosses, shrines and the Tower approach.
+const WITHOUT_MONSTERS: [i32; 50] = [6, 7, 33, 34, 35, 8, 36, 37, 38, 0, 1, 3, 4, 5, 39, 9, 40, 41, 42, 43, 44, 16, 17, 18, 19, 20, 45, 10, 46, 47, 48, 49, 50, 11, 51, 52, 53, 54, 12, 15, 55, 56, 57, 21, 27, 26, 32, 58, 13, 14];
 const CLASSES: usize = 9;
 
 /// Where the high scores end in CONFIG.DAT
@@ -70,17 +73,16 @@ fn is_there(room: &mut TestRoom, scenario: i32) -> bool {
 }
 
 #[test]
-fn it_begins_in_the_forest_with_creatures() {
+fn it_begins_in_castle_town() {
     let (mut room, _) = new_game();
-    assert!(is_there(&mut room, 0));
-    assert!(room.map.map_current_room > 0 && room.monsters() > 2, "{}", room.monsters());
+    assert!(is_there(&mut room, 6));
     assert!(room.engine.play_game_active);
 }
 
 #[test]
 fn the_keys_go_through_all_scenarios() {
     let (mut room, window) = new_game();
-    for scenario in (1..SCENARIOS).chain([0]) {
+    for scenario in ORDER.into_iter().skip(1).chain([ORDER[0]]) {
         let last = room.hero();
         let last_class = room.mem[last.class()];
         room.press_key(window, F3);
@@ -91,13 +93,28 @@ fn the_keys_go_through_all_scenarios() {
         if !WITHOUT_MONSTERS.contains(&scenario) {
             assert!(room.monsters() > 2, "{scenario}: {}", room.monsters());
         }
+        if matches!(scenario, 21 | 27) {
+            // The approach and city have no ordinary hostile population.
+            assert_eq!(room.monsters(), 0, "safe Tower scenario {scenario}");
+        }
+        if matches!(scenario, 26 | 32) {
+            let name = if scenario == 26 { "CWTSENT" } else { "CWTMAGUS" };
+            let script = room.file(name, SDF_FILE_IS_RUN);
+            let bosses = (0..MAX_CHARACTER as u32)
+                .map(Character::nth)
+                .filter(|ch| {
+                    room.is_alive(*ch) && room.object.main_character_script_start[ch.number() as usize] == script
+                })
+                .count();
+            assert_eq!(bosses, 1, "Tower scenario {scenario} must contain {name}");
+        }
         if scenario == 15 {
             // The approved siege is a town where the sentry introduces the first wave.
             assert_eq!(room.map.dwarf_siege.stage(), 0);
             assert_eq!(room.particles("PDWFSIEG").len(), 1);
         }
     }
-    for scenario in [SCENARIOS - 1, SCENARIOS - 2] {
+    for scenario in [ORDER[SCENARIOS as usize - 1], ORDER[SCENARIOS as usize - 2]] {
         room.press_key(window, F2);
         assert!(is_there(&mut room, scenario), "{scenario}");
     }
@@ -183,7 +200,7 @@ fn the_same_scenario_starts_again_when_all_have_died() {
     assert!(!room.is_alive(room.hero()), "it waits for the end of the music");
     room.call("WTEST.AGAIN", &[]);
     room.draw(window, "WTEST");
-    assert!(room.is_alive(room.hero()) && is_there(&mut room, 0));
+    assert!(room.is_alive(room.hero()) && is_there(&mut room, ORDER[0]));
 }
 
 #[test]
@@ -282,4 +299,21 @@ fn settings_test_game_applies_unsaved_options_and_reopens_without_restart() {
     room.mem.set(reopened.stat(11), (5u16 << 8) | 250);
     room.draw(reopened, "WSETTING");
     assert_eq!((room.mem[config + 65], room.mem[config + 66]), (31, 127));
+}
+
+#[test]
+fn test_game_order_preserves_scene_ids_and_wraps_both_directions() {
+    let mut room = TestRoom::new();
+    room.call("MAPGEN.SETUP", &[]);
+    let mut ids = std::collections::BTreeSet::new();
+    for (i, id) in ORDER.into_iter().enumerate() {
+        assert!(ids.insert(id));
+        assert_eq!(room.call("WTEST.ORDERAT", &[i as i32]), id);
+        assert_eq!(room.call("WTEST.ORDERINDEX", &[id]), i as i32);
+        assert_eq!(room.call("WTEST.STEPSCENARIO", &[id, 1]), ORDER[(i+1)%ORDER.len()]);
+        assert_eq!(room.call("WTEST.STEPSCENARIO", &[id, 0]), ORDER[(i+ORDER.len()-1)%ORDER.len()]);
+        let selected = room.call("WTEST.PICKROOM", &[id]);
+        assert!((0..room.map.num_map_room as i32).contains(&selected), "scene {id} must exist");
+        assert_eq!(room.call("WTEST.ISFITTING", &[selected,id]), 1);
+    }
 }

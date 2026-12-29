@@ -15,7 +15,7 @@ int ButtonEvent()
 
 //-----------------------------------------------------------------------
 int AIScript()
-  CFOREST.Hunt(ACTION_SLASH_RIGHT, REACH-0.05, 78, "FILE:MONKALRT.RAW")
+  CFOREST.RoamHunt(ACTION_SLASH_RIGHT, REACH-0.05, 66, "FILE:MONKALRT.RAW", 78)
 
 //-----------------------------------------------------------------------
 int FrameEvent()
@@ -28,6 +28,7 @@ int FrameEvent()
 
 //-----------------------------------------------------------------------
 int Event()
+  CFOREST.RoamEvent()
   CFOREST.Event("FILE:MONKHURT.RAW", "FILE:MONKDEAD.RAW")
 
 //-----------------------------------------------------------------------

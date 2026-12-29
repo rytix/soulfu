@@ -116,7 +116,14 @@ impl Game {
         if side_mask != 0 && self.split.shown.is_none() {
             self.hints.avoid([x - scale, y - scale, x + scale + scale_w, y + scale + scale_h]);
         }
-        self.display_window(x, y, w as f32, h as f32, scale, side_mask);
+        // Reserved mask keeps the original compact combat HUD box.
+        if side_mask == 65504 {
+            self.display_window(x, y, w as f32, h as f32, scale, 65520);
+        } else if DEVTOOL && border > BORDER_DRAG {
+            self.display_window(x, y, w as f32, h as f32, scale, side_mask);
+        } else {
+            super::theme::panel(x, y, w as f32, h as f32, scale, side_mask);
+        }
     }
 
     /// Draws a string within a window border...
@@ -228,7 +235,7 @@ impl Game {
         let scale = self.script.script_window_scale;
         let (mut x, mut y) = self.window_place(x, y);
         let area = [x, y, x + w as f32 * scale, y + h as f32 * scale];
-        self.display_slider(x, y, w as u8, h as u8, scale, position as f32 / 255.0);
+        super::theme::slider(x, y, w as u8, h as u8, scale, position as f32 / 255.0);
 
         // Input handling...  The dinglethorpe moves inside of this
         let horizontal = w > h;

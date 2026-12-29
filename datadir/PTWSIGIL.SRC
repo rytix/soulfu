@@ -1,0 +1,66 @@
+// SoulFu - 3D Rogue-like dungeon crawler
+// Copyright (C) 2007 Aaron Bishop
+// Free software under the GNU General Public License, version 3 or later.  See main.rs.
+
+int Refresh()
+  int field, hero, foe, i, glow
+  float x, y, z, dx, dy
+  field = FindSelf()
+  hero = FindOwner()
+  if(!hero || !field.misc6)
+    GoPoof(POOF_SELF)
+    return FALSE
+  if(!hero.hits || hero.class != CLASS_WIZARD || !IndexIsLocalPlayer(FindIndex(hero)))
+    GoPoof(POOF_SELF)
+    return FALSE
+  field.timer = 4
+  field.misc6--
+  if(field.misc7 == 1)
+    glow = PSMOKE.Effect(field.x,field.y,field.z,0.0,0.0,0.0,5.5,1.0,TRUE,WHITE,238,32)
+    if(glow)
+      glow.image = "FILE:=TWS1.RGB"
+      glow.flags = PART_LIGHT_ON | PART_SPIN_ON | PART_FLAT_ON
+      glow.vspin = 0
+    i = 0
+    while(i < MAX_CHARACTER)
+      foe = FindByIndex(i)
+      if(IARC.Enemy(foe))
+        dx = foe.x-field.x
+        dy = foe.y-field.y
+        if(dx*dx+dy*dy < 12.25 && foe.z < field.z+4.0 && foe.z > field.z-4.0)
+          if(CGNWORK.RouteClear(foe,field.x,field.y))
+            TWSPELL.Burst(hero,field.x,field.y,field.z,1)
+            PlaySound("FILE:ARCS01.RAW",180,225)
+            GoPoof(POOF_SELF)
+            return TRUE
+      i++
+    return TRUE
+  foe = FindByIndex(field.target)
+  if(!foe)
+    GoPoof(POOF_SELF)
+    return FALSE
+  dx = field.x-foe.x
+  dy = field.y-foe.y
+  if(!foe.hits || foe.hitsmax != field.misc5 || foe.team != TEAM_MONSTER || dx*dx+dy*dy > 100.0)
+    GoPoof(POOF_SELF)
+    return FALSE
+  field.x = foe.x
+  field.y = foe.y
+  if(field.misc7 == 4)
+    if(!TWSPELL.Boss(foe))
+      foe.vx = foe.vx*0.52
+      foe.vy = foe.vy*0.52
+    IARC.Spark(foe.x,foe.y,foe.z+0.8,0.0,0.0,0.03,0.9,190,16,"FILE:=ARCFXI.RGB",WHITE)
+    return TRUE
+  z = foe.z+foe.height+1.2
+  IARC.Spark(foe.x,foe.y,z,0.0,0.0,0.0,3.7,255,32,"FILE:=TWS5.RGB",WHITE)
+  if(!field.misc6)
+    i = 0
+    while(i < 18)
+      IARC.Spark(foe.x,foe.y,foe.z+i*0.6,0.0,0.0,-0.14,1.6,255,13,"FILE:LITESPRK.RGB",13152767)
+      i++
+    TWSPELL.Ring(foe.x,foe.y,foe.z+0.6,3.2,WHITE,"FILE:LITESPRK.RGB")
+    PlaySound("FILE:ARCS05.RAW",180,230)
+    SystemSet(SYS_DAMAGECHARACTER,field.target,(DAMAGE_VOLT<<16)|(14<<8),field.owner)
+    GoPoof(POOF_SELF)
+  return TRUE

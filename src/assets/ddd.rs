@@ -1124,6 +1124,9 @@ impl Game {
             self.ddd_start_strips(helper_data, num_triangle);
             data = helper_data;
             for i in 0..num_triangle {
+                if i & 63 == 0 {
+                    self.startup_refresh();
+                }
                 while self.mem[data + 31] & USED_PERMANENT == 0 {
                     new_data = self.ddd_create_strip(helper_data, new_data, i, num_triangle);
                 }
@@ -1767,7 +1770,7 @@ impl Game {
         // Find the location of the file data, and its size...
         self.mem.set_u32(data, self.sdf_index_get_data(index));
         // Make sure we have room in the index for a new file
-        if self.datafile.sdf_extra_files <= 0 {
+        if !self.sdf_has_index_room() {
             log!("ERROR:  No room left to add file, program must be restarted");
             self.mem.leave(stack);
             return false;
@@ -1859,6 +1862,7 @@ impl Game {
         // Done with header, now decode base models...  For each detail level...
         for i in 0..num_base_model as i32 {
             for j in 0..DETAIL_LEVEL_MAX as i32 {
+                self.startup_refresh();
                 self.ddd_decode_base_model(
                     data,
                     newdata,
@@ -1873,6 +1877,9 @@ impl Game {
         // Decode bone frames...  Fills in pointer block...  Filled in later for external linking...
         if !external_bone_frame {
             for _i in 0..num_bone_frame as i32 {
+                if _i & 31 == 0 {
+                    self.startup_refresh();
+                }
                 self.ddd_decode_bone_frame(data, newdata, new_bone_frame_offset_start, self.common.mainbuffer, scale);
                 new_bone_frame_offset_start += 4;
             }
@@ -1895,6 +1902,11 @@ impl Game {
         if self.mem.u32(newdata) != NULL {
             // Do we create a new index?
             index = self.sdf_get_new_index();
+            if index == NULL {
+                self.mem.free(self.mem.u32(newdata));
+                self.mem.leave(stack);
+                return false;
+            }
 
             // Write the index...
             self.sdf_index_set_data(index, self.mem.u32(newdata));
@@ -1943,6 +1955,7 @@ impl Game {
 
         // For each file in index...
         for i in 0..self.datafile.sdf_num_files {
+            self.startup_refresh();
             let index = self.datafile.sdf_index + ((i as u32) << 4);
 
             // Let me choose if I want all files or just updated ones...
@@ -1997,6 +2010,7 @@ impl Game {
                     for detail_level in 0..DETAIL_LEVEL_MAX as u8 {
                         // Assume that the first several frames are used for boning models...
                         for frame in 0..num_base_model {
+                            self.startup_refresh();
                             self.render_pregenerate_normals(start_data, frame, detail_level);
                         }
                     }

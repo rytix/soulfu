@@ -186,6 +186,9 @@ impl Game {
         log!("INFO:   Performing stage {stage} of compilation...");
         let mut has_errors = false;
         for i in 0..self.datafile.sdf_num_files as u32 {
+            if stage == 3 {
+                self.startup_refresh();
+            }
             let index = self.datafile.sdf_index + (i << 4);
             let kind = self.mem[index + 4];
             if kind & mask != 0 && kind & 15 == filetype {
@@ -218,7 +221,7 @@ impl Game {
             }
             return false;
         };
-        if index == NULL && self.datafile.sdf_extra_files <= 0 {
+        if index == NULL && !self.sdf_has_index_room() {
             log!("ERROR:  {} : No room left to add file, program must be restarted", words::show(script));
             return false;
         }
@@ -230,6 +233,10 @@ impl Game {
         }
         if index == NULL {
             index = self.sdf_get_new_index();
+            if index == NULL {
+                self.mem.free(data);
+                return false;
+            }
         }
         self.mem.slice_mut(data, size).copy_from_slice(&run);
         self.sdf_index_set_data(index, data);

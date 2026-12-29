@@ -66,11 +66,11 @@ int ProblemWith(int self, int rite)
 //-----------------------------------------------------------------------
 float Range(int rite)
   if(rite == RITE_BOLT)
-    return 18.0
+    return 32.0
   if(rite == RITE_BLESS)
     return 8.0
   if(rite == RITE_CONSECRATION)
-    return 5.5
+    return 11.0
   return 6.0
 
 //-----------------------------------------------------------------------
@@ -118,7 +118,26 @@ int IsTarget(int self, int rite, int target)
   z = target.z-self.z
   if((x*x)+(y*y) > Range(rite)*Range(rite) || z > height || z < 0.0-height)
     return FALSE
+  if(rite == RITE_BOLT && (x*x)+(y*y) > 324.0)
+    return IsLongBoltClear(self, target)
   return AIMING.IsClear(self.x, self.y, self.z, target.x, target.y, target.z)
+
+//-----------------------------------------------------------------------
+// The longer bolt needs more samples so a wall between the old aim
+// samples doesn't become easier to overlook at long range.
+int IsLongBoltClear(int self, int target)
+  int i
+  float part, x, y, z
+  i = 1
+  while(i < 16)
+    part = i*0.0625
+    x = self.x + ((target.x-self.x)*part)
+    y = self.y + ((target.y-self.y)*part)
+    z = self.z + ((target.z-self.z)*part)
+    if(RoomHeightXY(x, y) > z+1.35)
+      return FALSE
+    i++
+  return TRUE
 
 //-----------------------------------------------------------------------
 // ---- what they do...  self can be the ring of AIMING, so everything needs

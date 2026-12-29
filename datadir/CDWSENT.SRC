@@ -61,9 +61,13 @@ int AIScript()
     if(warning == 0)
       hero = FORESTQ.PlayerNear(self.x,self.y,self.z,8.0)
       if(!hero || DWFQUEST.Enemies() > 0)
+        self.charge = 0
         return TRUE
-      if(SystemSet(SYS_DWARFSIEGE,0,3,1))
-        DWFQUEST.Tell(TEXT_DWARF_SIEGE_ARRIVAL)
+      // A declined warning is offered again after returning to the guard.
+      if(!self.charge)
+        if(WDSIEGE.Open(hero,self))
+          self.charge = 1
+      return TRUE
     self.aistate = 1
     self.charge = 0
     self.aitimer = 24

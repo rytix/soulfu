@@ -4,8 +4,8 @@
 #define has_come self.aistate
 
 #define ARENA_RADIUS 10.0
-#define JAGUAR_PART  0.92  // How far from the middle it comes, compared to this one
-#define LANDING_PART 0.31
+#define JAGUAR_PART  3.60  // Beyond the authored arena boundary, not its doorway
+#define LANDING_PART 0.72
 
 //-----------------------------------------------------------------------
 int ModelSetup()
@@ -28,9 +28,33 @@ int Event()
   self.hits = self.hitsmax
 
 //-----------------------------------------------------------------------
+// Check a footprint rather than just the center. The active arena has flat landing
+// lanes on either side; a crowded or blocked lane can be retried on the next refresh.
+int SafeLanding(float x, float y)
+  float z, step
+  z = RoomHeightXY(x,y)
+  if(z < -3.0 || z > 2.0)
+    return FALSE
+  step = RoomHeightXY(x+2.3,y)-z
+  if(step < -0.8 || step > 0.8)
+    return FALSE
+  step = RoomHeightXY(x-2.3,y)-z
+  if(step < -0.8 || step > 0.8)
+    return FALSE
+  step = RoomHeightXY(x,y+2.3)-z
+  if(step < -0.8 || step > 0.8)
+    return FALSE
+  step = RoomHeightXY(x,y-2.3)-z
+  if(step < -0.8 || step > 0.8)
+    return FALSE
+  if(FORESTQ.PlayerNear(x,y,z,4.5))
+    return FALSE
+  return TRUE
+
+//-----------------------------------------------------------------------
 int Bring(int hero)
   int self, jaguar
-  float side, x, y
+  float side, x, y, lx, ly
   self = FindSelf()
   // It comes from the side where the player isn't...
   side = -1.0
@@ -38,16 +62,27 @@ int Bring(int hero)
     side = 1.0
   x = self.x*side
   y = self.y*side
+  lx = x*LANDING_PART
+  ly = y*LANDING_PART
+  if(!SafeLanding(lx,ly))
+    lx = lx-y*0.42
+    ly = ly+x*0.42
+    if(!SafeLanding(lx,ly))
+      lx = x*LANDING_PART+y*0.42
+      ly = y*LANDING_PART-x*0.42
+      if(!SafeLanding(lx,ly))
+        return FALSE
   SetSpawnTeam(TEAM_MONSTER)
   SystemSet(SYS_GLOBALSPAWN, 0, GLOBAL_SPAWN_SUBTYPE, 0)
   SystemSet(SYS_GLOBALSPAWN, 0, GLOBAL_SPAWN_OWNER, 65535)
-  jaguar = Spawn(CHARACTER, x*JAGUAR_PART, y*JAGUAR_PART, RoomHeightXY(x*JAGUAR_PART, y*JAGUAR_PART), "FILE:CSOVJAG.RUN")
+  jaguar = Spawn(CHARACTER, x*JAGUAR_PART, y*JAGUAR_PART, 15.0, "FILE:CSOVJAG.RUN")
   if(!jaguar)
     return FALSE
+  SystemSet(SYS_ENCOUNTER, 6, 0, jaguar)
   jaguar.spin = self.spin
   if(side < 0.0)
     jaguar.spin = self.spin+32768
-  CSOVJAG.Appear(jaguar, x*LANDING_PART, y*LANDING_PART)
+  CSOVJAG.Appear(jaguar, lx, ly)
   PlaySound("FILE:JAGROAR.RAW", 256, 160)
   return TRUE
 

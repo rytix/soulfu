@@ -29,7 +29,7 @@ const DISCARD: i32 = 11;
 /// A player with one item in the first slot, and nothing in the hands.
 fn player_with(item: u16) -> (TestRoom, Character, Window) {
     let mut room = TestRoom::new();
-    let player = room.spawn_player([0.0, 0.0], 0);
+    let player = room.spawn_player([0.0, 0.0], if item == ICE_BRAND { 5 } else { 0 });
     for i in 0..16 {
         room.mem.set_item(player.item(i), 0);
     }
@@ -441,6 +441,9 @@ fn controller_menu_confirm_selects_and_configured_action_equips() {
         (SHORT_SWORD, 48, 184),
         "the old weapon returns to the bag, shield stays"
     );
+    // Enchantments are now Mystic player abilities. Keep the native quick-equip regression.
+    room.mem[player.class()] = 5;
+    room.run_function(player, FAST_FUNCTION_MODELSETUP);
     put(&mut room, player, FIRST + 1, ICE_BRAND);
     assert!(room.bag(window, "QUICK", &[FIRST + 1, 1]));
     picture(&mut room, "06-orb-four-slots.bmp");
@@ -565,6 +568,8 @@ fn floating_picker_uses_independent_native_viewports() {
     for stat in [second.strength(), second.dexterity(), second.intelligence(), second.mana(), second.mana_max()] {
         room.mem[stat] = 50;
     }
+    room.mem[second.class()] = 5;
+    room.run_function(second, FAST_FUNCTION_MODELSETUP);
     put(&mut room, second, FIRST, ICE_BRAND);
     let script = room.file("WSTATUS", SDF_FILE_IS_RUN);
     let second_window = Window::from_ptr(room.obj_spawn(WINDOW, 0.0, 0.0, 1.0, script, 65535)).unwrap();
@@ -816,5 +821,133 @@ fn grimoire_confirm_opens_directly_and_back_keeps_inventory_one_two_four() {
             room.wheel_set(hero.number() as i32, 1, 4);
         }
         picture(&mut room, "gameplay-wheel");
+    }
+}
+
+#[test]
+#[ignore = "explicit opt-in native CPU HUD/inventory pilot screenshots"]
+fn ui_r1_hud_inventory_captures_for_one_two_and_four() {
+    let out=std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("target/ui-r1-native-pilot");
+    std::fs::create_dir_all(&out).unwrap();
+    for count in [1usize,2,4] {
+        let mut room=TestRoom::new();
+        let input=out.join(format!("input-{count}.txt"));let frames=out.join(format!("frames-{count}.txt"));
+        std::fs::write(&input,"seed 17\n999 end\n").unwrap();
+        playtest::start(input.to_str().unwrap(),frames.to_str().unwrap()).unwrap();
+        room.engine.play_game_active=true;
+        assert!(room.display_setup((1280,720),false));
+        assert!(!room.platform.uses_gpu_renderer(),"run with --no-default-features");
+        room.display_load_all_textures();
+        let srf=room.file("JUNGLE00",SDF_FILE_IS_SRF);
+        let walls=room.file("WALLSET0",SDF_FILE_IS_DDD);
+        room.map_enter_room(srf,walls,-1);
+        room.call("MAPGEN.TEXTURESET",&[srf as i32,0,0]);
+        let width=room.system_get(crate::script::system::SYS_SCREENPARAMS,0,2) as f32;
+
+        let mut heroes=vec![];
+        let mut windows=vec![];
+        let status=room.file("WSTATUS",SDF_FILE_IS_RUN);
+        for i in 0..count {
+            let class=[3u8,4,1,8][i];
+            room.object.global_spawn_class=class;
+            let hero=if i==0 {room.spawn_player([0.0,0.0],class)}else{room.spawn("CPLAYER",[i as f32*2.0,0.0],TEAM_GOOD,0)};
+            let [x,y]=room.place(hero);
+            let floor=room.room_heightmap_height(room.common.roombuffer,x,y);
+            assert!(floor > -12.0 && floor < 20.0);
+            room.mem.set_floats(hero.ptr(),&[x,y,floor,x,y]);
+            room.mem.set_floats(hero.velocity_x().ptr(),&[0.;3]);
+            room.mem[hero.class()]=class;
+            room.mem.set_u16(LOCAL_PLAYER_CHARACTER+2*i as u32,hero.number());
+            room.input.player_device_type[i]=if i==0{PLAYER_DEVICE_KEYBOARD}else{PLAYER_DEVICE_JOYSTICK_1+(i-1) as u8};
+            if i != 0 { room.input.player_device_button[i][..4].copy_from_slice(&[3,2,1,4]); }
+            room.mem[hero.strength()]=50;
+            room.mem[hero.dexterity()]=50;
+            room.mem[hero.intelligence()]=50;
+            room.mem[hero.hits_max()]=42;
+            room.mem[hero.hits()]=35-i as u8;
+            room.mem[hero.mana_max()]=if class==1 {20}else{0};
+            room.mem[hero.mana()]=if class==1 {12}else{0};
+            room.mem.set(hero.money(),if i==3 {65535} else {486+i as u16});
+            room.mem[hero.keys()]=if i==3 {255} else {3};
+            if class==3 {
+                room.equip(hero,1,8);
+                let addr=hero.ptr() as i32;
+                let initial=room.ammo_get(addr,0);
+                for _ in 0..initial { assert!(room.ammo_set(addr,1,0)); }
+                assert!(room.ammo_set(addr,0,15));
+                assert_eq!(room.ammo_get(addr,0),15);
+                assert_eq!(room.call("WSTATUS.AMMOROWS",&[addr]),1);
+            } else if class==4 {
+                room.equip(hero,0,288);
+                room.mem.set_item(hero.item(8),10);
+                room.mem.set_item(hero.item(9),19);
+            } else {
+                room.equip(hero,0,SHORT_SWORD);
+            }
+            put(&mut room,hero,FIRST,HEAL);
+            let win=Window::from_ptr(room.obj_spawn(WINDOW,(i as f32+0.5)*width/count as f32,0.,i as f32,status,65535)).unwrap();
+            heroes.push(hero);windows.push(win);
+        }
+
+        for index in 0..32 {
+            let wave=room.file(&format!("MPWAWA{index:02}"),SDF_FILE_IS_RGB);
+            let shimmer=room.file(&format!("MPSHIM{index:02}"),SDF_FILE_IS_RGB);
+            room.water.texture_water[index]=room.mem.u32(wave+2);
+            room.water.texture_shimmer[index]=room.mem.u32(shimmer+2);
+        }
+        playtest::stop_recording_for_benchmark();
+        for i in count..4 { room.mem.set_u16(LOCAL_PLAYER_CHARACTER+2*i as u32,MAX_CHARACTER); room.input.player_device_type[i]=0; }
+        room.run(1);
+        room.display.line_mode=3;
+        room.display.volumetric_shadows_on=false;
+        room.input.mouse_is_elsewhere=true;
+        let picture=|r:&mut TestRoom,name:&str| {
+            gl::skip(false);
+            r.mem.slice_mut(COLOR_TEMP,3).copy_from_slice(&[40,40,40]);
+            display_zbuffer_write_on();
+            r.display_clear_buffers();
+            r.character_bone_frame_all();
+            r.display.drawing_world=true;
+            let [x,y]=r.place(heroes[0]);
+            let z=r.mem.get(heroes[0].z());
+            let camera=crate::graphics::camera::Camera{turn:[27500,4500],turn_add:[0;2],distance:35.,wanted_distance:35.,target:[x,y,z+2.]};
+            r.display_look_from(&camera);
+            display_texture_off();display_blend_off();display_shade_off();display_zbuffer_on();display_cull_on();
+            if r.split.is_on(){r.draw_views();}else{r.draw_world();}
+            r.display.drawing_world=false;
+            r.gl_load_matrix(WINDOW_CAMERA_MATRIX);
+            display_zbuffer_off();display_texture_on();display_blend_trans();display_cull_on();
+            r.encounter_draw();r.hints_draw();r.windows_update();
+            gl::show::<()>(|_,_|Ok(())).unwrap();
+            playtest::drawing::save_picture(out.join(format!("{count}-{name}.bmp")).to_str().unwrap()).unwrap();
+        };
+        let original:Vec<_>=heroes.iter().map(|&hero|[242,243,244,245].map(|slot|item(&room,hero,slot))).collect();
+        let currency:Vec<_>=heroes.iter().map(|&hero|(room.mem.get(hero.money()),room.mem[hero.keys()])).collect();
+        picture(&mut room,"closed-shared-15");
+        let addr=heroes[0].ptr() as i32;
+        let rounds=room.ammo_get(addr,0);
+        assert_eq!(rounds,15);
+        for _ in 0..rounds { assert!(room.ammo_set(addr,1,0)); }
+        assert_eq!(room.ammo_get(addr,0),0);
+        picture(&mut room,"closed-shared-zero");
+        assert!(room.ammo_set(heroes[0].ptr() as i32,0,15));
+        if count>1 {
+            room.split.is_wanted=true;room.split_update();assert!(room.split.is_on());
+            let targets:Vec<[f32;3]>=heroes.iter().map(|&h| {
+                let [x,y]=room.place(h);[x,y,room.mem.get(h.z())+2.]
+            }).collect();
+            for (i,camera) in room.split.cameras().enumerate() {
+                *camera=crate::graphics::camera::Camera{turn:[27500u16.wrapping_add(i as u16*2500),4500],turn_add:[0;2],distance:28.,wanted_distance:28.,target:targets[i]};
+            }
+            picture(&mut room,"closed-split");
+        }
+        for (i,(&hero,&win)) in heroes.iter().zip(&windows).enumerate(){
+            assert_eq!([242,243,244,245].map(|slot|item(&room,hero,slot)),original[i],"HUD drawing cannot change actual slots");
+            assert_eq!((room.mem.get(hero.money()),room.mem[hero.keys()]),currency[i],"HUD drawing cannot spend currency or keys");
+            room.call_as(win.ptr(),"WSTATUS.OPENPANELS",&[win.ptr() as i32,hero.ptr() as i32]);
+        }
+        picture(&mut room,"inventory");
+        for &win in &windows {assert!(room.bag(win,"SELECTSLOT",&[FIRST,1]));}
+        picture(&mut room,"picker");
     }
 }

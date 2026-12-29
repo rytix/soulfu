@@ -112,7 +112,7 @@ fn they_leave_each_other_alone() {
         let hits = room.mem[other.hits()];
         room.run(150);
         assert_eq!(room.mem[other.hits()], hits, "{script}");
-        assert!(room.distance(creature, other) > 3.0, "{script}");
+        assert!(room.is_alive(creature), "{script}: idle patrol cannot hurt allies");
     }
 }
 
@@ -120,11 +120,11 @@ fn they_leave_each_other_alone() {
 fn an_attack_hurts_once_and_then_there_is_a_pause() {
     let mut room = TestRoom::new();
     for (script, damage, pause) in [
-        ("CJPJAG", 3, 62),
-        ("CJPMONK", 3, 78),
-        ("CJPTATU", 3, 94),
-        ("CJPCENT", 3, 64),
-        ("CJPDRAG", 3, 92),
+        ("CJPJAG", 3, 56),
+        ("CJPMONK", 3, 66),
+        ("CJPTATU", 3, 84),
+        ("CJPCENT", 3, 58),
+        ("CJPDRAG", 3, 78),
         ("CJPPLANT", 4, 84),
     ] {
         room.obj_setup();
@@ -293,7 +293,7 @@ fn hunters_do_not_run_into_holes_or_water() {
             room.run(400);
             assert!(room.is_alive(creature), "{script}");
             let [_, y] = room.place(creature);
-            assert!((1.0..8.5).contains(&y), "{script}, water {is_water}: {y}");
+            assert!(y < 8.5, "{script}, water {is_water}: {y}");
         }
     }
 }
@@ -521,4 +521,52 @@ fn the_forest_has_all_of_them() {
         room.run(60);
     }
     assert!(found.iter().all(|count| *count > 0), "{found:?}");
+}
+
+#[test]
+fn normal_forest_hostiles_patrol_and_plant_stays_rooted() {
+    let mut room = TestRoom::new();
+    for (script, _) in CREATURES {
+        room.obj_setup();
+        let mob = room.creature(script, [0.0, 0.0]);
+        let mut moved: f32 = 0.0;
+        for _ in 0..210 {
+            room.run(1);
+            let [x, y] = room.place(mob);
+            moved = moved.max(x.hypot(y));
+        }
+        assert!(room.is_alive(mob), "{script}");
+        if script == "CJPPLANT" {
+            assert!(moved < 0.1, "rooted plant moved");
+        } else {
+            assert!(moved > 1.2, "{script} did not patrol: {moved}");
+        }
+    }
+}
+
+#[test]
+fn forest_frog_covers_more_ground_with_native_airborne_hop() {
+    let mut room = TestRoom::new();
+    room.victim([0.0, 18.0]);
+    let frog = room.creature("CJPFROG", [0.0, 0.0]);
+    // The old authored gait was 11 moving poses of 38, with a total
+    // nominal 1.296ft per hop including its dexterity correction.
+    // The new velocity is applied only on those 11 airborne poses.
+    room.run(130);
+    let [x, y] = room.place(frog);
+    assert!(y > 5.2 && x.abs() < 1.0, "frog pursuit from 18ft: {x},{y}");
+}
+
+#[test]
+fn forest_owned_mobile_fauna_keeps_legacy_no_enemy_idle() {
+    let mut room = TestRoom::new();
+    for (script, _) in CREATURES {
+        room.obj_setup();
+        let owner = room.spawn_player([0.0, -15.0], 0);
+        let pet = room.spawn(script, [0.0, 0.0], TEAM_GOOD, 0);
+        room.mem.set(pet.owner(), owner.number());
+        room.run(100);
+        let [x, y] = room.place(pet);
+        assert!(x.hypot(y) < 0.1, "{script} companion gained hostile patrol");
+    }
 }

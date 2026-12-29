@@ -1,0 +1,254 @@
+// SoulFu - 3D Rogue-like dungeon crawler
+// Copyright (C) 2007 Aaron Bishop
+// Free software under the GNU General Public License, version 3 or later.  See main.rs.
+
+int LocalWizard()
+  int hero
+  hero = FindSelf()
+  return (hero.class == CLASS_WIZARD && IndexIsLocalPlayer(FindIndex(hero)))
+
+int Icon(int id)
+  int blink
+  blink = SystemGet(SYS_MAINGAMEFRAME, 0, 0) & 16
+  if(id == 234)
+    if(blink)
+      return "FILE:=TWF0.RGB"
+    return "FILE:=TWS0.RGB"
+  if(id == 241)
+    if(blink)
+      return "FILE:=TWF1.RGB"
+    return "FILE:=TWS1.RGB"
+  if(id == 253)
+    if(blink)
+      return "FILE:=TWF2.RGB"
+    return "FILE:=TWS2.RGB"
+  if(id == 254)
+    if(blink)
+      return "FILE:=TWF3.RGB"
+    return "FILE:=TWS3.RGB"
+  if(id == 255)
+    if(blink)
+      return "FILE:=TWF4.RGB"
+    return "FILE:=TWS4.RGB"
+  if(id == 375)
+    if(blink)
+      return "FILE:=TWF5.RGB"
+    return "FILE:=TWS5.RGB"
+  return NULL
+
+int SoundCue(int id)
+  if(id == 234)
+    PlaySound("FILE:ARCS00.RAW", 256, 210)
+  if(id == 241)
+    PlaySound("FILE:ARCS01.RAW", 256, 210)
+  if(id == 253)
+    PlaySound("FILE:ARCS02.RAW", 256, 210)
+  if(id == 254)
+    PlaySound("FILE:ARCS03.RAW", 256, 210)
+  if(id == 255)
+    PlaySound("FILE:ARCS04.RAW", 256, 210)
+  if(id == 375)
+    PlaySound("FILE:ARCS05.RAW", 256, 210)
+
+int Legal(int hero, int id, int cost)
+  int num
+  num = FindIndex(hero)
+  if(!LocalWizard() || hero.hits == 0 || !ENCHANT.ActionOkay(hero) || hero.pttimer)
+    return FALSE
+  if(hero.int < SystemGet(SYS_ITEMREGISTRYINT,id,0) || hero.mana < cost)
+    return FALSE
+  return (SystemGet(SYS_ARCANE,num,100+ARCANE.Page(id)) == 3)
+
+int BeginCast()
+  int hero, id, cost
+  hero = FindSelf()
+  id = SystemGet(SYS_ITEMINDEX,0,0)
+  cost = ARCANE.Cost(id)
+  ButtonHandled()
+  if(!Legal(hero,id,cost))
+    BuzzerSound()
+    return FALSE
+  if(id == 241 || id == 254)
+    ENCHANT.EventTargetXY(cost, Icon(id), 6.0, 0.5)
+    return TRUE
+  if(id == 253 || id == 375)
+    ENCHANT.Event(cost, Icon(id), "FILE:LITESPRK.RGB", 6.0, 0.5)
+    return TRUE
+  return Cast(hero,id,cost)
+
+int Confirm()
+  int hero, id, cost
+  hero = FindSelf()
+  id = SystemGet(SYS_ITEMINDEX,0,0)
+  cost = ARCANE.Cost(id)
+  if(id == 255 || !SystemGet(SYS_ARCANE,FindIndex(hero),23) || !(hero.oflags & OTHER_FLAG_ENCHANT_CENTER))
+    return FALSE
+  if(!Legal(hero,id,cost))
+    return FALSE
+  return Cast(hero,id,cost)
+
+int Boss(int foe)
+  return ((foe.sflags & SCRIPT_BOSS_DEFEAT) || (foe.oflags & OTHER_FLAG_NO_MORPH) || (foe.sflags & SCRIPT_NO_KNOCK_OUT))
+
+int Ring(float x, float y, float z, float radius, int color, int sprite)
+  int j
+  float a, u, v
+  j = 0
+  while(j < 24)
+    a = j*15.0
+    u = sin(a)
+    v = sin(a+90.0)
+    IARC.Spark(x+u*radius, y+v*radius, z, u*0.055, v*0.055, 0.027, 1.15, 235, 11, sprite, color)
+    j++
+
+int Mark(int hero, int foe, int kind, int ticks)
+  int child
+  child = Spawn(PARTICLE,foe.x,foe.y,foe.z+1.0,"FILE:PTWSIGIL.RUN")
+  if(child)
+    child.owner = FindIndex(hero)
+    child.target = FindIndex(foe)
+    child.flags = PART_SPIN_ON
+    child.image = NULL
+    child.misc7 = kind
+    child.misc6 = ticks
+    child.misc5 = foe.hitsmax
+    child.timer = 1
+  return child
+
+int Burst(int hero, float x, float y, float z, int kind)
+  int foe, i, dmg, element
+  float dx, dy, d, radius
+  radius = 7.0
+  dmg = 3
+  element = DAMAGE_VOLT
+  if(kind == 0)
+    Ring(x,y,z+0.75,4.9,11314687,"FILE:LITESPRK.RGB")
+    Ring(x,y,z+0.45,3.2,4905215,"FILE:=MPDUST.RGB")
+  if(kind == 1)
+    radius = 6.0
+    dmg = 6
+    Ring(x,y,z+0.6,3.6,16756279,"FILE:=ARCFXF.RGB")
+    PFLASH.BlossomEffect(x,y,z+1.0,1.4,"FILE:LITESPRK.RGB",16)
+  if(kind == 4)
+    radius = 8.0
+    dmg = 4
+    element = DAMAGE_ICE
+    Ring(x,y,z+0.7,6.3,WHITE,"FILE:=ARCFXI.RGB")
+    Ring(x,y,z+1.1,3.5,8912895,"FILE:=MPDUST.RGB")
+  i = 0
+  while(i < MAX_CHARACTER)
+    foe = FindByIndex(i)
+    if(IARC.Enemy(foe))
+      dx = foe.x-x
+      dy = foe.y-y
+      d = dx*dx+dy*dy
+      if(d <= radius*radius && foe.z < z+5.0 && foe.z > z-5.0)
+        if(CGNWORK.RouteClear(foe,x,y))
+          if(!Boss(foe))
+            if(kind == 0)
+              d = sqrt(d)+0.5
+              foe.vx = foe.vx+dx*0.24/d
+              foe.vy = foe.vy+dy*0.24/d
+            if(kind == 4 && foe.defice < 2)
+              Mark(hero,foe,4,18)
+          SystemSet(SYS_DAMAGECHARACTER,i,(element<<16)|(dmg<<8),FindIndex(hero))
+    i++
+
+int Lance(int hero, float dx, float dy)
+  int foe, i
+  float x, y, d, side, reach
+  d = sqrt(dx*dx+dy*dy)
+  if(d < 0.5)
+    dx = hero.frontx
+    dy = hero.fronty
+  else
+    dx = dx/d
+    dy = dy/d
+  reach = 0.0
+  i = 0
+  while(i < 32)
+    x = hero.x+dx*reach
+    y = hero.y+dy*reach
+    if(!CGNWORK.RouteClear(hero,x,y))
+      i = 32
+    else
+      IARC.Spark(x,y,hero.z+2.0,dx*0.035,dy*0.035,0.012,1.6,245,14,"FILE:=ARCFXF.RGB",WHITE)
+      IARC.Spark(x,y,hero.z+2.1,0.0,0.0,0.0,0.84,255,18,"FILE:LITESPRK.RGB",16772521)
+      reach = reach+0.75
+      i++
+  i = 0
+  while(i < MAX_CHARACTER)
+    foe = FindByIndex(i)
+    if(IARC.Enemy(foe))
+      x = foe.x-hero.x
+      y = foe.y-hero.y
+      d = x*dx+y*dy
+      side = x*dy-y*dx
+      if(d > 0.0 && d < reach && side*side < 2.25 && foe.z < hero.z+4.0 && foe.z > hero.z-4.0)
+        if(CGNWORK.RouteClear(hero,foe.x,foe.y))
+          SystemSet(SYS_DAMAGECHARACTER,i,(DAMAGE_FIRE<<16)|(6<<8),FindIndex(hero))
+    i++
+
+int Cast(int hero, int id, int cost)
+  int foe, child, n
+  float x, y, dx, dy
+  n = FindIndex(hero)
+  if(id == 241 || id == 254)
+    dx = (hero.lastway-128)*0.2
+    dy = (hero.nextway-128)*0.2
+    x = hero.x+dx
+    y = hero.y+dy
+    if(!ENCHANT.PositionValidXY(x,y) || !CGNWORK.RouteClear(hero,x,y))
+      return FALSE
+  if(id == 253 || id == 375)
+    foe = FindByIndex(hero.target)
+    if(!IARC.Enemy(foe))
+      return FALSE
+    dx = foe.x-hero.x
+    dy = foe.y-hero.y
+    if(dx*dx+dy*dy > 729.0 || !CGNWORK.RouteClear(hero,foe.x,foe.y))
+      return FALSE
+  if(hero.rltimer)
+    return FALSE
+  if(id == 241)
+    child = Mark(hero,hero,1,60)
+    if(!child)
+      return FALSE
+    child.x = x
+    child.y = y
+    child.z = RoomHeightXY(x,y)+0.25
+  if(id == 375)
+    if(!Mark(hero,foe,5,10))
+      return FALSE
+  STANDARD.ItemReload(hero)
+  if(id == 234)
+    Burst(hero,hero.x,hero.y,hero.z,0)
+  if(id == 255)
+    Burst(hero,hero.x,hero.y,hero.z,4)
+  if(id == 254)
+    Lance(hero,dx,dy)
+  if(id == 253)
+    Ring(foe.x,foe.y,foe.z+foe.height,1.9,8816127,"FILE:LITESPRK.RGB")
+    IARC.Spark(foe.x,foe.y,foe.z+foe.height+1.8,0.0,0.0,0.05,3.0,255,12,"FILE:=TWS2.RGB",WHITE)
+    if(!Boss(foe))
+      if(foe.action == ACTION_MAGIC)
+        foe.action = ACTION_STAND
+        foe.daction = ACTION_STAND
+      if(foe.rltimer < 42)
+        foe.rltimer = 42
+      if(foe.rrtimer < 42)
+        foe.rrtimer = 42
+    else
+      if(foe.rltimer < 8)
+        foe.rltimer = 8
+      if(foe.rrtimer < 8)
+        foe.rrtimer = 8
+  if(id == 375)
+    Ring(foe.x,foe.y,foe.z+3.6,2.0,13338367,"FILE:LITESPRK.RGB")
+  hero.mana = hero.mana-cost
+  SystemSet(SYS_ARCANE,n,6,cost)
+  hero.action = ACTION_MAGIC
+  hero.daction = ACTION_STAND
+  PFLASH.Effect(hero,"FILE:LITESPRK.RGB",WHITE,TRUE,0.38)
+  SoundCue(id)
+  return TRUE

@@ -294,3 +294,239 @@ fn native_desert_campaign_performance() {
         csv.flush().unwrap();
     }
 }
+
+/// Load the actual generated Oasis in the dry or restored quest state. The
+/// camera test never replaces or deletes geometry and uses active local actors.
+fn oasis_camera_room(
+    room: &mut crate::world::test_room::TestRoom,
+    count: usize,
+    wet: bool,
+) -> (Vec<crate::prelude::Character>, u16) {
+    use crate::prelude::*;
+    room.obj_setup();
+    room.call("MAPGEN.SETUP", &[]);
+    let oasis = room.file("DESTOWN0", SDF_FILE_IS_SRF);
+    let shrine = room.file("DESSHRN0", SDF_FILE_IS_SRF);
+    let number =
+        (0..room.map.num_map_room as i32).find(|&n| room.map_get(n, MAP_ROOM_SRF) == Some(oasis as i32)).unwrap();
+    let shrine =
+        (0..room.map.num_map_room as i32).find(|&n| room.map_get(n, MAP_ROOM_SRF) == Some(shrine as i32)).unwrap();
+    if wet {
+        room.mem[MAP_ROOM_DATA + shrine as u32 * 40 + 13] |= MAP_ROOM_FLAG_DESERT_REWARD;
+    }
+    let data = MAP_ROOM_DATA + number as u32 * 40;
+    let from =
+        (0..5).map(|i| room.mem.u16(data + 14 + i * 2) as i32).find(|&n| n < room.map.num_map_room as i32).unwrap();
+    let mut heroes = vec![];
+    room.input.player_device_type.fill(0);
+    for i in 0..count {
+        let ch = if i == 0 {
+            room.spawn_player([0., 0.], 0)
+        } else {
+            room.spawn("CPLAYER", [i as f32 * 2., 0.], TEAM_GOOD, 0)
+        };
+        room.mem.set_u16(LOCAL_PLAYER_CHARACTER + i as u32 * 2, ch.number());
+        room.input.player_device_type[i] = PLAYER_DEVICE_KEYBOARD;
+        room.mem[ch.hits_max()] = 200;
+        room.mem[ch.hits()] = 200;
+        heroes.push(ch);
+    }
+    room.call("MAPGEN.SETCURRENTROOM", &[from]);
+    room.call("CDOOR.CHANGEROOM", &[number, 0]);
+    assert_eq!(room.map_get(0, MAP_ROOM_CURRENT), Some(number));
+    assert_eq!(room.room.room_water_type, if wet { WATER_TYPE_WATER } else { WATER_TYPE_SAND + 1 });
+    assert!(room.room.wizard_camera.is_some(), "exact Oasis gets the existing visibility cache");
+    room.engine.play_game_active = true;
+    (heroes, room.mem.u16(data + 8))
+}
+
+fn oasis_camera_focus(
+    room: &mut crate::world::test_room::TestRoom,
+    heroes: &[crate::prelude::Character],
+    rotation: u16,
+    local: [f32; 2],
+) -> Vec<[f32; 3]> {
+    let transform = crate::world::room::RoomPlace::new([0.; 3], rotation);
+    let mut focus = vec![];
+    for (i, hero) in heroes.iter().copied().enumerate() {
+        let [x, y] = transform.apply_flat([local[0] + i as f32 * 1.3, local[1]]);
+        let z = room.room_heightmap_height(room.common.roombuffer, x, y);
+        assert!(z.abs() < 30., "legal native dry/restored floor at {local:?}: {z}");
+        room.mem.set_floats(hero.ptr(), &[x, y, z]);
+        room.mem.set(hero.floor_z(), z);
+        room.mem.set(hero.velocity_x(), 0.);
+        room.mem.set(hero.velocity_y(), 0.);
+        room.mem.set(hero.velocity_z(), 0.);
+        room.mem[hero.hits()] = 200;
+        focus.extend([[x, y, z + 3.2], [x, y, z + 1.2]]);
+    }
+    room.character_bone_frame_all();
+    focus
+}
+
+#[test]
+fn oasis_camera_actual_shared_split_dry_and_restored_1_2_4() {
+    use crate::{graphics::camera::Camera, prelude::*, world::test_room::TestRoom};
+    for count in [1, 2, 4] {
+        for wet in [false, true] {
+            let mut room = TestRoom::new();
+            let (heroes, rotation) = oasis_camera_room(&mut room, count, wet);
+            let (mut tested, mut blocked, mut improved, mut unchanged, mut worsened) = (0, 0, 0, 0, 0);
+            for local in
+                [[-19., 35.], [19., 35.], [-12., 25.], [12., 25.], [0., 52.], [-12.7, 37.5], [11.8, 38.9], [0., 21.8]]
+            {
+                let focus = oasis_camera_focus(&mut room, &heroes, rotation, local);
+                for view in 0..=count {
+                    room.split.shown = if view == count { None } else { Some(view) };
+                    let f = if view == count { focus.as_slice() } else { &focus[2 * view..2 * view + 2] };
+                    let target = std::array::from_fn(|i| f.iter().map(|p| p[i]).sum::<f32>() / f.len() as f32);
+                    for yaw in (0..=57344u16).step_by(8192) {
+                        for (pitch, distance) in [(4500, 35.), (8000, 46.)] {
+                            let camera = Camera {
+                                turn: [yaw.wrapping_sub(rotation), pitch],
+                                turn_add: [0; 2],
+                                distance,
+                                wanted_distance: distance,
+                                target,
+                            };
+                            let desired = camera.place();
+                            let mut cache = room.room.wizard_camera.take().unwrap();
+                            cache.test_reset_history();
+                            room.set_shared_camera(&camera);
+                            let baseline = room.mem.floats::<3>(CAMERA_XYZ);
+                            assert_eq!(baseline, desired);
+                            room.room.wizard_camera = Some(cache);
+                            let cache = room.room.wizard_camera.as_ref().unwrap();
+                            let before = f.iter().filter(|&&p| cache.test_visible(p, baseline)).count();
+                            let target_before = cache.test_visible(target, baseline);
+                            room.set_shared_camera(&camera);
+                            let got = room.mem.floats::<3>(CAMERA_XYZ);
+                            assert!(got.iter().all(|v| v.is_finite()));
+                            assert_eq!(room.mem.u16(CAMERA_ROTATION_XY), camera.turn[0]);
+                            assert_eq!(room.mem.u16(CAMERA_ROTATION_XY + 2), camera.turn[1]);
+                            assert_eq!(room.display.camera_distance, distance);
+                            assert_eq!(room.display.camera_to_distance, distance);
+                            let cache = room.room.wizard_camera.as_ref().unwrap();
+                            let after = f.iter().filter(|&&p| cache.test_visible(p, got)).count();
+                            let target_after = cache.test_visible(target, got);
+                            tested += 1;
+                            if before == f.len() && target_before {
+                                unchanged += 1;
+                                assert_eq!(got, desired, "clear requested camera stays exact");
+                            } else {
+                                blocked += 1;
+                                improved += usize::from(after > before || (!target_before && target_after));
+                                worsened += usize::from(after < before);
+                            }
+                        }
+                    }
+                }
+            }
+            println!("Oasis wet={wet}, {count} locals; {tested} native shared/split poses, {blocked} obstructed, {improved} improved, {unchanged} clear unchanged, {worsened} worse");
+            assert!(blocked > 0 && improved > 0);
+            assert_eq!(worsened, 0);
+        }
+    }
+}
+
+#[test]
+#[ignore = "explicit native headless Oasis camera comparison"]
+fn oasis_camera_native_before_after_capture() {
+    use crate::{
+        graphics::{camera::Camera, gl},
+        prelude::*,
+        world::test_room::TestRoom,
+    };
+    use std::path::{Path, PathBuf};
+    let root = Path::new(env!("CARGO_MANIFEST_DIR"));
+    let home = root.join("target/oasis-camera-home").canonicalize().unwrap();
+    for key in ["HOME", "USERPROFILE", "APPDATA", "LOCALAPPDATA"] {
+        assert_eq!(PathBuf::from(std::env::var_os(key).unwrap()).canonicalize().unwrap(), home);
+    }
+    let out = root.join("target/oasis-camera-comparison");
+    std::fs::create_dir_all(&out).unwrap();
+    let inputs = out.join("inputs.txt");
+    let frames = out.join("frames.txt");
+    std::fs::write(&inputs, "seed 5\n999 end\n").unwrap();
+    crate::playtest::start(inputs.to_str().unwrap(), frames.to_str().unwrap()).unwrap();
+    let mut room = TestRoom::new();
+    assert!(crate::playtest::active());
+    const W: usize = 1280;
+    const H: usize = 720;
+    assert!(room.display_setup((W as u16, H as u16), false));
+    room.display_load_all_textures();
+    for i in 0..32 {
+        let wave = room.file(&format!("MPWAWA{i:02}"), SDF_FILE_IS_RGB);
+        let shimmer = room.file(&format!("MPSHIM{i:02}"), SDF_FILE_IS_RGB);
+        room.water.texture_water[i] = room.mem.u32(wave + 2);
+        room.water.texture_shimmer[i] = room.mem.u32(shimmer + 2);
+    }
+    crate::playtest::stop_recording_for_benchmark();
+    let mut worker = GpuWorker::new().unwrap();
+    room.display.line_mode = 3;
+    room.display.volumetric_shadows_on = true;
+    let draw = |room: &mut TestRoom, worker: &mut GpuWorker, camera: &Camera, name: &str| {
+        gl::skip(false);
+        room.mem.slice_mut(COLOR_TEMP, 3).copy_from_slice(&[44, 65, 34]);
+        display_zbuffer_write_on();
+        room.display_clear_buffers();
+        room.display_look_from(camera);
+        display_texture_off();
+        display_blend_off();
+        display_shade_off();
+        display_zbuffer_on();
+        display_cull_on();
+        room.draw_world();
+        worker.submit(gl::gpu_frame().unwrap()).unwrap();
+        let image = worker.receive().unwrap();
+        assert_eq!(image.size, (W, H));
+        super::save_bmp(&out.join(format!("{name}.bmp")), W, H, &image.pixels).unwrap();
+    };
+    for count in [1, 2, 4] {
+        let (heroes, rotation) = oasis_camera_room(&mut room, count, false);
+        for shared in [true, false] {
+            if count == 1 && !shared {
+                continue;
+            }
+            let mut best: Option<(usize, Camera, [f32; 2], usize, usize)> = None;
+            for local in
+                [[-19., 35.], [19., 35.], [-12., 25.], [12., 25.], [0., 52.], [-12.7, 37.5], [11.8, 38.9], [0., 21.8]]
+            {
+                let focus = oasis_camera_focus(&mut room, &heroes, rotation, local);
+                room.split.shown = if shared { None } else { Some(0) };
+                let f = if shared { focus.as_slice() } else { &focus[..2] };
+                let target = std::array::from_fn(|i| f.iter().map(|p| p[i]).sum::<f32>() / f.len() as f32);
+                for yaw in (0..=57344u16).step_by(8192) {
+                    let camera = Camera {
+                        turn: [yaw.wrapping_sub(rotation), 4500],
+                        turn_add: [0; 2],
+                        distance: 35.,
+                        wanted_distance: 35.,
+                        target,
+                    };
+                    let c = room.room.wizard_camera.as_ref().unwrap();
+                    let before = f.iter().filter(|&&p| c.test_visible(p, camera.place())).count();
+                    room.set_shared_camera(&camera);
+                    let got = room.mem.floats::<3>(CAMERA_XYZ);
+                    let c = room.room.wizard_camera.as_ref().unwrap();
+                    let after = f.iter().filter(|&&p| c.test_visible(p, got)).count();
+                    let improvement = after.saturating_sub(before);
+                    if improvement > 0 && best.as_ref().is_none_or(|x| improvement > x.0) {
+                        best = Some((improvement, camera, local, before, after));
+                    }
+                }
+            }
+            let (_, camera, local, before, after) =
+                best.expect("actual camera must improve at least one native dry Oasis view");
+            let _ = oasis_camera_focus(&mut room, &heroes, rotation, local);
+            room.split.shown = if shared { None } else { Some(0) };
+            let tag = format!("{count}-{}", if shared { "shared" } else { "split" });
+            let mut cache = room.room.wizard_camera.take().unwrap();
+            cache.test_reset_history();
+            draw(&mut room, &mut worker, &camera, &format!("{tag}-before"));
+            room.room.wizard_camera = Some(cache);
+            draw(&mut room, &mut worker, &camera, &format!("{tag}-after"));
+            println!("{tag}: same requested yaw/pitch/distance, visible focus points {before}->{after}, at {local:?}");
+        }
+    }
+}

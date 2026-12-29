@@ -1,0 +1,34 @@
+// SoulFu - 3D Rogue-like dungeon crawler
+// Copyright (C) 2007 Aaron Bishop
+// Free software under the GNU General Public License, version 3 or later.  See main.rs.
+//! Wizard Tower creature, native authored DDD poses and shared gameplay.
+int ModelSetup()
+  CFOREST.ModelSetup("FILE:WTNOVIC.RDY", "FILE:WTNOVIC.RGB")
+
+int GetName()
+  CFOREST.GetName(TEXT_NAMES_ARCANE_APPRENTICE)
+
+int ButtonEvent()
+  ButtonHandled()
+
+int AIScript()
+  return WTMOBS.AI(2,17.00,9.50,0.160)
+
+int FrameEvent()
+  return 0
+
+int Event()
+  return WTMOBS.Event(2,69)
+
+int Refresh()
+  return WTMOBS.Refresh(2,0.160)
+
+int Spawn()
+  int self
+  self=FindSelf()
+  WTMOBS.Setup(2,1.120,5,34,43,1.450,ITEM_MANA,ITEM_SUPER_MANA)
+  self.str=12
+  self.dex=14
+  self.int=25
+  WTMOBS.Armor(2,0)
+  ModelSetup()

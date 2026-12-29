@@ -20,7 +20,7 @@ int Refresh()
 
   if(self.misc6 == 2)
     // Playing boss, look for no enemies to play victory
-    if(!found)
+    if(!found && !CELLBOSS.Guarded(MAPGEN.GetCurrentRoom()))
       PlayMusic("FILE:VICTORY.MUS", FileReadByte("FILE:VICTORY.MUS", 26), MUSIC_PLAY)
       self.misc6++
   if(self.misc6 == 1)

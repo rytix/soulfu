@@ -10,9 +10,9 @@ int Effect(int target, int item, float x, float y, float z)
   if(target)
     can_use = TRUE
     min_str = SystemGet(SYS_ITEMREGISTRYSTR, item, 0)
-    min_dex = SystemGet(SYS_ITEMREGISTRYDEX, item, 0)
-    min_int = SystemGet(SYS_ITEMREGISTRYINT, item, 0)
-    min_mana = SystemGet(SYS_ITEMREGISTRYMANA, item, 0)
+    min_dex = CLASSES.RequiredDex(target,item)
+    min_int = CLASSES.RequiredInt(target,item)
+    min_mana = CLASSES.RequiredMana(target,item)
     if(flags & ITEM_FLAG_HELM)
       if(!(target.sflags & SCRIPT_ALLOW_HELM))
         can_use = FALSE

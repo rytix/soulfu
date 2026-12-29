@@ -8,6 +8,7 @@
 #define ARRIVAL 1
 #define FIGHTING 2
 #define RESTING 3
+#define VICTORY 4
 
 int Spawn()
   int self
@@ -32,13 +33,14 @@ StartWave()
   self.misc5 = ARRIVAL
   self.misc6 = 0
   self.misc7 = 2+wave+living-1
+  SystemSet(SYS_ENCOUNTER, 2, wave, 5)
   self.timer = 120
 
 // Each wave attacks through a different gate, or both gates from wave four.
 // Spawn one at a time, with room to move; don't mark the wave until all appear.
 int Attacker(int wave, int n)
-  int file, subtype, side, target, i, row
-  float x, y, z, lx, ly, angle, cosine, sine
+  int file, subtype, side, target, i, room, neighbor, portal
+  float x, y, z, angle, cosine, sine, score, best
   file = "FILE:CPORC.RUN"
   subtype = 0
   side = 1
@@ -68,27 +70,55 @@ int Attacker(int wave, int n)
       subtype = 0
     if(n & 1)
       file = "FILE:CWUFF.RUN"
-  lx = 4.5+(n%3)*2.5
-  row = n%2
-  ly = side*(24.0+row*4.0)
   angle = DWFQUEST.Rotation()*360.0/65536.0
   cosine = sin(angle+90.0)
   sine = sin(angle)
-  x = lx*cosine-ly*sine
-  y = lx*sine+ly*cosine
+  // Pick the actual destination of the authored map exit on this side.
+  // Positive pushback places the actor just inside that portal's passage,
+  // not at an arbitrary point in the courtyard.
+  room = MAPGEN.GetCurrentRoom()
+  portal = -1
+  best = -1000.0
+  i = 0
+  while(i < 5)
+    neighbor = MAPGEN.GetRoomDoorDestination(room,i)
+    if(neighbor >= 0 && neighbor < MAPGEN.GetNumberOfRooms() && neighbor != room)
+      x = MAPGEN.GetRoomDoorXYZ(room,neighbor,0,2.5)
+      y = MAPGEN.GetRoomDoorXYZ(room,neighbor,1,2.5)
+      score = side*(-x*sine+y*cosine)
+      if(score > best)
+        best = score
+        portal = neighbor
+    i++
+  if(portal < 0)
+    return FALSE
+  x = MAPGEN.GetRoomDoorXYZ(room,portal,0,2.5)
+  y = MAPGEN.GetRoomDoorXYZ(room,portal,1,2.5)
   z = RoomHeightXY(x,y)
+  // The next reinforcement waits until the preceding body clears the passage.
+  i = 0
+  while(i < MAX_CHARACTER)
+    target = FindByIndex(i)
+    if(target)
+      if(target.team == TEAM_MONSTER && target.hits > 0)
+        if((target.x-x)*(target.x-x)+(target.y-y)*(target.y-y) < 9.0)
+          return FALSE
+    i++
   SystemSet(SYS_GLOBALSPAWN, 0, GLOBAL_SPAWN_TEAM, TEAM_MONSTER)
   SystemSet(SYS_GLOBALSPAWN, 0, GLOBAL_SPAWN_SUBTYPE, subtype<<6)
   target = Spawn(CHARACTER, x,y,z, file)
   if(!target)
     return FALSE
+  SystemSet(SYS_ENCOUNTER, 3, 0, target)
   target.z = z
   target.floorz = z
+  target.gotox = 6.0*cosine-side*15.0*sine
+  target.gotoy = 6.0*sine+side*15.0*cosine
   target.spin = 16384+DWFQUEST.Rotation()
   if(side > 0)
     target.spin = 49152+DWFQUEST.Rotation()
-  if(file == "FILE:CWUFF.RUN")
-    target.aistate = STANDARD_AISTATE_ATTACK
+  if(file == "FILE:CWUFF.RUN" || file == "FILE:CLUMPKIN.RUN")
+    target.aistate = STANDARD_AISTATE_CHARGE
   target.expgive = 0
   target.money = 0
   target.keys = 0
@@ -112,34 +142,84 @@ ClearAttackers()
         GoPoof(POOF_TARGET)
     i++
 
-// Reinforcements march into the courtyard before native creature AI takes over.
-// Do not override the attacking state once the enemy reaches the combat area.
-March()
-  int self, target, i
-  float x, y
-  self = FindSelf()
+// Reinforcements on the tunnel side of the fortress are still arriving.
+// Guide them along the gate axis, then let the ordinary AI fight inside.
+int March()
+  int target, i, prey, arriving
+  float x, y, ly, angle, cosine, sine
+  angle = DWFQUEST.Rotation()*360.0/65536.0
+  cosine = sin(angle+90.0)
+  sine = sin(angle)
+  arriving = FALSE
   i = 0
   while(i < MAX_CHARACTER)
     target = FindByIndex(i)
     if(target)
-      if(target.team == TEAM_MONSTER && target.hits > 0 && (CharacterScriptFile(i) != "FILE:CDWBRUTE.RUN" || (target.charge != 1 && target.aistate != 3 && target.action != ACTION_SPECIAL_6)))
-        x = self.x-target.x
-        y = self.y-target.y
-        if(x*x+y*y > 324.0)
-          target.gotox = self.x
-          target.gotoy = self.y
-          target.aitimer = 24
+      if(target.team == TEAM_MONSTER && target.hits > 0)
+        ly = -target.x*sine+target.y*cosine
+        if(ly > 12.0 || ly < -12.0)
+          arriving = TRUE
+          // Complete the actual open-lane path around the prize-lift rim.
+          x = 11.0
+          y = 8.0
+          if(ly > 20.0 || ly < -20.0)
+            y = 15.0
+          if(ly > 26.0 || ly < -26.0)
+            x = 6.0
+            y = 24.0
+          if(ly > 43.0 || ly < -43.0)
+            y = 34.0
+          if(ly < 0.0)
+            y = -y
+          // A player intercepting a reinforcement in the tunnel may fight it.
+          prey = FindByIndex(target.target)
+          if(!prey || prey.hits == 0 || prey.team == target.team || prey.team == TEAM_NEUTRAL)
+            target.gotox = x*cosine-y*sine
+            target.gotoy = x*sine+y*cosine
+          else
+            if((prey.x-target.x)*(prey.x-target.x)+(prey.y-target.y)*(prey.y-target.y) > 36.0)
+              target.gotox = x*cosine-y*sine
+              target.gotoy = x*sine+y*cosine
+        else
+          if(target.action == ACTION_STAND || target.action == ACTION_WALK)
+            prey = FindByIndex(target.target)
+            if(!prey || prey.hits == 0 || prey.team == target.team || prey.team == TEAM_NEUTRAL)
+              if(ly > 18.0 || ly < -18.0)
+                x = 6.0
+                y = 15.0
+                if(ly < 0.0)
+                  y = -15.0
+                target.gotox = x*cosine-y*sine
+                target.gotoy = x*sine+y*cosine
     i++
+  return arriving
+
 int Refresh()
   int self, wave, state, hero
   self = FindSelf()
-  if(!DWFQUEST.IsTown() || DWFQUEST.Complete())
+  if(!DWFQUEST.IsTown())
+    GoPoof(POOF_SELF)
+    return TRUE
+  if(self.misc5 == VICTORY)
+    self.misc6++
+    self.timer = 10
+    SystemSet(SYS_DWARFSIEGE,0,4,self.misc6)
+    DWFQUEST.VictoryDoors(self.misc6)
+    if(self.misc6 >= 25 && DWFQUEST.ResidentsReady() || self.misc6 >= 100)
+      SystemSet(SYS_DWARFSIEGE,0,4,-1)
+      SystemSet(SYS_ROOMTEXTURE,FALSE,20,"FILE:DWFBLCK.RGB")
+      SystemSet(SYS_MAPROOM,0,MAP_ROOM_LAST_TOWN,MAPGEN.GetCurrentRoom())
+      DWFQUEST.Tell(TEXT_DWARF_SIEGE_VICTORY)
+      GoPoof(POOF_SELF)
+    return TRUE
+  if(DWFQUEST.Complete())
     GoPoof(POOF_SELF)
     return TRUE
   self.timer = 20
   if(DWFQUEST.Living() == 0)
     if(self.misc5 != WAITING)
       ClearAttackers()
+      SystemSet(SYS_ENCOUNTER, 5, 0, 0)
       self.misc5 = WAITING
       self.misc4 = FALSE
     return TRUE
@@ -162,17 +242,20 @@ int Refresh()
     self.timer = 10
     if(self.misc6 >= self.misc7)
       self.misc5 = FIGHTING
+      SystemSet(SYS_ENCOUNTER, 4, 0, 0)
     return TRUE
   if(state == FIGHTING)
-    March()
+    if(March())
+      self.timer = 2
   if(state == FIGHTING && DWFQUEST.Enemies() == 0)
     if(SystemSet(SYS_DWARFSIEGE, 0, 0, wave))
       DWFQUEST.Reward(wave)
     if(DWFQUEST.Complete())
-      DWFQUEST.Doors()
-      SystemSet(SYS_MAPROOM, 0, MAP_ROOM_LAST_TOWN, MAPGEN.GetCurrentRoom())
-      DWFQUEST.Tell(TEXT_DWARF_SIEGE_VICTORY)
-      GoPoof(POOF_SELF)
+      self.misc5 = VICTORY
+      SystemSet(SYS_DWARFSIEGE,0,4,0)
+      self.misc6 = 0
+      self.timer = 10
+      DWFQUEST.VictoryDoors(0)
       return TRUE
     DWFQUEST.Tell(TEXT_DWARF_SIEGE_REST)
     self.misc5 = RESTING

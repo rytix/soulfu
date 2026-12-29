@@ -111,6 +111,23 @@ int ModelSetup()
   STANDARD.ItemModelSetup(MODEL_RIGHT_FILE)
 
 
+
+  // Approved Cellar R3 art: only the exact original subtype, no changes to its behavior.
+  if(subtype == 0)
+    ModelAssign(self+MODEL_CHEST_FILE,"FILE:K3LUMP.RDY")
+    ModelAssign(self+MODEL_CHEST_TEX0,"FILE:K3LUMP.RGB")
+    ModelAssign(self+MODEL_CHEST_TEX1,"FILE:K3LUMPB.RGB")
+    ModelAssign(self+MODEL_CHEST_TEX2,"FILE:K3LUMPD.RGB")
+    ModelAssign(self+MODEL_CHEST_TEX3,"FILE:K3LUMPE.RGB")
+    ModelAssign(self+MODEL_CHEST_COLOR, WHITE)
+  if(subtype == 1)
+    ModelAssign(self+MODEL_CHEST_FILE,"FILE:K3GOB.RDY")
+    ModelAssign(self+MODEL_CHEST_TEX0,"FILE:K3GOB.RGB")
+    ModelAssign(self+MODEL_CHEST_TEX1,"FILE:K3GOBB.RGB")
+    ModelAssign(self+MODEL_CHEST_TEX2,"FILE:K3GOBD.RGB")
+    ModelAssign(self+MODEL_CHEST_TEX3,"FILE:K3GOBE.RGB")
+    ModelAssign(self+MODEL_CHEST_COLOR, WHITE)
+
 //-----------------------------------------------------------------------
 int GetName()
   int self, subtype

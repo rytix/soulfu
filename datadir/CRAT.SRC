@@ -53,6 +53,30 @@ int ModelSetup()
   STANDARD.EyeSetup(self+MODEL_BASE_TEX3, self.team)
 
 
+
+  // Approved Cellar R3 art: only the exact original subtype, no changes to its behavior.
+  if(subtype == 0)
+    ModelAssign(self+MODEL_BASE_FILE,"FILE:K3RAT.RDY")
+    ModelAssign(self+MODEL_BASE_TEX0,"FILE:K3RAT.RGB")
+    ModelAssign(self+MODEL_BASE_TEX1,"FILE:K3RATB.RGB")
+    ModelAssign(self+MODEL_BASE_TEX2,"FILE:K3RATD.RGB")
+    ModelAssign(self+MODEL_BASE_TEX3,"FILE:K3RATE.RGB")
+    ModelAssign(self+MODEL_BASE_COLOR, WHITE)
+  if(subtype == 1)
+    ModelAssign(self+MODEL_BASE_FILE,"FILE:K3LAB.RDY")
+    ModelAssign(self+MODEL_BASE_TEX0,"FILE:K3LAB.RGB")
+    ModelAssign(self+MODEL_BASE_TEX1,"FILE:K3LABB.RGB")
+    ModelAssign(self+MODEL_BASE_TEX2,"FILE:K3LABD.RGB")
+    ModelAssign(self+MODEL_BASE_TEX3,"FILE:K3LABE.RGB")
+    ModelAssign(self+MODEL_BASE_COLOR, WHITE)
+  if(subtype == 2)
+    ModelAssign(self+MODEL_BASE_FILE,"FILE:K3PLAG.RDY")
+    ModelAssign(self+MODEL_BASE_TEX0,"FILE:K3PLAG.RGB")
+    ModelAssign(self+MODEL_BASE_TEX1,"FILE:K3PLAGB.RGB")
+    ModelAssign(self+MODEL_BASE_TEX2,"FILE:K3PLAGD.RGB")
+    ModelAssign(self+MODEL_BASE_TEX3,"FILE:K3PLAGE.RGB")
+    ModelAssign(self+MODEL_BASE_COLOR, WHITE)
+
 //-----------------------------------------------------------------------
 int GetName()
   int self, subtype

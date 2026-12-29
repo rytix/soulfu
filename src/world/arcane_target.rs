@@ -5,10 +5,10 @@
 use crate::prelude::*;
 use crate::script::interpreter::MODEL_LEFT_FILE;
 
-/// Only pages whose original scripts preview in Event and cast in Unpressed.
-/// The six Arcane pages and the eleven ordinary attack/utility pages remain instant.
+/// Pages that preview in Event and cast in Unpressed.
+/// Frost Nova is instant; Astral Judgment requires an enemy.
 pub fn targeted_spell(id: u16) -> bool {
-    matches!(id, 236 | 240 | 241 | 246..=255)
+    matches!(id, 236 | 240 | 241 | 246..=254 | 375)
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -181,7 +181,7 @@ mod tests {
     #[test]
     fn only_the_thirteen_release_based_pages_are_targeted() {
         let actual: Vec<_> = (232..=255).chain(370..=375).filter(|&id| targeted_spell(id)).collect();
-        assert_eq!(actual, [236, 240, 241, 246, 247, 248, 249, 250, 251, 252, 253, 254, 255]);
+        assert_eq!(actual, [236, 240, 241, 246, 247, 248, 249, 250, 251, 252, 253, 254, 375]);
         assert!(!targeted_spell(360));
         assert!(!targeted_spell(365));
     }

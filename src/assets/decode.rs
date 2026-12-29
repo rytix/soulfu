@@ -48,25 +48,52 @@ impl Game {
     /// This function decompresses an .OGG file into a new .RAW file: 4 byte number of samples,
     /// then 16 bit samples at 22 KHz...
     pub fn decode_ogg(&mut self, index: Ptr, filename: Ptr) -> bool {
-        let samples = match decode_samples(self.sdf_contents(index)) {
+        // The optional startup redraw borrows Game, so own the compressed
+        // bytes only during real startup. Hot reload and replays are unchanged.
+        let decoded = if self.startup_animation_live() {
+            let file = self.sdf_contents(index).to_vec();
+            decode_samples(&file, || self.startup_refresh())
+        } else {
+            decode_samples(self.sdf_contents(index), || {})
+        };
+        let mut samples = match decoded {
             Ok(samples) => samples,
             Err(e) => {
                 log!("ERROR:  Had a problem decompressing OGG file {}...  {e}", self.mem.str(filename));
                 return false;
             }
         };
+        // The five authored Tower MUS loops repeat at the exact Ogg granule.
+        // Lewton can yield a few padding samples after it. Match the effective
+        // RAW duration to the approved loop only for these five music files;
+        // every legacy sound and every other OGG is decoded exactly as before.
+        let loop_samples = match self.mem.cstr(filename) {
+            b"WTMAPP" => Some(1_323_000usize),
+            b"WTMEXP" | b"WTMCITY" | b"WTMSENT" | b"WTMARCA" => Some(1_984_500usize),
+            _ => None,
+        };
+        if let Some(length) = loop_samples {
+            if samples.len().abs_diff(length) > 512 {
+                log!("ERROR:  Tower music {} has an unexpected decoded duration", self.mem.str(filename));
+                return false;
+            }
+            // In particular, remove the final encoder/decoder padding before
+            // the next note begins; a short final packet is silence-padded.
+            samples.resize(length, 0);
+        }
         let mut contents = (samples.len() as u32).to_le_bytes().to_vec();
         contents.extend(samples.iter().flat_map(|s| s.to_le_bytes()));
         self.sdf_add_decoded(filename, SDF_FILE_IS_RAW, &contents)
     }
 }
 
-fn decode_samples(file: &[u8]) -> Result<Vec<i16>, lewton::VorbisError> {
+fn decode_samples(file: &[u8], mut checkpoint: impl FnMut()) -> Result<Vec<i16>, lewton::VorbisError> {
     let mut reader = OggStreamReader::new(Cursor::new(file))?;
     let channels = reader.ident_hdr.audio_channels as usize;
     let rate = SAMPLE_RATE / reader.ident_hdr.audio_sample_rate as f32;
     let mut samples = vec![];
     while let Some(block) = reader.read_dec_packet_generic::<Vec<Vec<f32>>>()? {
+        checkpoint();
         // Resampling works on blocks of at most 4096 values, by repeating or skipping some...
         let length = block[0].len();
         for start in (0..length).step_by(4096 / channels) {

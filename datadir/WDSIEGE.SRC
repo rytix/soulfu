@@ -1,0 +1,88 @@
+// SoulFu - 3D Rogue-like dungeon crawler
+// Copyright (C) 2007 Aaron Bishop
+// Free software under the GNU General Public License, version 3 or later.  See main.rs.
+
+// Only the adventurer addressed by the guard can start the siege.
+#define guard_index self.stat00w
+#define button_no self.stat01l
+#define button_yes self.stat01h
+
+Spawn()
+  int self
+  self = FindSelf()
+  guard_index = 65535
+  button_no = 0
+  button_yes = 0
+
+int Nearby(int hero, int guard)
+  float dx,dy,dz
+  if(!hero || !guard)
+    return FALSE
+  if(!IndexIsLocalPlayer(FindIndex(hero)) || hero.hits == 0 || DWFQUEST.Enemies() > 0)
+    return FALSE
+  if(CharacterScriptFile(FindIndex(guard)) != "FILE:CDWSENT.RUN")
+    return FALSE
+  dx = hero.x-guard.x
+  dy = hero.y-guard.y
+  dz = hero.z-guard.z
+  return (dx*dx+dy*dy < 81.0 && dz > -4.0 && dz < 4.0)
+
+int Open(int hero, int guard)
+  int panel
+  if(!Nearby(hero,guard) || SystemGet(SYS_DWARFSIEGE,0,3) != 0)
+    return FALSE
+  if(FindWindow(65535,"FILE:WDSIEGE.RUN"))
+    return TRUE
+  panel = Spawn(WINDOW, SystemGet(SYS_SCREENPARAMS,0,2)*0.5,150.0,1.0,"FILE:WDSIEGE.RUN")
+  if(panel)
+    panel.binding = FindIndex(hero)
+    panel.stat00w = FindIndex(guard)
+    SystemSet(SYS_MENU,MENU_USER,0,WSTATUS.PlayerOf(FindIndex(hero)))
+    SystemSet(SYS_MENU,MENU_HERE,0,panel)
+    return TRUE
+  return FALSE
+
+int Choose(int self, int accept)
+  int hero,guard
+  hero = FindBinding()
+  guard = FindByIndex(guard_index)
+  if(accept && DWFQUEST.IsTown() && Nearby(hero,guard))
+    if(SystemSet(SYS_DWARFSIEGE,0,3,1))
+      DWFQUEST.Tell(TEXT_DWARF_SIEGE_ARRIVAL)
+  ButtonSound()
+  GoPoof(POOF_SELF)
+  return TRUE
+
+Refresh()
+  int self,hero,guard,whose
+  self = FindSelf()
+  hero = FindBinding()
+  guard = FindByIndex(guard_index)
+  if(!DWFQUEST.IsTown() || !Nearby(hero,guard) || SystemGet(SYS_DWARFSIEGE,0,3) != 0)
+    return Choose(self,FALSE)
+  whose = WSTATUS.PlayerOf(self.binding)
+  if(WSTATUS.BeginView(whose,42.0,12.0))
+    self.y = WSTATUS.ViewHeight()*0.5
+  else
+    self.y = 150.0
+  self.x = SystemGet(SYS_SCREENPARAMS,0,2)*0.5
+  SystemSet(SYS_TOPWINDOW,0,0,0)
+  SystemSet(SYS_MENU,MENU_USER,0,whose)
+  SystemSet(SYS_MENU,MENU_LAYER,0,2)
+  TitleBar(FALSE,0.0,-6.0,StringLanguage(TEXT_DWARF_SIEGE_GUARD))
+  WindowBorder(FALSE,-20.0,-6.0,40,11,BORDER_FULL)
+  WSTATUS.KUR1Panel(40.0,11.0)
+  CenterString(WHITE,20.0,1.0,StringLanguage(TEXT_DWARF_SIEGE_LINE1))
+  CenterString(WHITE,20.0,2.0,StringLanguage(TEXT_DWARF_SIEGE_LINE2))
+  CenterString(WHITE,20.0,3.0,StringLanguage(TEXT_DWARF_SIEGE_LINE3))
+  CenterString(YELLOW,20.0,4.5,StringLanguage(TEXT_DWARF_SIEGE_QUESTION))
+  SystemSet(SYS_MENU,MENU_FIRST,0,MENU_ALWAYS)
+  SystemSet(SYS_CURRENTITEM,0,0,10)
+  button_no = ButtonImage(button_no,0.0,6.0,20.0,2.0,StringLanguage(TEXT_DWARF_SIEGE_NO))
+  SystemSet(SYS_CURRENTITEM,0,0,11)
+  button_yes = ButtonImage(button_yes,20.0,6.0,20.0,2.0,StringLanguage(TEXT_DWARF_SIEGE_YES))
+  if(button_no == 250 || SystemGet(SYS_MENU,MENU_TAKE,ACT_BACK))
+    return Choose(self,FALSE)
+  if(button_yes == 250)
+    return Choose(self,TRUE)
+  return TRUE

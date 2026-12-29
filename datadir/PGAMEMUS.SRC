@@ -10,6 +10,8 @@ int MusicLevel(int room)
       level--
   if(area >= AREA_UPPER && area <= AREA_ABYSS_4 && MAPGEN.HasDesert())
     level--
+  if(area >= AREA_ABYSS_1 && area <= AREA_ABYSS_4 && MAPGEN.HasWizardTower())
+    level--
   return level
 
 //-----------------------------------------------------------------------
@@ -35,15 +37,36 @@ int DesertTrack(int room)
     return "FILE:DESTOMB.MUS"
   return "FILE:DESAMB.MUS"
 
+int TowerTrack(int room)
+  int file
+  file = SystemGet(SYS_MAPROOM, room, MAP_ROOM_SRF)
+  if(file == "FILE:WIZAPP0.SRF")
+    return "FILE:WTMAPP.MUS"
+  if(file == "FILE:WIZCITY0.SRF")
+    return "FILE:WTMCITY.MUS"
+  if(file == "FILE:WIZBOSS0.SRF")
+    return "FILE:WTMSENT.MUS"
+  if(file == "FILE:WIZBOSS1.SRF")
+    return "FILE:WTMARCA.MUS"
+  if(file == "FILE:WIZTWN0.SRF" || file == "FILE:WIZSCR00.SRF" || file == "FILE:WIZLAB00.SRF" || file == "FILE:WIZRUN00.SRF" || file == "FILE:WIZARC00.SRF" || file == "FILE:WIZAVY00.SRF" || file == "FILE:WIZREL00.SRF" || file == "FILE:WIZAST00.SRF")
+    return "FILE:WTMEXP.MUS"
+  return 0
+
 int Music(int cur_room, int next_room)
   int cur_level, next_level, cur_flags, next_flags, file, oldfile
+  file = TowerTrack(next_room)
+  oldfile = TowerTrack(cur_room)
+  if(file)
+    if(cur_room == next_room || file != oldfile)
+      PlayMusic(file, FileReadByte(file, 26), MUSIC_PLAY)
+    return TRUE
   if(MAPGEN.GetRoomArea(next_room) == AREA_DESERT)
     file = DesertTrack(next_room)
     oldfile = DesertTrack(cur_room)
     if(cur_room == next_room || file != oldfile || MAPGEN.GetRoomArea(cur_room) != AREA_DESERT)
       PlayMusic(file, FileReadByte(file, 26), MUSIC_PLAY)
     return TRUE
-  if(MAPGEN.GetRoomArea(cur_room) == AREA_DESERT)
+  if(MAPGEN.GetRoomArea(cur_room) == AREA_DESERT || oldfile)
     MusicBegin(MusicLevel(next_room))
     return TRUE
 

@@ -553,6 +553,12 @@ mod tests {
         let companion = room.spawn("CPLAYER", [1., 0.], TEAM_GOOD, 0);
         room.mem.set_u16(LOCAL_PLAYER_CHARACTER + 2, companion.number());
         room.input.player_device_type[1] = PLAYER_DEVICE_JOYSTICK_1;
+        // Route fixture isolates collision/navigation, not cumulative trap damage.
+        // Both local actors must remain genuine living participants for all 50 transitions.
+        for hero in [player, companion] {
+            room.mem[hero.hits_max()] = 255;
+            room.mem[hero.hits()] = 255;
+        }
         let desert: Vec<_> =
             (0..room.map.num_map_room).filter(|&r| room.map_get(r as i32, MAP_ROOM_AREA) == Some(12)).collect();
         assert_eq!(desert.len(), ROOMS);
@@ -564,6 +570,11 @@ mod tests {
         let mut ways = 0;
         for number in desert {
             for from in neighbors(&room, number) {
+                for (slot, hero) in [player, companion].into_iter().enumerate() {
+                    assert_eq!(room.mem.u16(LOCAL_PLAYER_CHARACTER + slot as u32 * 2), hero.number());
+                    assert!(room.is_alive(hero) && room.mem[hero.hits()] > 0);
+                    room.mem.set(hero.invincible_timer(), 600);
+                }
                 room.call("MAPGEN.SETCURRENTROOM", &[from as i32]);
                 room.call("CDOOR.CHANGEROOM", &[number as i32, 0]);
                 for ch in (0..MAX_CHARACTER as u32).map(Character::nth) {
@@ -579,6 +590,21 @@ mod tests {
                     "character slot accounting after removing test monsters"
                 );
                 let start = room.place(player);
+                let cp = room.place(companion);
+                println!(
+                    "  companion arrival {cp:?}, hp {}, z {}, floor {}, action {}, binding {}",
+                    room.mem[companion.hits()],
+                    room.mem.get(companion.z()),
+                    room.mem.get(companion.floor_z()),
+                    room.mem[companion.action()],
+                    room.mem.u16(LOCAL_PLAYER_CHARACTER + 2)
+                );
+                assert!(room.is_alive(companion) && room.mem[companion.hits()] > 0, "partner must arrive alive");
+                assert!(
+                    (start[0] - cp[0]).hypot(start[1] - cp[1]) < 5.,
+                    "both local players enter through the same portal"
+                );
+                assert_eq!(room.mem.u16(LOCAL_PLAYER_CHARACTER + 2), companion.number());
                 assert!(inside_room(&room, number, start), "{from}->{number}: outside {start:?}");
                 assert!(inside_room(&room, number, room.place(companion)), "co-op outside");
                 let floor = room.room_heightmap_height(room.common.roombuffer, start[0], start[1]);
@@ -603,24 +629,76 @@ mod tests {
                 println!("route {from}->{number} {room_name:?}, start={start:?}, gate actors before: {before}");
                 assert!(before > 0, "{from}->{number} {room_name:?}: no door immediately after entry");
                 room.mem[player.hits()] = room.mem[player.hits_max()];
+                // Find the actual return gate, not merely the closest visible actor.
+                let gate = (0..MAX_CHARACTER as u32)
+                    .map(Character::nth)
+                    .find(|&ch| {
+                        if !room.is_alive(ch) || room.object.main_character_script_start[ch.number() as usize] != script
+                        {
+                            return false;
+                        }
+                        let slot = room.mem[ch.equip_colors(0)] & 15;
+                        slot < 5 && room.mem.u16(MAP_ROOM_DATA + number as u32 * 40 + 14 + u32::from(slot) * 2) == from
+                    })
+                    .expect("native gate for the recorded source room");
+                let into = [room.mem.get(gate.front_x()), room.mem.get(gate.front_y())];
+                let side = [-into[1], into[0]];
+                // On arrival both local characters initially overlap. Move the
+                // partner out of the return path with actual controls, during
+                // the normal grace, rather than testing a collision with him.
+                let goals = [
+                    (5.5, 3.2),
+                    (5.5, -3.2),
+                    (7.5, 2.5),
+                    (7.5, -2.5),
+                    (9.0, 4.0),
+                    (9.0, -4.0),
+                    (3.5, 3.5),
+                    (3.5, -3.5),
+                ]
+                .map(|(forward, lateral)| {
+                    [start[0] + into[0] * forward + side[0] * lateral, start[1] + into[1] * forward + side[1] * lateral]
+                });
+                room.input.player_device_controls_active[1] = 1;
+                room.point([0.; 2]);
+                let mut aside = false;
+                for target in goals {
+                    let [cx, cy] = room.place(companion);
+                    if !inside_room(&room, number, target)
+                        || !(0..=12).all(|i| {
+                            let t = i as f32 / 12.;
+                            let p = [cx + (target[0] - cx) * t, cy + (target[1] - cy) * t];
+                            room.room_heightmap_height(room.common.roombuffer, p[0], p[1]).abs() < 79.9
+                        })
+                    {
+                        continue;
+                    }
+                    for _ in 0..120 {
+                        let [x, y] = room.place(companion);
+                        let diff = [target[0] - x, target[1] - y];
+                        let distance = diff[0].hypot(diff[1]);
+                        if distance < 0.8 {
+                            break;
+                        }
+                        room.input.player_device_xy[1] = diff.map(|d| d / distance);
+                        room.play(1);
+                        assert_eq!(room.map_get(0, MAP_ROOM_CURRENT), Some(number as i32));
+                    }
+                    room.input.player_device_xy[1] = [0.; 2];
+                    let [cx, cy] = room.place(companion);
+                    if (cx - target[0]).hypot(cy - target[1]) < 1.6 {
+                        aside = true;
+                        println!("  partner walked to {cx},{cy}");
+                        break;
+                    }
+                    println!("  partner candidate {target:?} blocked at [{cx},{cy}]");
+                }
+                assert!(aside, "{from}->{number}: partner could not walk aside from the gate on any legal candidate");
                 room.run(70);
                 let after = door_count(&room);
                 assert_eq!(before, after, "{from}->{number} {room_name:?}: gate actors disappeared in 70 frames");
                 assert_eq!(room.map_get(0, MAP_ROOM_CURRENT), Some(number as i32));
-                let gate = (0..MAX_CHARACTER as u32)
-                    .map(Character::nth)
-                    .filter(|&ch| {
-                        room.is_alive(ch) && room.object.main_character_script_start[ch.number() as usize] == script
-                    })
-                    .min_by(|a, b| {
-                        let distance = |ch| {
-                            let [x, y] = room.place(ch);
-                            (x - start[0]).hypot(y - start[1])
-                        };
-                        distance(*a).total_cmp(&distance(*b))
-                    })
-                    .unwrap();
-                let into = [room.mem.get(gate.front_x()), room.mem.get(gate.front_y())];
+                assert!(room.is_alive(gate));
                 let original = room.place(player);
                 for _ in 0..70 {
                     room.point(into);
@@ -660,6 +738,16 @@ mod tests {
                     "{from}->{number}: no return walking at {:?}",
                     room.place(player)
                 );
+                // Both local players made the native portal transition together.
+                for hero in [player, companion] {
+                    assert!(room.is_alive(hero) && room.mem[hero.hits()] > 0);
+                    let [x, y] = room.place(hero);
+                    let floor = room.room_heightmap_height(room.common.roombuffer, x, y);
+                    assert!(
+                        floor.abs() < 79.9 && (room.mem.get(hero.z()) - floor).abs() < 1.0,
+                        "{from}->{number}: partner/player returned off the native floor"
+                    );
+                }
                 ways += 1;
             }
         }
@@ -747,7 +835,15 @@ mod tests {
             room.mem.set_floats(companion.ptr(), &place);
             room.mem.set_floats(player.ptr(), &[place[0] - 10., place[1], place[2]]);
             let keys = room.mem[player.keys()];
-            println!("Seals after boss {count}: {}, restored {}, companion local {}, active {}, hits {}, altar at {place:?}, companion {:?}",room.call("DQUEST.SEALS",&[]),room.call("DQUEST.RESTORED",&[]),room.mem.u16(LOCAL_PLAYER_CHARACTER+2),room.is_alive(companion),room.mem[companion.hits()],room.place(companion));
+            println!(
+                "Seals after boss {count}: {}, restored {}, companion local {}, active {}, hits {}, altar at {place:?}, companion {:?}",
+                room.call("DQUEST.SEALS", &[]),
+                room.call("DQUEST.RESTORED", &[]),
+                room.mem.u16(LOCAL_PLAYER_CHARACTER + 2),
+                room.is_alive(companion),
+                room.mem[companion.hits()],
+                room.place(companion)
+            );
             assert_eq!(room.mem.u16(LOCAL_PLAYER_CHARACTER + 2), companion.number());
             assert!(room.is_alive(companion));
             assert_eq!(room.call_as(altar.ptr(), "DQUEST.COMPLETE", &[]), i32::from(count == 2));
@@ -804,5 +900,77 @@ mod tests {
             circuits.insert(links + 1 - ROOMS);
         }
         assert_eq!(circuits, [3, 4].into_iter().collect());
+    }
+
+    #[test]
+    fn test_game_desert_selects_caves_entry_and_minimap_only_compacts_centers() {
+        for count in [1usize, 2, 4] {
+            let mut room = TestRoom::new();
+            room.input.player_device_type = std::array::from_fn(|i| if i < count { i as u8 + 1 } else { 0 });
+            room.call("MAPGEN.SETUP", &[]);
+            let entry =
+                (0..room.map.num_map_room).find(|&r| room.map_get(r as i32, MAP_ROOM_AREA) == Some(12)).unwrap();
+            let previous = neighbors(&room, entry).into_iter().find(|&r| r < entry).unwrap();
+            assert_eq!(room.map_get(previous as i32, MAP_ROOM_AREA), Some(3));
+            assert_eq!(room.call("WTEST.PICKROOM", &[16]), entry as i32);
+            assert_eq!(room.call("WTEST.NEIGHBOROF", &[entry as i32]), previous as i32);
+            assert!(neighbors(&room, entry).len() >= 2);
+            room.map.map_current_room = entry;
+            let next = neighbors(&room, entry).into_iter().find(|&r| r > entry).unwrap();
+            let center = room.automap_room_center(entry, false);
+            let expanded = room.automap_room_center(next, false);
+            let compact = room.automap_room_center(next, true);
+            assert_eq!(room.automap_room_center(entry, true), center);
+            for i in 0..2 {
+                assert!((compact[i] - center[i] - (expanded[i] - center[i]) * 0.75).abs() < 0.01);
+            }
+            room.map.map_current_room = previous;
+            assert_eq!(room.automap_room_center(entry, true), center);
+        }
+    }
+
+    #[test]
+    fn desert_faith_altar_can_be_reached_on_foot_from_real_campaign_gate() {
+        let mut room = TestRoom::new();
+        room.call("MAPGEN.SETUP", &[]);
+        let file = room.file("DESSHRN0", SDF_FILE_IS_SRF);
+        let shrine = (0..room.map.num_map_room as i32)
+            .find(|&n| room.map_get(n, MAP_ROOM_SRF) == Some(file as i32))
+            .unwrap() as u16;
+        let from = neighbors(&room, shrine)[0];
+        let player = room.spawn_player([0., 0.], 0);
+        room.call("MAPGEN.SETCURRENTROOM", &[from as i32]);
+        room.call("CDOOR.CHANGEROOM", &[shrine as i32, 0]);
+        assert_eq!(room.map_get(0, MAP_ROOM_CURRENT), Some(shrine as i32));
+        let altar_script = room.file("CDQALTAR", SDF_FILE_IS_RUN);
+        let altar = (0..MAX_CHARACTER as u32)
+            .map(Character::nth)
+            .find(|&ch| {
+                room.is_alive(ch) && room.object.main_character_script_start[ch.number() as usize] == altar_script
+            })
+            .unwrap();
+        let goal = crate::world::room::RoomPlace::new([0.; 3], room.mem.u16(MAP_ROOM_DATA + shrine as u32 * 40 + 8))
+            .apply_flat([-0.5, 12.5]);
+        let start = room.place(player);
+        let mut reached = false;
+        for _ in 0..800 {
+            let pos = room.place(player);
+            let delta = [goal[0] - pos[0], goal[1] - pos[1]];
+            let len = delta[0].hypot(delta[1]);
+            if len < 1.25 {
+                reached = true;
+                break;
+            }
+            room.point(delta.map(|v| v / len));
+            room.play(1);
+        }
+        room.point([0., 0.]);
+        let end = room.place(player);
+        let altar_pos = room.place(altar);
+        println!("Faith approach {start:?} → {end:?}, prayer at {altar_pos:?}");
+        assert!(reached, "physical altar approach must remain walkable");
+        assert!((end[0] - altar_pos[0]).hypot(end[1] - altar_pos[1]) < 4.65);
+        assert_eq!(room.call_as(altar.ptr(), "DQUEST.COMPLETE", &[]), 0, "no seals, no premature quest completion");
+        assert_eq!(room.call("DQUEST.RESTORED", &[]), 0);
     }
 }

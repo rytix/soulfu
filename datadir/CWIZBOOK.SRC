@@ -1,0 +1,62 @@
+// SoulFu - 3D Rogue-like dungeon crawler
+// Copyright (C) 2007 Aaron Bishop
+// Free software under the GNU General Public License, version 3 or later. See main.rs.
+// An enchanted book patrols a small region above the reading alcove.
+int Spawn()
+  int self
+  self = FindSelf()
+  KZNPC.Setup(self)
+  self.flags = CHAR_HOVER_ON | CHAR_NO_COLLISION | CHAR_NO_BACKSTAB
+  self.boxsize = 0.35
+  self.height = 0.55
+  ModelAssign(self+MODEL_BASE_FILE, "FILE:WV4BOOK.RDY")
+  ModelAssign(self+MODEL_BASE_TEX0, "FILE:KZSMWOOD.RGB")
+  ModelAssign(self+MODEL_BASE_TEX1, "FILE:=PAPER0.RGB")
+  ModelAssign(self+MODEL_BASE_TEX2, "FILE:DYELLOW.RGB")
+  ModelAssign(self+MODEL_BASE_TEX3, "FILE:WHITE.RGB")
+  ModelAssign(self+MODEL_BASE_COLOR, WHITE)
+  return TRUE
+
+int AIScript()
+  int self
+  self = FindSelf()
+  if(!self.aimode)
+    KZNPC.Home(self)
+    self.charge = FileReadByte(self,223)*38
+  self.aitimer = 1
+  return TRUE
+
+int Refresh()
+  int self
+  float angle, fx, fy
+  self = FindSelf()
+  KZNPC.Keep(self)
+  self.timer = 1
+  if(self.aimode)
+    self.charge = (self.charge+1)&255
+    angle = self.charge*1.40625
+    fx = KZNPC.HomeX(self)+sin(angle)*0.8
+    fy = KZNPC.HomeY(self)+sin(angle+90.0)*0.8
+    self.vx = (fx-self.x)*0.08
+    self.gotox = fx
+    self.vy = (fy-self.y)*0.08
+    self.gotoy = fy
+    self.hoverz = RoomHeightXY(KZNPC.HomeX(self),KZNPC.HomeY(self))+3.4+sin(angle*2.0)*0.45
+    self.spin = self.spin+120
+  return TRUE
+
+int Event()
+  int self
+  self = FindSelf()
+  if(self.event == EVENT_DAMAGED)
+    KZNPC.Shrug(self)
+  return TRUE
+
+int ButtonEvent()
+  ButtonHandled()
+  return TRUE
+
+int GetName()
+  StringClear(NAME_STRING)
+  StringAppend(NAME_STRING, "Enchanted Book", 64)
+  return TRUE
