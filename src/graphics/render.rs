@@ -23,6 +23,7 @@ fn cartoon_outline_scale(flags: u16) -> f32 {
 }
 
 pub struct RenderState {
+    pub(crate) batches: super::model_batch::Batches,
     pub(crate) avatar_palettes: super::character_palette::AvatarPaletteCache,
     pub global_render_light_color_rgb: [u8; 3],
     pub global_render_light_offset_xy: [f32; 2],
@@ -91,6 +92,7 @@ pub struct RdyFrame {
 impl Default for RenderState {
     fn default() -> Self {
         Self {
+            batches: Default::default(),
             avatar_palettes: Default::default(),
             global_render_light_color_rgb: [0; 3],
             global_render_light_offset_xy: [0.0; 2],
@@ -1163,7 +1165,7 @@ impl Game {
 
         // Generate vertex coordinates based on bone locations...
         if bone_frame_data != NULL {
-            self.render_bone_frame(model.base_model_data, model.bone_data, bone_frame_data);
+            self.pose_model(&model, bone_frame_data);
         }
 
         if DEVTOOL && mode & 240 != WIN_3D_MODEL {
@@ -1376,35 +1378,38 @@ impl Game {
             };
             let matrix: [f32; 6] = self.mem.floats(ROTATE_ENVIRO_MATRIX);
 
-            // Strips, and then fans...
-            for start in [display_start_strip, display_start_fan] {
-                let num_primitive = self.mem.u16(data);
-                data += 2;
-                for _ in 0..num_primitive {
-                    let num_vertex = self.mem.u16(data);
+            if self.render.batches.enabled {
+                self.indexed_layer(model, &mut data, None, is_enviro, matrix, [move_x, move_y]);
+            } else {
+                // Strips, and then fans...
+                for start in [display_start_strip, display_start_fan] {
+                    let num_primitive = self.mem.u16(data);
                     data += 2;
-                    start();
-                    for _ in 0..num_vertex {
-                        let vertex = model.vertex_data + self.mem.u16(data) as u32 * 64;
-                        let tex_vertex = model.tex_vertex_data + self.mem.u16(data + 2) as u32 * 8;
-                        data += 4;
-                        let [x, y] = if is_enviro {
-                            // Environment mapped...  It depends on where the vertex looks to
-                            let [x, y, z]: [f32; 3] = self.mem.floats(vertex + 15);
-                            [
-                                x * matrix[0] + y * matrix[1] + z * matrix[2],
-                                x * matrix[3] + y * matrix[4] + z * matrix[5],
-                            ]
-                        } else {
-                            self.mem.floats(tex_vertex)
-                        };
-                        display_texpos_xy(x + move_x, y + move_y);
-                        self.display_vertex(vertex);
+                    for _ in 0..num_primitive {
+                        let num_vertex = self.mem.u16(data);
+                        data += 2;
+                        start();
+                        for _ in 0..num_vertex {
+                            let vertex = model.vertex_data + self.mem.u16(data) as u32 * 64;
+                            let tex_vertex = model.tex_vertex_data + self.mem.u16(data + 2) as u32 * 8;
+                            data += 4;
+                            let [x, y] = if is_enviro {
+                                // Environment mapped...  It depends on where the vertex looks to
+                                let [x, y, z]: [f32; 3] = self.mem.floats(vertex + 15);
+                                [
+                                    x * matrix[0] + y * matrix[1] + z * matrix[2],
+                                    x * matrix[3] + y * matrix[4] + z * matrix[5],
+                                ]
+                            } else {
+                                self.mem.floats(tex_vertex)
+                            };
+                            display_texpos_xy(x + move_x, y + move_y);
+                            self.display_vertex(vertex);
+                        }
+                        display_end();
                     }
-                    display_end();
                 }
             }
-
             // Turn everything back on...
             if flags & RENDER_NOCULL_FLAG != 0 {
                 display_cull_on();
@@ -1497,6 +1502,10 @@ impl Game {
 
             let has_lines = self.mem[data] & RENDER_NO_LINE_FLAG == 0;
             data += 2;
+            if has_lines && self.render.batches.enabled {
+                self.indexed_layer(model, &mut data, Some(line_size), false, [0.; 6], [0.; 2]);
+                continue;
+            }
             // Strips, and then fans...
             for start in [display_start_strip, display_start_fan] {
                 let num_primitive = self.mem.u16(data);

@@ -32,6 +32,10 @@ constants! {
     DEPTH_BUFFER_BIT = 0x0100; STENCIL_BUFFER_BIT = 0x0400; COLOR_BUFFER_BIT = 0x4000;
 }
 
+#[path = "projected.rs"]
+mod projected;
+pub(super) use projected::layer;
+
 type Matrix = [f32; 16];
 const IDENTITY: Matrix = [1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 1.0];
 
@@ -1051,6 +1055,72 @@ mod tests {
             vertex3f(x, y, z);
         }
         end();
+    }
+
+    #[test]
+    fn indexed_fallback_preserves_pixels_depth_and_clipping() {
+        let points = [
+            [-0.8, -0.8, -2.],
+            [0.8, -0.8, -2.],
+            [0., 0.8, -2.],
+            [0.3, 0.1, -0.3],
+            [120., 0., -2.],
+            [-0.2, 0.7, -2.2],
+            [f32::NAN, 0., -2.],
+        ];
+        let draw = |indexed: bool, cull: bool| {
+            start();
+            disable(TEXTURE_2D);
+            enable(DEPTH_TEST);
+            depth_mask(true);
+            enable(BLEND);
+            blend_func(SRC_ALPHA, ONE_MINUS_SRC_ALPHA);
+            if cull {
+                enable(CULL_FACE);
+            } else {
+                disable(CULL_FACE);
+            }
+            matrix_mode(PROJECTION);
+            load_identity();
+            frustum(-1., 1., -1., 1., 1., 100.);
+            for pass in [0, 1] {
+                color4ub(180, 50 + pass * 30, 210, 117);
+                let tris = [[0, 1, 2], [0, 2, 2], [0, 1, 3], [4, 1, 2], [2, 5, 0], [6, 1, 0], [2, 1, 0]];
+                if indexed {
+                    layer(points.len(), |layer| {
+                        for (k, tri) in tris.iter().enumerate() {
+                            let ids = tri.map(|v| layer.vertex(v, || points[v], Some([k as f32, v as f32])));
+                            layer.triangle(ids);
+                        }
+                    });
+                } else {
+                    begin(TRIANGLES);
+                    for (k, tri) in tris.iter().enumerate() {
+                        for &v in tri {
+                            tex_coord2f(k as f32, v as f32);
+                            let [x, y, z] = points[v];
+                            vertex3f(x, y, z);
+                        }
+                    }
+                    end();
+                }
+                begin(LINES);
+                vertex3f(-1., 0., -3.);
+                vertex3f(1., 0., -3.);
+                end();
+            }
+            let mut pixels = Vec::new();
+            show(|_, colors| {
+                pixels.extend_from_slice(colors);
+                Ok::<(), ()>(())
+            })
+            .unwrap();
+            assert!(pixels.iter().any(|p| p & 255 != 0));
+            pixels
+        };
+        for cull in [false, true] {
+            assert_eq!(draw(false, cull), draw(true, cull));
+        }
     }
 
     #[test]

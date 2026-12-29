@@ -57,6 +57,12 @@ impl Game {
 
     /// This function draws a volumetric shadow for an RDY file (character)...
     pub fn volume_rdy_character_shadow(&mut self, mut data: Ptr, mut frame: u16, bone_frame_data: Ptr) {
+        if self.render.batches.enabled && bone_frame_data != NULL {
+            let model = self.rdy_frame(data, frame, self.render.global_rdy_detail_level);
+            self.pose_model(&model, bone_frame_data);
+            self.indexed_shadow(&model, bone_frame_data);
+            return;
+        }
         let stack = self.mem.enter();
         let a_xyz = self.mem.alloca(12); // [f32; 3]
         let b_xyz = self.mem.alloca(12); // [f32; 3]

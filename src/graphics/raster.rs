@@ -196,8 +196,16 @@ pub(super) struct ResidentState {
     pub(super) outline: bool,
 }
 
+/// A run of projected triangles in their original drawing order.
+#[derive(Default)]
+pub(super) struct Projected {
+    pub corners: Vec<Corner>,
+    pub indices: Vec<u32>,
+}
+
 #[derive(Clone)]
 enum Command {
+    Indexed { paint: u32, mesh: Arc<Projected> },
     Clear { color: Option<u32>, depth: bool, stencil: Option<u8> },
     Triangle { paint: u32, corners: [Corner; 3] },
     SummarizeDepth,
@@ -304,6 +312,17 @@ impl Canvas {
         picture.add(Command::Triangle { paint, corners }, rows);
     }
 
+    pub(super) fn indexed(&mut self, mesh: Projected) {
+        if mesh.indices.is_empty() {
+            return;
+        }
+        let picture = self.picture();
+        let paint = picture.paints.len() as u32 - 1;
+        // The software path rebuilds all band lists when it expands the mesh.
+        picture.deferred_lists = true;
+        picture.commands.push(Command::Indexed { paint, mesh: Arc::new(mesh) });
+    }
+
     pub(super) fn resident_mesh(&mut self, state: ResidentState, vertices: Arc<Vec<ResidentVertex>>) {
         if vertices.is_empty() {
             return;
@@ -325,11 +344,12 @@ impl Canvas {
 
     /// Draws everything that was asked for.
     pub fn finish(&mut self) {
-        let resident_mesh = self.picture.commands.iter().any(|c| matches!(c, Command::ResidentMesh { .. }));
-        if resident_mesh {
-            self.picture().expand_resident_meshes();
+        let has_mesh =
+            self.picture.commands.iter().any(|c| matches!(c, Command::ResidentMesh { .. } | Command::Indexed { .. }));
+        if has_mesh {
+            self.picture().expand_meshes();
         }
-        if resident_mesh || self.picture.deferred_lists {
+        if has_mesh || self.picture.deferred_lists {
             self.picture().index_commands();
         }
         self.crew.work(&self.picture);
@@ -373,7 +393,7 @@ pub fn double_size([a, b, c]: &[Corner; 3]) -> i64 {
 }
 
 /// The first row or column whose center isn't before a place on the grid.
-fn first_center(place: i32) -> i32 {
+pub(super) fn first_center(place: i32) -> i32 {
     (place + GRID / 2 - 1).div_euclid(GRID)
 }
 
@@ -435,10 +455,16 @@ impl Picture {
     }
 
     /// Convert only on software fallback. GPU submission retains the compact mesh batches.
-    fn expand_resident_meshes(&mut self) {
+    fn expand_meshes(&mut self) {
         let original = std::mem::take(&mut self.commands);
         for command in original {
             match command {
+                Command::Indexed { paint, mesh } => {
+                    for ids in mesh.indices.as_chunks::<3>().0 {
+                        let corners = ids.map(|i| mesh.corners[i as usize]);
+                        self.commands.push(Command::Triangle { paint, corners });
+                    }
+                }
                 Command::ResidentMesh { paint, state, vertices } => {
                     for mut corners in super::gl::resident_fallback(state, &vertices) {
                         let size = double_size(&corners);
@@ -528,7 +554,7 @@ impl Picture {
             Command::Line { paint, ends } => {
                 Brush::new(self.w, band, &self.paints[*paint as usize]).line(ends);
             }
-            Command::ResidentMesh { .. } => unreachable!("mesh expanded before CPU drawing"),
+            Command::ResidentMesh { .. } | Command::Indexed { .. } => unreachable!("mesh expanded before CPU drawing"),
         }
     }
 }

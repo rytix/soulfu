@@ -54,6 +54,10 @@ impl Default for EngineState {
 impl Game {
     /// Draws the room and what's in it, from where the camera is.
     pub fn draw_world(&mut self) {
+        let solo = !self.render.batches.enabled;
+        if solo {
+            self.begin_model_views();
+        }
         // Skyboxcode by MiR 2008
         if !self.room.desert_backdrop
             && self.mem[MAP_ROOM_DATA + self.map.map_current_room as u32 * 40 + 13] & MAP_ROOM_FLAG_OUTSIDE != 0
@@ -114,6 +118,9 @@ impl Game {
             self.particle_draw_above_water();
         }
         self.character_draw_all(false, true);
+        if solo {
+            self.render.batches.clear();
+        }
     }
 
     pub fn main_loop(&mut self) {

@@ -12,6 +12,7 @@ mod character_palette;
 pub mod display;
 /// The functions of OpenGL that the original game used
 pub mod gl;
+mod model_batch;
 /// Draws the triangles
 pub mod raster;
 /// Models, and their simple shadows

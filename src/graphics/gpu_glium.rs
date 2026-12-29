@@ -96,6 +96,7 @@ implement_vertex!(Vertex, clip, uv, color, cutoff);
 implement_vertex!(ResidentVertex, xyz, normal, uv, color, owner);
 
 enum Draw {
+    Indexed { paint: u32, indices: Range<usize> },
     Clear { color: Option<u32>, depth: bool, stencil: Option<u8> },
     Batch { paint: u32, line: bool, vertices: Range<usize> },
     Resident { paint: u32, state: ResidentState, key: usize },
@@ -110,6 +111,8 @@ pub(crate) struct GpuRenderer {
     white: Texture2d,
     textures: HashMap<usize, (Arc<Texture>, Texture2d)>,
     buffer: Option<VertexBuffer<Vertex>>,
+    index_buffer: Option<glium::IndexBuffer<u32>>,
+    scratch_indices: Vec<u32>,
     resolution: (usize, usize),
     readback: Option<glium::texture::pixel_buffer::PixelBuffer<(u8, u8, u8, u8)>>,
     reuse_gpu_scratch: bool,
@@ -158,6 +161,8 @@ impl GpuRenderer {
             white,
             textures: HashMap::new(),
             buffer: None,
+            index_buffer: None,
+            scratch_indices: Vec::new(),
             resolution: (w, h),
             readback,
             reuse_gpu_scratch,
@@ -213,10 +218,30 @@ impl GpuRenderer {
             }
         }
         let mut vertices = std::mem::take(&mut self.scratch_vertices);
+        let mut indices = std::mem::take(&mut self.scratch_indices);
         let mut draws = std::mem::take(&mut self.scratch_draws);
         for command in &picture.commands {
             let (paint, line, corners): (u32, bool, &[Corner]) = match command {
                 Command::SummarizeDepth => continue,
+                Command::Indexed { paint, mesh } => {
+                    let offset = u32::try_from(vertices.len()).map_err(|_| "vertex offset overflow")?;
+                    let cutoff = picture.paints[*paint as usize].alpha_above.unwrap_or(-1.0);
+                    for corner in &mesh.corners {
+                        vertices.push(to_vertex(*corner, w, h, cutoff)?);
+                    }
+                    if vertices.len() > u32::MAX as usize {
+                        return Err("vertex range overflow".into());
+                    }
+                    let first = indices.len();
+                    indices.extend(mesh.indices.iter().map(|i| offset + i));
+                    match draws.last_mut() {
+                        Some(Draw::Indexed { paint: prior, indices: range }) if prior == paint => {
+                            range.end = indices.len()
+                        }
+                        _ => draws.push(Draw::Indexed { paint: *paint, indices: first..indices.len() }),
+                    }
+                    continue;
+                }
                 Command::Clear { color, depth, stencil } => {
                     draws.push(Draw::Clear { color: *color, depth: *depth, stencil: *stencil });
                     continue;
@@ -253,10 +278,26 @@ impl GpuRenderer {
         if !vertices.is_empty() {
             vertex_buffer.slice(..vertices.len()).ok_or("invalid vertex range")?.write(&vertices);
         }
+        if !indices.is_empty() {
+            if self.index_buffer.as_ref().is_none_or(|b| b.len() < indices.len()) {
+                self.index_buffer = Some(
+                    glium::IndexBuffer::empty_dynamic(
+                        display,
+                        PrimitiveType::TrianglesList,
+                        indices.len().next_power_of_two(),
+                    )
+                    .map_err(|e| e.to_string())?,
+                );
+            }
+            let buffer = self.index_buffer.as_ref().ok_or("missing index buffer")?;
+            buffer.slice(..indices.len()).ok_or("invalid index range")?.write(&indices);
+        }
         let mut target = SimpleFrameBuffer::with_depth_stencil_buffer(display, &self.color, &self.depth)
             .map_err(|e| e.to_string())?;
         let mut batches = 0;
         for draw in draws.drain(..) {
+            let indexed = matches!(&draw, Draw::Indexed { .. });
+            let line = matches!(&draw, Draw::Batch { line: true, .. });
             match draw {
                 Draw::Clear { color, depth, stencil } => {
                     let color = color.map(|c| {
@@ -303,7 +344,7 @@ impl GpuRenderer {
                             hidden0:hidden0,hidden1:hidden1,line_size:state.line_size,outline:state.outline,cutoff:paint.alpha_above.unwrap_or(-1.0)},&params).map_err(|e|e.to_string())?;
                     batches += 1;
                 }
-                Draw::Batch { paint, line, vertices } => {
+                Draw::Indexed { paint, indices: vertices } | Draw::Batch { paint, vertices, .. } => {
                     let paint = &picture.paints[paint as usize];
                     let [left, top, right, bottom] = paint.area;
                     let (left, right) = (left.clamp(0, w as i32), right.clamp(0, w as i32));
@@ -321,6 +362,15 @@ impl GpuRenderer {
                         },
                     );
                     let sampler = self.sampler(paint);
+                    if indexed {
+                        let slice =
+                            self.index_buffer.as_ref().and_then(|b| b.slice(vertices)).ok_or("invalid index slice")?;
+                        target
+                            .draw(vertex_buffer, &slice, &self.program, &uniform! {image:sampler}, &params)
+                            .map_err(|e| e.to_string())?;
+                        batches += 1;
+                        continue;
+                    }
                     let range = vertex_buffer.slice(vertices).ok_or("invalid batch range")?;
                     let primitive =
                         NoIndices(if line { PrimitiveType::LinesList } else { PrimitiveType::TrianglesList });
@@ -333,6 +383,8 @@ impl GpuRenderer {
         }
         let count = vertices.len();
         if self.reuse_gpu_scratch {
+            indices.clear();
+            self.scratch_indices = indices;
             vertices.clear();
             self.scratch_vertices = vertices;
             self.scratch_draws = draws;
@@ -1435,6 +1487,255 @@ fn native_avatar_r1_gpu_comparison() {
             println!("avatars {count} {style}: {fps:.2} FPS p95 {p95:.3} ms max {max:.3} ms {timely}/{} <=16.67ms; real GPU, 12 legacy enemies, fixed populated render",times.len());
             csv.push_str(&format!("{count},{style},{fps:.3},{p95:.3},{max:.3},{timely},{}\n", times.len()));
         }
+    }
+    std::fs::write(output.join("comparison.csv"), csv).unwrap();
+}
+
+
+#[cfg(test)]
+#[test]
+#[ignore = "explicit hardware-only actual independent split-screen Cellar benchmark"]
+fn native_cellar_split_indexed_ab() {
+    use crate::graphics::gl;
+    use crate::prelude::*;
+    use crate::world::test_room::TestRoom;
+    use std::time::Instant;
+
+    let mut room = TestRoom::new();
+    let count=std::env::var("SOULFU_SPLIT_BENCH_PLAYERS").ok().and_then(|v|v.parse::<usize>().ok()).unwrap_or(2);
+    assert!(matches!(count,2|4));
+    let mode=std::env::var("SOULFU_INDEXED").unwrap_or_else(|_|"0".into());
+    let root=std::path::PathBuf::from(format!("target/cellar-split-r2-{count}p-indexed{mode}"));
+    let output=root.as_path();
+    std::fs::create_dir_all(output).unwrap();
+    let inputs = output.join("inputs.txt");
+    let frames = output.join("frames.txt");
+    std::fs::write(&inputs, "seed 5\n999 end\n").unwrap();
+    crate::playtest::start(inputs.to_str().unwrap(), frames.to_str().unwrap()).unwrap();
+    assert!(crate::playtest::active(), "GPU scene probe must run with debug assertions and headless playtest");
+    const WIDTH: usize = 1920;
+    const HEIGHT: usize = 1080;
+    assert!(room.display_setup((WIDTH as u16, HEIGHT as u16), false));
+    room.display_load_all_textures();
+    for index in 0..32 {
+        let wave = room.file(&format!("MPWAWA{index:02}"), SDF_FILE_IS_RGB);
+        let shimmer = room.file(&format!("MPSHIM{index:02}"), SDF_FILE_IS_RGB);
+        room.water.texture_water[index] = room.mem.u32(wave + 2);
+        room.water.texture_shimmer[index] = room.mem.u32(shimmer + 2);
+    }
+    crate::playtest::stop_recording_for_benchmark();
+    assert_eq!(gl::size(), (WIDTH, HEIGHT));
+    use nadir_core::{IRect, IVec2, UVec2};
+    use nadir_gfx::{BlendMode, Device, PipelineDesc, Sampler, ShaderSource, TextureDesc, TextureFormat, Topology};
+    let mut worker = GpuWorker::new().unwrap();
+    room.platform.set_test_gpu_renderer(true);
+    let mut device = Device::new_headless().unwrap();
+    let size = UVec2::new(WIDTH as u32, HEIGHT as u32);
+    let picture = device
+        .create_texture(&TextureDesc { label: "GPU worker picture", size, format: TextureFormat::Rgba8Srgb }, None)
+        .unwrap();
+    let output_target = device.create_render_target(size, TextureFormat::Rgba8Srgb).unwrap();
+    let pipeline=device.create_pipeline(&PipelineDesc{label:"Show GPU worker frame",shader:ShaderSource{glsl_vs:"#version 330 core\nout vec2 uv;void main(){vec2 corner=vec2(gl_VertexID==1?2.0:0.0,gl_VertexID==2?2.0:0.0);uv=vec2(corner.x,1.0-corner.y);gl_Position=vec4(corner*2.0-1.0,0,1);}",glsl_fs:"#version 330 core\nuniform sampler2D image;in vec2 uv;out vec4 color;void main(){color=vec4(texture(image,uv).rgb,1);}",msl:""},vertex_layouts:&[],uniform_blocks:&[],textures:&["image"],blend:BlendMode::Opaque,topology:Topology::Triangles,target_format:TextureFormat::Rgba8Srgb}).unwrap();
+    room.display.line_mode = 3;
+    room.display.volumetric_shadows_on = true;
+    room.call("MAPGEN.SETUP", &[]);
+    let heroes:Vec<_>=(0..count).map(|i|room.spawn_player([i as f32*2.,0.],0)).collect();
+    for (i,h) in heroes.iter().enumerate(){
+        room.mem.set_u16(LOCAL_PLAYER_CHARACTER+i as u32*2,h.number());
+        room.input.player_device_type[i]=PLAYER_DEVICE_KEYBOARD+i as u8;
+        room.mem[h.hits_max()]=200;
+        room.mem[h.hits()]=200;
+    }
+    let player=heroes[0];
+    room.engine.play_game_active=true;
+    room.split.is_wanted=true;
+    room.split_update();
+    assert_eq!(room.view_get(1 /* VIEW_IS_SPLIT */),1,"independent split must be active");
+    let mut csv = String::from("room,players,indexed,worker_fps,median_ms,p95_ms,worst_ms,over_16_67,frames\n");
+    let battle = true;
+    for name in ["CELLRBS0","CELLRBS1"] {
+        let srf = room.file(name, SDF_FILE_IS_SRF);
+        let city = (0..room.map.num_map_room as i32)
+            .find(|number| room.map_get(*number, MAP_ROOM_SRF) == Some(srf as i32))
+            .unwrap();
+        let map = MAP_ROOM_DATA + city as u32 * 40;
+        let from =
+            (0..5).map(|i| room.mem.u16(map + 14 + i * 2) as i32).find(|n| *n < room.map.num_map_room as i32).unwrap();
+        room.call("MAPGEN.SETCURRENTROOM", &[from]);
+        room.call("CDOOR.CHANGEROOM", &[city, 0]);
+        assert_eq!(room.map_get(0, MAP_ROOM_CURRENT), Some(city));
+        // Controlled native battle: leave the real geometry/doors and local
+        // heroes intact, replace horde controllers/foes with the same twelve
+        // accepted Cellar R3 models for every mode and camera count.
+        let original_enemies:Vec<_>=(0..MAX_CHARACTER as u32).map(Character::nth)
+            .filter(|&ch|room.is_alive(ch)&&matches!(room.mem[ch.team()],TEAM_MONSTER|TEAM_EVIL)).collect();
+        for ch in original_enemies {room.obj_destroy(ch.ptr());}
+        for script in ["PTRAP"] {
+            for part in room.particles(script) { room.obj_destroy(part.ptr()); }
+        }
+        let door_file=room.file("CDOOR",SDF_FILE_IS_RUN);
+        let doors:Vec<_>=(0..MAX_CHARACTER as u32).map(Character::nth)
+            .filter(|&ch|room.is_alive(ch)&&room.object.main_character_script_start[ch.number() as usize]==door_file)
+            .map(|ch|room.place(ch)).collect();
+        // Choose a genuine native waypoint with enough connected, walkable surroundings.
+        // This avoids measuring from an entrance marker outside the heightmap.
+        let room_ptr = room.common.roombuffer;
+        let waypoint_ptr = room_ptr + room.mem.u32(room_ptr + SRF_WAYPOINT_OFFSET);
+        let waypoint_count = room.mem[waypoint_ptr] as u32;
+        let mut centers = (0..waypoint_count)
+            .map(|i| {
+                let at = waypoint_ptr + 2 + i * 8;
+                [room.mem.f32(at), room.mem.f32(at + 4)]
+            })
+            .collect::<Vec<_>>();
+        // Some early towns have no waypoints. Sample floor candidates as a fallback.
+        centers.extend((-10..=10).flat_map(|i| (-10..=10).map(move |j| [i as f32 * 4.0, j as f32 * 4.0])));
+        println!("{name}: {waypoint_count} native waypoints");
+        centers.sort_by(|a, b| a[0].hypot(a[1]).total_cmp(&b[0].hypot(b[1])));
+        let mut selected: Option<([f32; 3], Vec<[f32; 2]>)> = None;
+        for [x, y] in centers {
+            let z = room.room_heightmap_height(room_ptr, x, y);
+            if z.abs() >= 79.9 || doors.iter().any(|&[dx,dy]|(x-dx).hypot(y-dy)<12.) {
+                continue;
+            }
+            let mut positions: Vec<[f32; 2]> = Vec::new();
+            for radius in [3.5f32, 6.0, 9.0, 13.0, 17.0, 21.0, 25.0, 30.0] {
+                for direction in 0..24 {
+                    let angle = direction as f32 * std::f32::consts::TAU / 24.0;
+                    let [sx, sy] = [x + radius * angle.cos(), y + radius * angle.sin()];
+                    let mut previous = z;
+                    let walkable = (1..=16).all(|step| {
+                        let t = step as f32 / 16.0;
+                        let floor = room.room_heightmap_height(room_ptr, x + (sx - x) * t, y + (sy - y) * t);
+                        let okay = floor.abs() < 79.9 && (floor - previous).abs() < 1.75;
+                        previous = floor;
+                        okay
+                    });
+                    if walkable && doors.iter().all(|&[dx,dy]|(sx-dx).hypot(sy-dy)>4.) && positions.iter().all(|[px, py]| (sx - px).hypot(sy - py) > 2.0) {
+                        positions.push([sx, sy]);
+                    }
+                    if positions.len() == 12 {
+                        break;
+                    }
+                }
+                if positions.len() == 12 {
+                    break;
+                }
+            }
+            let full = positions.len() == 12;
+            if selected.as_ref().is_none_or(|(_, best)| positions.len() > best.len()) {
+                selected = Some(([x, y, z], positions));
+            }
+            if full {
+                break;
+            }
+        }
+        let ([x, y, z], positions) =
+            selected.unwrap_or_else(|| panic!("{name} lacks sufficiently open native waypoint"));
+        println!("{name} combat court at {x:.2}, {y:.2}, {z:.2}: {} walkable enemy positions", positions.len());
+        for (i,h) in heroes.iter().enumerate() {
+            let hx=x+(i%2) as f32*1.6-0.8;
+            let hy=y+(i/2) as f32*1.6-0.8;
+            let hz=room.room_heightmap_height(room_ptr,hx,hy);
+            room.mem.set_floats(h.ptr(),&[hx,hy,hz,hx,hy]);
+            room.mem.set(h.floor_z(),hz);
+            room.mem.set_floats(h.velocity_x().ptr(),&[0.;3]);
+        }
+        assert!(room.is_alive(player));
+        room.split_update();
+        for i in 0..count{
+            room.change_camera(Some(i),|camera| {
+                camera.target=[x,y,z+2.0];camera.turn=[30000u16.wrapping_add((i as u16).wrapping_mul(16384)),8000];
+                camera.distance=35.0;camera.wanted_distance=35.0;
+            });
+        }
+        room.run(2);
+        if battle {
+            assert!(!positions.is_empty(), "{name} has no valid combat spawn");
+            assert_eq!(positions.len(), 12);
+            for (i, [sx, sy]) in positions.into_iter().enumerate() {
+                let (script,subtype,model,slot)=[
+                    ("CRAT",0,"K3RAT",0),("CRAT",64,"K3LAB",0),("CRAT",128,"K3PLAG",0),
+                    ("CSLIMETT",0,"K3ETTE",0),("CSLIMETT",64,"K3OZET",0),
+                    ("CLUMPKIN",0,"K3LUMP",2),("CLUMPKIN",64,"K3GOB",2),
+                    ("CSLIME",0,"K3SLIM",0),("CSLIME",64,"K3OOZE",0),("CTRANCH",0,"K3TRAN",0),
+                    ("CROACHIE",0,"K3ROAC",0),("CWRAITHE",0,"K3GHST",0)
+                ][i];
+                let foe=room.spawn(script,[sx,sy],TEAM_MONSTER,subtype);
+                assert_eq!(room.model_slot_get_ptr(foe.model(slot).ptr()),room.file(model,SDF_FILE_IS_RDY),"exact native approved creature");
+                let floor = room.room_heightmap_height(room.common.roombuffer, sx, sy);
+                room.mem.set(foe.z(), floor);
+                room.mem.set(foe.floor_z(), floor);
+            }
+            room.run(12);
+        }
+        room.character_bone_frame_all();
+        if worker.pending() {
+            let _ = worker.receive().unwrap();
+        }
+        let mut elapsed = 0.0f64;
+        let mut samples:Vec<f64>=vec![];
+        let mut presented = 0usize;
+        for frame in 0..60u16 {
+            gl::skip(false);
+            let started = Instant::now();
+            room.run(1);
+            room.mem.slice_mut(COLOR_TEMP, 3).copy_from_slice(&[44, 65, 34]);
+            display_zbuffer_write_on();
+            room.display_clear_buffers();
+            // The actual game split path, with independent views—not two
+            // copies of the same camera and not a shared-camera fallback.
+            room.split_update();
+            for i in 0..count {
+                room.change_camera(Some(i),|camera|{
+                    camera.turn=[frame.wrapping_mul(1092).wrapping_add(30000).wrapping_add((i as u16).wrapping_mul(16384)),8000];
+                    camera.target=[x+(i%2) as f32*1.6-0.8,y+(i/2) as f32*1.6-0.8,z+2.0];
+                    camera.distance=35.0;camera.wanted_distance=35.0;
+                });
+            }
+            room.draw_views();
+
+            let previous = worker.pending().then(|| worker.receive().unwrap());
+            worker.submit(gl::gpu_frame().unwrap()).unwrap();
+            if let Some(image) = previous {
+                assert_eq!(image.size, (WIDTH, HEIGHT));
+                device
+                    .update_texture(
+                        picture,
+                        IRect::from_min_size(IVec2::new(0, 0), IVec2::new(WIDTH as i32, HEIGHT as i32)),
+                        &image.pixels,
+                    )
+                    .unwrap();
+                device.begin_offscreen_frame().unwrap();
+                {
+                    let mut pass = device.begin_pass(output_target.into(), None).unwrap();
+                    pass.set_pipeline(pipeline).unwrap();
+                    pass.set_texture(0, picture, Sampler::NearestClamp).unwrap();
+                    pass.draw(0..3, 0..1).unwrap();
+                }
+                device.end_offscreen_frame().unwrap();
+                if frame >= 12 {
+                    let seconds=started.elapsed().as_secs_f64();
+                    elapsed += seconds;
+                    samples.push(seconds*1000.0);
+                    presented += 1;
+                }
+            }
+        }
+        let sync = Instant::now();
+        let last = worker.receive().unwrap();
+        let presented_pixels = device.read_pixels(output_target).unwrap();
+        assert_eq!(presented_pixels.len(), last.pixels.len());
+        elapsed += sync.elapsed().as_secs_f64();
+        let fps = presented as f64 / elapsed;
+        assert_eq!(samples.len(),presented);
+        samples.sort_by(f64::total_cmp);
+        let median=samples[samples.len()/2];
+        let p95=samples[((samples.len()-1) as f64*0.95).ceil() as usize];
+        let worst=*samples.last().unwrap();
+        let over=samples.iter().filter(|&&ms|ms>16.667).count();
+        println!("{name}: {count} independent views, indexed={mode}, {fps:.1} FPS; median={median:.2}ms p95={p95:.2}ms worst={worst:.2}ms over-budget={over}/{presented}");
+        csv.push_str(&format!("{name},{count},{mode},{fps:.3},{median:.3},{p95:.3},{worst:.3},{over},{presented}\n"));
     }
     std::fs::write(output.join("comparison.csv"), csv).unwrap();
 }
