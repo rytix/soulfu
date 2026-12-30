@@ -27,6 +27,8 @@ int Event()
 int Refresh()
   int self
   self = FindSelf()
+  if(self.misc7 == 173)
+    KFXVIS.Animate(self)
   if(self.evtimer < 12)
     self.alpha = (self.evtimer*255)/12
   self.timer = 1

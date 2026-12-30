@@ -363,6 +363,7 @@ Refresh()
 
   // Main window
   WindowBorder(FALSE, -10.0, -5.5, 10 + 7.5 * ratio, 11, BORDER_FULL)
+  WSTATUS.KUR1Panel(10.0+7.5*ratio,11.0)
 
 
   // Setup the preview model...

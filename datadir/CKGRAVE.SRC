@@ -1,0 +1,45 @@
+// SoulFu - 3D Rogue-like dungeon crawler
+// Copyright (C) 2007 Aaron Bishop
+// Free software under the GNU General Public License, version 3 or later. See main.rs.
+int ModelSetup()
+  int self
+  self = FindSelf()
+  ModelAssign(self+MODEL_BASE_FILE,"FILE:K3GRAV.RDY")
+  ModelAssign(self+MODEL_BASE_TEX0,"FILE:K3GRAV.RGB")
+  ModelAssign(self+MODEL_BASE_TEX1,"FILE:K3GRAVB.RGB")
+  ModelAssign(self+MODEL_BASE_TEX2,"FILE:K3GRAVD.RGB")
+  ModelAssign(self+MODEL_BASE_TEX3,"FILE:K3GRAVE.RGB")
+  ModelAssign(self+MODEL_BASE_COLOR,WHITE)
+
+int GetName()
+  CFOREST.GetName(TEXT_NAMES_CELLAR_GRAVEKEEPER)
+
+int ButtonEvent()
+  ButtonHandled()
+
+int Start(int attack)
+  return CELLBOSS.Start(2,attack)
+
+int AIScript()
+  return CELLBOSS.Think(2)
+
+int Refresh()
+  return CELLBOSS.Tick(2)
+
+int FrameEvent()
+  return CELLBOSS.Frame(2)
+
+int Event()
+  int self
+  self = FindSelf()
+  if(self.event == EVENT_FELL_IN_PIT)
+    return CELLBOSS.Pit()
+  if(self.event == EVENT_DAMAGED)
+    return CELLBOSS.Damage(2)
+  return TRUE
+
+int Spawn()
+  CELLBOSS.Setup(2)
+  ModelSetup()
+  CELLSFX.Play(2,1)
+  return TRUE

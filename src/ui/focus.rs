@@ -486,6 +486,11 @@ impl Focus {
         self.now.iter().find(|widget| widget.is_same(&at)).copied()
     }
 
+    #[cfg(test)]
+    pub(crate) fn widget_area_for_test(&self, window: Ptr, item: u16) -> Option<[f32; 4]> {
+        self.now.iter().find(|widget| (widget.window, widget.item) == (window, item)).map(|widget| widget.area)
+    }
+
     /// The focused widget in a particular window, including before it is redrawn.
     pub fn item_in(&self, window: Ptr) -> Option<u16> {
         self.at.filter(|widget| widget.window == window).map(|widget| widget.item)

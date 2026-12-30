@@ -1,0 +1,165 @@
+// Final Abyss route. A native positive two-kill mask is the only portal
+// authority. Old saves without the appended route retain the original end.
+int Twins(int room)
+  int i
+  i = 0
+  while(i < 3)
+    if(room >= i)
+      if(SystemGet(SYS_MAPROOM, room-i, MAP_ROOM_TWIN_MASK) >= 0)
+        return (room-i)
+    i++
+  return -1
+
+int Ready(int room)
+  int twins_room
+  twins_room = Twins(room)
+  if(twins_room < 0)
+    return FALSE
+  return (SystemGet(SYS_MAPROOM, twins_room, MAP_ROOM_TWIN_MASK) == 3)
+
+int Route(int from, int to)
+  int twins_room
+  if(ENDGAME.CanReturn(from,to))
+    return 6
+  twins_room = Twins(from)
+  if(twins_room < 0)
+    return 0
+  if(from == twins_room && to == twins_room+1)
+    return 1
+  if(from == twins_room+1 && to == twins_room)
+    return 2
+  if(from == twins_room+1 && to == twins_room+2)
+    return 3
+  if(from == twins_room+2 && to == twins_room+1)
+    return 4
+  if(from == twins_room+1 && to == twins_room+1)
+    return 5
+  return 0
+
+int Blocked(int from, int to)
+  int route_id, file
+  route_id = Route(from,to)
+  file = SystemGet(SYS_MAPROOM, to, MAP_ROOM_SRF)
+  if(file == "FILE:ABYSSH0.SRF" || file == "FILE:ABYSSF0.SRF")
+    if(!route_id || !Ready(from))
+      return TRUE
+  if(route_id == 2 && !Ready(from))
+    return TRUE
+  if(route_id == 4 && HOLLOW.Guarded(from))
+    return TRUE
+  return FALSE
+
+int Slot(int actor)
+  int i
+  i = 0
+  while(i < 4)
+    if(SystemGet(SYS_LOCALPLAYER,i,0) == actor)
+      return i
+    i++
+  return 0
+
+float Rotated(int room, float x, float y, int axis)
+  float angle
+  angle = SystemGet(SYS_MAPROOM,room,MAP_ROOM_ROTATION)*0.0054931640625
+  if(axis == 0)
+    return (x*sin(angle+90.0)-y*sin(angle))
+  return (x*sin(angle)+y*sin(angle+90.0))
+
+float PortalX(int room)
+  if(SystemGet(SYS_MAPROOM,room,MAP_ROOM_SRF) == "FILE:BOSS000.SRF" || SystemGet(SYS_MAPROOM,room,MAP_ROOM_SRF) == "FILE:ABYDEV0.SRF")
+    return Rotated(room,68.3359375,-1.76953125,0)
+  return 0.0
+
+float PortalY(int room)
+  if(SystemGet(SYS_MAPROOM,room,MAP_ROOM_SRF) == "FILE:BOSS000.SRF" || SystemGet(SYS_MAPROOM,room,MAP_ROOM_SRF) == "FILE:ABYDEV0.SRF")
+    return Rotated(room,68.3359375,-1.76953125,1)
+  return -18.0
+
+float Anchor(int route_id, int room, int actor, int axis)
+  int player_slot, companion_ptr, owner
+  float x,y
+  player_slot = Slot(actor)
+  if(route_id == 6)
+    // Castle's measured central courtyard is flat at z0. Spread local
+    // heroes and place surviving companions behind their own owner.
+    x = -6.0 + player_slot*4.0
+    y = 0.0
+    if(!IndexIsLocalPlayer(actor))
+      companion_ptr = FindByIndex(actor)
+      if(companion_ptr)
+        owner = companion_ptr.owner
+        if(IndexIsLocalPlayer(owner))
+          player_slot = Slot(owner)
+        else
+          companion_ptr = FindByIndex(owner)
+          if(companion_ptr && IndexIsLocalPlayer(companion_ptr.owner))
+            player_slot = Slot(companion_ptr.owner)
+        x = -6.0 + player_slot*4.0
+        y = -4.0 - (actor&1)*2.0
+    if(axis == 0)
+      return x
+    return y
+  if(route_id == 2)
+    x = 61.0
+    y = -5.0
+    if(player_slot == 1)
+      y = 2.0
+    if(player_slot == 2)
+      x = 66.0
+      y = -7.0
+    if(player_slot == 3)
+      x = 66.0
+      y = 4.0
+    return Rotated(room,x,y,axis)
+  x = -6.0
+  y = -6.5
+  if(player_slot&1)
+    x = 6.0
+  if(player_slot&2)
+    y = 6.5
+  if(route_id == 3)
+    x = -8.0 + player_slot*5.333
+    y = -24.0
+  if(axis == 0)
+    return x
+  return y
+
+int Heal()
+  int i,hero
+  i = 0
+  while(i < 4)
+    hero = FindByIndex(SystemGet(SYS_LOCALPLAYER,i,0))
+    if(hero && hero.hits > 0)
+      hero.hits = hero.hitsmax
+      hero.hitstap = 0
+      hero.mana = hero.manamax
+      hero.manatap = 0
+    i++
+  return TRUE
+
+int Ensure()
+  int room,twins_room,i,actor
+  float x,y,z
+  room = MAPGEN.GetCurrentRoom()
+  twins_room = Twins(room)
+  if(twins_room < 0 || !Ready(room))
+    return FALSE
+  if(room != twins_room && room != twins_room+1)
+    return FALSE
+  x = PortalX(room)
+  y = PortalY(room)
+  if(room == twins_room+1)
+    Heal()
+  i = 0
+  while(i < MAX_CHARACTER)
+    actor = FindByIndex(i)
+    if(actor && CharacterScriptFile(i) == "FILE:CABYPORT.RUN")
+      if((actor.x-x)*(actor.x-x)+(actor.y-y)*(actor.y-y) < 0.25)
+        return TRUE
+    i++
+  x = PortalX(room)
+  y = PortalY(room)
+  z = RoomHeightXY(x,y)
+  SetSpawnTeam(TEAM_NEUTRAL)
+  actor = Spawn(CHARACTER,x,y,z,"FILE:CABYPORT.RUN")
+  return actor != NULL

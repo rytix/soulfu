@@ -108,12 +108,107 @@
 #define HITS_RED    (224<<16)
 #define POISON_GREEN (192<<8)
 #define MANA_BLUE   (255 | (64<<8))
+#define XP_GOLD     15572248
+
+//-----------------------------------------------------------------------
+// Art-only quads: no WindowImage, menu registration or input mutation.
+// Pixel coordinates in the two 512-square R1 atlases, inset half a texel.
+KUR1Region(float x, float y, float w, float h, float px, float py, float pw, float ph, int image)
+  float rx, by, u0, v0, u1, v1
+  if(!image || w <= 0.0 || h <= 0.0 || pw <= 1.0 || ph <= 1.0)
+    return 0
+  // SSC reads at most 64 words per line. Precompute the six values.
+  rx = x+w
+  by = y+h
+  u0 = (px+0.5)*0.001953125
+  v0 = (py+0.5)*0.001953125
+  u1 = (px+pw-0.5)*0.001953125
+  v1 = (py+ph-0.5)*0.001953125
+  WindowMegaImage(x,y, rx,y, rx,by, x,by, u0,v0,u1,v1, WHITE, ALPHA_NONE, image)
+
+KUR1Panel(float w, float h)
+  KUR1PanelMask(w,h,FALSE)
+
+KUR1PanelMask(float w, float h, int omit_lower_left)
+  float x, y, cap, middlew, middleh
+  int image
+  image = "FILE:=KUFIELD.RGB"
+  if(!image)
+    return 0
+  x = -0.45
+  y = -0.45
+  w = w+0.9
+  h = h+0.9
+  cap = 0.9
+  if(h*0.44 < cap)
+    cap = h*0.44
+  if(w*0.44 < cap)
+    cap = w*0.44
+  middlew = w-2.0*cap
+  middleh = h-2.0*cap
+  KUR1Region(x,y,cap,cap, 4,4,36,36,image)
+  KUR1Region(x+cap,y,middlew,cap, 40,4,42,36,image)
+  KUR1Region(x+w-cap,y,cap,cap, 82,4,36,36,image)
+  KUR1Region(x,y+cap,cap,middleh, 4,40,36,42,image)
+  KUR1Region(x+cap,y+cap,middlew,middleh, 40,40,42,42,image)
+  KUR1Region(x+w-cap,y+cap,cap,middleh, 82,40,36,42,image)
+  if(!omit_lower_left)
+    KUR1Region(x,y+h-cap,cap,cap, 4,82,36,36,image)
+  KUR1Region(x+cap,y+h-cap,middlew,cap, 40,82,42,36,image)
+  KUR1Region(x+w-cap,y+h-cap,cap,cap, 82,82,36,36,image)
+
+// Reserve real currency width in each inventory header row before drawing hints.
+// Does not alter slots, bindings, native window hit boxes, or gameplay HUD.
+KUR1BagHint(int balance, int keycount, int row, int text)
+  int saved, width, length
+  float unit, fit, x, y
+  x = 5.9
+  y = row+0.2
+  width = 0
+  if(row == 0)
+    StringClear(String(0))
+    StringAppendNumber(String(0), balance, 32)
+    width = StringLength(String(0))+1
+  else
+    if(keycount > 5)
+      StringClear(String(0))
+      StringAppendNumber(String(0), keycount, 32)
+      width = StringLength(String(0))+2
+    else
+      width = keycount
+  length = StringLength(text)
+  if(length < 1)
+    return 0
+  fit = (17.0-width-0.45-x)/length
+  if(fit > 1.0)
+    fit = 1.0
+  if(fit <= 0.0)
+    return 0
+  saved = SystemGet(SYS_WINDOWSCALE,0,0)
+  unit = WindowUnit()
+  SystemSet(SYS_WINDOWSCALE,0,0,(unit*fit-6.0)*600.0)
+  WindowString(WHITE,x/fit,(y+(1.0-fit)*0.5)/fit,text)
+  SystemSet(SYS_WINDOWSCALE,0,0,saved)
+
+KUR1Cell(float x, float y, int state)
+  float px, py
+  px = 123.0
+  py = 4.0
+  if(state == 1)
+    px = 188.0
+  if(state == 2)
+    px = 253.0
+  if(state == 3)
+    px = 383.0
+  KUR1Region(x,y,3.0,3.0,px,py,62,62,"FILE:=KUFIELD.RGB")
+
 
 
 //-----------------------------------------------------------------------
 DrawStatusBar(float x, float y, int color, int current, int max, int tap, int poison)
-  int hurt
+  int hurt, skin
   float brx, bry, texty
+  float fillx, filly
   float percent, inverse, sx, ex, tlx, tly
 
   if(poison)
@@ -124,28 +219,56 @@ DrawStatusBar(float x, float y, int color, int current, int max, int tap, int po
   tly = y
   brx = x+10.5
   bry = y+1.1
-  WindowMegaImage(tlx,tly,  brx,tly,  brx,bry,  tlx,bry,  0.0,0.0,  1.0,1.0,  WHITE, ALPHA_TRANS | 192, "FILE:STATBAR.RGB")
+  skin = "FILE:=KUFIELD.RGB"
+  if(skin)
+    KUR1Region(tlx,tly,10.5,1.1,4,136,235,30,skin)
+  else
+    WindowMegaImage(tlx,tly,  brx,tly,  brx,bry,  tlx,bry,  0.0,0.0,  1.0,1.0,  WHITE, ALPHA_TRANS | 192, "FILE:STATBAR.RGB")
 
 
   tlx = x+0.1
   tly = y+0.1
   brx = x+10.4
   bry = y+1.0
+  if(skin)
+    tlx = x+0.75
+    brx = x+9.75
+    tly = y+0.30
+    bry = y+0.80
 
   if(max > 0 && current > 0)
     percent = (current)/ToFloat(max)
     inverse = 1.0-percent
     sx = tlx
     ex = (tlx*inverse) + (brx*percent)
-    WindowMegaImage(sx,tly,  ex,tly,  ex,bry,  sx,bry,  0.0,0.0,  1.0,1.0,  color, ALPHA_NONE, NULL)
+    if(skin)
+      fillx = 4.0
+      filly = 171.0
+      if(color == MANA_BLUE)
+        fillx = 122.0
+      if(color == XP_GOLD)
+        filly = 187.0
+      if(poison)
+        fillx = 122.0
+        filly = 187.0
+      if(percent > 1.0)
+        percent = 1.0
+        ex = brx
+      KUR1Region(sx,tly,ex-sx,bry-tly,fillx,filly,112.0*percent,12.0,skin)
+    else
+      WindowMegaImage(sx,tly,  ex,tly,  ex,bry,  sx,bry,  0.0,0.0,  1.0,1.0,  color, ALPHA_NONE, NULL)
 
   if(max > 0 && tap > 0)
     percent = (max-tap)/ToFloat(max)
     inverse = 1.0-percent
     sx = (tlx*inverse) + (brx*percent)
     ex = brx
-    tly = tly+0.30
-    bry = bry-0.30
+    if(skin)
+      tly = tly+0.15
+      bry = bry-0.15
+    else
+      tly = tly+0.30
+      bry = bry-0.30
     WindowMegaImage(sx,tly,  ex,tly,  ex,bry,  sx,bry,  0.0,0.0,  1.0,1.0,  WHITE, ALPHA_NONE, NULL)
 
 
@@ -200,14 +323,16 @@ int AmmoRows(int binding)
     rows++
   return rows
 
-float AmmoExtra(int binding)
+// Hits and XP use the existing two-row reserve. Only real resources add rows.
+int CombatResourceRows(int binding)
   int rows
   rows = AmmoRows(binding)
   if(binding.manamax > 0)
     rows++
-  if(rows > 1)
-    return ((rows-1)*1.25)
-  return 0.0
+  return rows
+
+float CombatExtra(int binding)
+  return (CombatResourceRows(binding)*1.25)
 
 //-----------------------------------------------------------------------
 AmmoLine(float row, int amount, int icon)
@@ -216,24 +341,38 @@ AmmoLine(float row, int amount, int icon)
   color = WHITE
   if(amount == 0)
     color = RED
-  WindowString(WHITE, 1.0, row, StringLanguage(TEXT_CHARACTERS_AMMO))
-  x = 6.5 // Align the ammunition icon with the start of the Hits and Mana bars.
+  // Compact icon and exact count only; ammunition is not a progress meter.
+  x = 1.0
   WindowMegaImage(x,row+0.18, x+0.80,row+0.18, x+0.80,row+0.98, x,row+0.98, 0.0,0.0, 1.0,1.0, WHITE, ALPHA_NONE, icon)
   StringClear(String(0))
   StringAppendNumber(String(0), amount, 8)
-  WindowString(color, x+1.5, row+0.1, String(0))
+  WindowString(color, x+1.25, row+0.1, String(0))
 
 //-----------------------------------------------------------------------
 DrawAmmo(int binding, float row)
   int gun
   if(HasBow(binding))
     AmmoLine(row, ArrowAmmo(binding), "FILE:=IQUIVER.RGB")
-    row = row+1.0
+    row = row+1.25
   gun = GunAmmoType(binding)
   if(gun == 1)
     AmmoLine(row, SystemGet(SYS_AMMO, binding, AMMO_COUNT), "FILE:=IAMMO.RGB")
   if(gun == 2)
     AmmoLine(row, binding.rockets, "FILE:=IRCKHUD.RGB")
+
+// Native XP values and level cap; no illustrated values from the art board.
+DrawCombatXP(int binding, float row)
+  int index, level_start, needed
+  index = FindIndex(binding)
+  WindowString(WHITE, 1.0, row, StringLanguage(TEXT_CHARACTERS_EXPERIENCE))
+  if(binding.level < 10)
+    level_start = ExperienceFunction(index, EXPERIENCE_GET_LEVEL_BASE, 0, FALSE)
+    needed = ExperienceFunction(index, EXPERIENCE_GET_NEEDED, 1, FALSE)-level_start
+    WSTATUS.DrawStatusBar(6.5, row, XP_GOLD, binding.exp-level_start, needed, 0, FALSE)
+  else
+    StringClear(String(0))
+    StringAppendNumber(String(0), ExperienceFunction(index, EXPERIENCE_GET_SCORE_XP, 0, FALSE), 256)
+    CenterString(WHITE, 11.75, row+0.1, String(0))
 
 //-----------------------------------------------------------------------
 // !!!BAD!!!
@@ -534,9 +673,9 @@ int IconSwap(int icon1, int icon2)
   // Check minimum stat requirements...
   if(icon2 > 239 && icon2 < 249)
     min_str = SystemGet(SYS_ITEMREGISTRYSTR, value1, 0)
-    min_dex = SystemGet(SYS_ITEMREGISTRYDEX, value1, 0)
-    min_int = SystemGet(SYS_ITEMREGISTRYINT, value1, 0)
-    min_mana = SystemGet(SYS_ITEMREGISTRYMANA, value1, 0)
+    min_dex = CLASSES.RequiredDex(binding,value1)
+    min_int = CLASSES.RequiredInt(binding,value1)
+    min_mana = CLASSES.RequiredMana(binding,value1)
     if(binding.str < min_str || binding.dex < min_dex || binding.int < min_int || binding.manamax < min_mana || !CLASSES.CanUse(binding, value1))
       // Minimum stat requirement not met...
       BuzzerSound()
@@ -546,9 +685,9 @@ int IconSwap(int icon1, int icon2)
   // Check minimum stat requirements...
   if(icon1 > 239 && icon1 < 249)
     min_str = SystemGet(SYS_ITEMREGISTRYSTR, value2, 0)
-    min_dex = SystemGet(SYS_ITEMREGISTRYDEX, value2, 0)
-    min_int = SystemGet(SYS_ITEMREGISTRYINT, value2, 0)
-    min_mana = SystemGet(SYS_ITEMREGISTRYMANA, value2, 0)
+    min_dex = CLASSES.RequiredDex(from_binding,value2)
+    min_int = CLASSES.RequiredInt(from_binding,value2)
+    min_mana = CLASSES.RequiredMana(from_binding,value2)
     if(from_binding.str < min_str || from_binding.dex < min_dex || from_binding.int < min_int || from_binding.manamax < min_mana || !CLASSES.CanUse(from_binding, value2))
       // Minimum stat requirement not met...  But don't bother if we're selling...
       if(icon2 < 140 || icon2 > 155)
@@ -699,6 +838,10 @@ int RowIcon(int icon_index, float x, float y)
     if(!WBAG.HasSlot(binding, WBAG.ArmorSlot(item_type)))
       color = DARK_RED
   overlay_file=SystemGet(SYS_ITEMREGISTRYOVERLAY, item_type, 0)
+  if(item_type == ITEM_RUNIC_ARTS && binding.class == CLASS_MYSTIC)
+    overlay_file = WRUNES.Icon(binding.chosen)
+    if(!binding.chosen)
+      overlay_file = WRUNES.Icon(1)
   // Wizards collect pages. The level of the book, not a weapon slot, controls learning.
   if(ARCANE.IsPage(binding, item_type))
     image_file = "FILE:=PAPER0.RGB"
@@ -738,6 +881,7 @@ int RowIcon(int icon_index, float x, float y)
 
   if(icon_drag == icon_index)
     if(SystemGet(SYS_ITEMREGISTRYNAME, item_type, 0))
+      ARCANE.PageTitle(binding,item_type)
       if(shop_on && gem3)
         price = SystemGet(SYS_ITEMREGISTRYPRICE, item_type, 0)
         if(price < 0)
@@ -763,6 +907,8 @@ int RowIcon(int icon_index, float x, float y)
         worked = FALSE
     if(worked && name_valid)
       SystemSet(SYS_MOUSETEXT, 0, 0, NAME_STRING)
+    if(icon_index >= 224 && icon_index <= 255 && icon_index != 240 && icon_index != 241)
+      KUR1Cell(x,y,2)
     WindowMegaImage(x-0.5,y-0.5,  x+3.5,y-0.5,  x+3.5,y+3.5,  x-0.5,y+3.5,  0.0,0.0,  1.0,1.0,  color, ALPHA_NONE, image_file)
     DrawHighlight(x-0.5, y-0.5, timer, color)
     offx = 0.5
@@ -775,6 +921,14 @@ int RowIcon(int icon_index, float x, float y)
     if(pickable)
       click = WindowImage(x, y, 3.0, 3.0, NULL, NULL, 0)
       focused = SystemGet(SYS_MENU, MENU_FOCUSED, 0)
+    if(icon_index >= 224 && icon_index <= 255 && icon_index != 240 && icon_index != 241)
+      if(color == DARK_RED)
+        KUR1Cell(x,y,3)
+      else
+        if(mouseover || focused)
+          KUR1Cell(x,y,1)
+        else
+          KUR1Cell(x,y,0)
     if(mouseover || focused)
       WindowMegaImage(x-0.5,y-0.5,  x+3.5,y-0.5,  x+3.5,y+3.5,  x-0.5,y+3.5,  0.0,0.0,  1.0,1.0,  color, ALPHA_NONE, image_file)
       if(item_type != ITEM_NONE)
@@ -879,24 +1033,9 @@ int RowIcon(int icon_index, float x, float y)
 
 //-----------------------------------------------------------------------
 DrawHighlight(float x, float y, int cycle, int color)
-  float lx, rx
-  float ty, by
-  float size
-  float y
-  int alpha
+  // Stable item selection, preserving the green compatible-destination distinction.
+  WindowMegaImage(x,y, x+4.0,y, x+4.0,y+4.0, x,y+4.0, 0.0,0.0, 1.0,1.0, color, ALPHA_TRANS | 180, "FILE:ICSELECT.RGB")
 
-  size = sin(cycle*0.00549316)
-  alpha = 200-(size*50)
-  size = (size*0.100)+0.950
-  size = size*2.0
-
-  x = x+2.0
-  y = y+2.0
-  lx = x - size
-  rx = x + size
-  ty = y - size
-  by = y + size
-  WindowMegaImage(lx,ty,  rx,ty,  rx,by,  lx,by,  0.0,0.0,  1.0,1.0,  color, ALPHA_LIGHT | alpha, "FILE:ICSELECT.RGB")
 
 //-----------------------------------------------------------------------
 DrawStatHighlight(float x, float y, float width, float height, float scale, int cycle, int color)
@@ -1134,7 +1273,7 @@ float Height(int self)
   size = 2.75
   binding = FindBinding()
   if(binding && !gem0)
-    size = size+AmmoExtra(binding)
+    size = size+CombatExtra(binding)
   if(gem0)
     // Text stats window has fixed size...
     size = 8.75
@@ -1421,10 +1560,13 @@ DrawCompanions(int self, int binding)
   sidex = CompanionSide(self, leftedge, rightedge)
   top = 2.0-(n*2.1)
   if(!gem0)
-    top = top+AmmoExtra(binding)
+    top = top+CombatExtra(binding)
   if(self.y + top*WindowUnit() < 0.0)
     top = -self.y/WindowUnit()
-  WindowBorder(FALSE, sidex, top, 11.5, n*2.1, BORDER_BOX)
+  if(is_open)
+    WindowBorder(FALSE, sidex, top, 11.5, n*2.1, BORDER_BOX)
+  else
+    WindowBorder(FALSE, sidex, top, 11.5, n*2.1, 65504) // Original companion HUD box
   if(is_open && bag_step == STEP_BROWSE)
     SystemSet(SYS_MENU, MENU_USER, 0, player)
   else
@@ -1775,6 +1917,7 @@ Refresh()
       y = y-SHOP_HEIGHT
       shop_top = y
       WindowBorder(FALSE, -8.5, y, 17, 7, BORDER_LOW_TITLE)
+      KUR1Panel(17.0,7.0)
 
 
       if(shop_pet)
@@ -1818,6 +1961,16 @@ Refresh()
             if(ButtonImage(0, 7.0, 0.8, 10.0, 1.3, StringLanguage(TEXT_ARCANE_LABELS+21)) == 255)
               PSHOP.Shelf(self, temp)
               ButtonSound()
+
+        if(binding.class == CLASS_MYSTIC && bag_step == STEP_BROWSE && PSHOP.MysticShelfAvailable(shop_kind))
+          if(ButtonImage(0, 7.0, 0.8, 10.0, 1.3, StringLanguage(TEXT_MYSTIC_SHOP)) == 255)
+            PSHOP.MysticShelf(self)
+            ButtonSound()
+
+        if(bag_step == STEP_BROWSE && PSHOP.IsForestWeaponShop(shop_kind))
+          if(ButtonImage(0, 7.0, 0.8, 10.0, 1.3, StringLanguage(TEXT_DESERT_QUEST_WEAPON_SHELF)) == 255)
+            PSHOP.ForestWeaponShelf(self)
+            ButtonSound()
 
         if(bag_step == STEP_BROWSE && PSHOP.IsDesertWeaponShop(shop_kind))
           if(ButtonImage(0, 7.0, 0.8, 10.0, 1.3, StringLanguage(TEXT_DESERT_QUEST_WEAPON_SHELF)) == 255)
@@ -1866,7 +2019,7 @@ Refresh()
       y = y-ITEMS_HEIGHT
       items_top = y
       WindowBorder(FALSE, -8.5, y, 17, 11, BORDER_LOW_TITLE)
-
+      KUR1Panel(17.0, 11.0)
 
       // Draw the Trash & Equip icons...
       RowIcon(255,14.5, 8.2)  // Quick equip slot...
@@ -1907,7 +2060,7 @@ Refresh()
             StringAppend(String(2), "R", 22)
         StringAppend(String(2), ":", 22)
         StringAppend(String(2), StringLanguage(TEXT_BAG_HELP_QUICK), 22)
-        WindowString(WHITE, 6.1, 0.2, String(2))
+        KUR1BagHint(money,keys,0,String(2))
         StringClear(String(2))
         if(is_open && SystemGet(SYS_MENU, MENU_DEVICE, 0) == 2)
           StringAppend(String(2), "Y", 22)
@@ -1918,7 +2071,7 @@ Refresh()
             StringAppend(String(2), "M", 22)
         StringAppend(String(2), ":", 22)
         StringAppend(String(2), StringLanguage(TEXT_BAG_HELP_ACTIONS), 22)
-        WindowString(WHITE, 6.1, 1.2, String(2))
+        KUR1BagHint(money,keys,1,String(2))
 
       // New Money
       StringClear(String(0))
@@ -1944,8 +2097,13 @@ Refresh()
 
 
 
-      WindowBorder(FALSE, -9.5, y+0.5, StringLength(StringLanguage(TEXT_STATUS_ITEMS)), 1, BORDER_FULL)
-      WindowString(WHITE, 0.0, 0.0, StringLanguage(TEXT_STATUS_ITEMS))
+      if("FILE:=KUPAGE.RGB")
+        WindowBorder(FALSE, -9.5, y+0.5, StringLength(StringLanguage(TEXT_STATUS_ITEMS))+1, 1, BORDER_FULL)
+        KUR1Region(0.0,0.0,0.9,0.9,4,260,123,123,"FILE:=KUPAGE.RGB")
+        WindowString(WHITE, 1.0, 0.0, StringLanguage(TEXT_STATUS_ITEMS))
+      else
+        WindowBorder(FALSE, -9.5, y+0.5, StringLength(StringLanguage(TEXT_STATUS_ITEMS)), 1, BORDER_FULL)
+        WindowString(WHITE, 0.0, 0.0, StringLanguage(TEXT_STATUS_ITEMS))
       // Cheat button...
       if(SystemGet(SYS_DEVTOOL, 0, 0) && CHEAT)
         if(ButtonImage(0, -0.5, -0.5, 6.0, 2.0, StringLanguage(TEXT_STATUS_CHEAT)) == 255)
@@ -1977,6 +2135,7 @@ Refresh()
     if(gem2)
       y = y-ITEMS_HEIGHT
       WindowBorder(FALSE, -8.5, y, 17, 11, BORDER_LOW_TITLE)
+      KUR1Panel(17.0,11.0)
 
       WindowBorder(FALSE, -8.0, y+2.2, 7, 8, BORDER_BOX)
       CenterString(WHITE, 3.5, 0.0, StringLanguage(TEXT_STATUS_WEAPONS))
@@ -2035,6 +2194,7 @@ Refresh()
     if(gem4)
       y = y-HELPERS_HEIGHT
       WindowBorder(FALSE, -8.5, y, 17, 8, BORDER_LOW_TITLE)
+      KUR1Panel(17.0,8.0)
       DrawHelpers(self, binding)
       WindowBorder(FALSE, -9.5, y+0.5, StringLength(StringLanguage(TEXT_BAG_HELPERS)), 1, BORDER_FULL)
       WindowString(WHITE, 0.0, 0.0, StringLanguage(TEXT_BAG_HELPERS))
@@ -2045,6 +2205,7 @@ Refresh()
     if(gem1)
       y = y-VIRTUE_HEIGHT
       WindowBorder(FALSE, -8.5, y, 17, 7, BORDER_LOW_TITLE)
+      KUR1Panel(17.0,7.0)
       Badge(binding.vircomp, 0, 0.0, 2.2)
       Badge(binding.virdill, 1, 0.0, 3.2)
       Badge(binding.virhono, 2, 0.0, 4.2)
@@ -2062,6 +2223,7 @@ Refresh()
       if(binding.statpts > 0)
         x = -0.5
       WindowBorder(FALSE, -8.5, 0.0, 17, 8, BORDER_BOX)
+      KUR1Panel(17.0,8.0)
       NumberString(binding.level, -1, TEXT_CHARACTERS_LEVEL, 13, 3.0, 0.0)
       // Stat points are next...
       if(binding.level < 10)
@@ -2149,7 +2311,8 @@ Refresh()
         button6 = 0
     else
       // Normal bubble stats window...
-      WindowBorder(FALSE, -8.5, 0.0, 17, 2+AmmoExtra(binding), BORDER_BOX)
+      WindowBorder(FALSE, -8.5, 0.0, 17, 2+CombatExtra(binding), 65504)
+      KUR1Panel(17.0, 2.0+CombatExtra(binding))
 
 
       // Hits
@@ -2157,16 +2320,17 @@ Refresh()
       WSTATUS.DrawStatusBar(6.5, 0.0, HITS_RED, binding.hits, binding.hitsmax, binding.hitstap, binding.pstimer)
 
 
-      // Mana
+      y = 1.25
+      // Mana only for players with a real mana pool.
       if(binding.manamax > 0)
-        WindowString(WHITE, 1.0, 1.0, StringLanguage(TEXT_CHARACTERS_MANA))
-        WSTATUS.DrawStatusBar(6.5, 1.0, MANA_BLUE, binding.mana, binding.manamax, binding.manatap, FALSE)
+        WindowString(WHITE, 1.0, y, StringLanguage(TEXT_CHARACTERS_MANA))
+        WSTATUS.DrawStatusBar(6.5, y, MANA_BLUE, binding.mana, binding.manamax, binding.manatap, FALSE)
+        y = y+1.25
 
-      // These counters belong to the equipped ranged weapons of this player only.
-      if(binding.manamax > 0)
-        DrawAmmo(binding, 2.0)
-      else
-        DrawAmmo(binding, 1.0)
+      // Native ranged-weapon counters of this player only.
+      DrawAmmo(binding, y)
+      y = y+(AmmoRows(binding)*1.25)
+      DrawCombatXP(binding, y)
 
 
 
@@ -2373,7 +2537,10 @@ Refresh()
       if(sectors == RITE_LAST)
         WRITES.Draw(self, binding, player)
       if(sectors == SHAPE_LAST)
-        WSHAPES.Draw(self, binding, player)
+        if(binding.class == CLASS_MYSTIC)
+          WRUNES.Draw(self, binding, player)
+        else
+          WSHAPES.Draw(self, binding, player)
 
 
     if(!sectors)

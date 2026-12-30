@@ -112,6 +112,20 @@ int ModelSetup()
   STANDARD.ItemModelSetup(MODEL_LEFT_FILE)
   STANDARD.ItemModelSetup(MODEL_RIGHT_FILE)
 
+  // R2: Enchanter only, retaining the original held weapons and shadow map.
+  if(subtype == 0)
+    ModelAssign(self+MODEL_BASE_FILE,"FILE:KREPLAY.RDY")
+    ModelAssign(self+MODEL_CHEST_FILE,"FILE:KREBODY.RDY")
+    ModelAssign(self+MODEL_CHEST_TEX0,"FILE:KREWEAVE.RGB")
+    ModelAssign(self+MODEL_CHEST_TEX3,"FILE:SHADWAR0.RGB")
+    ModelAssign(self+MODEL_CHEST_COLOR,WHITE)
+    ModelAssign(self+MODEL_PADS_FILE,"FILE:KREPADS.RDY")
+    ModelAssign(self+MODEL_PADS_TEX0,"FILE:KREWEAVE.RGB")
+    ModelAssign(self+MODEL_PADS_COLOR,WHITE)
+    ModelAssign(self+MODEL_EYES_FILE,"FILE:KREEYES.RDY")
+    if(self.team == TEAM_MONSTER || self.team == TEAM_EVIL)
+      ModelAssign(self+MODEL_EYES_TEX3,"FILE:=KRELOOK.RGB")
+
 //-----------------------------------------------------------------------
 int GetName()
   int self, subtype

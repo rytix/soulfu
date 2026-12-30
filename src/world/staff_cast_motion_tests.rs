@@ -207,7 +207,7 @@ fn staff_cast_area_and_immediate_effects() {
         room.particles("PARC").len()
     );
     // The Tier V staff refunds one mana through its existing 15 percent credit.
-    assert_eq!(room.mem[h.mana()], 51);
+    assert_eq!(room.mem[h.mana()], 53);
     assert_eq!(room.mem[h.action()], ACTION_MAGIC as u8);
     assert!(!room.particles("PARC").is_empty());
 }

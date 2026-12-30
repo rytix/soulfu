@@ -27,6 +27,7 @@ Refresh()
   // Slot window
   ypos = -45.0 + 6.0 * (SystemGet(SYS_WINDOWSCALE, 0, 0) / 600.0)
   WindowBorder(FALSE, -4.0, ypos, 9, 1, BORDER_FULL)
+  WSTATUS.KUR1Panel(9.0,1.0)
   old_slot = slot_load
   slot = WindowMiniList(0.5, 0.0, 8, 12, slot, StringLanguage(TEXT_GAME_SLOTS))
   slot_load = slot>>8
@@ -70,6 +71,8 @@ Refresh()
       MAPGEN.SetCurrentRoom(room)
       SystemSet(SYS_LOAD, slot_load+1, 0, 0)
       DWFQUEST.Ensure()
+      CELLBOSS.Ensure()
+      GURBOSS.Ensure()
       if(DWFQUEST.IsTown())
         SystemSet(SYS_DWARFSIEGE,0,2,0)
 
@@ -117,6 +120,7 @@ Refresh()
 
   // Button window
   WindowBorder(FALSE, -18.0, -1.0, 36, 2, BORDER_FULL)
+  WSTATUS.KUR1Panel(36.0,2.0)
 
   // Button images
   button_one = ButtonImage(button_one, 0.0, 0.0, 18.0, 2.0, StringLanguage(TEXT_MENU_MAIN_MENU))  // Main Menu

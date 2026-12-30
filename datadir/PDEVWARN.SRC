@@ -1,0 +1,62 @@
+// Devourer-only marked areas, using the native ring and light textures.
+int Ring(float x,float y,float radius,int impact,int form)
+  int self,child
+  self = FindSelf()
+  child = Spawn(PARTICLE,x,y,RoomHeightXY(x,y)+0.08,"FILE:PDEVWARN.RUN")
+  if(child)
+    child.owner = FindIndex(self)
+    child.image = "FILE:LITERING.RGB"
+    child.flags = PART_FLAT_ON | PART_SPIN_ON | PART_LIGHT_ON
+    child.width = radius*2.0
+    child.length = child.width
+    child.misc1 = impact
+    child.misc3 = form
+    child.red = 180
+    child.green = 235
+    child.blue = 80
+    if(form == 2)
+      child.red = 195
+      child.green = 105
+      child.blue = 255
+    if(impact)
+      child.image = PDEVVFX.Pic(1+form,0)
+      child.red = 255
+      child.green = 255
+      child.blue = 255
+  return child
+
+int Flash(float x,float y,float z,float radius,int form)
+  return PDEVVFX.Emit(13+form,x,y,z,radius*1.4,16,215)
+
+int Impact(float x,float y,float z,float radius,int form,int kind)
+  if(kind == DAMAGE_EDGE)
+    return PDEVVFX.Emit(7+form,x,y,z,radius*1.4,16,240)
+  return PDEVVFX.Emit(4+form,x,y,z,radius*1.4,16,240)
+
+int Spawn()
+  int self
+  self = FindSelf()
+  self.timer = 1
+  self.alpha = 210
+  self.misc2 = 0
+
+int Refresh()
+  int self,actor
+  self = FindSelf()
+  self.timer = 1
+  self.misc2++
+  if(self.misc1)
+    if(self.misc2 >= 17)
+      GoPoof(POOF_SELF)
+      return TRUE
+    self.image = PDEVVFX.Pic(1+self.misc3,(self.misc2-1)>>2)
+    self.alpha = 220-self.misc2*12
+    return TRUE
+  actor = FindOwner()
+  if(!actor || SystemGet(SYS_CHARACTERSCRIPTFILE,0,self.owner) != "FILE:CDEVOUR.RUN")
+    GoPoof(POOF_SELF)
+    return TRUE
+  if(actor.hits == 0 || actor.aistate != 1 || (actor.charge != 1 && actor.charge != 2) || self.misc2 > 60)
+    GoPoof(POOF_SELF)
+    return TRUE
+  self.alpha = 150+(sin(self.misc2*12.0)+1.0)*45.0

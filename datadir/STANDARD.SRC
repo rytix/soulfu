@@ -377,9 +377,9 @@ ItemName(int base_text, int paren_text, int damage_type, int damage_low, int dam
   if(binding)
     strength = binding.str
     reqstr = SystemGet(SYS_ITEMREGISTRYSTR, item_index, 0)
-    reqdex = SystemGet(SYS_ITEMREGISTRYDEX, item_index, 0)
-    reqint = SystemGet(SYS_ITEMREGISTRYINT, item_index, 0)
-    reqmana = SystemGet(SYS_ITEMREGISTRYMANA, item_index, 0)
+    reqdex = CLASSES.RequiredDex(binding,item_index)
+    reqint = CLASSES.RequiredInt(binding,item_index)
+    reqmana = CLASSES.RequiredMana(binding,item_index)
     if(reqstr <= binding.str)
       reqstr = 0
     if(reqdex <= binding.dex)
@@ -1344,6 +1344,8 @@ WeaponAttackStart(int reload_time, int weapon_attack)
           self.action = ACTION_SLASH_LEFT
         self.daction = ACTION_STAND
         self.rltimer = reload_time
+        if(self.class == CLASS_MYSTIC)
+          IRUNES.MaybeRiposte(self,grip)
         ButtonHandled()
     else
       if(self.rrtimer == 0)
@@ -1354,6 +1356,8 @@ WeaponAttackStart(int reload_time, int weapon_attack)
           self.action = ACTION_SLASH_RIGHT
         self.daction = ACTION_STAND
         self.rrtimer = reload_time
+        if(self.class == CLASS_MYSTIC)
+          IRUNES.MaybeRiposte(self,grip)
         ButtonHandled()
 
 

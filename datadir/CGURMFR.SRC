@@ -1,0 +1,536 @@
+// SoulFu - 3D Rogue-like dungeon crawler
+// Copyright (C) 2007 Aaron Bishop
+// Free software under the GNU General Public License, version 3 or later.  See main.rs.
+// Gurmmeroff owns the only HP pool, attack clock, reward and sound events.
+#define GUR_ENTRY 0
+#define GUR_READY 1
+#define GUR_DYING 2
+#define GUR_DONE 3
+#define GUR_BITE 1
+#define GUR_CLAW 2
+#define GUR_TAIL 3
+#define GUR_RUSH 4
+
+int ModelSetup()
+  CFOREST.ModelSetup("FILE:GURFORE.RDY","FILE:GURFORE.RGB")
+
+int GetName()
+  StringClear(NAME_STRING)
+  StringAppend(NAME_STRING,"Gurmmeroff",256)
+  STANDARD.NameAppendHits()
+
+int ButtonEvent()
+  ButtonHandled()
+
+int SpawnRear()
+  int self,rear
+  self = FindSelf()
+  SetSpawnOwner(FindIndex(self))
+  SetSpawnTarget(65535)
+  SetSpawnTeam(TEAM_NEUTRAL)
+  rear = Spawn(CHARACTER,self.x,self.y,self.z,"FILE:CGURMHD.RUN")
+  return rear
+
+int Spawn()
+  int self
+  self = FindSelf()
+  self.team = TEAM_MONSTER
+  CFOREST.Setup(4.5,12,42,0,0.0,ITEM_NONE)
+  CFOREST.BossHits(42,10)
+  self.flags = CHAR_GRAVITY_ON | CHAR_NO_BACKSTAB | CHAR_FINISH_ACTION
+  self.oflags = OTHER_FLAG_NO_MORPH | OTHER_FLAG_NO_HEARTS
+  self.sflags = SCRIPT_NO_KNOCK_OUT | SCRIPT_NO_PETRIFY | SCRIPT_NO_POISON
+  self.str = 15
+  self.dex = 12
+  self.int = 4
+  self.defedge = 1
+  self.defbash = 1
+  self.vspin = 1000
+  self.money = 0
+  self.keys = 0
+  self.expgive = 0
+  self.eqleft = ITEM_NONE
+  self.eqright = ITEM_NONE
+  self.aistate = GUR_ENTRY
+  self.aimode = 0
+  self.charge = 0
+  self.action = ACTION_SPECIAL_0
+  self.daction = ACTION_STAND
+  self.setimer = 100
+  self.intimer = 100
+  self.alpha = 255
+  ModelSetup()
+  self.frame = SystemGet(SYS_MODELACTIONSTART,NULL,ACTION_SPECIAL_0)
+  if(!SpawnRear())
+    GoPoof(POOF_SELF)
+    return FALSE
+  SystemSet(SYS_ENCOUNTER,6,0,self)
+  return TRUE
+
+// These positions are the native articulated model's contact points:
+// tusks at frame 276, striking left paw at 339, tail tip at 416.
+int Covers(int attack,int target)
+  int self
+  float x,y,radius
+  self = FindSelf()
+  x = self.x+self.frontx*9.2
+  y = self.y+self.fronty*9.2
+  radius = 3.5
+  if(attack == GUR_CLAW)
+    x = self.x+self.frontx*7.4-self.sidex*1.95
+    y = self.y+self.fronty*7.4-self.sidey*1.95
+    radius = 3.8
+  if(attack == GUR_TAIL)
+    x = self.x-self.frontx*1.44+self.sidex*9.47
+    y = self.y-self.fronty*1.44+self.sidey*9.47
+    radius = 3.8
+  return CFOREST.BossInArea(target,x,y,radius,-1.0,FALSE)
+
+int ShowArea(int attack,int impact)
+  int self,i
+  float x,y
+  self = FindSelf()
+  if(attack == GUR_BITE)
+    x = self.x+self.frontx*9.2
+    y = self.y+self.fronty*9.2
+    PJWARN.Ring(x,y,3.5,impact)
+  if(attack == GUR_CLAW)
+    x = self.x+self.frontx*7.4-self.sidex*1.95
+    y = self.y+self.fronty*7.4-self.sidey*1.95
+    PJWARN.Ring(x,y,3.8,impact)
+  if(attack == GUR_TAIL)
+    x = self.x-self.frontx*1.44+self.sidex*9.47
+    y = self.y-self.fronty*1.44+self.sidey*9.47
+    PJWARN.Ring(x,y,3.8,impact)
+  if(attack == GUR_RUSH)
+    if(impact)
+      x = self.x+self.frontx*7.5
+      y = self.y+self.fronty*7.5
+      PJWARN.Ring(x,y,3.8,TRUE)
+    else
+      i = 0
+      while(i < 4)
+        x = self.x+self.frontx*(7.5+i*2.7)
+        y = self.y+self.fronty*(7.5+i*2.7)
+        PJWARN.Ring(x,y,3.8,FALSE)
+        i++
+  return TRUE
+
+int RushClear()
+  int self,i
+  float x,y
+  self = FindSelf()
+  i = 1
+  while(i <= 4)
+    x = self.x+self.frontx*i*2.0
+    y = self.y+self.fronty*i*2.0
+    if(!GURBOSS.SafePose(x,y,self.z,self.frontx,self.fronty))
+      return FALSE
+    i++
+  return TRUE
+
+int Start(int attack)
+  int self,action,pause
+  self = FindSelf()
+  if(self.aistate != GUR_READY || !CFOREST.CanThink() || self.setimer)
+    return FALSE
+  if(attack < GUR_BITE || attack > GUR_RUSH)
+    return FALSE
+  action = ACTION_BASH_LEFT
+  pause = 74
+  if(attack == GUR_CLAW)
+    action = ACTION_BASH_RIGHT
+    pause = 82
+  if(attack == GUR_TAIL)
+    action = ACTION_SLASH_RIGHT
+    pause = 100
+  if(attack == GUR_RUSH)
+    if(!RushClear())
+      return FALSE
+    action = ACTION_THRUST_LEFT
+    pause = 94
+  if(!CFOREST.Attack(action,pause))
+    return FALSE
+  self.aimode = attack
+  // The native animator preserves skipped event flags; synchronized rear follows the same frame.
+  self.dex = 24
+  self.flags = self.flags | CHAR_FINISH_ACTION
+  ShowArea(attack,FALSE)
+  return TRUE
+
+int Impact(int attack)
+  int self
+  float x,y
+  self = FindSelf()
+  ShowArea(attack,TRUE)
+  if(attack == GUR_BITE)
+    x = self.x+self.frontx*9.2
+    y = self.y+self.fronty*9.2
+    CFOREST.BossStrikeArea(x,y,3.5,-1.0,FALSE,DAMAGE_EDGE,4)
+    GURSFX.Play(7)
+  if(attack == GUR_CLAW)
+    x = self.x+self.frontx*7.4-self.sidex*1.95
+    y = self.y+self.fronty*7.4-self.sidey*1.95
+    CFOREST.BossStrikeArea(x,y,3.8,-1.0,FALSE,DAMAGE_EDGE,5)
+    GURSFX.Play(9)
+  if(attack == GUR_TAIL)
+    x = self.x-self.frontx*1.44+self.sidex*9.47
+    y = self.y-self.fronty*1.44+self.sidey*9.47
+    CFOREST.BossStrikeArea(x,y,3.8,-1.0,FALSE,DAMAGE_BASH,5)
+    GURSFX.Play(11)
+    SystemSet(SYS_SCREENSHAKE,0,5,16)
+  if(attack == GUR_RUSH)
+    x = self.x+self.frontx*7.5
+    y = self.y+self.fronty*7.5
+    CFOREST.Stop()
+    CFOREST.BossStrikeArea(x,y,3.8,-1.0,FALSE,DAMAGE_BASH,6)
+    GURSFX.Play(15)
+    SystemSet(SYS_SCREENSHAKE,0,5,16)
+  return TRUE
+
+int FrameEvent()
+  int self
+  self = FindSelf()
+  if(self.aistate == GUR_ENTRY && self.action == ACTION_SPECIAL_0)
+    if(self.event & 1)
+      GURSFX.Play(1)
+    if(self.event & 2)
+      GURSFX.Play(2)
+      SystemSet(SYS_SCREENSHAKE,0,5,16)
+    if(self.event & 4)
+      GURSFX.Play(3)
+    if(self.event & 8)
+      self.aistate = GUR_READY
+      self.intimer = 0
+      self.setimer = 0
+      self.aitimer = 1
+    return TRUE
+  if(self.aistate == GUR_DYING && self.action == ACTION_KNOCK_OUT_BEGIN)
+    if(self.event & 1)
+      GURSFX.Play(20)
+    if(self.event & 2)
+      GURSFX.Play(21)
+    if(self.event & 4)
+      GURSFX.Play(22)
+    if(self.event & 8)
+      if(self.frame >= 756)
+        self.aistate = GUR_DONE
+      else
+        GURSFX.Play(23)
+    return TRUE
+  if(self.aistate != GUR_READY)
+    return TRUE
+  if(self.action == ACTION_WALK && (self.event & 4))
+    if(self.frame < 200)
+      GURSFX.Play(4)
+    else
+      GURSFX.Play(5)
+    return TRUE
+  if(self.action == ACTION_BASH_LEFT && self.aimode == GUR_BITE)
+    if(self.event & 1)
+      GURSFX.Play(6)
+    if(self.event & 8)
+      if(CFOREST.Contact(ACTION_BASH_LEFT))
+        Impact(GUR_BITE)
+    return TRUE
+  if(self.action == ACTION_BASH_RIGHT && self.aimode == GUR_CLAW)
+    if(self.event & 1)
+      GURSFX.Play(8)
+    if(self.event & 8)
+      if(CFOREST.Contact(ACTION_BASH_RIGHT))
+        Impact(GUR_CLAW)
+    return TRUE
+  if(self.action == ACTION_SLASH_RIGHT && self.aimode == GUR_TAIL)
+    if(self.event & 1)
+      GURSFX.Play(10)
+    if(self.event & 8)
+      if(CFOREST.Contact(ACTION_SLASH_RIGHT))
+        Impact(GUR_TAIL)
+    if(self.event & 2)
+      GURSFX.Play(12)
+    return TRUE
+  if(self.action == ACTION_THRUST_LEFT && self.aimode == GUR_RUSH)
+    if(self.event & 1)
+      GURSFX.Play(13)
+    if(self.event & 2)
+      // Native turning still follows goto during a finished action.
+      // Keep the warned rush heading ahead of the moving waist, not back
+      // toward the origin left by CFOREST.Attack's stationary wind-up.
+      if(self.charge == 1)
+        self.gotox = self.x+self.frontx*12.0
+        self.gotoy = self.y+self.fronty*12.0
+      GURSFX.Play(14)
+    if(self.event & 8)
+      if(CFOREST.Contact(ACTION_THRUST_LEFT))
+        Impact(GUR_RUSH)
+    if(self.event & 4)
+      GURSFX.Play(16)
+    return TRUE
+  if(self.action == ACTION_ATTACK_FAIL && (self.event & 1))
+    GURSFX.Play(17)
+  if(self.action == ACTION_STUN)
+    if(self.event & 1)
+      GURSFX.Play(18)
+    if(self.event & 2)
+      GURSFX.Play(19)
+  return TRUE
+
+// Bounded short legs, with the weight-bearing hull checked through the
+// approach. A failed candidate never clears a valid pending turn.
+int TryGoal(float x,float y)
+  int self,i
+  float dx,dy,d,leg,px,py
+  self = FindSelf()
+  dx = x-self.x
+  dy = y-self.y
+  d = sqrt(dx*dx+dy*dy)
+  if(d < 1.5)
+    return FALSE
+  dx = dx/d
+  dy = dy/d
+  leg = d
+  if(leg > 5.0)
+    leg = 5.0
+  if(!GURBOSS.SafePose(self.x,self.y,self.z,dx,dy))
+    return FALSE
+  i = 1
+  while(i <= 3)
+    px = self.x+dx*leg*i/3.0
+    py = self.y+dy*leg*i/3.0
+    if(!GURBOSS.SafePose(px,py,self.z,dx,dy))
+      return FALSE
+    if(i >= 2 && !GURBOSS.BodyClear(px,py,self.z))
+      return FALSE
+    i++
+  px = self.gotox
+  py = self.gotoy
+  self.gotox = self.x+dx*leg
+  self.gotoy = self.y+dy*leg
+  if(GURBOSS.WalkLeg(self.gotox,self.gotoy))
+    return TRUE
+  // Rejecting a candidate must not abandon a previously accepted turn.
+  self.gotox = px
+  self.gotoy = py
+  return FALSE
+
+int Move(int target)
+  int self,i
+  float dx,dy,d,side,x,y,angle,fx,fy,c,s
+  self = FindSelf()
+  dx = self.x-target.x
+  dy = self.y-target.y
+  d = sqrt(dx*dx+dy*dy)
+  if(d < 0.1)
+    CFOREST.Stop()
+    return FALSE
+  if(d > 11.0)
+    if(TryGoal(target.x,target.y))
+      return TRUE
+  side = 1.0
+  if(self.aimode == GUR_TAIL)
+    side = -1.0
+  x = target.x+(dx*8.0-dy*4.0*side)/d
+  y = target.y+(dy*8.0+dx*4.0*side)/d
+  if(TryGoal(x,y))
+    return TRUE
+  x = target.x+(dx*8.0+dy*4.0*side)/d
+  y = target.y+(dy*8.0-dx*4.0*side)/d
+  if(TryGoal(x,y))
+    return TRUE
+  // If the direct approach is blocked by the real water edge or props,
+  // choose a nearby safe angular detour. No teleport or per-frame search.
+  i = 1
+  while(i <= 6)
+    angle = ((i+1)/2)*45.0*side
+    if(i%2 == 0)
+      angle = -angle
+    c = sin(angle+90.0)
+    s = sin(angle)
+    fx = (-dx*c+dy*s)/d
+    fy = (-dx*s-dy*c)/d
+    if(TryGoal(self.x+fx*4.5,self.y+fy*4.5))
+      return TRUE
+    i++
+  // Last resort: a short genuine retreat opens room to turn.
+  if(TryGoal(self.x+dx*4.0/d,self.y+dy*4.0/d))
+    return TRUE
+  CFOREST.Stop()
+  if(GURBOSS.SafePose(self.x,self.y,self.z,-dx/d,-dy/d))
+    STANDARD.AITurnTo(target.x,target.y)
+  return FALSE
+
+int AIScript()
+  int self,target
+  float dx,dy,d
+  self = FindSelf()
+  self.aitimer = 5
+  // Do not let CanThink reset the movement goal during an armed attack.
+  // The rush owns its heading until contact or explicit interruption.
+  if(self.aistate != GUR_READY || self.charge == 1)
+    return FALSE
+  if(!CFOREST.CanThink())
+    return FALSE
+  target = CFOREST.FindPrey(48.0)
+  if(!target)
+    CFOREST.Stop()
+    return FALSE
+  dx = target.x-self.x
+  dy = target.y-self.y
+  d = sqrt(dx*dx+dy*dy)
+  if(self.setimer > 0)
+    if(self.setimer <= 12 && d > 0.1)
+      CFOREST.Stop()
+      if(GURBOSS.SafePose(self.x,self.y,self.z,dx/d,dy/d))
+        STANDARD.AITurnTo(target.x,target.y)
+      return FALSE
+    return Move(target)
+  if(self.aimode != GUR_TAIL && Covers(GUR_TAIL,target))
+    return Start(GUR_TAIL)
+  if(self.aimode != GUR_BITE && Covers(GUR_BITE,target))
+    return Start(GUR_BITE)
+  if(Covers(GUR_CLAW,target))
+    return Start(GUR_CLAW)
+  if(Covers(GUR_BITE,target))
+    return Start(GUR_BITE)
+  if(Covers(GUR_TAIL,target))
+    return Start(GUR_TAIL)
+  if(d > 12.0 && d < 21.0 && CFOREST.IsAhead(target,21.0,0.93))
+    if(CFOREST.Sees(target) && RushClear())
+      return Start(GUR_RUSH)
+  return Move(target)
+
+// One modest body pulse for both halves, only in unarmed locomotion.
+int BodyTouch()
+  int self,i,hero,old,hit,contact
+  float x,y
+  self = FindSelf()
+  if(self.rrtimer || self.charge == 1)
+    return FALSE
+  if(self.action != ACTION_STAND && self.action != ACTION_WALK)
+    return FALSE
+  old = self.target
+  hit = FALSE
+  i = 0
+  while(i < 4)
+    hero = FindByIndex(SystemGet(SYS_LOCALPLAYER,i,0))
+    if(hero && hero.hits > 0 && hero.intimer == 0 && !(hero.flags & CHAR_NO_COLLISION))
+      x = self.x+self.frontx*2.8
+      y = self.y+self.fronty*2.8
+      contact = CFOREST.BossInArea(hero,x,y,4.4,-1.0,FALSE)
+      if(!contact)
+        x = self.x-self.frontx*2.8
+        y = self.y-self.fronty*2.8
+        contact = CFOREST.BossInArea(hero,x,y,4.4,-1.0,FALSE)
+      if(contact)
+        self.target = FindIndex(hero)
+        if(CFOREST.Hit(DAMAGE_BASH,2))
+          hit = TRUE
+    i++
+  self.target = old
+  if(hit)
+    self.rrtimer = 60
+  return hit
+
+int Refresh()
+  int self
+  float x,y,dx,dy,d,speed
+  self = FindSelf()
+  self.timer = 1
+  if(self.aistate == GUR_DONE)
+    return GURBOSS.Defeat()
+  if(self.aistate == GUR_DYING || self.aistate == GUR_ENTRY)
+    CFOREST.Stop()
+    return TRUE
+  if(self.action == ACTION_STAND || self.action == ACTION_WALK)
+    self.dex = 12
+    self.flags = self.flags & (65535-CHAR_FINISH_ACTION)
+  else
+    self.flags = self.flags | CHAR_FINISH_ACTION
+  if(self.action == ACTION_WALK)
+    if(GURBOSS.IsRoom(MAPGEN.GetCurrentRoom()))
+      // The native deck is only wide enough for the full hull in a small
+      // strip. Reach the committed dry pose instead of stopping 1.225ft
+      // short. The turn stays native and the next displacement is checked.
+      dx = self.gotox-self.x
+      dy = self.gotoy-self.y
+      d = sqrt(dx*dx+dy*dy)
+      self.vx = 0.0
+      self.vy = 0.0
+      if(d > 0.05 && self.pttimer == 0)
+        if(dx*self.frontx+dy*self.fronty > d*0.98)
+          speed = d
+          if(speed > 0.24)
+            speed = 0.24
+          x = self.x+dx*speed/d
+          y = self.y+dy*speed/d
+          if(GURBOSS.SafePose(x,y,self.z,self.frontx,self.fronty))
+            self.vx = dx*speed/d
+            self.vy = dy*speed/d
+    else
+      x = self.x+self.frontx*0.24
+      y = self.y+self.fronty*0.24
+      if(GURBOSS.SafePose(x,y,self.z,self.frontx,self.fronty))
+        CFOREST.Walk(0.24)
+      else
+        self.vx = 0.0
+        self.vy = 0.0
+  if(self.aimode == GUR_RUSH && self.charge == 1 && self.action == ACTION_THRUST_LEFT)
+    if(self.frame >= 488 && self.frame <= 506)
+      x = self.x+self.frontx*0.44
+      y = self.y+self.fronty*0.44
+      if(GURBOSS.SafePose(x,y,self.z,self.frontx,self.fronty))
+        self.vx = self.frontx*0.44
+        self.vy = self.fronty*0.44
+      else
+        CFOREST.Stop()
+  BodyTouch()
+  return TRUE
+
+int Event()
+  int self,recent
+  self = FindSelf()
+  if(self.aistate >= GUR_DYING)
+    return TRUE
+  if(self.event == EVENT_FELL_IN_PIT)
+    // The uncleared controller retries rather than granting a victory.
+    GoPoof(POOF_SELF)
+    return TRUE
+  if(self.aistate == GUR_ENTRY)
+    self.hits = self.hitsmax
+    self.hitstap = 0
+    return TRUE
+  if(self.event == EVENT_DAMAGED && self.hits == 0)
+    self.aistate = GUR_DYING
+    self.dex = 12
+    self.charge = 3
+    self.action = ACTION_KNOCK_OUT_BEGIN
+    self.daction = ACTION_KNOCK_OUT_BEGIN
+    self.flags = CHAR_GRAVITY_ON | CHAR_NO_COLLISION | CHAR_NO_BACKSTAB | CHAR_NO_STUCK_PARTS | CHAR_FINISH_ACTION
+    self.intimer = 65535
+    self.nctimer = 65535
+    self.aitimer = 0
+    CFOREST.Stop()
+    return TRUE
+  if(self.event == EVENT_THIRDIARY_TIMER && self.action == ACTION_STUN)
+    self.action = ACTION_STAND
+    self.daction = ACTION_STAND
+    return TRUE
+  if(self.event == EVENT_DAMAGED)
+    if(SystemGet(SYS_DAMAGEAMOUNT,0,0) > 0)
+      self.intimer = 20
+    recent = self.dmtimer
+    if(CFOREST.Endure(180))
+      self.dex = 12
+      self.action = ACTION_STUN
+      self.daction = ACTION_STAND
+      self.tetimer = 76
+      self.setimer = 86
+      return TRUE
+    if(!recent && (self.action == ACTION_STAND || self.action == ACTION_WALK))
+      self.action = ACTION_ATTACK_FAIL
+      self.daction = ACTION_STAND
+      if(self.setimer < 35)
+        self.setimer = 35
+      CFOREST.Stop()
+    return TRUE
+  return TRUE

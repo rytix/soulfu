@@ -868,6 +868,8 @@ int TitleBar(int drag, float x, float y, int title)
   int length
   length = StringLength(title)
   WindowBorder(drag, x-(length*0.5), y-1.7, length, 1, BORDER_TITLE)
+  if(!SystemGet(SYS_DEVTOOL,0,0))
+    WSTATUS.KUR1Panel(length,1.0)
   WindowString(WHITE, 0.0, -0.1, title)
 
 
@@ -877,6 +879,8 @@ int TitleFull(int drag, float x, float y, int title)
   int length
   length = StringLength(title)
   WindowBorder(drag, x-(length*0.5), y-0.5, length, 1, BORDER_FULL)
+  if(!SystemGet(SYS_DEVTOOL,0,0))
+    WSTATUS.KUR1Panel(length,1.0)
   WindowString(WHITE, 0.0, 0.0, title)
 
 
@@ -896,18 +900,61 @@ int BuzzerSound()
 
 //-----------------------------------------------------------------------
 // Draws a button...  Handles clicking...
-int ButtonImage(int value, float x, float y, float w, float h, int tag)
-  float length
-  length = StringLength(tag)
-  if(value < 250)
-    value = WindowImage(x, y, w, h, "FILE:BUTTON.RGB", NULL, 0)
-    WindowString(WHITE, x+(w-length)*0.5, y+((h-1.0)*0.5), tag)
+// The same native R1 plate as the main menu, without menu-specific icons.
+DrawMenuPlate(float x, float y, float w, float h, int plate, int vertical)
+  float l, t, r, b
+  l = 3.5/512.0
+  t = (plate+0.5)/512.0
+  r = 418.5/512.0
+  b = (plate+51.5)/512.0
+  if(vertical)
+    WindowMegaImage(x+w,y, x+w,y+h, x,y+h, x,y, l,t,r,b, WHITE, ALPHA_NONE, "FILE:=KUTRIM.RGB")
   else
-    WindowImage(x+w, y+h, -w, -h, "FILE:BUTTON.RGB", NULL, 0)
-    WindowString(WHITE, x+((w-length)*0.5)+0.2, y+((h-0.6)*0.5), tag)
-    value--
-  return value
+    WindowMegaImage(x,y, x+w,y, x+w,y+h, x,y+h, l,t,r,b, WHITE, ALPHA_NONE, "FILE:=KUTRIM.RGB")
 
+int KUR1PlainText(int text)
+  int i, glyph
+  i = 0
+  while(i < StringLength(text))
+    glyph = StringGetValue(text,i)
+    if(glyph < 32 || glyph > 126)
+      return FALSE
+    i++
+  return TRUE
+
+int ButtonImage(int value, float x, float y, float w, float h, int tag)
+  float length, offset
+  int plate
+  length = StringLength(tag)
+  if("FILE:=KUTRIM.RGB" == NULL)
+    if(value < 250)
+      value = WindowImage(x, y, w, h, "FILE:BUTTON.RGB", NULL, 0)
+      WindowString(WHITE, x+(w-length)*0.5, y+((h-1.0)*0.5), tag)
+    else
+      WindowImage(x+w, y+h, -w, -h, "FILE:BUTTON.RGB", NULL, 0)
+      WindowString(WHITE, x+((w-length)*0.5)+0.2, y+((h-0.6)*0.5), tag)
+      value--
+    return value
+  plate = 3
+  offset = 0.0
+  if(value < 250)
+    value = WindowImage(x, y, w, h, NULL, NULL, 1)
+    if(value > 0)
+      plate = 60
+    if(value == 255)
+      plate = 117
+      offset = 0.10
+  else
+    WindowImage(x, y, w, h, NULL, NULL, 0)
+    value--
+    plate = 117
+    offset = 0.10
+  DrawMenuPlate(x,y+offset,w,h,plate,FALSE)
+  if("FILE:GRMGLYPH.DAT" && !SystemGet(SYS_DEVTOOL,0,0) && KUR1PlainText(tag))
+    WARC.BookCenter(WHITE,x+w*0.5,y+(h-1.22)*0.5+offset,1.22,w-0.45,tag)
+  else
+    WindowString(WHITE, x+(w-length)*0.5, y+(h-1.0)*0.5+offset, tag)
+  return value
 
 //-----------------------------------------------------------------------
 // Draws an up/down button...  Handles clicking...
@@ -926,15 +973,24 @@ int ButtonImageVertical(int value, float x, float y, float w, float h, int tag)
   size = StringLength(tag)
   length = size
   if(value < 250)
-    WindowMegaImage(x+w, y, x+w, y+h, x, y+h, x, y, 0.0, 0.0, 1.0, 1.0, WHITE, ALPHA_NONE, "FILE:BUTTON.RGB")
-    value = WindowImage(x, y, w, h, NULL, NULL, 0)
+    value = WindowImage(x, y, w, h, NULL, NULL, 1)
+    if("FILE:=KUTRIM.RGB" == NULL)
+      WindowMegaImage(x+w, y, x+w, y+h, x, y+h, x, y, 0.0, 0.0, 1.0, 1.0, WHITE, ALPHA_NONE, "FILE:BUTTON.RGB")
+    else
+      if(value > 0)
+        DrawMenuPlate(x,y,w,h,60,TRUE)
+      else
+        DrawMenuPlate(x,y,w,h,3,TRUE)
     i = 0
     while(i < size)
       StringSetValue(String(0), 0, StringGetValue(tag, i))
       WindowString(WHITE, x+(w-1.0)*0.5, y+i+((h-length)*0.5), String(0))
       i++
   else
-    WindowMegaImage(x+w, y, x+w, y+h, x, y+h, x, y, 1.0, 1.0, 0.0, 0.0, WHITE, ALPHA_NONE, "FILE:BUTTON.RGB")
+    if("FILE:=KUTRIM.RGB" == NULL)
+      WindowMegaImage(x+w, y, x+w, y+h, x, y+h, x, y, 1.0, 1.0, 0.0, 0.0, WHITE, ALPHA_NONE, "FILE:BUTTON.RGB")
+    else
+      DrawMenuPlate(x,y,w,h,117,TRUE)
     WindowImage(x, y, w, h, NULL, NULL, 0)  // So it doesn't change current item
     value--
     i = 0

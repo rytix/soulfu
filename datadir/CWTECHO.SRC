@@ -1,0 +1,60 @@
+// Opaque, targetable copies. Only the real mage can be harmed; the images have no rewards or map records.
+int ModelSetup()
+  CFOREST.ModelSetup("FILE:WTMAGUS.RDY","FILE:WTMAGUS.RGB")
+
+int GetName()
+  CFOREST.GetName(TEXT_NAMES_GRAND_ARCANIST)
+
+int ButtonEvent()
+  ButtonHandled()
+
+int FrameEvent()
+  return TRUE
+
+int Event()
+  return TRUE
+
+int Refresh()
+  int self,owner
+  self = FindSelf()
+  owner = FindOwner()
+  if(!owner)
+    GoPoof(POOF_SELF)
+    return TRUE
+  if(SystemGet(SYS_CHARACTERSCRIPTFILE,0,self.owner) != "FILE:CWTMAGUS.RUN" || owner.hits == 0 || !owner.chosen)
+    GoPoof(POOF_SELF)
+    return TRUE
+  self.timer = 1
+  CWTMAGUS.HoldMirror()
+  // Each image keeps its own world-facing direction from the split.
+  self.action = owner.action
+  self.daction = owner.daction
+  self.frame = owner.frame
+  self.eframe = owner.eframe
+  self.mframe = owner.mframe
+  WTBOSS.MoveFlags()
+  return TRUE
+
+int Spawn()
+  int self
+  self = FindSelf()
+  self.team = TEAM_MONSTER
+  self.flags = CHAR_GRAVITY_ON | CHAR_NO_BACKSTAB | CHAR_FINISH_ACTION | CHAR_NO_STUCK_PARTS
+  self.sflags = SCRIPT_NO_PETRIFY | SCRIPT_NO_POISON | SCRIPT_NO_KNOCK_OUT
+  self.oflags = OTHER_FLAG_NO_MORPH | OTHER_FLAG_NO_HEARTS
+  self.boxsize = 2.3
+  self.height = 10
+  self.theight = 10
+  self.hitsmax = 80
+  self.hits = 80
+  // Same shadow and opacity as the true mage.
+  self.alpha = 255
+  self.intimer = 0
+  self.nctimer = 0
+  self.aitimer = 0
+  self.timer = 1
+  self.money = 0
+  self.keys = 0
+  self.expgive = 0
+  self.charge = 0
+  ModelSetup()

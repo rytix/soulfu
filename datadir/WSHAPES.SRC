@@ -30,11 +30,12 @@ int Sector(int druid, int shape, int is_picked)
   color = WHITE
   radius = 2.65
   if(is_picked)
-    WWHEEL.Picture("FILE:=RITEON.RGB", x, y, 3.35, WHITE)
+    // Selected frame drawn before the icon below.
     radius = 3.0
     color = GOLD_TEXT
   if(!is_known)
     color = LOCKED_GREY
+  WWHEEL.ArtSocket(x,y,radius+0.35,is_picked)
   WWHEEL.Picture(Icon(shape), x, y, radius, color)
   if(!is_known)
     WWHEEL.Picture("FILE:=WHLLOCK.RGB", x+1.8, y+1.8, 0.85, WHITE)

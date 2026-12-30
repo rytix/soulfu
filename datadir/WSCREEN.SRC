@@ -15,36 +15,27 @@ Spawn()
     // Give the user some time to click the okay button...
     timer = 1000
   else
-    timer = 20
+    timer = 0
 
 
 //-----------------------------------------------------------------------
 Refresh()
-  int    i, self, file, count, testing, skip_intro
+  int    i, self, file, count, testing
   float midx, w
 
   // Allow us to save data in the window's properties...
   self = FindSelf()
   file = "FILE:CONFIG.DAT"
   testing = FileReadByte(file, 73)
-  skip_intro = (FileReadByte(file, 71)>>1)&1
 
   midx = SystemGet(SYS_SCREENPARAMS, 0, 2) / 2
 
-  if (!testing && skip_intro)
+  // Defensive fallback if this window was opened without a pending video test.
+  // No automatic splash or waiting period is needed.
+  if(!testing)
     Spawn(WINDOW, midx, 150.0, 1.0, "FILE:WMAIN.RUN")
     GoPoof(POOF_SELF)
     return 0
-
-  if(!testing)
-    if(timer == 0)
-      Spawn(WINDOW, midx, 150.0, 1.0, "FILE:WMAIN.RUN")
-      Spawn(WINDOW, midx, 150.0, 1.0, "FILE:WSPLASH.RUN")
-      GoPoof(POOF_SELF)
-    timer--
-    return 0
-
-
 
   // Button actions
   if(button_one == 250)
@@ -53,6 +44,7 @@ Refresh()
     ButtonSound()
     Spawn(WINDOW, midx, 150.0, 1.0, "FILE:WMAIN.RUN")
     GoPoof(POOF_SELF)
+    return 0
   if(SystemGet(SYS_MENU, MENU_TAKE, ACT_BACK))
     timer = 0
   if(timer == 0)
@@ -63,6 +55,7 @@ Refresh()
     FileWriteByte(file, 72, 1)   // Fullscreen on
     FileWriteByte(file, 73, 0)   // Testing Off
     SystemSet(SYS_QUITGAME, 0, 0, TRUE)
+    return 0
 
 
   // Title bar (can't drag)
@@ -75,6 +68,7 @@ Refresh()
   // Main window
   w = StringLength(StringLanguage(TEXT_VIDEO_TEST_QUESTION))
   WindowBorder(FALSE, -w / 2.0, -1.15, w, 4, BORDER_FULL)
+  WSTATUS.KUR1Panel(w,4.0)
   WindowString(WHITE, 0.0, 0.0, StringLanguage(TEXT_VIDEO_TEST_QUESTION))
   StringClear(String(0))
   StringAppend(String(0), StringLanguage(TEXT_VIDEO_TEST_TIME_LEFT), 256)
@@ -85,18 +79,15 @@ Refresh()
   // Button images
   if(button_one < 250)
     w = StringLength(StringLanguage(TEXT_VIDEO_TEST_QUESTION))
-    button_one = WindowImage(0.0, 2.0, w, 2.0, "FILE:BUTTON.RGB", NULL, 0)
-    w = (w - StringLength(StringLanguage(TEXT_VIDEO_TEST_LOOKS_GOOD))) / 2.0
-    WindowString(WHITE, w, 2.5, StringLanguage(TEXT_VIDEO_TEST_LOOKS_GOOD))
+    button_one = ButtonImage(button_one, 0.0, 2.0, w, 2.0, StringLanguage(TEXT_VIDEO_TEST_LOOKS_GOOD))
     count = SystemGet(SYS_MAINFRAMESKIP, 0, 0)
     i = 0
     while(i < count)
-      timer--
+      if(timer > 0)
+        timer--
       i++
   else
-    WindowImage(16.0, 4.0, -16.0, -2.0, "FILE:BUTTON.RGB", NULL, 0)
-    WindowString(WHITE, 3.2, 2.7, StringLanguage(TEXT_VIDEO_TEST_LOOKS_GOOD))
-    button_one--
+    button_one = ButtonImage(button_one, 0.0, 2.0, w, 2.0, StringLanguage(TEXT_VIDEO_TEST_LOOKS_GOOD))
 
 
 //-----------------------------------------------------------------------

@@ -90,8 +90,23 @@ impl TestRoom {
         self.call_as(ch.ptr(), function, arguments)
     }
 
+    /// Calls a script for a character using the interpreter's separate
+    /// integer and floating argument stacks; do not pass float bit patterns
+    /// through call_for's integer slice.
+    pub fn call_for_with_floats(&mut self, ch: Character, function: &str, integers: &[i32], floats: &[f32]) -> i32 {
+        self.call_as_with_floats(ch.ptr(), function, integers, floats)
+    }
     /// Calls it for any object, such as a window.
     pub fn call_as(&mut self, object: Ptr, function: &str, arguments: &[i32]) -> i32 {
+        self.call_as_with_floats(object, function, arguments, &[])
+    }
+
+    /// Scripts have separate integer and float argument stacks.
+    pub fn call_with_floats(&mut self, function: &str, integers: &[i32], floats: &[f32]) -> i32 {
+        self.call_as_with_floats(NULL, function, integers, floats)
+    }
+
+    fn call_as_with_floats(&mut self, object: Ptr, function: &str, arguments: &[i32], floats: &[f32]) -> i32 {
         let (script, name) = function.split_once('.').unwrap();
         let place = function_place(&**self, script.as_bytes(), name.as_bytes()).unwrap();
         self.script.current_object_data = object;
@@ -101,7 +116,9 @@ impl TestRoom {
         for (i, argument) in arguments.iter().enumerate() {
             self.mem.set_i32(list + i as u32 * 4, *argument);
         }
-        self.run_script(run + place as u32, run, arguments.len() as u8, list, 0, NULL);
+        let float_list = self.mem.alloca(floats.len() as u32 * 4 + 4);
+        self.mem.set_floats(float_list, floats);
+        self.run_script(run + place as u32, run, arguments.len() as u8, list, floats.len() as u8, float_list);
         self.mem.leave(stack);
         self.script.return_int
     }

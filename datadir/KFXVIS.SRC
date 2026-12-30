@@ -1,0 +1,200 @@
+// SoulFu - 3D Rogue-like dungeon crawler
+// Independently authored native visual selector. No spawn, hit, timer or AI changes.
+int Image(int fx,int phase)
+  if(fx == 1)
+    if(phase == 0)
+      return "FILE:LITEEDG0.RGB"
+    if(phase == 1)
+      return "FILE:LITEEDG1.RGB"
+    if(phase == 2)
+      return "FILE:LITEEDG2.RGB"
+    return "FILE:LITEEDG3.RGB"
+  if(fx == 2)
+    if(phase == 0)
+      return "FILE:LITEARC0.RGB"
+    if(phase == 1)
+      return "FILE:LITEARC1.RGB"
+    if(phase == 2)
+      return "FILE:LITEARC2.RGB"
+    return "FILE:LITEARC3.RGB"
+  if(fx == 3)
+    if(phase == 0)
+      return "FILE:LITECLV0.RGB"
+    if(phase == 1)
+      return "FILE:LITECLV1.RGB"
+    if(phase == 2)
+      return "FILE:LITECLV2.RGB"
+    return "FILE:LITECLV3.RGB"
+  if(fx == 4)
+    if(phase == 0)
+      return "FILE:LITEFLR0.RGB"
+    if(phase == 1)
+      return "FILE:LITEFLR1.RGB"
+    if(phase == 2)
+      return "FILE:LITEFLR2.RGB"
+    return "FILE:LITEFLR3.RGB"
+  if(fx == 5)
+    if(phase == 0)
+      return "FILE:LITEALT0.RGB"
+    if(phase == 1)
+      return "FILE:LITEALT1.RGB"
+    if(phase == 2)
+      return "FILE:LITEALT0.RGB"
+    return "FILE:LITEALT3.RGB"
+  if(fx == 6)
+    if(phase == 0)
+      return "FILE:LITECUR0.RGB"
+    if(phase == 1)
+      return "FILE:LITECUR1.RGB"
+    if(phase == 2)
+      return "FILE:LITECUR2.RGB"
+    return "FILE:LITECUR3.RGB"
+  if(fx == 7)
+    if(phase == 0)
+      return "FILE:LITESEA0.RGB"
+    if(phase == 1)
+      return "FILE:LITESEA1.RGB"
+    if(phase == 2)
+      return "FILE:LITESEA0.RGB"
+    return "FILE:LITESEA3.RGB"
+  if(fx == 8)
+    if(phase == 0)
+      return "FILE:LITEDIV0.RGB"
+    if(phase == 1)
+      return "FILE:LITEDIV1.RGB"
+    if(phase == 2)
+      return "FILE:LITEDIV2.RGB"
+    return "FILE:LITEDIV3.RGB"
+  if(fx == 9)
+    if(phase == 0)
+      return "FILE:LITEMET0.RGB"
+    if(phase == 1)
+      return "FILE:LITEMET1.RGB"
+    if(phase == 2)
+      return "FILE:LITEMET2.RGB"
+    return "FILE:LITEMET3.RGB"
+  if(fx == 10)
+    if(phase == 0)
+      return "FILE:LITECRU0.RGB"
+    if(phase == 1)
+      return "FILE:LITECRU1.RGB"
+    if(phase == 2)
+      return "FILE:LITECRU2.RGB"
+    return "FILE:LITECRU3.RGB"
+  if(fx == 11)
+    if(phase == 0)
+      return "FILE:LITESNW0.RGB"
+    if(phase == 1)
+      return "FILE:LITESNW1.RGB"
+    if(phase == 2)
+      return "FILE:LITESNW2.RGB"
+    return "FILE:LITESNW3.RGB"
+  if(fx == 12)
+    if(phase == 0)
+      return "FILE:LITEICE0.RGB"
+    if(phase == 1)
+      return "FILE:LITEICE1.RGB"
+    if(phase == 2)
+      return "FILE:LITEICE2.RGB"
+    return "FILE:LITEICE3.RGB"
+  if(fx == 13)
+    if(phase == 0)
+      return "FILE:LITEVOI0.RGB"
+    if(phase == 1)
+      return "FILE:LITEVOI1.RGB"
+    if(phase == 2)
+      return "FILE:LITEVOI2.RGB"
+    return "FILE:LITEVOI3.RGB"
+  if(fx == 14)
+    if(phase == 0)
+      return "FILE:LITERND0.RGB"
+    if(phase == 1)
+      return "FILE:LITERND1.RGB"
+    if(phase == 2)
+      return "FILE:LITERND2.RGB"
+    return "FILE:LITERND3.RGB"
+  if(fx == 15)
+    if(phase == 0)
+      return "FILE:LITERIM0.RGB"
+    if(phase == 1)
+      return "FILE:LITERIM1.RGB"
+    if(phase == 2)
+      return "FILE:LITERIM0.RGB"
+    return "FILE:LITERIM3.RGB"
+  return NULL
+
+int Phase(int fx,int age)
+  if(fx == 1 || fx == 3)
+    if(age < 1)
+      return 0
+    if(age < 3)
+      return 1
+    if(age < 5)
+      return 2
+    return 3
+  if(fx == 5 || fx == 13 || fx == 15)
+    if(age < 5)
+      return 0
+    if(age < 10)
+      return 1
+    if(age < 15)
+      return 2
+    return 3
+  if(fx == 7)
+    if(age < 2)
+      return 0
+    if(age < 5)
+      return 1
+    if(age < 8)
+      return 2
+    return 3
+  if(fx == 9)
+    if(age < 3)
+      return 0
+    if(age < 6)
+      return 1
+    if(age < 8)
+      return 2
+    return 3
+  if(fx == 11)
+    if(age < 2)
+      return 0
+    if(age < 5)
+      return 1
+    if(age < 7)
+      return 2
+    return 3
+  if(age < 2)
+    return 0
+  if(age < 4)
+    return 1
+  if(age < 7)
+    return 2
+  return 3
+
+// Only explicitly selected PEMBER/PDSFX cosmetic particles use these
+// otherwise unused bytes. Original motion, alpha and lifetime continue.
+int Bind(int child,int fx)
+  int texaddr
+  if(!child)
+    return FALSE
+  texaddr = Image(fx,0)
+  if(!texaddr)
+    return FALSE
+  child.image = texaddr
+  child.flags = child.flags | PART_LIGHT_ON
+  child.red = 255
+  child.green = 255
+  child.blue = 255
+  child.misc4 = 0
+  child.misc6 = fx
+  child.misc7 = 173
+  return TRUE
+
+int Animate(int child)
+  if(child.misc7 != 173 || child.misc6 < 1 || child.misc6 > 15)
+    return FALSE
+  if(child.misc4 < 60)
+    child.misc4++
+  child.image = Image(child.misc6,Phase(child.misc6,child.misc4))
+  return TRUE

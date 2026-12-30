@@ -1,0 +1,858 @@
+// The Hollow King. A single native actor, three approved model banks, one HP pool.
+// All phase transitions are driven by authored DDD event flags, not timers.
+#define HK_SLEEP 0
+#define HK_WAKE 1
+#define HK_RISE 2
+#define HK_READY 3
+#define HK_BREAK 4
+#define HK_OPEN 5
+#define HK_DYING 6
+#define HK_NEXT 7
+#define HK_BEGIN 8
+#define HK_DONE 9
+#define HK_CLEAVE 1
+#define HK_ARC 2
+#define HK_QUAKE 3
+#define HK_CHAINS 4
+#define HK_CROWN 5
+#define HK_CLAWS 6
+#define HK_FOUR 7
+#define HK_ROAR 8
+#define HK_UPPER 9
+// CHOLLOW never equips Gnome ammunition. This byte is a bounded AI retry
+// count, reset per phase and accepted attack, never shared with players.
+#define retry_moves self.bullets
+
+int ModelSetup()
+  int self
+  self = FindSelf()
+  if(self.chosen == 1)
+    return CFOREST.ModelSetup("FILE:HKTHRONE.RDY","FILE:HKROYAL.RGB")
+  if(self.chosen == 2)
+    return CFOREST.ModelSetup("FILE:HKFETTER.RDY","FILE:HKROYAL.RGB")
+  return CFOREST.ModelSetup("FILE:HKHUNGER.RDY","FILE:HKROYAL.RGB")
+
+int GetName()
+  StringClear(NAME_STRING)
+  StringAppend(NAME_STRING,StringLanguage(TEXT_ENCOUNTER_LABELS+14),256)
+  STANDARD.NameAppendHits()
+
+int ButtonEvent()
+  ButtonHandled()
+
+// Only called from Spawn or Refresh, after native next-frame processing.
+int Pose(int action,int fallback)
+  int self
+  self = FindSelf()
+  self.action = action
+  self.daction = fallback
+  self.frame = SystemGet(SYS_MODELACTIONSTART,NULL,action)
+  self.flags = self.flags | CHAR_FINISH_ACTION
+  CFOREST.Stop()
+
+int Protect()
+  int self
+  self = FindSelf()
+  self.flags = self.flags | CHAR_NO_COLLISION | CHAR_NO_STUCK_PARTS | CHAR_FINISH_ACTION
+  self.charge = 0
+  self.intimer = 65535
+  self.dex = 14
+  CFOREST.Stop()
+
+int Active()
+  int self
+  self = FindSelf()
+  self.aistate = HK_READY
+  self.flags = CHAR_GRAVITY_ON | CHAR_NO_BACKSTAB
+  self.intimer = 0
+  self.charge = 0
+  self.setimer = 10
+  self.aitimer = 2
+  self.aimode = 0
+  retry_moves = 0
+  self.dex = 14
+  self.vspin = 1900
+  if(self.chosen == 2)
+    self.vspin = 2200
+  if(self.chosen == 3)
+    self.vspin = 2600
+  Pose(ACTION_STAND,ACTION_STAND)
+  self.flags = self.flags & (65535-CHAR_FINISH_ACTION)
+
+int Spawn()
+  int self
+  self = FindSelf()
+  CFOREST.Setup(3.2,11,84,120,0.0,ITEM_NONE)
+  CFOREST.BossHits(84,18)
+  self.team = TEAM_NEUTRAL
+  self.flags = CHAR_GRAVITY_ON | CHAR_NO_BACKSTAB
+  self.oflags = OTHER_FLAG_NO_MORPH | OTHER_FLAG_NO_HEARTS
+  self.sflags = SCRIPT_NO_KNOCK_OUT | SCRIPT_NO_PETRIFY | SCRIPT_NO_POISON
+  self.str = 20
+  self.dex = 14
+  self.int = 12
+  self.defedge = 1
+  self.defbash = 1
+  self.defvolt = 1
+  self.money = 0
+  self.keys = 0
+  self.eqleft = ITEM_NONE
+  self.eqright = ITEM_NONE
+  self.vspin = 1050
+  self.chosen = 1
+  self.aistate = HK_SLEEP
+  self.aimode = 0
+  self.timer = 1
+  self.alpha = 255
+  self.aitimer = 5
+  ModelSetup()
+  Protect()
+  Pose(ACTION_SPECIAL_3,ACTION_SPECIAL_3)
+
+int NearPlayer()
+  int self,i,hero
+  float dx,dy
+  self = FindSelf()
+  i = 0
+  while(i < 4)
+    hero = FindByIndex(SystemGet(SYS_LOCALPLAYER,i,0))
+    if(hero && hero.hits > 0 && hero.daction != ACTION_KNOCK_OUT)
+      dx = hero.x-self.x
+      dy = hero.y-self.y
+      if(dx*dx+dy*dy < 38.0*38.0)
+        return TRUE
+    i++
+  return FALSE
+
+int Wake()
+  int self
+  self = FindSelf()
+  if(self.aistate != HK_SLEEP || !NearPlayer())
+    return FALSE
+  self.team = TEAM_MONSTER
+  self.aistate = HK_WAKE
+  Protect()
+  Pose(ACTION_SPECIAL_0,ACTION_SPECIAL_0)
+  HKSFX.Play(1)
+  PlayMusic("FILE:HKBATTLE.MUS",FileReadByte("FILE:HKBATTLE.MUS",26),MUSIC_PLAY)
+  SystemSet(SYS_ENCOUNTER,6,0,self)
+  return TRUE
+
+// Map-local collision footprint, with native slope and water checks.
+int TryGoal(float x,float y)
+  int self
+  float d,dx,dy
+  self = FindSelf()
+  d = sqrt(x*x+y*y)
+  if(d > 26.0)
+    x = x*26.0/d
+    y = y*26.0/d
+  dx = x-self.x
+  dy = y-self.y
+  d = sqrt(dx*dx+dy*dy)
+  if(d < 1.0)
+    return FALSE
+  if(!HOLLOW.SafeCenter(self.x+dx/d*1.0,self.y+dy/d*1.0,self.z))
+    return FALSE
+  self.gotox = x
+  self.gotoy = y
+  if(CFOREST.CanGo(1.1))
+    return TRUE
+  CFOREST.Stop()
+  return FALSE
+
+// Local coordinates are the approved sprite/contact references (feet).
+int Region(float side,float front,float radius,int impact)
+  int self
+  self = FindSelf()
+  return PHKMARK.Ring(self.x+self.sidex*side+self.frontx*front,self.y+self.sidey*side+self.fronty*front,radius,impact)
+
+int Flash(float side,float front,float height,float size,int image)
+  int self
+  self = FindSelf()
+  return PHKMARK.Flash(self.x+self.sidex*side+self.frontx*front,self.y+self.sidey*side+self.fronty*front,self.z+height,size,image)
+
+int Strike(float side,float front,float radius,float height,int ground,int kind,int damage)
+  int self,i,old,hero,charge
+  float x,y
+  self = FindSelf()
+  x = self.x+self.sidex*side+self.frontx*front
+  y = self.y+self.sidey*side+self.fronty*front
+  Region(side,front,radius,TRUE)
+  charge = 88
+  if(self.aimode == HK_CLEAVE)
+    charge = 144
+  if(self.aimode == HK_ARC)
+    charge = 128
+  if(self.aimode == HK_QUAKE)
+    charge = 192
+  if(self.aimode == HK_FOUR && ground)
+    charge = 176
+  if(self.aimode == HK_UPPER)
+    charge = 160
+  PHKMARK.Burst(x,y,RoomHeightXY(x,y),radius,charge)
+  old = self.target
+  i = 0
+  while(i < MAX_CHARACTER)
+    hero = FindByIndex(i)
+    if(CFOREST.InAreaHeight(hero,x,y,radius,-1.0,ground,height))
+      self.target = i
+      CFOREST.Hit(kind,damage)
+    i++
+  self.target = old
+  return TRUE
+
+int Cone(int impact)
+  int self,i,old,hero,hit
+  self = FindSelf()
+  Region(0.0,5.0,4.8,impact)
+  Region(0.0,10.0,6.6,impact)
+  Region(0.0,15.0,7.6,impact)
+  if(!impact)
+    return TRUE
+  Flash(0.0,2.65,5.60,7.0,"FILE:=HKFLAR.RGB")
+  PHKMARK.Burst(self.x+self.frontx*9.0,self.y+self.fronty*9.0,self.z,7.6,176)
+  old = self.target
+  i = 0
+  while(i < MAX_CHARACTER)
+    hero = FindByIndex(i)
+    hit = CFOREST.InAreaHeight(hero,self.x+self.frontx*5.0,self.y+self.fronty*5.0,4.8,0.74,FALSE,11.0)
+    if(!hit)
+      hit = CFOREST.InAreaHeight(hero,self.x+self.frontx*10.0,self.y+self.fronty*10.0,6.6,0.74,FALSE,11.0)
+    if(!hit)
+      hit = CFOREST.InAreaHeight(hero,self.x+self.frontx*15.0,self.y+self.fronty*15.0,7.6,0.74,FALSE,11.0)
+    if(hit)
+      self.target = i
+      CFOREST.Hit(DAMAGE_VOLT,7)
+    i++
+  self.target = old
+  return TRUE
+
+int ChainLinks()
+  int i
+  float t,h
+  i = 0
+  while(i < 9)
+    t = i/8.0
+    h = 4.33*(1.0-t*t)
+    Flash(-2.4-t*2.2,5.64+t*2.56,h+0.14,1.15,"FILE:=HKLINK.RGB")
+    Flash(2.4+t*2.2,5.64+t*2.56,h+0.14,1.15,"FILE:=HKLINK.RGB")
+    i++
+  return TRUE
+
+int Crown(int lane)
+  int self
+  float sx,sy,x,y,z,side
+  self = FindSelf()
+  side = lane*7.8
+  sx = self.x+self.sidex*lane*2.338+self.frontx*1.76
+  sy = self.y+self.sidey*lane*2.338+self.fronty*1.76
+  x = self.x+self.sidex*side+self.frontx*15.0
+  y = self.y+self.sidey*side+self.fronty*15.0
+  z = RoomHeightXY(x,y)
+  if(z > 78.0 || z < self.z-3.0 || z > self.z+3.0)
+    return FALSE
+  Flash(lane*2.338,1.76,10.606,2.8,"FILE:=HKFLAR.RGB")
+  return PHKFANG.Fire(sx,sy,self.z+10.606,x,y,z+1.3)
+
+int Start(int attack)
+  int self,action,pause
+  self = FindSelf()
+  if(self.aistate != HK_READY || self.charge == 1 || self.charge >= 4 || !CFOREST.CanThink())
+    return FALSE
+  if(self.chosen == 1 && (attack < 1 || attack > 3))
+    return FALSE
+  if(self.chosen == 2 && (attack < 4 || attack > 5))
+    return FALSE
+  if(self.chosen == 3 && (attack < 6 || attack > 9))
+    return FALSE
+  action = ACTION_BASH_RIGHT
+  pause = 70
+  if(attack == HK_ARC)
+    action = ACTION_SLASH_RIGHT
+    pause = 76
+  if(attack == HK_QUAKE)
+    action = ACTION_SPECIAL_2
+    pause = 78
+  if(attack == HK_CHAINS)
+    action = ACTION_MAGIC
+    pause = 99
+  if(attack == HK_CROWN)
+    action = ACTION_SPECIAL_2
+    pause = 84
+  if(attack == HK_CLAWS)
+    action = ACTION_SLASH_LEFT
+    pause = 82
+  if(attack == HK_FOUR)
+    action = ACTION_SLASH_RIGHT
+    pause = 104
+  if(attack == HK_ROAR)
+    action = ACTION_MAGIC
+    pause = 74
+  if(attack == HK_UPPER)
+    action = ACTION_THRUST_RIGHT
+    pause = 65
+  if(!CFOREST.Attack(action,pause))
+    return FALSE
+  self.flags = self.flags | CHAR_FINISH_ACTION
+  self.aimode = attack
+  retry_moves = 0
+  // Accepted attack wind-up only; no extra damage, timer or random draw.
+  if(attack == HK_CLEAVE)
+    HKSFX.Play(11)
+  if(attack == HK_QUAKE)
+    HKSFX.Play(14)
+  if(attack == HK_CROWN)
+    HKSFX.Play(18)
+  if(attack == HK_FOUR)
+    HKSFX.Play(20)
+  // Native animation clock only; contact bits/geometry remain authored.
+  // Single-contact late phase attacks have 62/65-frame windups; even at
+  // 2x these retain 31+ visible ticks. Multi-contact combos stay 1.5x.
+  self.dex = 40
+  if(attack == HK_ROAR || attack == HK_UPPER)
+    self.dex = 62
+  if(attack == HK_CLEAVE)
+    Region(-1.5,7.48,4.6,FALSE)
+  if(attack == HK_ARC)
+    Region(-3.7,6.6,5.6,FALSE)
+  if(attack == HK_QUAKE)
+    Region(-2.3,3.78,9.4,FALSE)
+  if(attack == HK_CHAINS)
+    Region(-4.6,8.2,3.6,FALSE)
+    Region(4.6,8.2,3.6,FALSE)
+  if(attack == HK_CROWN)
+    Region(-7.8,15.0,3.2,FALSE)
+    Region(0.0,15.0,3.2,FALSE)
+    Region(7.8,15.0,3.2,FALSE)
+  if(attack == HK_CLAWS || attack == HK_FOUR)
+    Region(0.39,6.29,3.6,FALSE)
+    Region(-1.11,6.11,3.6,FALSE)
+    if(attack == HK_FOUR)
+      Region(-2.0,5.7,3.8,FALSE)
+      Region(3.3,4.02,4.8,FALSE)
+  if(attack == HK_ROAR)
+    Cone(FALSE)
+  if(attack == HK_UPPER)
+    Region(1.8,4.7,4.6,FALSE)
+  return TRUE
+
+int FinishAttack()
+  int self
+  self = FindSelf()
+  self.charge = 2
+  return TRUE
+
+int FrameEvent()
+  int self
+  self = FindSelf()
+  // FrameEvent precedes the native next-frame update: queue bank changes.
+  // Refresh applies them afterward to avoid mixing frame tables.
+  if(self.aistate == HK_WAKE || self.aistate == HK_RISE || self.aistate == HK_BREAK || self.aistate == HK_OPEN || self.aistate == HK_DYING)
+    if(self.event & 1)
+      Flash(0.0,0.0,6.0,7.0,"FILE:=HKFLAR.RGB")
+      if(self.aistate == HK_WAKE)
+        HKSFX.Play(2)
+    if(self.event & 8)
+      if(self.aistate == HK_WAKE)
+        self.aistate = HK_BEGIN
+      else
+        if(self.aistate == HK_RISE || self.aistate == HK_OPEN)
+          self.aistate = HK_NEXT
+        else
+          if(self.aistate == HK_BREAK)
+            self.aistate = HK_NEXT
+          else
+            self.aistate = HK_DONE
+            HKSFX.Play(24)
+            if(ENDGAME.Dying())
+              SystemSet(SYS_SCREENSHAKE,0,3,26)
+              Flash(0.0,0.0,1.5,11.0,"FILE:=HKFLAR.RGB")
+              Flash(0.0,0.0,5.0,8.0,"FILE:=HKRIFT.RGB")
+            self.tetimer = 40
+    return TRUE
+  if(self.aistate != HK_READY || self.charge != 1)
+    return TRUE
+  if(self.aimode == HK_CLEAVE && self.action == ACTION_BASH_RIGHT && (self.event&8))
+    Flash(-1.5,7.48,0.3,4.8,"FILE:=HKFLAR.RGB")
+    Strike(-1.5,7.48,4.6,8.5,FALSE,DAMAGE_BASH,6)
+    HKSFX.Play(12)
+    FinishAttack()
+  if(self.aimode == HK_ARC && self.action == ACTION_SLASH_RIGHT && (self.event&8))
+    Flash(-3.7,6.6,4.0,5.5,"FILE:=HKFLAR.RGB")
+    Strike(-3.7,6.6,5.6,8.5,FALSE,DAMAGE_EDGE,6)
+    HKSFX.Play(13)
+    FinishAttack()
+  if(self.aimode == HK_QUAKE && self.action == ACTION_SPECIAL_2 && (self.event&8))
+    Strike(-2.3,3.78,9.4,3.4,TRUE,DAMAGE_BASH,7)
+    HKSFX.Play(15)
+    FinishAttack()
+  if(self.aimode == HK_CHAINS && self.action == ACTION_MAGIC)
+    if(self.event&1)
+      Flash(-2.4,5.64,4.33,3.0,"FILE:=HKLINK.RGB")
+      Flash(2.4,5.64,4.33,3.0,"FILE:=HKLINK.RGB")
+      HKSFX.Play(16)
+    if(self.event&8)
+      ChainLinks()
+      Strike(-4.6,8.2,3.6,8.5,FALSE,DAMAGE_VOLT,6)
+      Strike(4.6,8.2,3.6,8.5,FALSE,DAMAGE_VOLT,6)
+      // Both chain lanes are one authored contact event.
+      HKSFX.Play(17)
+      FinishAttack()
+  if(self.aimode == HK_CROWN && self.action == ACTION_SPECIAL_2)
+    if(self.event&1)
+      Crown(-1)
+    if(self.event&2)
+      Crown(0)
+    if(self.event&4)
+      Crown(1)
+    if(self.event&8)
+      FinishAttack()
+  if((self.aimode == HK_CLAWS && self.action == ACTION_SLASH_LEFT) || (self.aimode == HK_FOUR && self.action == ACTION_SLASH_RIGHT))
+    if(self.event&1)
+      Flash(0.39,6.29,3.65,3.5,"FILE:=HKFLAR.RGB")
+      Strike(0.39,6.29,3.6,7.5,FALSE,DAMAGE_EDGE,4)
+      HKSFX.Play(13)
+    if(self.event&2)
+      Flash(-1.11,6.11,3.19,3.5,"FILE:=HKFLAR.RGB")
+      Strike(-1.11,6.11,3.6,7.5,FALSE,DAMAGE_EDGE,4)
+    if(self.event&4)
+      Flash(-2.0,5.7,5.39,4.0,"FILE:=HKFLAR.RGB")
+      Strike(-2.0,5.7,3.8,9.0,FALSE,DAMAGE_BASH,5)
+      HKSFX.Play(12)
+    if(self.event&8)
+      if(self.aimode == HK_CLAWS)
+        Flash(-1.11,6.11,3.19,3.5,"FILE:=HKFLAR.RGB")
+        Strike(-1.11,6.11,3.6,7.5,FALSE,DAMAGE_EDGE,4)
+        HKSFX.Play(13)
+      else
+        Strike(3.3,4.02,4.8,3.4,TRUE,DAMAGE_BASH,7)
+        HKSFX.Play(15)
+      FinishAttack()
+  if(self.aimode == HK_ROAR && self.action == ACTION_MAGIC && (self.event&8))
+    Cone(TRUE)
+    HKSFX.Play(2)
+    FinishAttack()
+  if(self.aimode == HK_UPPER && self.action == ACTION_THRUST_RIGHT && (self.event&8))
+    Flash(2.78,2.49,10.17,4.0,"FILE:=HKFLAR.RGB")
+    Strike(1.8,4.7,4.6,12.0,FALSE,DAMAGE_BASH,7)
+    HKSFX.Play(9)
+    FinishAttack()
+  return TRUE
+
+// Native target acquisition deliberately remembers the first retaliating
+// partner. The final boss instead commits to one legitimate living player
+// during a decision window, then re-evaluates the party between attacks.
+int TargetOkay(int target)
+  int self
+  float dx,dy,d
+  self = FindSelf()
+  if(!target || target.hits == 0 || target.team != TEAM_GOOD)
+    return FALSE
+  if(target.daction == ACTION_KNOCK_OUT || target.intimer >= 1000 || (target.flags & CHAR_NO_COLLISION))
+    return FALSE
+  dx = target.x-self.x
+  dy = target.y-self.y
+  d = dx*dx+dy*dy
+  if(d > 78.0*78.0)
+    return FALSE
+  // Match the native close-range smell rule for invisible enemies.
+  return (target.alpha > 100 || d < 15.0*15.0)
+
+int PickTarget()
+  int self,i,hero,current,best
+  float dx,dy,d,score,bestscore
+  self = FindSelf()
+  current = FindTarget()
+  if(self.evtimer && TargetOkay(current))
+    return current
+  best = FALSE
+  // The shared native selector retains recent actual damage and rotates
+  // legitimate co-op partners. This is queried at the existing decision
+  // boundary only; solo retains the original Hollow-specific scoring.
+  if(NumLocalPlayerActive() > 1)
+    best = FindByIndex(AcquireTarget(ACQUIRE_SEE_BEHIND | ACQUIRE_SEE_ENEMY | ACQUIRE_STANDING_ONLY | 512, NULL, 78.0))
+    if(TargetOkay(best) && IndexIsLocalPlayer(FindIndex(best)))
+      self.target = FindIndex(best)
+      self.evtimer = 75
+      if(self.chosen == 2)
+        self.evtimer = 60
+      if(self.chosen == 3)
+        self.evtimer = 48
+      return best
+  best = FALSE
+  bestscore = 10000.0
+  i = 0
+  while(i < 4)
+    hero = FindByIndex(SystemGet(SYS_LOCALPLAYER,i,0))
+    if(TargetOkay(hero))
+      dx = hero.x-self.x
+      dy = hero.y-self.y
+      d = sqrt(dx*dx+dy*dy)
+      score = d
+      if(!CFOREST.Sees(hero))
+        score = score+12.0
+      // A nearby second player cannot kite indefinitely while a tank holds
+      // permanent aggro; a much farther player still won't be chased blindly.
+      if(hero == current)
+        score = score+5.0
+      if(FindIndex(hero) == self.lasthit)
+        score = score-3.0
+      if(self.chosen == 3 && CFOREST.IsFlyingDruid(hero) && d < 17.0)
+        score = score-4.0
+      if(score < bestscore)
+        bestscore = score
+        best = hero
+    i++
+  if(!best)
+    best = CFOREST.FindPrey(78.0)
+    if(!TargetOkay(best))
+      best = FALSE
+  if(best)
+    self.target = FindIndex(best)
+    self.evtimer = 75
+    if(self.chosen == 2)
+      self.evtimer = 60
+    if(self.chosen == 3)
+      self.evtimer = 48
+  else
+    self.target = 65535
+  return best
+
+// Threat assessment reuses the exact visible strike circles and native
+// height/sight rules. It does not change the marked areas or damage.
+int AtRegion(int target,float side,float front,float radius,float height,int ground)
+  int self
+  float x,y
+  self = FindSelf()
+  x = self.x+self.sidex*side+self.frontx*front
+  y = self.y+self.sidey*side+self.fronty*front
+  return CFOREST.InAreaHeight(target,x,y,radius,-1.0,ground,height)
+
+int CrownThreat(int target)
+  int self
+  float dx,dy,forward,side,t,lane,z,r
+  self = FindSelf()
+  dx = target.x-self.x
+  dy = target.y-self.y
+  forward = dx*self.frontx+dy*self.fronty
+  side = dx*self.sidex+dy*self.sidey
+  if(forward < 5.0 || forward > 16.5 || !CFOREST.Sees(target))
+    return FALSE
+  t = (forward-1.76)/13.24
+  if(t > 1.0)
+    t = 1.0
+  lane = 2.338+5.462*t
+  z = self.z+10.606-9.306*t
+  if(z < target.z-0.6 || z > target.z+target.height+0.6)
+    return FALSE
+  r = target.boxsize+0.75
+  if(side > -r && side < r)
+    return TRUE
+  if(side > lane-r && side < lane+r)
+    return TRUE
+  return (side > -lane-r && side < -lane+r)
+
+int Threatens(int attack,int target)
+  int self
+  self = FindSelf()
+  if(!TargetOkay(target))
+    return FALSE
+  if(attack == HK_CLEAVE)
+    return AtRegion(target,-1.5,7.48,4.6,8.5,FALSE)
+  if(attack == HK_ARC)
+    return AtRegion(target,-3.7,6.6,5.6,8.5,FALSE)
+  if(attack == HK_QUAKE)
+    return AtRegion(target,-2.3,3.78,9.4,3.4,TRUE)
+  if(attack == HK_CHAINS)
+    if(AtRegion(target,-4.6,8.2,3.6,8.5,FALSE))
+      return TRUE
+    return AtRegion(target,4.6,8.2,3.6,8.5,FALSE)
+  if(attack == HK_CROWN)
+    if(AtRegion(target,-7.8,15.0,3.2,3.4,FALSE) || AtRegion(target,0.0,15.0,3.2,3.4,FALSE))
+      return TRUE
+    if(AtRegion(target,7.8,15.0,3.2,3.4,FALSE))
+      return TRUE
+    return CrownThreat(target)
+  if(attack == HK_CLAWS || attack == HK_FOUR)
+    if(AtRegion(target,0.39,6.29,3.6,7.5,FALSE) || AtRegion(target,-1.11,6.11,3.6,7.5,FALSE))
+      return TRUE
+    if(attack == HK_FOUR)
+      if(AtRegion(target,-2.0,5.7,3.8,9.0,FALSE))
+        return TRUE
+      return AtRegion(target,3.3,4.02,4.8,3.4,TRUE)
+    return FALSE
+  if(attack == HK_ROAR)
+    if(!CFOREST.IsAhead(target,26.0,0.74))
+      return FALSE
+    if(AtRegion(target,0.0,5.0,4.8,11.0,FALSE) || AtRegion(target,0.0,10.0,6.6,11.0,FALSE))
+      return TRUE
+    return AtRegion(target,0.0,15.0,7.6,11.0,FALSE)
+  if(attack == HK_UPPER)
+    return AtRegion(target,1.8,4.7,4.6,12.0,FALSE)
+  return FALSE
+
+int BestAttack(int target)
+  int self,first,last,attack,best,score,bestscore,i,hero
+  self = FindSelf()
+  first = HK_CLEAVE
+  last = HK_QUAKE
+  if(self.chosen == 2)
+    first = HK_CHAINS
+    last = HK_CROWN
+  if(self.chosen == 3)
+    first = HK_CLAWS
+    last = HK_UPPER
+  best = FALSE
+  bestscore = -1000
+  attack = first
+  while(attack <= last)
+    if(Threatens(attack,target))
+      score = 20
+      // Don't repeat when another authored blow genuinely covers the target.
+      if(attack == self.aimode)
+        score = score-100
+      if(attack == HK_UPPER && CFOREST.IsFlyingDruid(target) && target.z > self.z+2.0)
+        score = score+10
+      i = 0
+      while(i < 4)
+        hero = FindByIndex(SystemGet(SYS_LOCALPLAYER,i,0))
+        if(hero && hero != target && Threatens(attack,hero))
+          score = score+5
+        i++
+      if(score > bestscore)
+        bestscore = score
+        best = attack
+    attack++
+  return best
+
+// A deliberate turn to the active attack lane, without a root-motion snap.
+// The original native AITurnTo sets a 1.1 ft target, too short for Walk's
+// 1.5 sq-ft travel threshold, allowing the actor to aim without translating.
+int AlignAim(int target)
+  int self
+  float dx,dy,d,x,y,sgn
+  self = FindSelf()
+  dx = target.x-self.x
+  dy = target.y-self.y
+  d = sqrt(dx*dx+dy*dy)
+  if(d < 0.1)
+    return FALSE
+  x = dx/d
+  y = dy/d
+  // A centerline player stands in the deliberate gap between the two
+  // chains. Aim slightly off-axis instead of repeatedly firing the gap.
+  if(self.chosen == 2 && d < 10.5 && d > 5.0)
+    sgn = 1.0
+    if(self.aimode == HK_CHAINS)
+      sgn = -1.0
+    x = (dx*0.91-dy*0.4146*sgn)/d
+    y = (dy*0.91+dx*0.4146*sgn)/d
+  if(x*self.frontx+y*self.fronty < 0.985)
+    CFOREST.Stop()
+    STANDARD.AITurnTo(self.x+x*3.0,self.y+y*3.0)
+    return TRUE
+  return FALSE
+
+int Move(int target)
+  int self
+  float dx,dy,d,desired,sgn
+  self = FindSelf()
+  dx = self.x-target.x
+  dy = self.y-target.y
+  d = sqrt(dx*dx+dy*dy)
+  desired = 6.8
+  // Re-space toward the complementary attack, rather than orbiting at
+  // the distance that made the same blow the only valid candidate.
+  if(self.chosen == 1 && (self.aimode == HK_CLEAVE || self.aimode == HK_ARC))
+    desired = 9.2
+  if(self.chosen == 2)
+    desired = 8.1
+  if(self.chosen == 2 && self.aimode == HK_CHAINS)
+    desired = 14.0
+  if(self.chosen == 3)
+    desired = 6.0
+  if(self.chosen == 3 && (self.aimode == HK_CLAWS || self.aimode == HK_FOUR || self.aimode == HK_UPPER))
+    desired = 10.8
+  if(d < 0.1)
+    return TryGoal(self.x+self.sidex*3.5,self.y+self.sidey*3.5)
+  // Pressure distant runners while leaving the desired strike distance.
+  if(d > desired+1.7)
+    if(TryGoal(target.x+dx*desired*0.65/d,target.y+dy*desired*0.65/d))
+      return TRUE
+  // Retreat from hugging to place the next authored threat on the target.
+  if(d < desired-1.7)
+    if(TryGoal(target.x+dx*desired/d,target.y+dy*desired/d))
+      return TRUE
+  // During final preparation, turn instead of drifting outside hit range.
+  if(self.setimer <= 12 && AlignAim(target))
+    return TRUE
+  sgn = 1.0
+  if(self.aimode%2 == 0)
+    sgn = -1.0
+  if(TryGoal(target.x+(dx*desired-dy*3.5*sgn)/d,target.y+(dy*desired+dx*3.5*sgn)/d))
+    return TRUE
+  if(TryGoal(target.x+(dx*desired+dy*3.5*sgn)/d,target.y+(dy*desired-dx*3.5*sgn)/d))
+    return TRUE
+  CFOREST.Stop()
+  return AlignAim(target)
+
+int AIScript()
+  int self,target,attack
+  self = FindSelf()
+  self.aitimer = 2
+  if(self.chosen == 3)
+    self.aitimer = 1
+  // Logical OR in SoulFu scripts evaluates both operands. CanThink
+  // rewrites goto during a non-walk pose, so this must be a separate
+  // early return before invoking it on a native guard/vault.
+  if(self.aistate != HK_READY || self.charge == 1 || self.charge >= 4 || !(self.flags & CHAR_ON_GROUND))
+    return FALSE
+  if(!CFOREST.CanThink())
+    return FALSE
+  target = PickTarget()
+  if(!target)
+    CFOREST.Stop()
+    return FALSE
+  if(self.setimer > 0)
+    return Move(target)
+  attack = BestAttack(target)
+  if(attack)
+    // Prefer new geometry, never force an empty or unfair strike. If the
+    // player pins us at an edge/unique valid lane, allow a real repeat
+    // after 12 decision attempts rather than stalling indefinitely.
+    if(attack == self.aimode && retry_moves < 12)
+      retry_moves++
+      return Move(target)
+    return Start(attack)
+  return Move(target)
+
+int BodyTouch()
+  int self,i,hero,old,hit
+  self = FindSelf()
+  if(self.rrtimer || (self.action != ACTION_STAND && self.action != ACTION_WALK))
+    return FALSE
+  old = self.target
+  hit = FALSE
+  i = 0
+  while(i < 4)
+    hero = FindByIndex(SystemGet(SYS_LOCALPLAYER,i,0))
+    if(hero && hero.hits > 0 && hero.intimer == 0)
+      if(CFOREST.InAreaHeight(hero,self.x,self.y,4.0,-1.0,FALSE,3.4))
+        self.target = FindIndex(hero)
+        if(CFOREST.Hit(DAMAGE_BASH,2))
+          hit = TRUE
+    i++
+  self.target = old
+  if(hit)
+    self.rrtimer = 60
+  return hit
+
+int Refresh()
+  int self
+  float speed
+  self = FindSelf()
+  self.timer = 1
+  if(self.aistate == HK_SLEEP)
+    return Wake()
+  if(self.aistate == HK_BEGIN)
+    self.aistate = HK_RISE
+    Pose(ACTION_SPECIAL_1,ACTION_SPECIAL_1)
+    return TRUE
+  if(self.aistate == HK_NEXT)
+    if(self.action == ACTION_SPECIAL_5)
+      self.chosen++
+      ModelSetup()
+      if(self.chosen == 2)
+        HKSFX.Play(21)
+      else
+        HKSFX.Play(22)
+      self.aistate = HK_OPEN
+      Pose(ACTION_SPECIAL_0,ACTION_SPECIAL_0)
+    else
+      Active()
+    return TRUE
+  if(self.aistate == HK_DONE)
+    if(self.tetimer == 0)
+      HOLLOW.Complete()
+      GoPoof(POOF_SELF)
+    return TRUE
+  if(self.aistate != HK_READY)
+    CFOREST.Stop()
+    return TRUE
+  // The native reaction tick owns finite guard/side-hop movement. Do not
+  // reset charge or overwrite its real velocity/goto until that tick ends it.
+  if(self.charge == 4 || self.charge == 5)
+    if(self.tetimer == 18 || self.tetimer == 34)
+      if(self.charge == 4)
+        Flash(0.0,1.6,4.8,6.0,"FILE:=HKRIFT.RGB")
+      else
+        Flash(0.0,0.0,0.8,4.8,"FILE:=HKFLAR.RGB")
+    return TRUE
+  if(self.action == ACTION_STAND || self.action == ACTION_WALK)
+    self.flags = self.flags & (65535-CHAR_FINISH_ACTION)
+    self.dex = 14
+    self.charge = 0
+  else
+    self.flags = self.flags | CHAR_FINISH_ACTION
+    CFOREST.Stop()
+  if(self.action == ACTION_WALK)
+    speed = 0.30
+    if(self.chosen == 2)
+      speed = 0.36
+    if(self.chosen == 3)
+      speed = 0.43
+    if(HOLLOW.SafeCenter(self.x+self.frontx*speed,self.y+self.fronty*speed,self.z))
+      CFOREST.Walk(speed)
+      HKSFX.Step()
+    else
+      CFOREST.Stop()
+  BodyTouch()
+  return TRUE
+
+int Event()
+  int self,threshold
+  self = FindSelf()
+  if(self.event == EVENT_FELL_IN_PIT)
+    // Never award victory for a physics failure. Re-entering retries encounter.
+    GoPoof(POOF_SELF)
+    return TRUE
+  if(self.event != EVENT_DAMAGED || self.aistate != HK_READY)
+    return TRUE
+  if(SystemGet(SYS_DAMAGEAMOUNT,0,0) <= 0)
+    return TRUE
+  self.lasthit = SystemGet(SYS_GLOBALATTACKER,0,0)
+  threshold = 0
+  if(self.chosen == 1)
+    threshold = self.hitsmax*65/100
+  if(self.chosen == 2)
+    threshold = self.hitsmax*30/100
+  if(threshold > 0 && self.hits <= threshold)
+    self.hits = threshold
+    self.hitstap = 0
+    self.aistate = HK_BREAK
+    Protect()
+    Pose(ACTION_SPECIAL_5,ACTION_SPECIAL_5)
+    return TRUE
+  if(self.hits == 0 && self.chosen == 3)
+    self.aistate = HK_DYING
+    self.dex = 14
+    Protect()
+    self.boxsize = 0.0
+    Pose(ACTION_KNOCK_OUT_BEGIN,ACTION_KNOCK_OUT)
+    HKSFX.Play(23)
+    ENDGAME.FinalBlow()
+    return TRUE
+  if(self.intimer == 0)
+    HKSFX.Play(10)
+  self.intimer = 8
+  if(self.charge == 4 || self.charge == 5)
+    return TRUE
+  // A substantial hit can interrupt a long wind-up every three seconds.
+  if(self.charge == 1 && self.rltimer == 0 && SystemGet(SYS_DAMAGEAMOUNT,0,0) >= 5)
+    self.charge = 0
+    self.rltimer = 180
+    self.setimer = 52
+    self.dex = 14
+    Pose(ACTION_ATTACK_FAIL,ACTION_STAND)
+  return TRUE

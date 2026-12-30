@@ -1,0 +1,248 @@
+// Runic Sentinel: Astra rig and frames, with native collision and readable warning areas.
+#define WT_CRUSH 1
+#define WT_SWEEP 2
+#define WT_STOMP 3
+#define WT_COURT 38.0
+#define WT_CRUSH_FORWARD 6.8
+#define WT_CRUSH_RADIUS 3.65
+#define WT_SWEEP_RADIUS 8.25
+#define WT_STOMP_RADIUS 9.25
+
+int ModelSetup()
+  CFOREST.ModelSetup("FILE:WTSENT.RDY","FILE:WTSENT.RGB")
+
+int GetName()
+  CFOREST.GetName(TEXT_NAMES_RUNIC_SENTINEL)
+
+int ButtonEvent()
+  ButtonHandled()
+
+int ShowArea(int attack,int impact)
+  int self
+  float x,y
+  self = FindSelf()
+  if(attack == WT_CRUSH)
+    x = self.x+self.frontx*WT_CRUSH_FORWARD+self.sidex*1.08
+    y = self.y+self.fronty*WT_CRUSH_FORWARD+self.sidey*1.08
+    PWTMARK.Ring(x,y,WT_CRUSH_RADIUS,impact,"FILE:=WTSIG.RGB")
+  if(attack == WT_SWEEP)
+    PWTMARK.Ring(self.x,self.y,WT_SWEEP_RADIUS,impact,"FILE:=WTSIG.RGB")
+  if(attack == WT_STOMP)
+    x = self.x+self.sidex*1.23
+    y = self.y+self.sidey*1.23
+    PWTMARK.Ring(x,y,WT_STOMP_RADIUS,impact,"FILE:=WTWAVE.RGB")
+  return TRUE
+
+int Start(int attack)
+  int self,action,pause
+  self = FindSelf()
+  if(attack < WT_CRUSH || attack > WT_STOMP)
+    return FALSE
+  if(!WTBOSS.CanThink())
+    return FALSE
+  action = ACTION_BASH_RIGHT
+  pause = 90
+  if(attack == WT_SWEEP)
+    action = ACTION_SLASH_RIGHT
+    pause = 106
+  if(attack == WT_STOMP)
+    action = ACTION_SPECIAL_2
+    pause = 110
+  if(!CFOREST.Attack(action,pause))
+    return FALSE
+  self.aimode = attack
+  // The native animator reads skipped frame flags, so contacts stay authored.
+  self.dex = 24
+  self.flags = self.flags | CHAR_FINISH_ACTION
+  ShowArea(attack,FALSE)
+  if(attack == WT_CRUSH)
+    WTBOSFX.Play(5)
+  return TRUE
+
+int Impact(int attack)
+  int self
+  float x,y
+  self = FindSelf()
+  if(attack == WT_CRUSH)
+    x = self.x+self.frontx*WT_CRUSH_FORWARD+self.sidex*1.08
+    y = self.y+self.fronty*WT_CRUSH_FORWARD+self.sidey*1.08
+    ShowArea(attack,TRUE)
+    PWTMARK.Flash(self.x+self.frontx*6.957+self.sidex*1.079,self.y+self.fronty*6.957+self.sidey*1.079,self.z+4.363,3.0,95,255,230)
+    CFOREST.BossStrikeArea(x,y,WT_CRUSH_RADIUS,-1.0,FALSE,DAMAGE_BASH,9)
+    WTBOSFX.Play(6)
+    SystemSet(SYS_SCREENSHAKE,0,5,16)
+  if(attack == WT_SWEEP)
+    ShowArea(attack,TRUE)
+    PWTMARK.Flash(self.x+self.frontx*5.523-self.sidex*4.927,self.y+self.fronty*5.523-self.sidey*4.927,self.z+5.177,2.8,95,255,230)
+    CFOREST.BossStrikeArea(self.x,self.y,WT_SWEEP_RADIUS,-1.0,FALSE,DAMAGE_BASH,7)
+    WTBOSFX.Play(8)
+  if(attack == WT_STOMP)
+    x = self.x+self.sidex*1.23
+    y = self.y+self.sidey*1.23
+    PWTWAVE.Begin(x,y)
+    WTBOSFX.Play(10)
+    SystemSet(SYS_SCREENSHAKE,0,5,16)
+  return TRUE
+
+int FrameEvent()
+  int self
+  self = FindSelf()
+  if(self.action == ACTION_SPECIAL_0 && self.aistate == 0)
+    if(self.event & 1)
+      PWTMARK.Flash(self.x,self.y,self.z+5.1,2.8,80,255,210)
+      WTBOSFX.Play(1)
+    if(self.event & 2)
+      WTBOSFX.Play(2)
+    if(self.event & 4)
+      WTBOSS.Arrived()
+    return TRUE
+  if(self.action == ACTION_WALK && (self.event & 4))
+    if(self.frame < 250)
+      WTBOSFX.Play(3)
+    else
+      WTBOSFX.Play(4)
+    return TRUE
+  if(self.action == ACTION_BASH_RIGHT && (self.event & 8))
+    if(self.aimode == WT_CRUSH && CFOREST.Contact(ACTION_BASH_RIGHT))
+      Impact(WT_CRUSH)
+    return TRUE
+  if(self.action == ACTION_SLASH_RIGHT && self.aimode == WT_SWEEP)
+    if(self.event & 1)
+      WTBOSFX.Play(7)
+    if(self.event & 8)
+      if(CFOREST.Contact(ACTION_SLASH_RIGHT))
+        Impact(WT_SWEEP)
+    return TRUE
+  if(self.action == ACTION_SPECIAL_2 && self.aimode == WT_STOMP)
+    if(self.event & 1)
+      WTBOSFX.Play(9)
+      PWTMARK.Flash(self.x+self.sidex*1.231,self.y+self.sidey*1.231,self.z+0.15,2.2,70,255,210)
+    if(self.event & 8)
+      if(CFOREST.Contact(ACTION_SPECIAL_2))
+        Impact(WT_STOMP)
+    return TRUE
+  if(self.action == ACTION_EXTRA && (self.event & 1))
+    WTBOSFX.Play(11)
+    return TRUE
+  if(self.action == ACTION_KNOCK_OUT_BEGIN && self.aistate == 2)
+    if(self.event & 8)
+      WTBOSFX.Play(13)
+      SystemSet(SYS_SCREENSHAKE,0,2,8)
+    if(self.event & 2)
+      PWTMARK.Flash(self.x,self.y,self.z+1.3,2.2,80,200,165)
+    if(self.event & 4)
+      self.aistate = 3
+    return TRUE
+  return TRUE
+
+// The SRF combat floor runs to the two gates at radius 42, not radius 13.
+// Keep the 2.7-foot body inside the portal; also clamp the waypoint returned
+// by FindPath, since the outermost authored waypoint is at radius 39.5.
+int LimitGoto()
+  int self
+  float length
+  self = FindSelf()
+  length = sqrt(self.gotox*self.gotox+self.gotoy*self.gotoy)
+  if(length > WT_COURT)
+    self.gotox = self.gotox*WT_COURT/length
+    self.gotoy = self.gotoy*WT_COURT/length
+
+int Pursue(int target)
+  int self
+  self = FindSelf()
+  self.gotox = target.x
+  self.gotoy = target.y
+  LimitGoto()
+  if(FindPath())
+    LimitGoto()
+    if(CFOREST.CanGo(0.8))
+      return TRUE
+  CFOREST.Stop()
+  return FALSE
+
+int AIScript()
+  int self,target,attack,i
+  float dx,dy,distance
+  self = FindSelf()
+  self.aitimer = 5
+  if(!WTBOSS.CanThink())
+    return FALSE
+  target = CFOREST.FindPrey(45.0)
+  if(!target)
+    CFOREST.Stop()
+    return FALSE
+  dx = target.x-self.x
+  dy = target.y-self.y
+  distance = sqrt(dx*dx+dy*dy)
+  if(self.setimer == 0 && distance < 11.0)
+    if(!CFOREST.IsAhead(target,12.0,0.55))
+      STANDARD.AITurnTo(target.x,target.y)
+      return FALSE
+    attack = self.aimode
+    i = 0
+    while(i < 3)
+      attack++
+      if(attack > WT_STOMP)
+        attack = WT_CRUSH
+      if(attack == WT_CRUSH && distance >= 3.0 && distance <= 10.2)
+        return Start(attack)
+      if(attack == WT_SWEEP && distance <= 8.8)
+        return Start(attack)
+      if(attack == WT_STOMP && distance <= 9.6)
+        return Start(attack)
+      i++
+  if(distance < 4.0)
+    CFOREST.Stop()
+    STANDARD.AITurnTo(target.x,target.y)
+    return FALSE
+  return Pursue(target)
+
+int Refresh()
+  int self
+  self = FindSelf()
+  self.timer = 1
+  if(self.aistate == 3)
+    return WTBOSS.Defeat()
+  if(self.aistate == 2)
+    CFOREST.Stop()
+    return TRUE
+  WTBOSS.MoveFlags()
+  if(self.aistate == 1)
+    if(self.action == ACTION_WALK)
+      self.dex = 24
+    else
+      if(self.action != ACTION_BASH_RIGHT && self.action != ACTION_SLASH_RIGHT && self.action != ACTION_SPECIAL_2)
+        self.dex = 12
+    CFOREST.Walk(0.145)
+  return TRUE
+
+int Event()
+  int self,kind
+  self = FindSelf()
+  if(self.event == EVENT_FELL_IN_PIT)
+    WTBOSS.Pit()
+    return TRUE
+  if(self.event == EVENT_DAMAGED)
+    kind = WTBOSS.Damage()
+    if(kind == 1 || kind == 2 || kind == 3)
+      self.dex = 12
+    if(kind == 2)
+      WTBOSFX.Play(12)
+    return TRUE
+  return TRUE
+
+int Spawn()
+  int self
+  self = FindSelf()
+  WTBOSS.Setup(2.7,9,92,20,110)
+  self.str = 38
+  self.dex = 12
+  self.int = 10
+  self.vspin = 1050
+  self.defedge = 3
+  self.defbash = 3
+  self.defacid = 1
+  self.deffire = 2
+  self.defice = 1
+  self.defvolt = 1
+  ModelSetup()

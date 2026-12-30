@@ -108,7 +108,16 @@ impl Game {
 
         // Check each door against each normal character...  (Doors shouldn't be in collision list...  Should be flag'd as CHAR_NO_COLLISION)
         self.room.global_room_changed = false;
-        let way_out = self.room.forest.as_ref().map_or(WAY_OUT, |forest| forest.way_out());
+        // Native Forest apertures (including their lateral lanes) need the
+        // same early open-door trigger already used by the city/Tower.
+        // The generic six-foot threshold can miss near the sides of the
+        // circular 7ft CDOOR trigger. Closed/locked doors still take the
+        // unmodified event and blocking path below; CDOOR validates graph.
+        let way_out = if self.wizard_tower_current() || self.room.forest.as_ref().is_some_and(|f|!f.is_city()) {
+            2.5
+        } else {
+            self.room.forest.as_ref().map_or(WAY_OUT, |forest| forest.way_out())
+        };
         let mut check: u16 = 0;
         while check < MAX_CHARACTER {
             let check_ch = Character::nth(check as u32);
@@ -260,6 +269,7 @@ impl Game {
                         disz = disz.abs();
                         if disz < collide_distance {
                             // We have a collision...
+                            let old_hits = (self.mem[ch.hits()], self.mem[check_ch.hits()]);
                             // Run the bump event...
                             self.render.global_bump_abort = false;
                             self.render.global_bump_char = check;
@@ -278,6 +288,15 @@ impl Game {
                                 FAST_FUNCTION_EVENT,
                                 check_ch.ptr(),
                             );
+
+                            // Existing bump scripts have priority. Do not add another hit
+                            // on a collision where an authored attack already hurt someone.
+                            if !self.render.global_bump_abort
+                                && old_hits == (self.mem[ch.hits()], self.mem[check_ch.hits()])
+                            {
+                                self.hostile_body_contact(ch, check_ch);
+                                self.hostile_body_contact(check_ch, ch);
+                            }
 
                             // Does the script say to keep goin'?
                             if !self.render.global_bump_abort {
@@ -694,6 +713,8 @@ impl Game {
     pub fn character_draw_all(&mut self, after_water: bool, draw_only_doors: bool) {
         let stack = self.mem.enter();
         let tex_block = self.mem.alloca(20); // [Ptr; 5]
+        let druid_pose_buffer = self.mem.alloca(super::druid_transition::POSE_BYTES);
+        let druid_wind_buffer = self.mem.alloca(super::druid_transition::WIND_BYTES);
         if DEVTOOL && self.engine.debug_active != 0 && after_water {
             self.display_color(RED);
             display_texture_off();
@@ -726,9 +747,24 @@ impl Game {
                         && self.mem[ch.default_action()] != ACTION_KNOCK_OUT
                         && shut != NULL
                         && self.model_slot_get_ptr(ch.base_model().ptr()) == self.sdf_index_get_data(shut);
-                    if (self.room.forest.is_some() || self.room.desert_passages)
+                    let wizard_portal = if self.room.wizard_approach_portals
                         && self.mem[ch.equip_colors(0)] >> 6 == OPEN_DOOR
-                        && !quest_shutter
+                    {
+                        let open = self.sdf_find_filetype("OPENDOOR", SDF_FILE_IS_RDY);
+                        open != NULL && self.model_slot_get_ptr(ch.base_model().ptr()) == self.sdf_index_get_data(open)
+                    } else {
+                        false
+                    };
+                    let abyss_open_portal = self.room.wizard_abyss_portal
+                        && self.mem[ch.default_action()] == ACTION_KNOCK_OUT
+                        && self.mem.get(ch.frame()) == 28
+                        && shut != NULL
+                        && self.model_slot_get_ptr(ch.base_model().ptr()) == self.sdf_index_get_data(shut);
+                    if wizard_portal
+                        || abyss_open_portal
+                        || (self.room.forest.is_some() || self.room.desert_passages)
+                            && self.mem[ch.equip_colors(0)] >> 6 == OPEN_DOOR
+                            && !quest_shutter
                     {
                         // The gate is a part of the room...
                         continue;
@@ -789,7 +825,7 @@ impl Game {
                     }
                     if self.character.character_draw_on_pass[i as usize] == pass {
                         let ch = Character::nth(i as u32);
-                        let alpha = self.mem[ch.alpha()];
+                        let alpha = self.shape_visible_alpha(ch);
                         let mut model_data = ch.base_model().ptr();
                         let eye_frame = self.mem.get(ch.eye_frame()) as u8;
                         let mut frame = self.mem.get(ch.frame());
@@ -859,7 +895,37 @@ impl Game {
                             // Petrify stuff...
                             let petrify = self.mem.get(ch.petrify_timer()) > 0;
 
-                            {
+                            let logical_bones = self.character.temp_character_bone_frame[i as usize];
+                            let transition = if draw_only_doors {
+                                None
+                            } else {
+                                self.druid_transition_draw_pose(ch, druid_pose_buffer)
+                            };
+                            let draw_bones = if transition.is_some() { druid_pose_buffer } else { logical_bones };
+                            let old_light = self.render.global_render_light_color_rgb;
+                            if let Some(route) = transition {
+                                let visible = self.render_druid_logical_visibility(
+                                    self.model_slot_get_ptr(model_data),
+                                    frame,
+                                    logical_bones,
+                                );
+                                self.character.onscreen_joint_active = false;
+                                if visible {
+                                    self.render.global_render_light_color_rgb = route.tinted(old_light);
+                                    self.model_slot_resolve_textures(model_data, tex_block);
+                                    self.render_rdy(
+                                        self.model_slot_get_ptr(model_data),
+                                        frame,
+                                        WIN_3D_MODEL,
+                                        tex_block,
+                                        alpha,
+                                        draw_bones,
+                                        petrify,
+                                        eye_frame,
+                                    );
+                                }
+                                self.character.onscreen_joint_active = visible;
+                            } else {
                                 self.model_slot_resolve_textures(model_data, tex_block);
                                 self.render_rdy(
                                     self.model_slot_get_ptr(model_data),
@@ -867,7 +933,7 @@ impl Game {
                                     WIN_3D_MODEL,
                                     tex_block,
                                     alpha,
-                                    self.character.temp_character_bone_frame[i as usize],
+                                    draw_bones,
                                     petrify,
                                     eye_frame,
                                 );
@@ -889,7 +955,7 @@ impl Game {
                                             WIN_3D_MODEL,
                                             tex_block,
                                             alpha,
-                                            self.character.temp_character_bone_frame[i as usize],
+                                            draw_bones,
                                             petrify,
                                             eye_frame,
                                         );
@@ -908,7 +974,7 @@ impl Game {
                                         WIN_3D_MODEL,
                                         tex_block,
                                         alpha,
-                                        self.character.temp_character_bone_frame[i as usize],
+                                        draw_bones,
                                         petrify,
                                         eye_frame,
                                     );
@@ -919,13 +985,15 @@ impl Game {
                                 frame = self.mem.get(ch.eye_frame());
                                 if self.model_slot_get_ptr(model_data) != NULL {
                                     self.model_slot_resolve_textures(model_data, tex_block);
+                                    let original = self.model_slot_get_ptr(model_data);
+                                    let model = self.avatar_eye_model(original, self.mem.u32(tex_block + 16), frame);
                                     self.render_rdy(
-                                        self.model_slot_get_ptr(model_data),
-                                        frame,
+                                        model.unwrap_or(original),
+                                        if model.is_some() { 0 } else { frame },
                                         WIN_3D_MODEL,
                                         tex_block,
                                         alpha,
-                                        self.character.temp_character_bone_frame[i as usize],
+                                        draw_bones,
                                         petrify,
                                         eye_frame,
                                     );
@@ -971,7 +1039,7 @@ impl Game {
 
                                         self.script_matrix_good_bone(
                                             self.character.temp_character_bone_number[j as usize + 1],
-                                            self.character.temp_character_bone_frame[i as usize],
+                                            draw_bones,
                                             ch,
                                         );
                                         frame = self.grimoire_render_pose(ch, j, frame);
@@ -996,6 +1064,11 @@ impl Game {
                                         }
                                     }
                                     model_data += 24;
+                                }
+
+                                self.render.global_render_light_color_rgb = old_light;
+                                if let Some(route) = transition {
+                                    self.druid_transition_draw_effect(ch, route, druid_wind_buffer, tex_block);
                                 }
 
                                 // Reset line color (may've changed if highlighted...)
@@ -1059,6 +1132,7 @@ impl Game {
     /// The bone frame data is stored in mainbuffer, and is used to generate vertex
     /// coordinates for object models.  Bone frames should be generated every game cycle...
     pub fn character_bone_frame_all(&mut self) {
+        self.sync_gurmmeroff_parts();
         let mut place_to_stick_bone_frame = self.common.mainbuffer;
         // Handle unmounted characters in first pass...
         for i in 0..MAX_CHARACTER {
@@ -1317,7 +1391,9 @@ impl Game {
     /// Knocks the rider off its mount...  The current character is one of them.
     pub fn dismount(&mut self) {
         // Make sure we're dealin' with a character...
-        let Some(ch) = self.current_character() else { return };
+        let Some(ch) = self.current_character() else {
+            return;
+        };
 
         // Figger if mount is kickin' rider off, or if rider is jumpin' off...
         let mut rider = self.mem.get(ch.rider());

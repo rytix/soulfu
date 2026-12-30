@@ -4,6 +4,7 @@
 
 //! Builds datafile.sdf from the loose files in the datadir and language folders.
 
+use super::datafile::{sdf_load_reserve, sdf_needs_decode};
 use super::language::Language;
 use crate::prelude::*;
 use std::path::{Path, PathBuf};
@@ -57,6 +58,32 @@ fn capitals(part: Option<&std::ffi::OsStr>) -> String {
     part.unwrap_or_default().to_string_lossy().to_ascii_uppercase()
 }
 
+fn source_file_type(path: &Path) -> Option<u8> {
+    let extension = capitals(path.extension());
+    FILE_TYPES.iter().find_map(|(name, filetype)| {
+        (*name == extension && ![SDF_FILE_IS_LAN, SDF_FILE_IS_RUN].contains(filetype)).then_some(*filetype)
+    })
+}
+
+/// Count both the generated compiled scripts and the entries needed at game startup.
+fn archive_index_reserve(files: &[PathBuf], languages: usize) -> Option<i32> {
+    let mut packed = languages.checked_add(1)?;
+    let mut decoded = 0usize;
+    for filetype in files.iter().filter_map(|path| source_file_type(path)) {
+        packed = packed.checked_add(if filetype == SDF_FILE_IS_SRC { 2 } else { 1 })?;
+        decoded = decoded.checked_add(usize::from(sdf_needs_decode(filetype)))?;
+    }
+    sdf_load_reserve(packed, decoded)?;
+    let legacy = files.len().checked_mul(2)?.checked_add(languages)?.checked_add(1)?;
+    let required = packed.checked_add(decoded)?.checked_add(1)?;
+    let limit = if required <= SDF_LEGACY_FILE_CAPACITY as usize {
+        SDF_LEGACY_FILE_CAPACITY
+    } else {
+        SDF_MAX_FILES
+    };
+    Some(legacy.min(limit as usize) as i32)
+}
+
 impl Game {
     /// Compiles the scripts and writes everything to a new archive...
     pub fn build_archive(&mut self, data: &Path, languages: &Path, archive: &str) -> Result<(), String> {
@@ -65,20 +92,19 @@ impl Game {
         languages.retain(|path| capitals(path.extension()) == "JSON");
 
         // Leave room for the compiled scripts, and for the numbers of the texts
-        self.sdf_create(0);
-        self.datafile.sdf_extra_files = (files.len() * 2 + languages.len() + 1) as i32;
+        let reserve = archive_index_reserve(&files, languages.len())
+            .ok_or("The archive and its decoded files exceed the file pointer table")?;
+        if !self.sdf_create(0) {
+            return Err("sdf_create() failed".into());
+        }
+        self.datafile.sdf_extra_files = reserve;
         if !self.sdf_allocate() {
             return Err("sdf_allocate() failed".into());
         }
         for path in files {
-            let extension = capitals(path.extension());
-            let filetype = match FILE_TYPES.iter().find(|(name, _)| *name == extension) {
-                Some((_, filetype)) if ![{ SDF_FILE_IS_LAN }, { SDF_FILE_IS_RUN }].contains(filetype) => *filetype,
-                // Leftovers of the old build tools
-                _ => continue,
-            };
+            let Some(filetype) = source_file_type(&path) else { continue };
             let mut contents = read_file(&path)?;
-            if ["TXT", "SRC"].contains(&extension.as_str()) {
+            if [SDF_FILE_IS_TXT, SDF_FILE_IS_SRC].contains(&filetype) {
                 contents = convert_text(&contents);
             }
             self.add_file(&capitals(path.file_stem()), filetype, &contents)?;
@@ -165,6 +191,22 @@ impl Game {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn packing_counts_compiled_scripts_languages_and_decoded_files() {
+        let paths = ["A.SRC", "A.RUN", "B.PCX", "C.DDD", "D.OGG", "E.JPG", "old.LAN", "notes.md"].map(PathBuf::from);
+        assert_eq!(archive_index_reserve(&paths, 2), Some(19));
+        // Each PCX has a packed entry and a decoded entry. The text table, language,
+        // and configuration slot consume another three entries.
+        let textures = vec![PathBuf::from("T.PCX"); 3070];
+        assert_eq!(archive_index_reserve(&textures, 1), Some(6142));
+        let expanded = vec![PathBuf::from("T.PCX"); 3071];
+        assert_eq!(archive_index_reserve(&expanded, 1), Some(6144));
+        let textures = vec![PathBuf::from("T.PCX"); 4094];
+        assert_eq!(archive_index_reserve(&textures, 1), Some(8190));
+        let too_many = vec![PathBuf::from("T.PCX"); 4095];
+        assert_eq!(archive_index_reserve(&too_many, 1), None);
+    }
 
     #[test]
     fn text_lines_end_with_zero() {

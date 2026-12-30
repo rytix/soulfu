@@ -1,0 +1,53 @@
+// SoulFu - 3D Rogue-like dungeon crawler
+// Copyright (C) 2007 Aaron Bishop
+// Free software under the GNU General Public License, version 3 or later. See main.rs.
+
+// Optional victory portal. Do not teleport a hero standing in the newly opened gate.
+int Spawn()
+  int self,child
+  self = FindSelf()
+  FORESTQ.SetupThing()
+  self.alpha = 0
+  self.mflags = MORE_FLAG_NOSHADOW
+  self.oflags = self.oflags | OTHER_FLAG_NO_WALL_COLLIDE
+  self.timer = 1
+  self.rrtimer = 60
+  self.charge = 0
+  child = Spawn(PARTICLE,self.x,self.y,self.z+0.12,"FILE:PABYPORT.RUN")
+  if(child)
+    child.red = 255
+    child.green = 215
+    child.blue = 125
+    child.width = 6.5
+    child.length = 6.5
+    PHKMARK.Flash(self.x,self.y,self.z+0.5,7.5,"FILE:=HKFLAR.RGB")
+
+int Event()
+  int self
+  self = FindSelf()
+  self.hits = self.hitsmax
+
+int Refresh()
+  int self,room,hero
+  self = FindSelf()
+  self.timer = 5
+  self.intimer = 65535
+  self.nctimer = 65535
+  room = MAPGEN.GetCurrentRoom()
+  if(!ENDGAME.CanReturn(room,0))
+    GoPoof(POOF_SELF)
+    return FALSE
+  if(self.rrtimer > 0 || FindWindow(65535,"FILE:WENDING.RUN"))
+    return TRUE
+  if(!self.charge)
+    if(!FORESTQ.PlayerNear(self.x,self.y,self.z,3.5))
+      self.charge = 1
+    return TRUE
+  hero = FORESTQ.PlayerNear(self.x,self.y,self.z,2.5)
+  if(hero && hero.z < self.z+2.5 && hero.z > self.z-1.5)
+    if(CDOOR.ChangeRoom(0,FALSE))
+      WFADER.FadeIn()
+      ENDGAME.Arrive(room)
+      GoPoof(POOF_SELF)
+      return TRUE
+  return TRUE

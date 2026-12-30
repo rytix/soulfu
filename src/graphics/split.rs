@@ -341,6 +341,7 @@ impl Game {
 
     /// Draws the room for each player.
     pub fn draw_views(&mut self) {
+        self.begin_split_pose_cache();
         let shared = self.shared_camera();
         for number in 0..self.split.views.len() {
             let View { player, camera } = self.split.views[number];
@@ -357,6 +358,7 @@ impl Game {
             self.draw_world();
             self.leave_view();
         }
+        self.finish_split_pose_cache();
         self.volume.is_same_moment = false;
         self.see_through_from(self.display.map_side_xy);
         self.display_look_from(&shared);

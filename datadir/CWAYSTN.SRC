@@ -1,0 +1,63 @@
+// Invisible native transition carrier. The existing altar keeps its art.
+// Only a confirmed menu request queues work; room changes run from this
+// character's refresh, never from a window or particle context.
+int Spawn()
+  int self
+  self = FindSelf()
+  FORESTQ.SetupThing()
+  self.alpha = 0
+  self.mflags = MORE_FLAG_NOSHADOW
+  self.oflags = self.oflags | OTHER_FLAG_NO_WALL_COLLIDE
+  self.aistate = 0
+  self.charge = 0
+  self.timer = 5
+
+int GetName()
+  StringClear(NAME_STRING)
+  StringAppend(NAME_STRING,"Waystone",32)
+  return TRUE
+
+int Event()
+  int self
+  self = FindSelf()
+  self.hits = self.hitsmax
+
+int ButtonEvent()
+  ButtonHandled()
+
+int Refresh()
+  int self,kind,room,next_room,hero,i
+  self = FindSelf()
+  self.timer = 5
+  self.intimer = 65535
+  self.nctimer = 65535
+  if(!WAYSTONE.IsActor(self))
+    GoPoof(POOF_SELF)
+    return FALSE
+  if(!self.aistate)
+    hero = FORESTQ.PlayerNear(self.x,self.y,self.z,9.0)
+    if(!hero)
+      i = 0
+      while(i < 4 && !hero)
+        hero = FindByIndex(SystemGet(SYS_LOCALPLAYER,i,0))
+        if(!WAYSTONE.Near(hero,self))
+          hero = NULL
+        i++
+    if(hero)
+      if(!self.charge)
+        LocalMessage("Waystone","Pray here to awaken the altar and travel.")
+        self.charge = 1
+    else
+      self.charge = 0
+    return TRUE
+  kind = self.aistate
+  next_room = WAYSTONE.Destination(kind)
+  room = MAPGEN.GetCurrentRoom()
+  if(next_room >= 0 && WAYSTONE.CanTravel(self,next_room))
+    if(CDOOR.ChangeRoomMode(next_room,FALSE,TRUE))
+      PGAMEMUS.Music(next_room,next_room)
+      WFADER.FadeIn()
+      GoPoof(POOF_SELF)
+      return TRUE
+  self.aistate = 0
+  return FALSE

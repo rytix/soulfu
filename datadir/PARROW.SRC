@@ -45,10 +45,14 @@ int Event()
     if(target)
       // Calculate the damage bonus for different arrow types...
       damage_type = DAMAGE_EDGE
-      damage = RollDice(1, 3)
+      if(arrow_type & ARROW_FOREST)
+        damage = RollDice(1, 4)
+      else
+        damage = RollDice(1, 3)
       owner = FindOwner()
       if(owner)
-        damage = damage + (owner.dex/10)
+        // Same bow-specific DEX contribution shown in IBOW.GetName().
+        damage = damage + (owner.dex/20)
       wound = 1
       defwoun = target.defwoun
       if((arrow_type & ARROW_LONG_BOW))
@@ -364,7 +368,7 @@ int Effect(int type, float vx, float vy, float vz, int cost_arrow)
     child.lastx = self.x-self.vx
     child.lasty = self.y-self.vy
     child.lastz = self.z-self.vz
-    child.misc7 = type & (7 | ARROW_WILDWOOD)
+    child.misc7 = type & (7 | ARROW_WILDWOOD | ARROW_FOREST)
   return child
 
 //-----------------------------------------------------------------------

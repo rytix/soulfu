@@ -41,6 +41,48 @@
 int IsDesertShop()
   return (SystemGet(SYS_MAPROOM, MAPGEN.GetCurrentRoom(), MAP_ROOM_SRF) == "FILE:DESTOWN0.SRF")
 
+// The four native shop markers of WIZCITY0 use the ordinary four-bit SRF
+// subtypes 0..3. No other town inherits the Tower catalogue.
+int IsTowerShop()
+  return (SystemGet(SYS_MAPROOM, MAPGEN.GetCurrentRoom(), MAP_ROOM_SRF) == "FILE:WIZCITY0.SRF")
+
+// Retain the pre-Tower arcane shelves when loading an older campaign.
+int TowerTownExists()
+  int i
+  i = MAPGEN.GetNumberOfRooms()
+  while(i > 0)
+    i--
+    if(SystemGet(SYS_MAPROOM, i, MAP_ROOM_SRF) == "FILE:WIZCITY0.SRF")
+      return TRUE
+  return FALSE
+
+int TowerStock(int wstatus_data, int kind)
+  int i
+  PlayCenterSound("FILE:SHOPMAG.RAW", 256, 255)
+  if(kind == 0)
+    i = 0
+    while(i < 6)
+      SystemSet(SYS_ITEMSLOT, wstatus_data, 140+i, 370+i)
+      i++
+  if(kind == 1)
+    SystemSet(SYS_ITEMSLOT, wstatus_data, 140, 364)
+    SystemSet(SYS_ITEMSLOT, wstatus_data, 141, ITEM_TW_MACE)
+    SystemSet(SYS_ITEMSLOT, wstatus_data, 142, ITEM_TW_AEGIS)
+    SystemSet(SYS_ITEMSLOT, wstatus_data, 143, ITEM_TW_BLADE)
+  if(kind == 2)
+    // The final tome first; previous editions allow recovery after a missed shop.
+    i = 0
+    while(i < 5)
+      SystemSet(SYS_ITEMSLOT, wstatus_data, 140+i, 369-i)
+      i++
+  if(kind == 3)
+    SystemSet(SYS_ITEMSLOT, wstatus_data, 140, ITEM_TW_ROBE)
+    SystemSet(SYS_ITEMSLOT, wstatus_data, 141, ITEM_TW_VEST)
+    SystemSet(SYS_ITEMSLOT, wstatus_data, 142, ITEM_TW_MAIL)
+    SystemSet(SYS_ITEMSLOT, wstatus_data, 143, ITEM_TW_LEGS)
+    SystemSet(SYS_ITEMSLOT, wstatus_data, 144, ITEM_TW_TOOLS)
+    SystemSet(SYS_ITEMSLOT, wstatus_data, 145, ITEM_SUPER_MANA)
+
 int IsForestShop()
   return (MAPGEN.GetCurrentArea() == AREA_FOREST)
 
@@ -49,17 +91,21 @@ int IsForestShop()
 // Some merchants ask for a favor.  Returns the name of the merchant, or 0...
 int IsDoorShop(int kind)
   int room
-  if(IsForestShop() || IsDesertShop())
+  if(IsForestShop() || IsDesertShop() || IsTowerShop())
     return TRUE
   room = SystemGet(SYS_MAPROOM, MAPGEN.GetCurrentRoom(), MAP_ROOM_SRF)
   if(room == "FILE:TOWN000.SRF")
+    return TRUE
+  if(room == "FILE:TOWN004.SRF" && kind == SHOP_TYPE_SQUIRE)
+    return TRUE
+  if(room == "FILE:CELLR008.SRF" && kind == SHOP_TYPE_PET)
     return TRUE
   if(kind >= SHOP_TYPE_GNOME_GENERAL && kind <= SHOP_TYPE_GNOME_MAGIC)
     return (room == "FILE:CAVESTN0.SRF")
   return FALSE
 
 int FavorName(int shop_type)
-  if(IsForestShop() || IsDesertShop())
+  if(IsForestShop() || IsDesertShop() || IsTowerShop())
     return 0
   if(shop_type == SHOP_TYPE_GENERAL)
     return StringLanguage(TEXT_FAVORS_MIRA)
@@ -149,6 +195,10 @@ SetupShopInventory(int wstatus_data, int shop_type)
         i++
       shop_pet = FALSE
       shop_kind = shop_type
+      if(IsTowerShop())
+        TowerStock(wstatus_data, shop_type)
+        // Other shop branches must not overwrite the exclusive stock.
+        shop_type = 255
 
 
       if(shop_type == SHOP_TYPE_GENERAL)
@@ -187,9 +237,16 @@ SetupShopInventory(int wstatus_data, int shop_type)
         SystemSet(SYS_ITEMSLOT, wstatus_data, 144, ITEM_SPELL_ENCHANT)
         SystemSet(SYS_ITEMSLOT, wstatus_data, 145, ITEM_SPELL_TELEPORT)
         if(IsForestShop())
-          // Spells of plants in place of the last two...
-          SystemSet(SYS_ITEMSLOT, wstatus_data, 144, ITEM_SPELL_POISON_CLOUD)
-          SystemSet(SYS_ITEMSLOT, wstatus_data, 145, ITEM_SPELL_ENTANGLE)
+          if(CLASSES.CanCarry(binding, ITEM_FOREST_THORN))
+            SystemSet(SYS_ITEMSLOT, wstatus_data, 140, ITEM_SPELL_MISSILE)
+            SystemSet(SYS_ITEMSLOT, wstatus_data, 141, ITEM_SPELL_POISON_CLOUD)
+            SystemSet(SYS_ITEMSLOT, wstatus_data, 142, ITEM_SPELL_ENTANGLE)
+            SystemSet(SYS_ITEMSLOT, wstatus_data, 143, ITEM_FOREST_THORN)
+            SystemSet(SYS_ITEMSLOT, wstatus_data, 144, ITEM_FOREST_BRIAR)
+            SystemSet(SYS_ITEMSLOT, wstatus_data, 145, ITEM_FOREST_SEED)
+          else
+            SystemSet(SYS_ITEMSLOT, wstatus_data, 144, ITEM_SPELL_POISON_CLOUD)
+            SystemSet(SYS_ITEMSLOT, wstatus_data, 145, ITEM_SPELL_ENTANGLE)
 
       if(shop_type == SHOP_TYPE_GNOME_GENERAL)
         PlayCenterSound("FILE:SHOPGEN.RAW", 256, 255)
@@ -324,6 +381,30 @@ SetupShopInventory(int wstatus_data, int shop_type)
         StringAppendNumber(shop_pet_two_name, shop_pet_two_price*10, 16)
 
 
+
+      if(IsForestShop())
+        if(shop_type == SHOP_TYPE_GENERAL)
+          SystemSet(SYS_ITEMSLOT, wstatus_data, 140, ITEM_HEAL)
+          SystemSet(SYS_ITEMSLOT, wstatus_data, 141, ITEM_MANA)
+          SystemSet(SYS_ITEMSLOT, wstatus_data, 142, ITEM_SUPER_HEAL)
+          SystemSet(SYS_ITEMSLOT, wstatus_data, 143, ITEM_SUPER_MANA)
+          SystemSet(SYS_ITEMSLOT, wstatus_data, 144, ITEM_FISH)
+          SystemSet(SYS_ITEMSLOT, wstatus_data, 145, ITEM_QUIVER_10)
+        if(shop_type == SHOP_TYPE_WEAPON)
+          SystemSet(SYS_ITEMSLOT, wstatus_data, 140, ITEM_FOREST_SWORD)
+          SystemSet(SYS_ITEMSLOT, wstatus_data, 141, ITEM_FOREST_BOW)
+          SystemSet(SYS_ITEMSLOT, wstatus_data, 142, ITEM_FOREST_SPEAR)
+          SystemSet(SYS_ITEMSLOT, wstatus_data, 143, ITEM_FOREST_HATCHET)
+          SystemSet(SYS_ITEMSLOT, wstatus_data, 144, ITEM_FOREST_SHIELD)
+          SystemSet(SYS_ITEMSLOT, wstatus_data, 145, ITEM_QUIVER_10)
+        if(shop_type == SHOP_TYPE_ARMOR)
+          SystemSet(SYS_ITEMSLOT, wstatus_data, 140, ITEM_FOREST_HELM)
+          SystemSet(SYS_ITEMSLOT, wstatus_data, 141, ITEM_FOREST_BODY)
+          SystemSet(SYS_ITEMSLOT, wstatus_data, 142, ITEM_FOREST_LEGS)
+          // Higher of the two original Castle armour sets, as the prior tier.
+          SystemSet(SYS_ITEMSLOT, wstatus_data, 143, ITEM_HELM_2)
+          SystemSet(SYS_ITEMSLOT, wstatus_data, 144, ITEM_BODY_2)
+          SystemSet(SYS_ITEMSLOT, wstatus_data, 145, ITEM_LEGS_2)
 
       if(IsDesertShop())
         if(shop_type == SHOP_TYPE_GENERAL)
@@ -475,6 +556,8 @@ int Spawn()
 // Keep the merchant's six original offers available on the first shelf.
 // The last outpost is beyond both Mine bosses and precedes the Abyss.
 int ArcaneTier(int kind, int region)
+  if(IsTowerShop())
+    return 0
   if(kind == SHOP_TYPE_MAGIC)
     if(IsDesertShop())
       return 4
@@ -483,12 +566,34 @@ int ArcaneTier(int kind, int region)
     return 1
   if(kind == SHOP_TYPE_GNOME_MAGIC && region == AREA_CAVES)
     return 3
-  if(region == AREA_MINES)
+  if(region == AREA_MINES && !TowerTownExists())
     if(kind == SHOP_TYPE_DWARF_GENERAL)
       return 4
     if(kind == SHOP_TYPE_DWARF_WEAPON)
       return 5
   return 0
+
+int IsForestWeaponShop(int kind)
+  return (IsForestShop() && kind == SHOP_TYPE_WEAPON)
+
+int ForestWeaponShelf(int wstatus_data)
+  if(!IsForestWeaponShop(shop_kind))
+    return FALSE
+  if(SystemGet(SYS_ITEMSLOT, wstatus_data, 140) == ITEM_FOREST_FANG)
+    SystemSet(SYS_ITEMSLOT, wstatus_data, 140, ITEM_FOREST_SWORD)
+    SystemSet(SYS_ITEMSLOT, wstatus_data, 141, ITEM_FOREST_BOW)
+    SystemSet(SYS_ITEMSLOT, wstatus_data, 142, ITEM_FOREST_SPEAR)
+    SystemSet(SYS_ITEMSLOT, wstatus_data, 143, ITEM_FOREST_HATCHET)
+    SystemSet(SYS_ITEMSLOT, wstatus_data, 144, ITEM_FOREST_SHIELD)
+    SystemSet(SYS_ITEMSLOT, wstatus_data, 145, ITEM_QUIVER_10)
+  else
+    SystemSet(SYS_ITEMSLOT, wstatus_data, 140, ITEM_FOREST_FANG)
+    SystemSet(SYS_ITEMSLOT, wstatus_data, 141, ITEM_FOREST_AXE)
+    SystemSet(SYS_ITEMSLOT, wstatus_data, 142, ITEM_FOREST_MACE)
+    SystemSet(SYS_ITEMSLOT, wstatus_data, 143, ITEM_NONE)
+    SystemSet(SYS_ITEMSLOT, wstatus_data, 144, ITEM_NONE)
+    SystemSet(SYS_ITEMSLOT, wstatus_data, 145, ITEM_NONE)
+  return TRUE
 
 int IsDesertWeaponShop(int kind)
   return (IsDesertShop() && kind == SHOP_TYPE_WEAPON)
@@ -535,4 +640,28 @@ int Shelf(int wstatus_data, int tier)
   while(i < 6)
     SystemSet(SYS_ITEMSLOT, wstatus_data, 140+i, ARCANE.Orb((tier-1)*6+i))
     i++
+  return TRUE
+
+// A separate Mystic shelf, preserving all six ordinary offers.
+int MysticShelfAvailable(int kind)
+  return ((kind == SHOP_TYPE_MAGIC && (IsForestShop() || SystemGet(SYS_MAPROOM, MAPGEN.GetCurrentRoom(), MAP_ROOM_SRF) == "FILE:TOWN000.SRF")) || (kind == SHOP_TYPE_GNOME_MAGIC && MAPGEN.GetCurrentArea() == AREA_CAVES))
+
+int MysticShelf(int wstatus_data)
+  int i, orb
+  if(!MysticShelfAvailable(shop_kind))
+    return FALSE
+  orb = ITEM_MYSTIC_ENCHANT
+  if(IsForestShop())
+    orb = ITEM_MYSTIC_FLAME
+  if(shop_kind == SHOP_TYPE_GNOME_MAGIC)
+    orb = ITEM_MYSTIC_ICE
+  if(SystemGet(SYS_ITEMSLOT, wstatus_data, 140) == orb)
+    shop_on = FALSE
+    SetupShopInventory(wstatus_data, shop_kind)
+    return TRUE
+  i = 0
+  while(i < 6)
+    SystemSet(SYS_ITEMSLOT, wstatus_data, 140+i, ITEM_NONE)
+    i++
+  SystemSet(SYS_ITEMSLOT, wstatus_data, 140, orb)
   return TRUE

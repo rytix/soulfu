@@ -103,11 +103,14 @@ impl Platform {
     }
 
     /// Shows the finished frame.
-    pub fn swap_buffers(&mut self) {
+    pub fn swap_buffers(&mut self) -> bool {
         if let Some(windows) = &mut self.windows {
-            windows.show_picture();
+            let presented = windows.show_picture();
             // Keeps the window alive while the game is loading
             windows.pump(&mut self.queue);
+            presented
+        } else {
+            false
         }
     }
 

@@ -363,5 +363,5 @@ fn scores_have_the_experience_of_all_levels() {
     let (mut room, player) = new_player();
     room.mem[player.level()] = 4;
     room.mem.set(player.experience(), 700);
-    assert_eq!(room.give_experience(player.number() as i32, EXPERIENCE_GET_SCORE_XP, 0, false), 770);
+    assert_eq!(room.give_experience(player.number() as i32, EXPERIENCE_GET_SCORE_XP, 0, false), 1288);
 }

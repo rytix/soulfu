@@ -62,7 +62,7 @@ fn species_rank(script: &str, colors: u8, is_boss_room: bool) -> Option<Rank> {
             by_variant([Rank::Common, Rank::Tough, Rank::Late, Rank::Late])
         }
         "CGRUBMUM" | "CROACHIE" => by_variant([Rank::Tough, Rank::Tough, Rank::Late, Rank::Late]),
-        "CWHELP" => Some(Rank::Late),
+        "CWHELP" | "CWTSTRIX" => Some(Rank::Late),
         // The six living Desert creatures share a script. Mummies, spirits and boss rooms never qualify.
         "CDSMOB" if !is_boss_room && colors >> 5 <= 5 => Some(Rank::Tough),
         _ => None,
@@ -157,6 +157,20 @@ impl Game {
         for animal in waiting {
             self.tame_hold(animal);
             self.mem.set(animal.target(), MAX_CHARACTER);
+            self.character_pause_tame_attack(animal);
+        }
+
+        // The selected wild animal must be calm even during the aim and
+        // between the two confirmations. Only the actual eligible candidate
+        // under the ring is held, never every animal nearby.
+        let candidates:Vec<_>=self.aim_users(ITEM_TAME)
+            .filter_map(|elf|self.tame_aim_target(elf).map(|animal|(elf,animal)))
+            .chain(self.tame.switches.iter().filter_map(|&(elf,animal,until)|
+                (frame<until && self.can_tame(elf.number() as i32,animal.number() as i32)).then_some((elf,animal))))
+            .collect();
+        for (elf,animal) in candidates {
+            self.tame_hesitate(elf,animal);
+            self.mem.set(animal.target(),MAX_CHARACTER);
             self.character_pause_tame_attack(animal);
         }
 
@@ -309,12 +323,42 @@ impl Game {
             && self.is_in_reach(elf, animal)
     }
 
+    /// Same eligible nearest target and strict five-foot snap radius as
+    /// AIMING.SRC. The actual ring follows the controller's current aim point.
+    fn tame_aim_target(&self,elf:Character)->Option<Character> {
+        let n=elf.number() as i32;
+        if !matches!(self.aim_get(n,0),1|2) {return None;}
+        let x=self.aim_get(n,2) as f32*0.001;
+        let y=self.aim_get(n,3) as f32*0.001;
+        let mut best=None;
+        let mut distance=25.0;
+        for i in 0..MAX_CHARACTER {
+            if self.object.main_character_on[i as usize]==0 {continue;}
+            let animal=Character::nth(i as u32);
+            let dx=self.mem.get(animal.x())-x;
+            let dy=self.mem.get(animal.y())-y;
+            let d=dx*dx+dy*dy;
+            if d<distance && self.can_tame(n,i as i32) {
+                distance=d;
+                best=Some(animal);
+            }
+        }
+        best
+    }
     /// Animals waiting during taming do not attack through incidental contact.
-    fn tame_holding(&self, animal: Character) -> bool {
+    pub(super) fn tame_holding(&self, animal: Character) -> bool {
         if self.object.main_character_on[animal.number() as usize] == 0 || self.mem[animal.hits()] == 0 {
             return false;
         }
         if self.tame.tamings.iter().any(|t| t.animal == animal && t.progress == Progress::Taming) {
+            return true;
+        }
+        // Recheck the live aim here as well: the player's input can open the
+        // ring after tame_update and before this tick's collision callbacks.
+        if self.aim_users(ITEM_TAME).any(|elf|self.tame_aim_target(elf)==Some(animal))
+            || self.tame.switches.iter().any(|&(elf,candidate,until)| candidate==animal
+                && self.engine.main_game_frame<until
+                && self.can_tame(elf.number() as i32,candidate.number() as i32)) {
             return true;
         }
         if !self.is_tamed(animal) {
@@ -511,6 +555,24 @@ mod tests {
             assert_eq!(species_rank("CDSMOB", kind * 32, false), if kind < 6 { Some(Rank::Tough) } else { None });
             assert_eq!(species_rank("CDSMOB", kind * 32, true), None);
         }
+    }
+
+    #[test]
+    fn elf_initial_and_test_game_attributes_prioritize_dexterity() {
+        let mut room = crate::world::test_room::TestRoom::new();
+        let elf = room.spawn_player([0.0, 0.0], CLASS_ELF);
+        let str0 = room.mem[elf.strength()];
+        let dex0 = room.mem[elf.dexterity()];
+        let int0 = room.mem[elf.intelligence()];
+        let hp0 = room.mem[elf.hits_max()];
+        assert!((8..=12).contains(&str0));
+        assert!((18..=22).contains(&dex0));
+        assert!((2..=6).contains(&int0));
+        room.call("WTEST.LEARN", &[elf.ptr() as i32]);
+        assert_eq!(room.mem[elf.intelligence()], int0);
+        assert_eq!(room.mem[elf.strength()], str0 + 3);
+        assert_eq!(room.mem[elf.dexterity()], dex0 + 28);
+        assert_eq!(room.mem[elf.hits_max()], hp0 + 14);
     }
 
     #[test]

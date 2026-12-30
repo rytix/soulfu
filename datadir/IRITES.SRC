@@ -66,11 +66,11 @@ int ProblemWith(int self, int rite)
 //-----------------------------------------------------------------------
 float Range(int rite)
   if(rite == RITE_BOLT)
-    return 18.0
+    return 32.0
   if(rite == RITE_BLESS)
     return 8.0
   if(rite == RITE_CONSECRATION)
-    return 5.5
+    return 11.0
   return 6.0
 
 //-----------------------------------------------------------------------
@@ -118,7 +118,26 @@ int IsTarget(int self, int rite, int target)
   z = target.z-self.z
   if((x*x)+(y*y) > Range(rite)*Range(rite) || z > height || z < 0.0-height)
     return FALSE
+  if(rite == RITE_BOLT && (x*x)+(y*y) > 324.0)
+    return IsLongBoltClear(self, target)
   return AIMING.IsClear(self.x, self.y, self.z, target.x, target.y, target.z)
+
+//-----------------------------------------------------------------------
+// The longer bolt needs more samples so a wall between the old aim
+// samples doesn't become easier to overlook at long range.
+int IsLongBoltClear(int self, int target)
+  int i
+  float part, x, y, z
+  i = 1
+  while(i < 16)
+    part = i*0.0625
+    x = self.x + ((target.x-self.x)*part)
+    y = self.y + ((target.y-self.y)*part)
+    z = self.z + ((target.z-self.z)*part)
+    if(RoomHeightXY(x, y) > z+1.35)
+      return FALSE
+    i++
+  return TRUE
 
 //-----------------------------------------------------------------------
 // ---- what they do...  self can be the ring of AIMING, so everything needs
@@ -163,7 +182,7 @@ int Cleanse(int target)
 
 //-----------------------------------------------------------------------
 int Consecrate(int priest, float x, float y)
-  int self, i, target, count, rank
+  int self, i, target, count, rank, child
   float dx, dy, dz, floor
   self = FindSelf()
   floor = RoomHeightXY(x, y)
@@ -178,7 +197,7 @@ int Consecrate(int priest, float x, float y)
         dy = target.y-y
         dz = target.z-floor
         if((dx*dx)+(dy*dy) < 30.25 && (dz*dz) < 9.0)
-          PEMBER.Effect(target.x, target.y, target.z+0.7, 0.0, 0.0, 0.02, 0.65, 200, 15, "FILE:SPARK4.RGB")
+          KFXVIS.Bind(PEMBER.Effect(target.x, target.y, target.z+0.7, 0.0, 0.0, 0.02, 0.65, 200, 15, "FILE:LITEDIV0.RGB"),8)
           self.target = i
           Smite(target, 2+(rank>>1), 1+(rank>>1))
           count++
@@ -186,7 +205,15 @@ int Consecrate(int priest, float x, float y)
   if(count == 0)
     return TEXT_RITES_NO_ENEMIES
   SystemSet(SYS_BLESSING, FindIndex(priest), BLESSING_REST, 360)
-  PCOLLECT.Effect(x, y, floor, 0.015, 5.5, 26, 200)
+  child = PCOLLECT.Effect(x, y, floor, 0.015, 5.5, 26, 200)
+  if(child)
+    child.image = "FILE:LITESEA0.RGB"
+    child.flags = child.flags | PART_LIGHT_ON | PART_FLAT_ON
+    child.width = 11.0
+    child.length = 11.0
+    child.alpha = 234
+    child.misc4 = 173
+    child.misc5 = 0
   PlaySound("FILE:-BELL1.RAW", 384, 160)
   return 0
 

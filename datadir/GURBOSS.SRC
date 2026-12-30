@@ -1,0 +1,266 @@
+// SoulFu - 3D Rogue-like dungeon crawler
+// Copyright (C) 2007 Aaron Bishop
+// Free software under the GNU General Public License, version 3 or later.  See main.rs.
+// The reduced native SEWERBS0 horde fights beside Gurmmeroff; treasure remains intact.
+#define GUR_REWARD 1
+
+int IsRoom(int room)
+  return (SystemGet(SYS_MAPROOM,room,MAP_ROOM_SRF) == "FILE:SEWERBS0.SRF")
+
+int BossDefeated(int room)
+  if(!IsRoom(room))
+    return FALSE
+  return ((MAPGEN.GetRoomFlags(room)&GUR_REWARD) != 0)
+
+// The original two retained lizards and the giant are one room fight,
+// but the giant's positive completion bit is never reused to respawn it.
+int Guarded(int room)
+  if(!IsRoom(room))
+    return FALSE
+  if(!BossDefeated(room))
+    return TRUE
+  if(room == MAPGEN.GetCurrentRoom())
+    return !HordeClear()
+  return !(SystemGet(SYS_MAPROOM,room|(1<<16),MAP_ROOM_DEFEATED_CHARACTER) && SystemGet(SYS_MAPROOM,room|(4<<16),MAP_ROOM_DEFEATED_CHARACTER))
+
+// An ordinary PTRAP must first be triggered by the party. If its roster
+// was already cleared on a previous visit, the native trap removes itself.
+int EncounterStarted()
+  int i,part
+  i = 0
+  while(i < MAX_PARTICLE)
+    part = FindParticle(i)
+    if(part && part.team != TEAM_GOOD && SystemGet(SYS_PARTICLESCRIPTFILE,0,i) == "FILE:PTRAP.RUN")
+      if(part.misc7 != 1 && part.misc7 != 2 && part.misc7 != 6 && part.misc5 == FALSE)
+        return FALSE
+    i++
+  return TRUE
+
+int BossAlive()
+  int i,target
+  i = 0
+  while(i < MAX_CHARACTER)
+    target = FindByIndex(i)
+    if(target && CharacterScriptFile(i) == "FILE:CGURMFR.RUN")
+      return TRUE
+    i++
+  return FALSE
+
+int HordeClear()
+  int i,target,file
+  i = 0
+  while(i < MAX_CHARACTER)
+    target = FindByIndex(i)
+    if(target && target.hits > 0 && (target.team == TEAM_MONSTER || target.team == TEAM_EVIL))
+      file = CharacterScriptFile(i)
+      if(file != "FILE:CCHEST.RUN")
+        return FALSE
+    i++
+  i = 0
+  while(i < MAX_PARTICLE)
+    target = FindParticle(i)
+    if(target && target.team != TEAM_GOOD && SystemGet(SYS_PARTICLESCRIPTFILE,0,i) == "FILE:PTRAP.RUN")
+      if(target.misc7 != 1 && target.misc7 != 2 && target.misc7 != 6)
+        return FALSE
+    i++
+  return TRUE
+
+int Ensure()
+  int i,part
+  if(!IsRoom(MAPGEN.GetCurrentRoom()) || BossDefeated(MAPGEN.GetCurrentRoom()))
+    return FALSE
+  i = 0
+  while(i < MAX_PARTICLE)
+    part = FindParticle(i)
+    if(part && SystemGet(SYS_PARTICLESCRIPTFILE,0,i) == "FILE:PGURBOSS.RUN")
+      return TRUE
+    i++
+  return Spawn(PARTICLE,0.0,0.0,RoomHeightXY(0.0,0.0),"FILE:PGURBOSS.RUN")
+
+// Bound the actual dry connected south court and central approach, not a
+// tiny circle at the original spawn. Never follow into the north retreat.
+int CourtContains(float x,float y)
+  int rot
+  float angle,c,s,lx,ly
+  if(!IsRoom(MAPGEN.GetCurrentRoom()))
+    return (x*x+y*y <= 900.0)
+  rot = SystemGet(SYS_MAPROOM,MAPGEN.GetCurrentRoom(),MAP_ROOM_ROTATION)
+  angle = rot*360.0/65536.0
+  c = sin(angle+90.0)
+  s = sin(angle)
+  lx = x*c+y*s
+  ly = -x*s+y*c
+  if(lx < -50.0 || lx > 30.0 || ly < -51.0 || ly > 18.0)
+    return FALSE
+  if(ly > -16.0 && lx > 20.0)
+    return FALSE
+  // The dry western wooden platform is part of the southern court.
+  if(ly > -16.0 && lx < -15.0 && (ly > 0.0 || lx < -39.0))
+    return FALSE
+  return TRUE
+
+int FloorNear(float x,float y,float z)
+  float height,step
+  step = 1.5
+  if(IsRoom(MAPGEN.GetCurrentRoom()))
+    step = 1.9
+  height = RoomHeightXY(x,y)
+  return (height > z-step && height < z+step && height > RoomWaterLevel()+0.3)
+
+// The actual raised nose and narrow tail may overhang the sewer water.
+// They are presentation/contact geometry, not weight-bearing paws. Still
+// forbid an overhead model part entering high walls or outside-map void.
+// Native bank z=2.1875, wooden deck z=0.4921875; the ordinary
+// CFOREST.CanGo limits of 1.2 down and 1.5 up reject this legal seam.
+// Keep this exception in SEWERBS0 only, below a two-foot wall.
+int WalkLeg(float x,float y)
+  int self
+  float dx,dy,d,step,h,last
+  self = FindSelf()
+  if(!IsRoom(MAPGEN.GetCurrentRoom()))
+    return CFOREST.CanGo(1.2)
+  dx = x-self.x
+  dy = y-self.y
+  d = sqrt(dx*dx+dy*dy)
+  if(d < 0.01)
+    return TRUE
+  dx = dx/d
+  dy = dy/d
+  last = RoomHeightXY(self.x,self.y)
+  step = 0.0
+  while(step < d)
+    step = step+0.5
+    if(step > d)
+      step = d
+    h = RoomHeightXY(self.x+dx*step,self.y+dy*step)
+    if(h < last-1.85 || h > last+1.75 || h <= RoomWaterLevel()+0.3)
+      return FALSE
+    last = h
+  return TRUE
+int RaisedClear(float x,float y,float z)
+  float height
+  height = RoomHeightXY(x,y)
+  if(IsRoom(MAPGEN.GetCurrentRoom()))
+    return (height < z+1.9 && height > -30.0)
+  return (height < z+1.5 && height > -30.0)
+
+int SafePose(float x,float y,float z,float fx,float fy)
+  float sx,sy
+  if(!CourtContains(x,y) || !FloorNear(x,y,z))
+    return FALSE
+  // Feet may straddle the 1.695ft bank/wood seam, but all need dry support.
+  if(IsRoom(MAPGEN.GetCurrentRoom()))
+    z = RoomHeightXY(x,y)
+  sx = fy
+  sy = -fx
+  // Native circular hull and four weighted fore/hind feet.
+  if(!FloorNear(x+fx*4.5,y+fy*4.5,z))
+    return FALSE
+  if(!FloorNear(x-fx*4.5,y-fy*4.5,z))
+    return FALSE
+  if(!FloorNear(x+sx*4.5,y+sy*4.5,z))
+    return FALSE
+  if(!FloorNear(x-sx*4.5,y-sy*4.5,z))
+    return FALSE
+  if(!FloorNear(x+fx*4.8+sx*3.6,y+fy*4.8+sy*3.6,z))
+    return FALSE
+  if(!FloorNear(x+fx*4.8-sx*3.6,y+fy*4.8-sy*3.6,z))
+    return FALSE
+  if(!FloorNear(x-fx*4.8+sx*3.6,y-fy*4.8+sy*3.6,z))
+    return FALSE
+  if(!FloorNear(x-fx*4.8-sx*3.6,y-fy*4.8-sy*3.6,z))
+    return FALSE
+  // Keep the full 26.85ft articulated visual silhouette.
+  if(!RaisedClear(x+fx*8.5,y+fy*8.5,z) || !RaisedClear(x-fx*8.0,y-fy*8.0,z))
+    return FALSE
+  if(!RaisedClear(x-fx*15.0,y-fy*15.0,z) || !RaisedClear(x-fx*18.65,y-fy*18.65,z))
+    return FALSE
+  if(!RaisedClear(x+fx*7.0+sx*3.0,y+fy*7.0+sy*3.0,z))
+    return FALSE
+  if(!RaisedClear(x+fx*7.0-sx*3.0,y+fy*7.0-sy*3.0,z))
+    return FALSE
+  if(!RaisedClear(x-fx*10.0+sx*2.0,y-fy*10.0+sy*2.0,z))
+    return FALSE
+  return RaisedClear(x-fx*10.0-sx*2.0,y-fy*10.0-sy*2.0,z)
+
+// Keep real treasure and scenery collision. A bounded detour can escape
+// an existing overlap but does not choose a new leg through a chest/prop.
+int BodyClear(float x,float y,float z)
+  int self,i,other
+  float before,after,r,dx,dy
+  self = FindSelf()
+  i = 0
+  while(i < MAX_CHARACTER)
+    other = FindByIndex(i)
+    if(other && other != self && other.team == TEAM_NEUTRAL && other.hits > 0 && !(other.flags&CHAR_NO_COLLISION))
+      if(other.z > z-3.0 && other.z < z+3.0)
+        r = self.boxsize+other.boxsize+0.15
+        dx = other.x-self.x
+        dy = other.y-self.y
+        before = dx*dx+dy*dy
+        dx = other.x-x
+        dy = other.y-y
+        after = dx*dx+dy*dy
+        if(after < r*r && after < before)
+          return FALSE
+    i++
+  return TRUE
+
+int ClearPlace(float x,float y,float z,float fx,float fy)
+  int i,target
+  float dx,dy,along,side,r
+  i = 0
+  while(i < MAX_CHARACTER)
+    target = FindByIndex(i)
+    if(target && target.hits > 0 && !(target.flags & CHAR_NO_COLLISION))
+      if(target.z > z-3.0 && target.z < z+3.0)
+        dx = target.x-x
+        dy = target.y-y
+        along = dx*fx+dy*fy
+        side = dx*fy-dy*fx
+        r = target.boxsize
+        if(along > -6.0-r && along < 9.0+r && side > -5.5-r && side < 5.5+r)
+          return FALSE
+    i++
+  return TRUE
+
+int SpawnBoss()
+  int n,rot,target,room
+  float lx,ly,x,y,z,angle,c,s
+  room = MAPGEN.GetCurrentRoom()
+  if(!IsRoom(room) || BossDefeated(room) || BossAlive() || !EncounterStarted() || NumLocalPlayer() < 1)
+    return FALSE
+  rot = SystemGet(SYS_MAPROOM,room,MAP_ROOM_ROTATION)
+  angle = rot*360.0/65536.0
+  c = sin(angle+90.0)
+  s = sin(angle)
+  n = 0
+  while(n < 49)
+    lx = -5.0+(n%7-3)*4.0
+    ly = -34.0+(n/7-3)*4.0
+    x = lx*c-ly*s
+    y = lx*s+ly*c
+    z = RoomHeightXY(x,y)
+    if(z > 0.7 && z < 3.7)
+      if(SafePose(x,y,z,-s,c) && ClearPlace(x,y,z,-s,c))
+        SetSpawnTeam(TEAM_MONSTER)
+        SetSpawnTarget(65535)
+        SetSpawnOwner(65535)
+        target = Spawn(CHARACTER,x,y,z,"FILE:CGURMFR.RUN")
+        if(target)
+          target.spin = 16384+rot
+          target.z = z
+          target.floorz = z
+          return TRUE
+    n++
+  return FALSE
+
+int Defeat()
+  int room,flags
+  room = MAPGEN.GetCurrentRoom()
+  if(IsRoom(room) && !BossDefeated(room))
+    flags = MAPGEN.GetRoomFlags(room) | GUR_REWARD
+    SystemSet(SYS_MAPROOM,room,MAP_ROOM_UPDATE_FLAGS,flags)
+  // The original horde and its reward/door logic are not replaced.
+  GoPoof(POOF_SELF)
+  return TRUE

@@ -55,13 +55,13 @@ int Start(int attack)
   if(attack < BR_SMASH || attack > BR_CHARGE)
     return FALSE
   action = ACTION_BASH_RIGHT
-  pause = 96
+  pause = 88
   if(attack == BR_SWEEP)
     action = ACTION_SLASH_RIGHT
-    pause = 100
+    pause = 92
   if(attack == BR_CHARGE)
     action = ACTION_SPECIAL_7
-    pause = 118
+    pause = 108
   if(!CFOREST.Attack(action,pause))
     return FALSE
   self.aimode = attack
@@ -88,17 +88,16 @@ Impact(int attack)
     ShowArea(attack,TRUE)
     PlaySound("FILE:BRSMIMP.RAW",256,235)
     PDUST.FullEffect(x,y,RoomHeightXY(x,y)+0.05,0.035,1.2,0.23,12,BR_STONE,30,105,0,FALSE,0)
-    SystemSet(SYS_SCREENSHAKE,0,2,8)
+    SystemSet(SYS_SCREENSHAKE,0,5,16)
     CFOREST.StrikeArea(x,y,3.6,0.0,TRUE,DAMAGE_BASH,8)
   if(attack == BR_SWEEP)
     ShowArea(attack,TRUE)
     PlaySound("FILE:BRSWWOO.RAW",256,220)
-    CFOREST.StrikeArea(self.x,self.y,6.7,0.0,FALSE,DAMAGE_BASH,6)
+    CFOREST.BossStrikeArea(self.x,self.y,6.7,0.0,FALSE,DAMAGE_BASH,6)
   if(attack == BR_CHARGE)
     PJWARN.Ring(self.x,self.y,3.2,TRUE)
     PDUST.FullEffect(self.x,self.y,self.z+0.10,0.04,1.2,0.20,12,BR_STONE,25,110,0,FALSE,0)
-    SystemSet(SYS_SCREENSHAKE,0,2,7)
-    CFOREST.StrikeArea(self.x,self.y,3.2,-1.0,FALSE,DAMAGE_BASH,7)
+    RushDamage()
 
 int FinishRush()
   int self
@@ -108,8 +107,10 @@ int FinishRush()
   // One sound at the end of a rush: collision impact OR braking, never both.
   if(RushHit() || !CFOREST.CanGo(0.8) || self.event == EVENT_HIT_WALL)
     PlaySound("FILE:BRCHIMP.RAW",256,235)
+    SystemSet(SYS_SCREENSHAKE,0,5,16)
   else
     PlaySound("FILE:BRCHSTP.RAW",256,225)
+    SystemSet(SYS_SCREENSHAKE,0,2,7)
   self.charge = BR_SPENT
   self.aistate = 0
   self.tetimer = 0
@@ -120,16 +121,34 @@ int FinishRush()
   Impact(BR_CHARGE)
   return TRUE
 
-int RushHit()
-  int i,self,target
+int RushContact(int target, float aim)
+  int self
   self = FindSelf()
+  if(!target)
+    return FALSE
+  // Physical collision uses both complete character radii.
+  return CFOREST.InArea(target,self.x,self.y,self.boxsize+target.boxsize*0.5+0.2,aim,FALSE)
+
+int RushHit()
+  int i
   i = 0
   while(i < MAX_CHARACTER)
-    target = FindByIndex(i)
-    if(CFOREST.InArea(target,self.x,self.y,3.1,0.0,FALSE))
+    if(RushContact(FindByIndex(i),0.0))
       return TRUE
     i++
   return FALSE
+
+RushDamage()
+  int self, i, oldtarget
+  self = FindSelf()
+  oldtarget = self.target
+  i = 0
+  while(i < MAX_CHARACTER)
+    if(RushContact(FindByIndex(i),-1.0))
+      self.target = i
+      CFOREST.Hit(DAMAGE_BASH,7)
+    i++
+  self.target = oldtarget
 
 int BeginRush()
   int self
@@ -153,6 +172,8 @@ int Refresh()
     if(self.tetimer <= 133 || !CFOREST.CanGo(0.5))
       CFOREST.Stop()
     return TRUE
+  if(self.action == ACTION_WALK && self.charge != BR_ARMED && self.charge != BR_DYING)
+    CFOREST.Walk(0.30)
   if(self.action == ACTION_STAND && self.charge != BR_ARMED && self.charge != BR_DYING && self.rltimer == 0)
     PlaySound("FILE:BRIDLE.RAW",256,140)
     self.rltimer = 360+RollDice(1,180)
@@ -244,6 +265,8 @@ int Event()
       return BeginRush()
     if(self.aistate == BR_RUSH)
       return FinishRush()
+  if(self.event == EVENT_HIT_CHARACTER && self.aistate == BR_RUSH && RushHit())
+    return FinishRush()
   if(self.event == EVENT_HIT_WALL && self.aistate == BR_RUSH)
     return FinishRush()
   if(self.event == EVENT_DAMAGED)
@@ -270,6 +293,37 @@ int Event()
   STANDARD.Event()
   return TRUE
 
+// Heavy diagonal pressure during recovery. Do not use the charge action or
+// damage anyone: this is only ordinary locomotion on a checked local floor.
+int RecoveryMove(int target)
+  int self
+  float dx,dy,d,side,x,y
+  self = FindSelf()
+  dx = self.x-target.x
+  dy = self.y-target.y
+  d = sqrt(dx*dx+dy*dy)
+  if(d < 0.1)
+    CFOREST.Stop()
+    return FALSE
+  side = 1.0
+  if(self.aimode == BR_SWEEP)
+    side = -1.0
+  x = target.x+(dx*4.8-dy*3.0*side)/d
+  y = target.y+(dy*4.8+dx*3.0*side)/d
+  self.gotox = x
+  self.gotoy = y
+  if(CFOREST.CanGo(0.8))
+    return TRUE
+  x = target.x+(dx*4.8+dy*3.0*side)/d
+  y = target.y+(dy*4.8-dx*3.0*side)/d
+  self.gotox = x
+  self.gotoy = y
+  if(CFOREST.CanGo(0.8))
+    return TRUE
+  CFOREST.Stop()
+  STANDARD.AITurnTo(target.x,target.y)
+  return FALSE
+
 int AI()
   int self,target
   float dist
@@ -283,7 +337,14 @@ int AI()
   if(!target)
     return FALSE
   dist = sqrt((target.x-self.x)*(target.x-self.x)+(target.y-self.y)*(target.y-self.y))
+  if(self.setimer > 0 && self.setimer <= 14)
+    CFOREST.Stop()
+    STANDARD.AITurnTo(target.x,target.y)
+    return FALSE
   if(self.setimer == 0)
+    if(dist < 7.2 && !CFOREST.IsAhead(target,7.2,0.35))
+      STANDARD.AITurnTo(target.x,target.y)
+      return FALSE
     if(dist > 7.0 && dist < 16.0 && CFOREST.InReach(target,16.0,0.90))
       return Start(BR_CHARGE)
     if(dist < 7.2 && CFOREST.InReach(target,7.2,0.35))
@@ -292,13 +353,10 @@ int AI()
       if(self.aimode == BR_SWEEP && dist > 4.5 && CFOREST.InReach(target,7.2,0.90))
         return Start(BR_CHARGE)
       return Start(BR_SMASH)
+  if(dist < 4.0 || (self.setimer > 0 && dist < 7.2))
+    return RecoveryMove(target)
   self.gotox = target.x
   self.gotoy = target.y
-  if(dist < 4.0)
-    self.gotox = self.x
-    self.gotoy = self.y
-    STANDARD.AITurnTo(target.x,target.y)
-    return TRUE
   if(!FindPath())
     CFOREST.Stop()
   return TRUE

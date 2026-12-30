@@ -510,3 +510,14 @@ fn castle_blacksmith_forge_native() {
     assert_ne!(item, 0, "smith shop stock missing");
     println!("native shop marker {sx:.3},{sy:.3}, floor {floor:.3}, item {item}");
 }
+
+#[test]
+fn castle_elder_hood_uses_dedicated_native_cloth() {
+    let mut r=TestRoom::new();
+    let h=r.spawn("CNKELDR",[0.,0.],TEAM_NEUTRAL,0);
+    assert_eq!(r.model_slot_get_ptr(h.model(7).ptr()),r.file("KZELDHD",SDF_FILE_IS_RDY));
+    let texture=r.file("KZELDCL",SDF_FILE_IS_RGB);
+    assert_ne!(texture,NULL);
+    // A native model slot's first texture follows the model pointer.
+    assert_eq!(r.model_slot_texture(h.model(7).ptr(),0),texture);
+}

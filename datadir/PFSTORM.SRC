@@ -75,8 +75,11 @@ int Event()
       worked = FALSE
       target = FindTarget()
       if(target)
-        DamageTarget(DAMAGE_FIRE, 3, 1)
-        PBURNING.Effect(target, 4, self.owner)
+        // Only overlapping Firestorms from the same local caster hitting the
+        // same custom boss are limited. Every physical impact still explodes.
+        if(SystemSet(SYS_ARCANE, FindIndex(target), 26, self.owner))
+          DamageTarget(DAMAGE_FIRE, 3, 1)
+          PBURNING.Effect(target, 4, self.owner)
         worked = TRUE
 
 

@@ -157,32 +157,89 @@ fn heavy_weapons_go_through_armor() {
     }
 }
 
+/// Actual item tap and native projectile collision, with a stationary practice
+/// target. Isolate base-damage dice from retaliation, cumulative wounds, and
+/// death; each shot has the normal equipped item and consumes a real arrow.
+/// The old 60-tap sample let a retaliating squire kill the player after eight
+/// shots, so it could miss a legal minimum roll without a damage regression.
 #[test]
 fn arrows_hit_harder_with_dexterity() {
-    // The arrow does 1 to 3, and some of them are critical
-    let least_damage = |bow: u16, dexterity: u8| {
-        let (mut room, player, enemy) = fight([bow, 0], 8.0);
+    use std::collections::BTreeSet;
+    // The normal native HP loss is raw bow damage plus its original one wound.
+    // Basic / enchanted / long / crafted regional and Wildwood, with legal DEX.
+    for (bow, dex, minimum, maximum) in [
+        (BOW, 10, 2u8, 4u8), (BOW, 40, 4, 6),
+        (BOW+1, 18, 3, 5), (BOW+1, 22, 4, 6),
+        (BOW+2, 30, 5, 7), (BOW+3, 30, 5, 7),
+        (LONG_BOW, 20, 4, 6), (LONG_BOW, 40, 5, 7),
+        (LONG_BOW+1, 40, 6, 8), (LONG_BOW+2, 45, 7, 9),
+        (LONG_BOW+3, 50, 7, 9),
+        (1588, 30, 3, 6), (1720, 40, 5, 7),
+        (WILDWOOD_BOW, 40, 7, 9), (WILDWOOD_BOW, 50, 7, 9),
+    ] {
+        let (mut room, player, target) = fight([bow, 0], 8.0);
         room.mem[player.strength()] = 50;
-        room.mem[player.dexterity()] = dexterity;
-        // Bad archers need a few of them
-        let hits = (0..60).filter_map(|_| {
+        room.mem[player.dexterity()] = dex;
+        let mut observed = BTreeSet::new();
+        let expected: BTreeSet<_> = (minimum..=maximum).collect();
+        for seed in 0..128u16 {
+            // Reset fixture only between shots. No changes to projectile
+            // velocity, scripted damage, or collision on the actual flight.
+            for part in room.particles("PARROW") {
+                room.obj_destroy(part.ptr());
+            }
+            room.mem.set_floats(player.ptr(), &[0., 0., 0., 0., 0.]);
+            room.mem.set(player.floor_z(), 0.);
+            room.mem.set_floats(player.velocity_x().ptr(), &[0.; 3]);
+            room.mem.set(player.spin(), EAST);
+            room.mem[player.hits()] = room.mem[player.hits_max()];
+            room.mem[player.hits_tapped()] = 0;
+            room.mem[player.action()] = ACTION_STAND;
+            room.mem.set(player.reload_left_timer(), 0);
+            room.mem.set(player.invincible_timer(), 600);
+            room.mem.set_floats(target.ptr(), &[8., 0., 0., 8., 0.]);
+            room.mem.set(target.floor_z(), 0.);
+            room.mem.set_floats(target.velocity_x().ptr(), &[0.; 3]);
+            room.mem[target.hits()] = 100;
+            room.mem[target.hits_tapped()] = 0;
+            room.mem[target.action()] = ACTION_STAND;
+            room.mem.set(target.ai_timer(), 65535);
+            room.mem.set(target.invincible_timer(), 0);
+            let flags = room.mem.get(target.flags()) | CHAR_NO_BACKSTAB as u16; // normal (non-critical) arrow roll only
+            room.mem.set(target.flags(), flags);
+            for d in 0..7 {
+                room.mem[target.defense(d)] = 0;
+            }
             room.mem.set_item(player.item(0), QUIVER_10);
-            room.mem[enemy.hits()] = 100;
-            room.mem[enemy.action()] = ACTION_STAND;
-            room.mem.set(enemy.x(), 8.0);
+            room.character_bone_frame_all();
+            room.random.next_random = seed;
             room.tap(player, LEFT);
-            room.run(90);
-            Some(room.lost_hits(enemy)).filter(|hits| *hits > 0)
-        });
-        hits.min().expect("some of them hit")
-    };
-    let wound = 1;
-    assert_eq!(least_damage(BOW, 9), 1 + wound);
-    assert_eq!(least_damage(BOW, 40), 1 + 4 + wound);
-    assert_eq!(least_damage(LONG_BOW, 40), 1 + 1 + 4 + wound);
-    assert_eq!(least_damage(WILDWOOD_BOW, 40), 1 + 1 + 2 + 4 + wound);
+            for _ in 0..90 {
+                room.run(1);
+                let hit = room.lost_hits(target);
+                if hit > 0 {
+                    assert!(
+                        (minimum..=maximum).contains(&hit),
+                        "bow {bow}, dex {dex}, seed {seed}: damage {hit} outside authored range"
+                    );
+                    assert_ne!(room.mem.item(player.item(0)), QUIVER_10, "native shot consumes arrow");
+                    observed.insert(hit);
+                    break;
+                }
+            }
+            // Once hit, native aggro may arm the squire for the next tick; the
+            // next iteration resets its practice fixture, not its damage.
+            if observed == expected {
+                break;
+            }
+        }
+        println!("bow {bow}, DEX{dex}, controlled native rolls {observed:?} expected {expected:?}");
+        assert_eq!(
+            observed, expected,
+            "the exact minimum and maximum and middle roll must all occur on real projectile contact"
+        );
+    }
 }
-
 #[test]
 fn wildwood_bows_are_in_the_woods() {
     let [wooden, metal] = [0, 3];
@@ -202,4 +259,110 @@ fn others_see_a_wildwood_bow_as_a_bow() {
     let room = TestRoom::new();
     assert_eq!(room.item.types.family(WILDWOOD_BOW as i32), LONG_BOW);
     assert_eq!(room.item.types.family(WILDWOOD_BOW as i32 + 2), LONG_BOW + 2);
+}
+
+/// The normal button event schedules each arrow. Verify the reload timer and
+/// actual native animation/arrow consumption, not a fabricated frame counter.
+#[test]
+fn elf_bows_keep_native_draw_and_a_finite_recovery_at_every_tier() {
+    for (bow, dex) in [(56u16, 18u8), (57, 22), (58, 30), (59, 35),
+                      (60, 20), (61, 40), (62, 45), (63, 50),
+                      (1588, 30), (1720, 40), (288, 45), (288, 50)] {
+        let mut room = TestRoom::new();
+        let elf = room.spawn_player([0., 0.], 4);
+        room.mem[elf.dexterity()] = dex;
+        for i in 0..16 { room.mem.set_item(elf.item(i), 0); }
+        room.mem.set_item(elf.item(0), QUIVER_10);
+        room.equip(elf, LEFT, bow);
+        room.mem.set(elf.spin(), EAST);
+        room.run(2);
+        let old = 65 - (65 * u16::from(dex.min(50))) / 50;
+        let expected = old.max(25);
+        let mut starts = Vec::new();
+        let mut shots = Vec::new();
+        let mut last_quiver = QUIVER_10;
+        for tick in 0..260u32 {
+            if starts.len() < 3 && room.mem.get(elf.reload_left_timer()) == 0
+                && matches!(room.mem[elf.action()], ACTION_STAND | ACTION_WALK) {
+                room.press(elf, LEFT);
+                room.release(elf, LEFT);
+                assert_eq!(room.mem[elf.action()], ACTION_FIRE_BEGIN as u8, "bow {bow} DEX {dex}");
+                assert_eq!(room.mem.get(elf.reload_left_timer()), expected, "bow {bow} DEX {dex}");
+                starts.push(tick);
+            }
+            room.run(1);
+            let quiver = room.mem.item(elf.item(0));
+            if quiver != last_quiver {
+                assert_eq!(quiver, last_quiver + 1, "one native arrow per action");
+                shots.push(tick);
+                last_quiver = quiver;
+            }
+            if shots.len() == 3 && matches!(room.mem[elf.action()], ACTION_STAND | ACTION_WALK) { break; }
+        }
+        assert_eq!(starts.len(), 3, "bow {bow} DEX {dex}: {starts:?}");
+        assert_eq!(shots.len(), 3, "bow {bow} DEX {dex}: {shots:?}");
+        assert!(starts.windows(2).all(|v| v[1]-v[0] >= u32::from(expected)));
+        assert!(starts.windows(2).all(|v| v[1]-v[0] <= u32::from(expected)+10));
+        assert!(shots.iter().zip(&starts).all(|(shot,start)| *shot >= *start && *shot-*start <= 32));
+    }
+}
+
+#[test]
+fn non_elf_bow_recovery_keeps_original_dex_scaling() {
+    let mut room = TestRoom::new();
+    let hero = room.spawn_player([0., 0.], SOLDIER);
+    room.mem[hero.dexterity()] = 50;
+    room.mem.set_item(hero.item(0), QUIVER_10);
+    room.equip(hero, LEFT, LONG_BOW);
+    room.run(2);
+    room.press(hero, LEFT);
+    room.release(hero, LEFT);
+    assert_eq!(room.mem[hero.action()], ACTION_FIRE_BEGIN as u8);
+    assert_eq!(room.mem.get(hero.reload_left_timer()), 0, "no broad bow nerf");
+}
+
+/// Preserve actual useful HP damage even for the starter magic bow against
+/// the original armored Porc. Keep unmodified natural armor and HP at all
+/// three points; the shot may be resisted, but the original wound remains.
+#[test]
+fn elf_bows_still_hurt_naturally_armored_enemies_early_middle_and_late() {
+    for (bow,dex,low,high) in [(BOW+1,18u8,2u16,4u16),
+                              (LONG_BOW,30,3,5),
+                              (WILDWOOD_BOW,45,6,8)] {
+        let mut room=TestRoom::new();
+        let elf=room.spawn_player([0.,0.],4);
+        room.mem[elf.dexterity()]=dex;
+        for i in 0..16 { room.mem.set_item(elf.item(i),0); }
+        room.mem.set_item(elf.item(0),QUIVER_10);
+        room.equip(elf,LEFT,bow);
+        room.mem.set(elf.spin(),EAST);
+        let foe=room.spawn("CPORC",[8.,0.],TEAM_MONSTER,0);
+        room.mem.set(foe.spin(),EAST);
+        room.mem.set(foe.ai_timer(),65535);
+        // Suppress critical rolls only, retaining genuine native defenses.
+        let foe_flags=room.mem.get(foe.flags())|CHAR_NO_BACKSTAB as u16;
+        room.mem.set(foe.flags(),foe_flags);
+        room.run(2);
+        let defense=room.mem[foe.defense(0)];
+        let wound_def=room.mem[foe.defense(DAMAGE_WOUND as u32)];
+        assert!(defense >= 3 && defense < 128);
+        assert_eq!(wound_def,0,"natural Porc's original wound armor");
+        room.damage.balance_probe=Some(Vec::new());
+        room.press(elf,LEFT);
+        room.release(elf,LEFT);
+        for _ in 0..90 {
+            room.run(1);
+            if room.damage.balance_probe.as_ref().unwrap().iter()
+                .any(|e|e.victim==foe.number() && e.attacker==elf.number()) { break; }
+        }
+        let log=room.damage.balance_probe.take().unwrap();
+        let e=log.iter().find(|e|e.victim==foe.number() && e.attacker==elf.number()).expect("real arrow hits armored Porc");
+        assert!((low..=high).contains(&e.requested), "raw bow {bow} DEX{dex}: {}",e.requested);
+        assert_eq!(e.requested_wound,1);
+        assert_eq!(e.mitigated,e.requested.saturating_sub(u16::from(defense)));
+        assert_eq!(e.mitigated_wound,1);
+        assert!(e.hp_before>e.hp_after,"the actual armored enemy still loses HP");
+        println!("bow {bow} DEX{dex}: raw {}+{}w, armor {defense}, mitigated {}+{}w, HP {}->{}",
+            e.requested,e.requested_wound,e.mitigated,e.mitigated_wound,e.hp_before,e.hp_after);
+    }
 }

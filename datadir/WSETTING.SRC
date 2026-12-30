@@ -83,7 +83,7 @@ int HasTests()
 
 //-----------------------------------------------------------------------
 // The title can be clicked, but nobody should find it with the keyboard...
-WatchTitle()
+WatchTitle(float panel_width)
   int self, title
   float width
   self = FindSelf()
@@ -92,7 +92,7 @@ WatchTitle()
   title = StringLanguage(TEXT_MENU_SETTINGS)
   width = StringLength(title)
   SystemSet(SYS_MENU, MENU_USER, 0, MENU_NOBODY)
-  if(WindowImage(10.0-(width*0.5), -1.7, width, 1.0, NULL, NULL, 0) == 255)
+  if(WindowImage(panel_width*0.5-(width*0.5), -1.7, width, 1.0, NULL, NULL, 0) == 255)
     title_clicks++
     if(HasTests())
       FileWriteByte("FILE:CONFIG.DAT", 71, FileReadByte("FILE:CONFIG.DAT", 71)|TESTS_REVEALED)
@@ -157,10 +157,30 @@ int StartTests()
   return TRUE
 
 //-----------------------------------------------------------------------
+// Responsive 2-column art layout, original controls and input order.
+SettingsText(int color,float x,float y,float limit,int text,int wide)
+  if(wide && "FILE:GRMGLYPH.DAT")
+    WARC.BookText(color,x,y,1.18,limit,text)
+  else
+    WindowString(color,x,y,text)
+
+int ArtCheckbox(int value,float x,float y)
+  int click
+  if(!"FILE:=KUFIELD.RGB" || !"FILE:=KUTRIM.RGB")
+    return WindowYesBox(value,x,y)
+  click = WindowImage(x,y,1.0,1.0,NULL,NULL,0)
+  WSTATUS.KUR1Region(x,y,1.0,1.0,123,4,62,62,"FILE:=KUFIELD.RGB")
+  if(value)
+    WSTATUS.KUR1Region(x+0.13,y+0.13,0.74,0.74,205,406,48,46,"FILE:=KUTRIM.RGB")
+  if(click == 255)
+    ButtonSound()
+    return (!value)
+  return (value != 0)
+
 Refresh()
   int    self
-  int    i, more
-  float screenx
+  int    i, more, wide
+  float screenx, unit, panelw, panelh, top, note_y, checkx, checklabel, checkoff, labelx, listx, listoff, bx, by, bw, cx, cy
 
   screenx = SystemGet(SYS_SCREENPARAMS, 0, 2)
 
@@ -194,8 +214,41 @@ Refresh()
 
 
 
-  // Title bar (no drag)
-  TitleBar(FALSE, 0.0, -9.5, StringLanguage(TEXT_MENU_SETTINGS))   // Settings
+  // Original compact layout retained for very small viewports.
+  unit = WSTATUS.WindowUnit()
+  wide = (screenx >= 46.0*unit && SystemGet(SYS_SCREENPARAMS,0,3) >= 25.0*unit)
+  panelw = 20.0
+  panelh = 20.0
+  top = -9.5
+  note_y = 12.85
+  checkx = 0.5
+  checklabel = 2.0
+  checkoff = 0.0
+  labelx = 0.0
+  listx = 8.0
+  listoff = 0.0
+  bx = 0.0
+  by = 16.0
+  bw = 20.0
+  cx = 0.0
+  cy = 18.0
+  if(wide)
+    panelw = 42.0
+    panelh = 14.0
+    top = -7.0
+    note_y = 8.7
+    checkx = 22.4
+    checklabel = 24.0
+    checkoff = -6.0
+    labelx = 1.0
+    listx = 9.0
+    listoff = 1.0
+    bx = 1.0
+    by = 11.5
+    bw = 19.0
+    cx = 22.0
+    cy = 11.5
+  TitleBar(FALSE, 0.0, top, StringLanguage(TEXT_MENU_SETTINGS))
 
 
 
@@ -204,109 +257,113 @@ Refresh()
   if(HasTests())
     more = 2
   i = StringLength(StringLanguage(TEXT_SETTINGS_RESTART_NOTE_1))
-  WindowBorder(FALSE, -0.5*i, 12.85+more, i, 2, BORDER_FULL)
+  WindowBorder(FALSE, -0.5*i, note_y+more, i, 2, BORDER_FULL)
   WindowString(WHITE, 0.0, 0.0, StringLanguage(TEXT_SETTINGS_RESTART_NOTE_1))
   WindowString(WHITE, 0.0, 1.0, StringLanguage(TEXT_SETTINGS_RESTART_NOTE_2))
 
 
   // Main window
-  WindowBorder(FALSE, -10.0, -9.5, 20, 20+more, BORDER_FULL)
+  WindowBorder(FALSE, -panelw*0.5, top, panelw, panelh+more, BORDER_FULL)
+  WSTATUS.KUR1Panel(panelw,panelh+more)
+  if(wide)
+    WBAG.PadRect(10057052,21.6,0.8,0.055,9.6)
+    WBAG.PadRect(10057052,1.0,10.75,40.0,0.055)
 
 
   // Button images
-  button_one = ButtonImage(button_one, 0.0, 16.0, 20.0, 2.0, StringLanguage(TEXT_BUTTONS_SAVE_CHANGES))
-  button_two = ButtonImage(button_two, 0.0, 18.0, 20.0, 2.0, StringLanguage(TEXT_BUTTONS_CANCEL))
+  button_one = ButtonImage(button_one, bx, by, bw, 2.0, StringLanguage(TEXT_BUTTONS_SAVE_CHANGES))
+  button_two = ButtonImage(button_two, cx, cy, bw, 2.0, StringLanguage(TEXT_BUTTONS_CANCEL))
   if(more)
-    button_tests = ButtonImage(button_tests, 0.0, 20.0, 20.0, 2.0, StringLanguage(TEXT_TESTS_BUTTON))
+    button_tests = ButtonImage(button_tests, 0.0, panelh, panelw, 2.0, StringLanguage(TEXT_TESTS_BUTTON))
 
 
   // A part of the screen for each player
-  split_on = WindowYesBox(split_on, 0.5, 15.0)
-  WindowString(White, 2.0, 15.0, StringLanguage(TEXT_SETTINGS_SPLIT_SCREEN))
+  split_on = ArtCheckbox(split_on, checkx, 15.0+checkoff)
+  SettingsText(WHITE,checklabel,15.0+checkoff,17.0,StringLanguage(TEXT_SETTINGS_SPLIT_SCREEN),wide)
   SystemSet(SYS_VIEW, VIEW_WANTED, 0, split_on)
 
 
   // Skip intro on/off
-  skip_intro_on = WindowYesBox(skip_intro_on, 0.5, 14.0)
-  WindowString(White, 2.0, 14.0, StringLanguage(TEXT_SETTINGS_SKIP_INTRO))
+  skip_intro_on = ArtCheckbox(skip_intro_on, checkx, 14.0+checkoff)
+  SettingsText(WHITE,checklabel,14.0+checkoff,17.0,StringLanguage(TEXT_SETTINGS_SKIP_INTRO),wide)
 
   // Flip speaker pan...
-  flip_pan_on = WindowYesBox(flip_pan_on, 0.5, 13.0)
-  WindowString(White, 2.0, 13.0, StringLanguage(TEXT_SETTINGS_REVERSE_SPEAKERS))
+  flip_pan_on = ArtCheckbox(flip_pan_on, checkx, 13.0+checkoff)
+  SettingsText(WHITE,checklabel,13.0+checkoff,17.0,StringLanguage(TEXT_SETTINGS_REVERSE_SPEAKERS),wide)
   SystemSet(SYS_FLIPPAN, 0, 0, flip_pan_on)
 
 
   // Fast and Ugly mode
-  WindowString(White, 2.0, 12.0, StringLanguage(TEXT_SETTINGS_FAST_AND_UGLY))
-  if(WindowYesBox(fastandugly_on, 0.5, 12.0) != fastandugly_on)
+  SettingsText(WHITE,checklabel,12.0+checkoff,17.0,StringLanguage(TEXT_SETTINGS_FAST_AND_UGLY),wide)
+  if(ArtCheckbox(fastandugly_on, checkx, 12.0+checkoff) != fastandugly_on)
     fastandugly_on = (fastandugly_on+1)&1
     SystemSet(SYS_FASTANDUGLY, 0, 0, fastandugly_on)
     UpdateFiles(UPDATE_RELOADALLTEXTURES)
 
 
   // Pretty Shadows
-  pretty_shadows_on = WindowYesBox(pretty_shadows_on, 0.5, 11.0)
-  WindowString(White, 2.0, 11.0, StringLanguage(TEXT_SETTINGS_PRETTY_SHADOWS))
+  pretty_shadows_on = ArtCheckbox(pretty_shadows_on, checkx, 11.0+checkoff)
+  SettingsText(WHITE,checklabel,11.0+checkoff,17.0,StringLanguage(TEXT_SETTINGS_PRETTY_SHADOWS),wide)
   // maybe I should add runtime switch via SystemSet...
 
   // Pretty Water
-  pretty_water_on = WindowYesBox(pretty_water_on, 0.5, 10.0)
-  WindowString(White, 2.0, 10.0, StringLanguage(TEXT_SETTINGS_PRETTY_WATER))
+  pretty_water_on = ArtCheckbox(pretty_water_on, checkx, 10.0+checkoff)
+  SettingsText(WHITE,checklabel,10.0+checkoff,17.0,StringLanguage(TEXT_SETTINGS_PRETTY_WATER),wide)
   SystemSet(SYS_WATERLAYERSACTIVE, 0, 0, pretty_water_on)
 
 
   // Terrain lines
-  i = (WindowYesBox(cartoon_mode&2, 0.5, 9.0)<<1)
-  WindowString(White, 2.0, 9.0, StringLanguage(TEXT_SETTINGS_TERRAIN_LINES))
+  i = (ArtCheckbox(cartoon_mode&2, checkx, 9.0+checkoff)<<1)
+  SettingsText(WHITE,checklabel,9.0+checkoff,17.0,StringLanguage(TEXT_SETTINGS_TERRAIN_LINES),wide)
 
 
   // Character Lines
-  i = i | WindowYesBox(cartoon_mode&1, 0.5, 8.0)
-  WindowString(White, 2.0, 8.0, StringLanguage(TEXT_SETTINGS_CHARACTER_LINES))
+  i = i | ArtCheckbox(cartoon_mode&1, checkx, 8.0+checkoff)
+  SettingsText(WHITE,checklabel,8.0+checkoff,17.0,StringLanguage(TEXT_SETTINGS_CHARACTER_LINES),wide)
   cartoon_mode = i
   SystemSet(SYS_CARTOONMODE, 0, 0, cartoon_mode)
 
 
   // Mip mapping
-  WindowString(WHITE, 2.0, 7.0, StringLanguage(TEXT_SETTINGS_MIP_MAP))
-  if(WindowYesBox(mip_on, 0.5, 7.0) != mip_on)
+  SettingsText(WHITE,checklabel,7.0+checkoff,17.0,StringLanguage(TEXT_SETTINGS_MIP_MAP),wide)
+  if(ArtCheckbox(mip_on, checkx, 7.0+checkoff) != mip_on)
     mip_on = (mip_on+1)&1
     SystemSet(SYS_MIPMAPACTIVE, 0, 0, mip_on)
     UpdateFiles(UPDATE_RELOADALLTEXTURES)
 
 
   // Window scaling...
-  WindowString(WHITE, 0.0, 6.0, StringLanguage(TEXT_SETTINGS_SCALING))
-  scaling = WindowMiniList(8.0, 6.0, 12, 4, scaling, StringLanguage(TEXT_SETTINGS_SCALES))
+  SettingsText(WHITE,labelx,6.0+listoff,7.6,StringLanguage(TEXT_SETTINGS_SCALING),wide)
+  scaling = WindowMiniList(listx, 6.0+listoff, 12, 4, scaling, StringLanguage(TEXT_SETTINGS_SCALES))
   SystemSet(SYS_WINDOWSCALE, 0, 0, (scaling&768)<<2)
 
 
 
   // Volume sliders
-  WindowString(WHITE, 0.0, 5.0, StringLanguage(TEXT_SETTINGS_MUSIC))
-  music_volume = WindowSlider(8.0, 5.0, 12, 1, music_volume)
+  SettingsText(WHITE,labelx,5.0+listoff,7.6,StringLanguage(TEXT_SETTINGS_MUSIC),wide)
+  music_volume = WindowSlider(listx, 5.0+listoff, 12, 1, music_volume)
   SystemSet(SYS_MUSICVOLUME, 0, 0, music_volume)
 
 
-  WindowString(WHITE, 0.0, 4.0, StringLanguage(TEXT_SETTINGS_SOUND))
-  sound_volume = WindowSlider(8.0, 4.0, 12, 1, sound_volume)
+  SettingsText(WHITE,labelx,4.0+listoff,7.6,StringLanguage(TEXT_SETTINGS_SOUND),wide)
+  sound_volume = WindowSlider(listx, 4.0+listoff, 12, 1, sound_volume)
   SystemSet(SYS_SFXVOLUME, 0, 0, sound_volume)
 
 
   // Screen settings...
-  WindowString(WHITE, 0.0, 3.0, StringLanguage(TEXT_SETTINGS_MODE))
-  mode = WindowMiniList(8.0, 3.0, 12, 2, mode, StringLanguage(TEXT_SETTINGS_MODES))
+  SettingsText(WHITE,labelx,3.0+listoff,7.6,StringLanguage(TEXT_SETTINGS_MODE),wide)
+  mode = WindowMiniList(listx, 3.0+listoff, 12, 2, mode, StringLanguage(TEXT_SETTINGS_MODES))
 
-  WindowString(WHITE, 0.0, 2.0, StringLanguage(TEXT_SETTINGS_Z_BIT))
-  z_bit = WindowMiniList(8.0, 2.0, 12, 4, z_bit, "8 bit,16 bit,24 bit,32 bit")
+  SettingsText(WHITE,labelx,2.0+listoff,7.6,StringLanguage(TEXT_SETTINGS_Z_BIT),wide)
+  z_bit = WindowMiniList(listx, 2.0+listoff, 12, 4, z_bit, "8 bit,16 bit,24 bit,32 bit")
 
-  WindowString(WHITE, 0.0, 1.0, StringLanguage(TEXT_SETTINGS_COLORS))
-  rgb_bit = WindowMiniList(8.0, 1.0, 12, 4, rgb_bit, "8 bit,16 bit,24 bit,32 bit")
+  SettingsText(WHITE,labelx,1.0+listoff,7.6,StringLanguage(TEXT_SETTINGS_COLORS),wide)
+  rgb_bit = WindowMiniList(listx, 1.0+listoff, 12, 4, rgb_bit, "8 bit,16 bit,24 bit,32 bit")
 
-  WindowString(WHITE, 0.0, 0.0, StringLanguage(TEXT_SETTINGS_SCREEN))
-  screen = WindowMiniList(8.0, 0.0, 12, 11, screen, "320x200,320x240,640x400,640x480,800x600,1024x768,1280x720,1280x1024,1366x768,1600x1200,1920x1080")
+  SettingsText(WHITE,labelx,0.0+listoff,7.6,StringLanguage(TEXT_SETTINGS_SCREEN),wide)
+  screen = WindowMiniList(listx, 0.0+listoff, 12, 11, screen, "320x200,320x240,640x400,640x480,800x600,1024x768,1280x720,1280x1024,1366x768,1600x1200,1920x1080")
 
-  WatchTitle()
+  WatchTitle(panelw)
 
 
 //-----------------------------------------------------------------------

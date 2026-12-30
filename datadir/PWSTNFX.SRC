@@ -1,0 +1,16 @@
+// Visual-only particle: zero damage, no collision or gameplay state.
+int Spawn()
+  int self
+  self = FindSelf()
+  self.image = "FILE:=KWPOINT.RGB"
+  self.flags = PART_SPIN_ON | PART_FLAT_ON
+  self.alpha = 0
+  self.width = 2.0
+  self.length = 2.0
+  self.timer = 1
+  self.misc5 = 240
+
+int Refresh()
+  int self
+  self = FindSelf()
+  return WAYART.Layer(self)

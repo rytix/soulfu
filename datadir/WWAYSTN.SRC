@@ -1,0 +1,158 @@
+// Native controller-focus menu, scoped to the requesting hero. Two
+// explicit steps: choose a discovered destination, then confirm for party.
+#define marker_index self.stat00w
+#define selected self.stat01w
+#define bcastle self.stat02l
+#define bcaves self.stat02h
+#define bupper self.stat03l
+#define blower self.stat03h
+#define bmines self.stat04l
+#define bcancel self.stat04h
+#define bconfirm self.stat05l
+
+Spawn()
+  int self
+  self = FindSelf()
+  marker_index = 65535
+  selected = 0
+  bcastle = 0
+  bcaves = 0
+  bupper = 0
+  blower = 0
+  bmines = 0
+  bcancel = 0
+  bconfirm = 0
+  self.stat06w = 0
+
+int Open(int hero,int actor)
+  int subwin
+  if(!WAYSTONE.PartyReady(hero,actor))
+    return FALSE
+  subwin = FindWindow(65535,"FILE:WWAYSTN.RUN")
+  if(subwin)
+    return TRUE
+  subwin = Spawn(WINDOW,SystemGet(SYS_SCREENPARAMS,0,2)*0.5,150.0,1.0,"FILE:WWAYSTN.RUN")
+  if(!subwin)
+    return FALSE
+  subwin.binding = FindIndex(hero)
+  subwin.stat00w = FindIndex(actor)
+  SystemSet(SYS_MENU,MENU_USER,0,WSTATUS.PlayerOf(FindIndex(hero)))
+  SystemSet(SYS_MENU,MENU_HERE,0,subwin)
+  return TRUE
+
+int Available(int kind)
+  int room
+  room = WAYSTONE.Destination(kind)
+  return (room >= 0 && room != MAPGEN.GetCurrentRoom())
+
+int Select(int self,int kind)
+  if(!Available(kind) || !WAYSTONE.PartyReady(FindBinding(),FindByIndex(marker_index)))
+    return FALSE
+  selected = kind
+  ButtonSound()
+  return TRUE
+
+int Choose(int self,int accept)
+  int success
+  success = FALSE
+  if(accept && selected && !self.stat06w)
+    success = WAYSTONE.Request(FindBinding(),FindByIndex(marker_index),selected)
+  ButtonSound()
+  if(success)
+    // The carrier may run only with this live confirmation window.
+    // Windows are not saved; loading cannot replay a queued transition.
+    self.stat06w = 1
+  else
+    GoPoof(POOF_SELF)
+  return success
+
+Refresh()
+  int self,hero,actor,whose,visible_mask,show1,show2,show3,show4,show5
+  float ratio,panelw,panelh,mapx,mapy,mapw,listx,listy,listw,centerx
+  self = FindSelf()
+  hero = FindBinding()
+  actor = FindByIndex(marker_index)
+  if(!WAYSTONE.PartyReady(hero,actor))
+    return Choose(self,FALSE)
+  if(self.stat06w)
+    if(!actor.aistate)
+      return Choose(self,FALSE)
+    return TRUE
+  whose = WSTATUS.PlayerOf(self.binding)
+  SystemSet(SYS_VIEW,VIEW_PLAYER,0,whose)
+  ratio = 1.5
+  if(WSTATUS.ViewHeight() > 0.0)
+    ratio = SystemGet(SYS_SCREENPARAMS,0,2)/WSTATUS.ViewHeight()
+  panelw = WAYART.BoxValue(ratio,0)
+  panelh = WAYART.BoxValue(ratio,1)
+  mapx = WAYART.BoxValue(ratio,2)
+  mapy = WAYART.BoxValue(ratio,3)
+  mapw = WAYART.BoxValue(ratio,4)
+  listx = WAYART.BoxValue(ratio,5)
+  listy = WAYART.BoxValue(ratio,6)
+  listw = WAYART.BoxValue(ratio,7)
+  centerx = listx+listw*0.5
+  WSTATUS.BeginView(whose,panelw+2.0,panelh+1.0)
+  WSTATUS.FitLetters(SystemGet(SYS_SCREENPARAMS,0,2),panelw+2.0)
+  WSTATUS.FitLetters(WSTATUS.ViewHeight(),panelh+1.0)
+  self.y = WSTATUS.ViewHeight()*0.5
+  self.x = SystemGet(SYS_SCREENPARAMS,0,2)*0.5
+  SystemSet(SYS_TOPWINDOW,0,0,0)
+  SystemSet(SYS_MENU,MENU_USER,0,whose)
+  TitleBar(FALSE,0.0,-panelh*0.5,"Waystones")
+  WindowBorder(FALSE,-panelw*0.5,-panelh*0.5,panelw,panelh,BORDER_FULL)
+  WSTATUS.KUR1Panel(panelw,panelh)
+  show1 = Available(1)
+  show2 = Available(2)
+  show3 = Available(3)
+  show4 = Available(4)
+  show5 = Available(5)
+  visible_mask = show1 | (show2<<1) | (show3<<2) | (show4<<3) | (show5<<4)
+  WAYART.DrawMap(mapx,mapy,mapw,selected,visible_mask)
+  if(selected)
+    CenterString(WHITE,centerx,listy,"Travel party?")
+    CenterString(YELLOW,centerx,listy+2.0,WAYART.ShortLabel(selected))
+    SystemSet(SYS_MENU,MENU_FIRST,0,MENU_ALWAYS)
+    SystemSet(SYS_CURRENTITEM,0,0,20)
+    bcancel = ButtonImage(bcancel,listx,listy+6.0,listw*0.5,2.0,"Cancel")
+    SystemSet(SYS_CURRENTITEM,0,0,21)
+    bconfirm = ButtonImage(bconfirm,centerx,listy+6.0,listw*0.5,2.0,"Travel")
+    if(bcancel == 250 || SystemGet(SYS_MENU,MENU_TAKE,ACT_BACK))
+      return Choose(self,FALSE)
+    if(bconfirm == 250)
+      return Choose(self,TRUE)
+    return TRUE
+  CenterString(WHITE,centerx,listy-1.0,"Awakened altars")
+  if(!visible_mask)
+    CenterString(WHITE,centerx,listy+0.5,"No destinations")
+  SystemSet(SYS_MENU,MENU_FIRST,0,MENU_ALWAYS)
+  SystemSet(SYS_CURRENTITEM,0,0,10)
+  if(show1)
+    bcastle = ButtonImage(bcastle,listx,listy,listw,2.0,WAYART.ShortLabel(1))
+    if(bcastle == 250)
+      return Select(self,1)
+  SystemSet(SYS_CURRENTITEM,0,0,11)
+  if(show2)
+    bcaves = ButtonImage(bcaves,listx,listy+2.2,listw,2.0,WAYART.ShortLabel(2))
+    if(bcaves == 250)
+      return Select(self,2)
+  SystemSet(SYS_CURRENTITEM,0,0,12)
+  if(show3)
+    bupper = ButtonImage(bupper,listx,listy+4.4,listw,2.0,WAYART.ShortLabel(3))
+    if(bupper == 250)
+      return Select(self,3)
+  SystemSet(SYS_CURRENTITEM,0,0,13)
+  if(show4)
+    blower = ButtonImage(blower,listx,listy+6.6,listw,2.0,WAYART.ShortLabel(4))
+    if(blower == 250)
+      return Select(self,4)
+  SystemSet(SYS_CURRENTITEM,0,0,14)
+  if(show5)
+    bmines = ButtonImage(bmines,listx,listy+8.8,listw,2.0,WAYART.ShortLabel(5))
+    if(bmines == 250)
+      return Select(self,5)
+  SystemSet(SYS_CURRENTITEM,0,0,15)
+  bcancel = ButtonImage(bcancel,listx,listy+11.5,listw,2.0,"Close")
+  if(bcancel == 250 || SystemGet(SYS_MENU,MENU_TAKE,ACT_BACK))
+    return Choose(self,FALSE)
+  return TRUE

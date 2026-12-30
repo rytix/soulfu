@@ -4,19 +4,33 @@
 #define TWIN_SECOND_OBJECT 8
 
 //-----------------------------------------------------------------------
+int Devourer()
+  return (SystemGet(SYS_MAPROOM, MAPGEN.GetCurrentRoom(), MAP_ROOM_SRF) == "FILE:ABYDEV0.SRF")
+
 int IsHere()
-  return (SystemGet(SYS_MAPROOM, MAPGEN.GetCurrentRoom(), MAP_ROOM_SRF) == "FILE:BOSS000.SRF")
+  return (SystemGet(SYS_MAPROOM, MAPGEN.GetCurrentRoom(), MAP_ROOM_SRF) == "FILE:BOSS000.SRF" || Devourer())
 
 //-----------------------------------------------------------------------
 int NumberDefeated()
-  int room, first, second
+  int room, first, second, mask
   room = MAPGEN.GetCurrentRoom()
+  mask = SystemGet(SYS_MAPROOM, room, MAP_ROOM_TWIN_MASK)
+  if(mask >= 0)
+    return ((mask&1) + ((mask>>1)&1))
   first = SystemGet(SYS_MAPROOM, room | (TWIN_FIRST_OBJECT<<16), MAP_ROOM_DEFEATED_CHARACTER)
   second = SystemGet(SYS_MAPROOM, room | (TWIN_SECOND_OBJECT<<16), MAP_ROOM_DEFEATED_CHARACTER)
   return (first+second)
 
 //-----------------------------------------------------------------------
 Tell(int text)
+  if(Devourer())
+    if(text == TEXT_TWINS_SEEK)
+      LocalMessage("The Devourer", "Cross the bridge and awaken the Devourer.")
+    if(text == TEXT_TWINS_ONE_LEFT)
+      LocalMessage("The Devourer", "One aspect remains.")
+    if(text == TEXT_TWINS_WON)
+      LocalMessage("The Devourer", "Both aspects are defeated. The sanctuary awaits.")
+    return 0
   LocalMessage(StringLanguage(TEXT_TWINS_ABYSS), StringLanguage(text))
 
 //-----------------------------------------------------------------------
@@ -25,6 +39,7 @@ int Refresh()
   self = FindSelf()
   self.timer = 10
   count = NumberDefeated()
+  ABYFINAL.Ensure()
   if(self.misc6 == FALSE)
     // The players just came in...
     self.misc6 = TRUE

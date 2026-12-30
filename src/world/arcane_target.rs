@@ -5,10 +5,10 @@
 use crate::prelude::*;
 use crate::script::interpreter::MODEL_LEFT_FILE;
 
-/// Only pages whose original scripts preview in Event and cast in Unpressed.
-/// The six Arcane pages and the eleven ordinary attack/utility pages remain instant.
+/// Pages that preview in Event and cast in Unpressed.
+/// Frost Nova is instant; Astral Judgment requires an enemy.
 pub fn targeted_spell(id: u16) -> bool {
-    matches!(id, 236 | 240 | 241 | 246..=255)
+    matches!(id, 236 | 240 | 241 | 246..=254 | 375)
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -181,7 +181,7 @@ mod tests {
     #[test]
     fn only_the_thirteen_release_based_pages_are_targeted() {
         let actual: Vec<_> = (232..=255).chain(370..=375).filter(|&id| targeted_spell(id)).collect();
-        assert_eq!(actual, [236, 240, 241, 246, 247, 248, 249, 250, 251, 252, 253, 254, 255]);
+        assert_eq!(actual, [236, 240, 241, 246, 247, 248, 249, 250, 251, 252, 253, 254, 375]);
         assert!(!targeted_spell(360));
         assert!(!targeted_spell(365));
     }
@@ -331,24 +331,32 @@ mod tests {
     }
 
     #[test]
-    fn a_mystic_orb_keeps_the_original_hold_and_release() {
-        let mut room = TestRoom::new();
-        let ch = room.spawn_player([0.0, 0.0], 5);
-        room.equip(ch, 2, 240);
-        room.mem[ch.intelligence()] = 50;
-        room.mem[ch.mana_max()] = 50;
-        room.mem[ch.mana()] = 50;
-        room.input.player_device_controls_active[0] = 1;
-        room.display.map_side_xy = [1.0, 0.0];
-        room.input.player_device_button_pressed[0][2] = true;
-        frames(&mut room, 1);
-        room.input.player_device_xy[0] = [1.0, 0.0];
-        frames(&mut room, 7);
-        assert_eq!(room.mem[ch.mana()], 50);
-        room.input.player_device_button_unpressed[0][2] = true;
-        room.input.player_device_xy[0] = [0.0, 0.0];
-        frames(&mut room, 1);
-        assert_eq!(room.mem[ch.mana()], 49);
-        assert!(!room.arcane_target_active(ch));
+    fn legacy_teleport_retains_hold_and_release_for_allowed_class_and_rejects_mystic() {
+        // The old physical Teleport orb (240) is still legal for generic
+        // characters, but the approved Mystic kit now permits only its
+        // physical enchantments and Runic Arts. Never route either through
+        // the learned Wizard page cursor.
+        for (class, allowed) in [(0, true), (5, false)] {
+            let mut room = TestRoom::new();
+            let ch = room.spawn_player([0.0, 0.0], class);
+            room.equip(ch, 2, 240);
+            room.mem[ch.intelligence()] = 50;
+            room.mem[ch.mana_max()] = 50;
+            room.mem[ch.mana()] = 50;
+            assert_eq!(room.call_for(ch, "CLASSES.CANUSE", &[ch.ptr() as i32, 240]) != 0, allowed);
+            room.input.player_device_controls_active[0] = 1;
+            room.display.map_side_xy = [1.0, 0.0];
+            room.input.player_device_button_pressed[0][2] = true;
+            frames(&mut room, 1);
+            room.input.player_device_xy[0] = [1.0, 0.0];
+            frames(&mut room, 7);
+            assert_eq!(room.mem[ch.mana()], 50, "holding never consumes mana");
+            assert!(!room.arcane_target_active(ch));
+            room.input.player_device_button_unpressed[0][2] = true;
+            room.input.player_device_xy[0] = [0.0, 0.0];
+            frames(&mut room, 1);
+            assert_eq!(room.mem[ch.mana()], if allowed { 49 } else { 50 });
+            assert!(!room.arcane_target_active(ch));
+        }
     }
 }

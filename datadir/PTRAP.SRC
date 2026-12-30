@@ -55,7 +55,7 @@ int Event()
 //-----------------------------------------------------------------------
 int Refresh()
   int self, i, j, target, child, found, type, subtype
-  int other, map_object, portal
+  int other, map_object, portal, persist_barrel
   float x, y, z, vx, vy, vz, distance, angle
 
   self = FindSelf()
@@ -124,6 +124,7 @@ int Refresh()
       // Statue/Spawn trap has no characters to act on...
       // May happen if trap was sprung on a previous visit
       // to the current room...
+      SystemSet(SYS_ENCOUNTER, 1, self, 0)
       GoPoof(POOF_SELF)
     self.misc6 = TRUE
     self.timer = 60
@@ -177,6 +178,7 @@ int Refresh()
               SystemSet(SYS_RESERVECHARACTER, FALSE, 0, j)
               if(self.team == TEAM_EVIL)
                 child.team = TEAM_MONSTER
+              SystemSet(SYS_ENCOUNTER, 0, self, child)
               found = TRUE
               if(child.alpha == 255)
                 PINVIS.FadeInEffect(child)
@@ -209,7 +211,14 @@ int Refresh()
                   child.daction = ACTION_STAND
                   child.alpha = 255
                   child.flags = child.flags & (65535-CHAR_NO_COLLISION)
-                  PlaySound("FILE:-STATU03.RAW", 256, 64)
+                  // Gravekeeper's original wave releases at 15-tick intervals.
+                  // One shared rubble cue instead of overlapping the same sample.
+                  if(CELLBOSS.RoomKind(MAPGEN.GetCurrentRoom()) == 2 && (child.team == TEAM_MONSTER || child.team == TEAM_EVIL))
+                    if(self.number == 0)
+                      PlaySound("FILE:-STATU03.RAW", 256, 64)
+                      self.number = 1
+                  else
+                    PlaySound("FILE:-STATU03.RAW", 256, 64)
                   CSTATUE.RubbleEffect(child.x, child.y, child.z, child.boxsize+1.0, 2, FALSE)
               if(child.mount >= MAX_CHARACTER && child.rider >= MAX_CHARACTER)
                 j = MAX_CHARACTER
@@ -218,6 +227,7 @@ int Refresh()
                 StringAppend(DEBUG_STRING, "MOUNT SPAWN", 256)
           j++
         if(found == FALSE)
+          SystemSet(SYS_ENCOUNTER, 1, self, 0)
           self.misc4 = TRUE
           self.timer = 50
       if(self.misc7 == ARROW_TRAP || self.misc7 == FLAME_TRAP || self.misc7 == GRONNADE_TRAP)
@@ -306,6 +316,7 @@ int Refresh()
                 if(other)
                   other.spin = target.spin
                   other.aitimer = 1
+                  SystemSet(SYS_ENCOUNTER, 0, self, other)
               if(type == 3)
                 // Carrion...
                 child = Spawn(CHARACTER, target.x, target.y, target.z, "FILE:CCARRION.RUN")
@@ -327,12 +338,14 @@ int Refresh()
                 child.spin = target.spin
                 child.aitimer = 1
                 FileWriteByte(child, 249, map_object)
+                SystemSet(SYS_ENCOUNTER, 0, self, child)
               self.target = i
               DamageTarget(DAMAGE_EDGE, 20, 0)
               i = MAX_CHARACTER
               found = TRUE
           i++
         if(found == FALSE)
+          SystemSet(SYS_ENCOUNTER, 1, self, 0)
           self.misc4 = TRUE
           self.timer = 50
       if(self.misc7 == BARREL_TRAP)
@@ -343,6 +356,16 @@ int Refresh()
           target = FindByIndex(i)
           if(target)
             if(target.hits > 5 && SystemGet(SYS_CHARACTERSCRIPTFILE, 0, i) == "FILE:CBARREL.RUN")
+              // CELLRBS1 has four guaranteed original barrel records.
+              // Like the native statue trap, transfer the source object ID
+              // to its living successor before the original is destroyed.
+              // CDOOR then records a surviving zombie as unfinished; a dead
+              // one remains absent. No other room/trap changes behavior.
+              map_object = FileReadByte(target, 249)
+              persist_barrel = FALSE
+              if((self.team == TEAM_MONSTER || self.team == TEAM_EVIL) && CELLBOSS.RoomKind(MAPGEN.GetCurrentRoom()) == 2)
+                if(map_object == 4 || map_object == 13 || map_object == 14 || map_object == 15)
+                  persist_barrel = TRUE
               SetSpawnOwner(MAX_CHARACTER)
               SetSpawnTeam(self.team)
               SetSpawnSubtype(64)
@@ -351,12 +374,21 @@ int Refresh()
                 child.spin = target.spin
                 child.aitimer = 1
                 child.action = ACTION_ATTACK_FAIL
+                if(persist_barrel)
+                  FileWriteByte(child, 249, map_object)
+                SystemSet(SYS_ENCOUNTER, 0, self, child)
+              else
+                if(persist_barrel)
+                  // Preserve the original source and retry on the native
+                  // 15-tick trap refresh rather than discard an unspawned mob.
+                  return FALSE
               self.target = i
               DamageTarget(DAMAGE_EDGE, 20, 0)
               i = MAX_CHARACTER
               found = TRUE
           i++
         if(found == FALSE)
+          SystemSet(SYS_ENCOUNTER, 1, self, 0)
           self.misc4 = TRUE
           self.timer = 50
 

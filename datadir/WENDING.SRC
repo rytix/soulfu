@@ -1,0 +1,222 @@
+// SoulFu - 3D Rogue-like dungeon crawler
+// Copyright (C) 2007 Aaron Bishop
+// Free software under the GNU General Public License, version 3 or later. See main.rs.
+
+// The native celebration and epilogue are temporary. Only completed boss
+// state remains in the normal campaign's native saved map record.
+#define age self.stat00w
+#define page_state self.stat01l
+#define button_continue self.stat02l
+#define cinematic_skipped self.stat02h
+#define button_exit self.stat03l
+
+int Spawn()
+  int self
+  self = FindSelf()
+  age = 0
+  page_state = 0
+  button_continue = 0
+  cinematic_skipped = 0
+  button_exit = 0
+  if(!ENDGAME.Dying())
+    ENDGAME.Celebrate()
+
+int Resume()
+  if(ENDGAME.Castle())
+    PlayMusic("FILE:CUTSCENE.MUS",FileReadByte("FILE:CUTSCENE.MUS",26),MUSIC_PLAY)
+  SystemSet(SYS_PAUSE,0,0,FALSE)
+  GoPoof(POOF_SELF)
+  return TRUE
+
+// Presentation only: six authored, text-free native tiles with four-pixel
+// bleed. Shared edges remain coincident when the responsive viewport crops.
+VictoryTile(int pic,float xx,float yy,float ww,float hh)
+  float rx,by
+  rx = xx+ww
+  by = yy+hh
+  WindowMegaImage(xx,yy,rx,yy,rx,by,xx,by,0.0078125,0.0078125,0.9921875,0.9921875,WHITE,ALPHA_NONE,pic)
+
+int VictoryPicture(float xx,float yy,float hh)
+  float tw,th
+  if(!"FILE:KEVISTA0.RGB" || !"FILE:KEVISTA1.RGB" || !"FILE:KEVISTA2.RGB")
+    return FALSE
+  if(!"FILE:KEVISTA3.RGB" || !"FILE:KEVISTA4.RGB" || !"FILE:KEVISTA5.RGB")
+    return FALSE
+  tw = hh*0.777777778
+  th = hh*0.5
+  VictoryTile("FILE:KEVISTA0.RGB",xx,yy,tw,th)
+  VictoryTile("FILE:KEVISTA1.RGB",xx+tw,yy,tw,th)
+  VictoryTile("FILE:KEVISTA2.RGB",xx+tw*2.0,yy,tw,th)
+  VictoryTile("FILE:KEVISTA3.RGB",xx,yy+th,tw,th)
+  VictoryTile("FILE:KEVISTA4.RGB",xx+tw,yy+th,tw,th)
+  VictoryTile("FILE:KEVISTA5.RGB",xx+tw*2.0,yy+th,tw,th)
+  return TRUE
+
+// During the existing 180-tick live castle celebration, only the upper
+// band is decorated. The party, movement and plaza below remain visible.
+Festival(float screen,float unit,int time)
+  float edge,top,hh,ww,bunting,sway
+  int fest,phase,px,py,lightalpha
+  fest = "FILE:=KEFEST.RGB"
+  WindowBorder(FALSE,0.0,0.0,0,0,BORDER_NONE)
+  edge = screen/(2.0*unit)
+  top = (8.0-150.0)/unit
+  hh = 44.0/unit
+  ww = hh*2.333333333
+  VictoryPicture(-ww*0.5,top,hh)
+  bunting = 76.0/unit
+  sway = sin(time*3.0)*0.10
+  WSTATUS.KUR1Region(-edge+0.25,top,bunting,bunting*0.36424,5,5,302,110,fest)
+  WSTATUS.KUR1Region(edge-bunting-0.25,top,bunting,bunting*0.36424,5,5,302,110,fest)
+  WSTATUS.KUR1Region(-edge+1.15+sway,top+2.4,1.45,2.95,324,4,55,112,fest)
+  WSTATUS.KUR1Region(edge-2.60-sway,top+2.4,1.45,2.95,324,4,55,112,fest)
+  // Native light atlas frame coordinates; no change to the world portal.
+  if(time < 44)
+    phase = (time/3)&15
+    px = 4+(phase&3)*128
+    py = 4+(phase>>2)*128
+    lightalpha = 120-time*2
+    WMAIN.PaintMenu("FILE:LITEKEPT.RGB",-ww*0.5-2.8,top+hh*0.5-1.4,2.8,2.8,px,py,120,120,ALPHA_LIGHT|lightalpha)
+    WMAIN.PaintMenu("FILE:LITEKEPT.RGB",ww*0.5,top+hh*0.5-1.4,2.8,2.8,px,py,120,120,ALPHA_LIGHT|lightalpha)
+  // A single native title and subtitle; no labels baked into the art.
+  WindowBorder(FALSE,-16.0,(56.0-150.0)/unit,32,3,BORDER_FULL)
+  WSTATUS.KUR1Panel(32.0,3.0)
+  WSTATUS.KUR1Region(0.15,0.75,2.0,1.27,217,297,190,121,fest)
+  WSTATUS.KUR1Region(29.85,0.75,2.0,1.27,217,297,190,121,fest)
+  WARC.BookCenter(YELLOW,16.0,0.38,1.38,26.8,StringLanguage(TEXT_ENDING_TITLE))
+  if(ENDGAME.Castle())
+    WARC.BookCenter(WHITE,16.0,1.85,1.08,26.8,StringLanguage(TEXT_ENDING_WELCOME))
+  else
+    WARC.BookCenter(WHITE,16.0,1.85,1.08,26.8,StringLanguage(TEXT_ENDING_PORTAL))
+
+// The summary pauses gameplay already. Its responsive painted backdrop
+// is presentation, not a new room/loading screen or another required step.
+VictoryBackdrop(float screen,float unit)
+  float hh,ww
+  WindowBorder(FALSE,0.0,0.0,0,0,BORDER_NONE)
+  hh = 300.0/unit
+  if(hh*2.333333333 < screen/unit)
+    hh = screen/unit*0.428571429
+  ww = hh*2.333333333
+  if(VictoryPicture(-ww*0.5,-hh*0.5,hh))
+    WARC.BookShade(BLACK,70,-ww*0.5,-hh*0.5,ww,hh)
+
+SummaryDecor()
+  int fest
+  fest = "FILE:=KEFEST.RGB"
+  WSTATUS.KUR1Region(12.1,-1.10,7.8,2.327,216,432,238,71,fest)
+  WSTATUS.KUR1Region(0.25,0.45,2.45,2.135,5,298,202,176,fest)
+  WSTATUS.KUR1Region(29.30,0.45,2.45,2.135,5,298,202,176,fest)
+  WSTATUS.KUR1Region(12.8,9.30,6.4,0.76,245,168,261,31,"FILE:=KUFIELD.RGB")
+
+// Film-like framing over the live collapse, not a camera takeover.
+Cinematic(float screen,float unit)
+  float edge,top,band
+  WindowBorder(FALSE,0.0,0.0,0,0,BORDER_NONE)
+  edge = screen/(2.0*unit)
+  top = -150.0/unit
+  band = 18.0/unit
+  WARC.BookShade(BLACK,230,-edge,top,edge*2.0,band)
+  WARC.BookShade(BLACK,230,-edge,-top-band,edge*2.0,band)
+  WARC.BookCenterSharp(YELLOW,0.0,-top-band+0.24,1.0,edge*1.8,StringLanguage(TEXT_ENDING_TITLE))
+
+int Refresh()
+  int self,i,hero,text,skip,saved_scale,dying,limit
+  float unit,screen
+  self = FindSelf()
+  dying = ENDGAME.Dying()
+  if(!ENDGAME.Castle() || !SystemGet(SYS_STARTGAME,0,0))
+    Resume()
+    return FALSE
+  SystemSet(SYS_TOPWINDOW,0,0,0)
+  screen = SystemGet(SYS_SCREENPARAMS,0,2)
+  self.x = screen*0.5
+  self.y = 150.0
+  saved_scale = SystemGet(SYS_WINDOWSCALE,0,0)
+  unit = saved_scale/600.0+6.0
+  if(unit > (screen-16.0)/34.0)
+    SystemSet(SYS_WINDOWSCALE,0,0,((screen-16.0)/34.0-6.0)*600.0)
+  if(SystemGet(SYS_WINDOWSCALE,0,0) > 3300)
+    SystemSet(SYS_WINDOWSCALE,0,0,3300)
+  unit = SystemGet(SYS_WINDOWSCALE,0,0)/600.0+6.0
+  skip = SystemGet(SYS_MAINFRAMESKIP,0,0)
+  if(skip < 1)
+    skip = 1
+  if(dying)
+    SystemSet(SYS_MENU,MENU_USER,0,MENU_EVERYBODY)
+    if(SystemGet(SYS_MENU,MENU_TAKE,ACT_CONFIRM) || SystemGet(SYS_MENU,MENU_TAKE,ACT_BACK))
+      cinematic_skipped = 1
+    if(!cinematic_skipped)
+      Cinematic(screen,unit)
+    SystemSet(SYS_WINDOWSCALE,0,0,saved_scale)
+    return TRUE
+  if(page_state == 0)
+    limit = 90
+    if(ENDGAME.Castle())
+      limit = 180
+    SystemSet(SYS_MENU,MENU_USER,0,MENU_EVERYBODY)
+    if(!cinematic_skipped && age < limit && !SystemGet(SYS_MENU,MENU_TAKE,ACT_CONFIRM) && !SystemGet(SYS_MENU,MENU_TAKE,ACT_BACK))
+      if(age == 0 || age/18 != (age+skip)/18)
+        ENDGAME.Celebrate()
+      age = age+skip
+      Festival(screen,unit,age)
+      SystemSet(SYS_WINDOWSCALE,0,0,saved_scale)
+      return TRUE
+    page_state = 1
+    SystemSet(SYS_PAUSE,0,0,TRUE)
+  SystemSet(SYS_MENU,MENU_USER,0,MENU_EVERYBODY)
+  VictoryBackdrop(screen,unit)
+  WindowBorder(FALSE,-16.0,-11.0,32,23,BORDER_FULL)
+  WSTATUS.KUR1Panel(32.0,23.0)
+  SummaryDecor()
+  WARC.BookCenter(YELLOW,16.0,0.5,1.48,25.8,StringLanguage(TEXT_ENDING_TITLE))
+  if(ENDGAME.Castle())
+    WARC.BookCenter(WHITE,16.0,2.0,1.05,25.8,StringLanguage(TEXT_ENDING_WELCOME))
+  else
+    WARC.BookCenter(WHITE,16.0,2.0,1.05,25.8,StringLanguage(TEXT_ENDING_PORTAL))
+  WARC.BookCenterSharp(YELLOW,16.0,3.12,0.84,28.0,WMAIN.ProjectCredit(0))
+  WARC.BookCenter(YELLOW,16.0,4.0,1.25,28.0,StringLanguage(TEXT_ENDING_PARTY))
+  i = 0
+  while(i < 4)
+    hero = FindByIndex(SystemGet(SYS_LOCALPLAYER,i,0))
+    if(hero)
+      text = String(0)
+      StringClear(text)
+      StringAppend(text,hero.name,24)
+      StringAppend(text," - ",32)
+      StringAppend(text,StringLanguage(TEXT_CHARACTERS_LEVEL),40)
+      StringAppendNumber(text,hero.level,48)
+      WARC.BookCenter(WHITE,16.0,5.2+i*1.1,1.02,29.6,text)
+    i++
+  WARC.BookCenter(YELLOW,16.0,10.0,1.15,29.6,StringLanguage(TEXT_ENDING_ORIGINAL_CREATOR))
+  WARC.BookCenter(WHITE,16.0,11.2,0.95,29.6,StringLanguage(TEXT_ENDING_COPYRIGHT))
+  WARC.BookCenterSharp(WHITE,16.0,12.20,0.85,29.6,WMAIN.ProjectCredit(4))
+  if(page_state == 2)
+    WARC.BookCenter(YELLOW,16.0,13.10,0.85,29.6,StringLanguage(TEXT_ENDING_UNSAVED))
+  SystemSet(SYS_CURRENTITEM,0,0,0)
+  button_continue = ButtonImage(button_continue,3.0,14.0,26.0,2.0,StringLanguage(TEXT_ENDING_CONTINUE))
+  if(!WTEST.IsOn() && !WPAUSE.CanSave())
+    WARC.BookCenter(WHITE,16.0,16.5,0.88,29.6,StringLanguage(TEXT_ENDING_SAVE_HINT))
+  if(page_state == 2)
+    text = StringLanguage(TEXT_PAUSE_REALLY_EXIT)
+  else
+    text = StringLanguage(TEXT_ENDING_MENU)
+  SystemSet(SYS_CURRENTITEM,0,0,2)
+  button_exit = ButtonImage(button_exit,3.0,18.0,26.0,2.0,text)
+  // The detailed collaboration credit is static decoration, not another
+  // menu target. The original creator and copyright remain above the controls.
+  WARC.BookCenterSharp(WHITE,16.0,20.18,1.0,29.6,WMAIN.ProjectCredit(1))
+  WARC.BookCenterSharp(WHITE,16.0,21.23,1.0,29.6,WMAIN.ProjectCredit(2))
+  WARC.BookCenterSharp(WHITE,16.0,22.28,0.97,29.6,WMAIN.ProjectCredit(3))
+  SystemSet(SYS_WINDOWSCALE,0,0,saved_scale)
+  if(button_continue == 250 || SystemGet(SYS_MENU,MENU_TAKE,ACT_BACK))
+    ButtonSound()
+    return Resume()
+  if(button_exit == 250)
+    ButtonSound()
+    if(page_state == 2)
+      WPAUSE.Leave()
+      return TRUE
+    page_state = 2
+    button_exit = 0
+  return TRUE

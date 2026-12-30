@@ -26,7 +26,7 @@ int Cast(int priest, float x, float y)
   if(!child)
     return TEXT_RITES_NOT_THERE
   child.flags = PART_SPIN_ON | PART_FLAT_ON | PART_LIGHT_ON
-  child.image = "FILE:=SANCTUM.RGB"
+  child.image = "FILE:LITEALT0.RGB"
   child.width = 9.4
   child.length = 9.4
   child.alpha = 220
@@ -46,6 +46,7 @@ int Refresh()
   int self, glow
   self = FindSelf()
   glow_frame = (glow_frame+1) & 31
+  self.image = KFXVIS.Image(5,glow_frame>>3)
   glow = glow_frame
   if(glow > 15)
     glow = 31-glow
@@ -104,7 +105,7 @@ int Event()
     hits_left = hits_left-amount
     RestoreCharacterHits(target, amount, 0)
     PFLASH.Effect(target, "FILE:=MPDUST.RGB", 16768382, TRUE, 0.88)
-    PEMBER.Effect(target.x, target.y, target.z+target.height, 0.0, 0.0, 0.03, 1.0, 255, 10, "FILE:LITESPRK.RGB")
+    KFXVIS.Bind(PEMBER.Effect(target.x, target.y, target.z+target.height, 0.0, 0.0, 0.03, 1.0, 255, 10, "FILE:LITECUR0.RGB"),6)
   return TRUE
 
 //-----------------------------------------------------------------------

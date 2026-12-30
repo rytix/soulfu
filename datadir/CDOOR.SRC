@@ -3,15 +3,43 @@
 #define SHUTTER_DOOR 2
 #define BOSS_DOOR 3
 
+// Only the actual forward passage of the two Tower boss rooms uses the
+// native rising grate. The existing defeat mask remains the sole unlock.
+int TowerForward(int self)
+  int room, door
+  if(!(self.mflags & MORE_FLAG_DOOR))
+    return FALSE
+  door = self.eqcol01&15
+  if(door >= 5)
+    return FALSE
+  room = MAPGEN.GetCurrentRoom()
+  return (WTBOSS.BossRoom(room) && MAPGEN.GetRoomDoorDestination(room, door) > room && MAPGEN.GetRoomDoorDestination(room, door) < MAPGEN.GetNumberOfRooms())
 //-----------------------------------------------------------------------
 int ChangeRoom(int next_room, int respawn)
+  return ChangeRoomMode(next_room,respawn,FALSE)
+
+// Fast travel runs only from the confirmed, neutral native waystone actor.
+// Normal door and respawn callers retain their exact behavior.
+int ChangeRoomMode(int next_room, int respawn, int waystone)
   int self, target, i, current_room, old_target, script_file, owner, target_owner
-  int new_spin, old_spin, spin
+  int new_spin, old_spin, spin, final_route
   float x, y, z, pushback
 
   self = FindSelf()
   old_target = self.target
   current_room = MAPGEN.GetCurrentRoom()
+  if(waystone && !WAYSTONE.CanTravel(self,next_room))
+    return FALSE
+  final_route = ABYFINAL.Route(current_room,next_room)
+  if(ABYFINAL.Blocked(current_room,next_room) && (!respawn || !WTEST.IsOn()))
+    if(!respawn || final_route != 4 || !ABYFINAL.Ready(current_room))
+      return FALSE
+  if(!respawn && CELLBOSS.IsClosed(current_room,next_room))
+    return FALSE
+  if(!respawn && WTBOSS.IsClosed(current_room,next_room))
+    return FALSE
+  if(!respawn && TowerForward(self) && self.daction != ACTION_KNOCK_OUT)
+    return FALSE
   // Arena training restores its checkpoint outside the active character script.
   if(SystemSet(SYS_ARENATRAINING, FindIndex(self), 0, next_room))
     if(SystemGet(SYS_MAPROOM, current_room, MAP_ROOM_SRF) == "FILE:TOWN000.SRF")
@@ -21,9 +49,13 @@ int ChangeRoom(int next_room, int respawn)
     return FALSE
   if(!respawn && DQUEST.ExitBlocked(current_room,next_room))
     return FALSE
+  if(waystone)
+    SystemSet(SYS_MAPROOM,current_room,MAP_ROOM_WAYSTONE_ENTER,next_room)
+    if(!SystemGet(SYS_MAPROOM,next_room,MAP_ROOM_WAYSTONE_ENTER))
+      return FALSE
 
 
-  if(respawn)
+  if(respawn || final_route || waystone)
     x = 0.0
     y = 0.0
     z = 0.0
@@ -104,7 +136,7 @@ int ChangeRoom(int next_room, int respawn)
 
 
   // Figger camera spin stuff...
-  if(respawn)
+  if(respawn || final_route || waystone)
     new_spin = 0
   else
     MAPGEN.GetRoomDoorXYZ(next_room, current_room, 0, 8.0)
@@ -123,15 +155,25 @@ int ChangeRoom(int next_room, int respawn)
   while(i < MAX_CHARACTER)
     target = FindByIndex(i)
     if(target && target != self)
-      if(respawn)
-        x = 0.0
-        y = 0.0
+      if(waystone)
+        x = WAYSTONE.Anchor(next_room,i,0)
+        y = WAYSTONE.Anchor(next_room,i,1)
         z = 0.0
       else
-        pushback = 8.0 - target.boxsize
-        x = MAPGEN.GetRoomDoorXYZ(next_room, current_room, 0, pushback)
-        y = MAPGEN.GetRoomDoorXYZ(next_room, current_room, 1, pushback)
-        z = MAPGEN.GetRoomDoorXYZ(next_room, current_room, 2, pushback)
+        if(final_route)
+          x = ABYFINAL.Anchor(final_route,next_room,i,0)
+          y = ABYFINAL.Anchor(final_route,next_room,i,1)
+          z = 0.0
+        else
+          if(respawn)
+            x = 0.0
+            y = 0.0
+            z = 0.0
+          else
+            pushback = 8.0 - target.boxsize
+            x = MAPGEN.GetRoomDoorXYZ(next_room, current_room, 0, pushback)
+            y = MAPGEN.GetRoomDoorXYZ(next_room, current_room, 1, pushback)
+            z = MAPGEN.GetRoomDoorXYZ(next_room, current_room, 2, pushback)
 // Messes up kart...
 //      if(FindByIndex(target.target)==NULL)
 //        target.target = MAX_CHARACTER
@@ -158,7 +200,7 @@ int ChangeRoom(int next_room, int respawn)
   self.target = old_target
 
 
-  if((respawn && MAPGEN.GetRoomArea(next_room) == AREA_FOREST) || MAPGEN.GetRoomArea(next_room) == AREA_DESERT)
+  if(waystone || final_route || (respawn && MAPGEN.GetRoomArea(next_room) == AREA_FOREST) || MAPGEN.GetRoomArea(next_room) == AREA_DESERT || MAPGEN.GetRoomArea(next_room) == AREA_WIZARD_TOWER)
     // The middle of its city is higher than others, and desert entrances have uneven ground.
     i = 0
     while(i < MAX_CHARACTER)
@@ -200,6 +242,8 @@ int IsDesertQuestExit(int self)
   return DQUEST.ExitDoor(room,MAPGEN.GetRoomDoorDestination(room,door))
 
 int DesertLocked(int self)
+  if(CELLBOSS.IsExit(self))
+    return CELLBOSS.Guarded(MAPGEN.GetCurrentRoom())
   if(IsDesertBossExit(self))
     return (!CDSCHEST.RewardReady())
   if(IsDesertQuestExit(self))
@@ -208,6 +252,8 @@ int DesertLocked(int self)
 
 int UnlockEffect(int self, int target, int cost_key)
   int subtype, door, unlock_okay
+  if(TowerForward(self))
+    return (!WTBOSS.IsGuarded(MAPGEN.GetCurrentRoom()) && self.daction == ACTION_KNOCK_OUT)
   if(DesertLocked(self))
     return FALSE
 
@@ -262,11 +308,11 @@ int KeepOpen()
   door = self.eqcol01 & 15
   if(door < 5)
     room = MAPGEN.GetCurrentRoom()
-    if(DesertLocked(self))
+    if(DesertLocked(self) || ABYFINAL.Blocked(room,MAPGEN.GetRoomDoorDestination(room,door)))
       self.action = ACTION_STAND
       self.daction = ACTION_STAND
       return FALSE
-    if(FORESTQ.IsClosed(room, MAPGEN.GetRoomDoorDestination(room, door)))
+    if(FORESTQ.IsClosed(room, MAPGEN.GetRoomDoorDestination(room, door)) || WTBOSS.IsClosed(room,MAPGEN.GetRoomDoorDestination(room,door)))
       self.daction = ACTION_STAND
 
 //-----------------------------------------------------------------------
@@ -278,6 +324,13 @@ int Event()
   subtype = self.eqcol01>>6
 
 
+  if(TowerForward(self) && self.daction != ACTION_KNOCK_OUT)
+    self.hits = self.hitsmax
+    self.hitstap = 0
+    self.combo = 0
+    if(self.event == EVENT_HIT_CHARACTER && WTBOSS.IsGuarded(MAPGEN.GetCurrentRoom()))
+      WTBOSS.Hint(self, SystemGet(SYS_COLLISIONCHAR,0,0))
+    return TRUE
   if(ARENAQ.IsGate(self) && !ARENAQ.IsOpen(self))
     // Keys, spells and bumping cannot open this gate.
     self.action = ACTION_STAND
@@ -324,10 +377,13 @@ int Event()
       if(IsDesertQuestExit(self))
         FORESTQ.Hint(self,SystemGet(SYS_COLLISIONCHAR,0,0),TEXT_DESERT_QUEST_LOCKED)
       else
-        if(CDSCHEST.DesertBossRoom(MAPGEN.GetCurrentRoom()))
+        if(CDSCHEST.DesertBossRoom(MAPGEN.GetCurrentRoom()) || CELLBOSS.RoomKind(MAPGEN.GetCurrentRoom()))
           FORESTQ.Hint(self, SystemGet(SYS_COLLISIONCHAR, 0, 0), TEXT_FOREST_BOSS_FIRST)
         else
-          FORESTQ.Hint(self, SystemGet(SYS_COLLISIONCHAR, 0, 0), FORESTQ.WhyClosed(MAPGEN.GetCurrentRoom()))
+          if(WTBOSS.IsGuarded(MAPGEN.GetCurrentRoom()))
+            WTBOSS.Hint(self,SystemGet(SYS_COLLISIONCHAR,0,0))
+          else
+            FORESTQ.Hint(self, SystemGet(SYS_COLLISIONCHAR, 0, 0), FORESTQ.WhyClosed(MAPGEN.GetCurrentRoom()))
     KeepOpen()
     self.hits = self.hitsmax
     self.hitstap = 0
@@ -396,21 +452,107 @@ int Event()
 
 
 //-----------------------------------------------------------------------
+// Only these active Abyss layouts use the new door art. The older
+// unused ABYSSST0 transition and its low/open passage keep stock models.
+int AbyssArtRoom(int room)
+  int file
+  if(MAPGEN.GetRoomArea(room) != AREA_ABYSS_1)
+    return FALSE
+  file = SystemGet(SYS_MAPROOM, room, MAP_ROOM_SRF)
+  if(file == "FILE:ABYSS000.SRF" || file == "FILE:ABYSS001.SRF" || file == "FILE:ABYSS002.SRF" || file == "FILE:ABYSS003.SRF")
+    return TRUE
+  if(file == "FILE:ABYSS004.SRF" || file == "FILE:ABYSS005.SRF" || file == "FILE:ABYSS006.SRF" || file == "FILE:ABYSS007.SRF")
+    return TRUE
+  if(file == "FILE:ABYSS008.SRF" || file == "FILE:ABYSS009.SRF" || file == "FILE:ABYSS010.SRF" || file == "FILE:ABYSS011.SRF")
+    return TRUE
+  if(file == "FILE:ABYSS012.SRF" || file == "FILE:ABYSS013.SRF" || file == "FILE:ABYSS014.SRF" || file == "FILE:BOSS000.SRF" || file == "FILE:ABYDEV0.SRF" || file == "FILE:ABYSSST0.SRF")
+    return TRUE
+  return FALSE
+
+//-----------------------------------------------------------------------
+int UpperArtRoom(int file)
+  if(file == "FILE:UPPER000.SRF" || file == "FILE:UPPER001.SRF" || file == "FILE:UPPER002.SRF" || file == "FILE:UPPER003.SRF")
+    return TRUE
+  if(file == "FILE:UPPER004.SRF" || file == "FILE:UPPER005.SRF" || file == "FILE:UPPER006.SRF" || file == "FILE:UPPER007.SRF")
+    return TRUE
+  if(file == "FILE:UPPER008.SRF" || file == "FILE:UPPER009.SRF" || file == "FILE:UPPER010.SRF" || file == "FILE:UPPER011.SRF")
+    return TRUE
+  if(file == "FILE:UPPER012.SRF" || file == "FILE:UPPER013.SRF" || file == "FILE:UPPER014.SRF" || file == "FILE:UPPER015.SRF")
+    return TRUE
+  if(file == "FILE:UPPER016.SRF" || file == "FILE:UPPER017.SRF" || file == "FILE:UPPER018.SRF" || file == "FILE:UPPERBS0.SRF")
+    return TRUE
+  if(file == "FILE:UPPERBS1.SRF" || file == "FILE:UPPERBS2.SRF" || file == "FILE:UPPERST0.SRF" || file == "FILE:UPPERVR0.SRF")
+    return TRUE
+  return FALSE
+
+int LowerArtRoom(int file)
+  if(file == "FILE:LOWER000.SRF" || file == "FILE:LOWER001.SRF" || file == "FILE:LOWER002.SRF" || file == "FILE:LOWER003.SRF")
+    return TRUE
+  if(file == "FILE:LOWER004.SRF" || file == "FILE:LOWER005.SRF" || file == "FILE:LOWER006.SRF" || file == "FILE:LOWER007.SRF")
+    return TRUE
+  if(file == "FILE:LOWER008.SRF" || file == "FILE:LOWER009.SRF" || file == "FILE:LOWER010.SRF" || file == "FILE:LOWER011.SRF")
+    return TRUE
+  if(file == "FILE:LOWER012.SRF" || file == "FILE:LOWER013.SRF" || file == "FILE:LOWER014.SRF" || file == "FILE:LOWERBS0.SRF")
+    return TRUE
+  if(file == "FILE:LOWERBS1.SRF" || file == "FILE:LOWERST0.SRF" || file == "FILE:LOWERVR0.SRF")
+    return TRUE
+  return FALSE
+
+//-----------------------------------------------------------------------
+int DungeonPilotDoorArt(int self, int subtype, int room)
+  int file, area
+  if(subtype == BOSS_DOOR)
+    return FALSE
+  area = MAPGEN.GetRoomArea(room)
+  if(area != AREA_UPPER && area != AREA_LOWER)
+    return FALSE
+  file = SystemGet(SYS_MAPROOM, room, MAP_ROOM_SRF)
+  if(ARENAQ.IsGate(self) || TowerForward(self) || IsDesertBossExit(self) || IsDesertQuestExit(self) || CELLBOSS.IsExit(self))
+    return FALSE
+  if(area == AREA_UPPER && UpperArtRoom(file))
+    ModelAssign(self+MODEL_BASE_TEX0, "FILE:MPUQFRI.RGB")
+    if(subtype == OPEN_DOOR)
+      ModelAssign(self+MODEL_BASE_FILE, "FILE:KQUARCH.RDY")
+    if(subtype == WOODEN_DOOR)
+      ModelAssign(self+MODEL_BASE_FILE, "FILE:KQUWOOD.RDY")
+      ModelAssign(self+MODEL_BASE_TEX1, "FILE:=MPUQFOL.RGB")
+      ModelAssign(self+MODEL_BASE_TEX2, "FILE:=MPUQFOL.RGB")
+      ModelAssign(self+MODEL_BASE_TEX3, "FILE:=MPUQFOL.RGB")
+    if(subtype == SHUTTER_DOOR)
+      ModelAssign(self+MODEL_BASE_FILE, "FILE:KQUGRAT.RDY")
+      ModelAssign(self+MODEL_BASE_TEX1, "FILE:MPUQFRI.RGB")
+      ModelAssign(self+MODEL_BASE_TEX2, "FILE:MPUQFRI.RGB")
+  if(area == AREA_LOWER && LowerArtRoom(file))
+    ModelAssign(self+MODEL_BASE_TEX0, "FILE:MPLQFRI.RGB")
+    if(subtype == OPEN_DOOR)
+      ModelAssign(self+MODEL_BASE_FILE, "FILE:KQLARCH.RDY")
+    if(subtype == WOODEN_DOOR)
+      ModelAssign(self+MODEL_BASE_FILE, "FILE:KQLWOOD.RDY")
+      ModelAssign(self+MODEL_BASE_TEX1, "FILE:=MPLQFOL.RGB")
+      ModelAssign(self+MODEL_BASE_TEX2, "FILE:=MPLQFOL.RGB")
+      ModelAssign(self+MODEL_BASE_TEX3, "FILE:=MPLQFOL.RGB")
+    if(subtype == SHUTTER_DOOR)
+      ModelAssign(self+MODEL_BASE_FILE, "FILE:KQLGRAT.RDY")
+      ModelAssign(self+MODEL_BASE_TEX1, "FILE:MPLQFRI.RGB")
+      ModelAssign(self+MODEL_BASE_TEX2, "FILE:MPLQFRI.RGB")
+  return TRUE
+
+//-----------------------------------------------------------------------
 int ModelSetup()
-  int self, subtype, r, g, b
+  int self, subtype, r, g, b, abyss_art_room
   self = FindSelf()
   subtype = self.eqcol01>>6
 
 
   if(subtype == OPEN_DOOR)
     ModelAssign(self+MODEL_BASE_FILE, "FILE:OPENDOOR.RDY")
-    if(IsDesertBossExit(self) || IsDesertQuestExit(self))
+    if(IsDesertBossExit(self) || IsDesertQuestExit(self) || CELLBOSS.IsExit(self))
       ModelAssign(self+MODEL_BASE_FILE, "FILE:SHUTDOOR.RDY")
     ModelAssign(self+MODEL_BASE_TEX0, "FILE:MPDOOR0.RGB")
     ModelAssign(self+MODEL_BASE_TEX1, "FILE:WHITE.RGB")
     ModelAssign(self+MODEL_BASE_TEX2, "FILE:WHITE.RGB")
     ModelAssign(self+MODEL_BASE_TEX3, "FILE:WHITE.RGB")
-    if(IsDesertBossExit(self) || IsDesertQuestExit(self))
+    if(IsDesertBossExit(self) || IsDesertQuestExit(self) || CELLBOSS.IsExit(self))
       ModelAssign(self+MODEL_BASE_TEX1, "FILE:=MPDOOR1.RGB")
       ModelAssign(self+MODEL_BASE_TEX2, "FILE:=MPDOOR1.RGB")
   if(subtype == WOODEN_DOOR)
@@ -442,6 +584,27 @@ int ModelSetup()
     ModelAssign(self+MODEL_BASE_TEX2, "FILE:=MPDOOR1.RGB")
     ModelAssign(self+MODEL_BASE_TEX3, "FILE:WHITE.RGB")
 
+  if(TowerForward(self))
+    ModelAssign(self+MODEL_BASE_FILE, "FILE:SHUTDOOR.RDY")
+    ModelAssign(self+MODEL_BASE_TEX0, "FILE:WV3WARM.RGB")
+    ModelAssign(self+MODEL_BASE_TEX1, "FILE:=MPDOOR1.RGB")
+    ModelAssign(self+MODEL_BASE_TEX2, "FILE:=MPDOOR1.RGB")
+    ModelAssign(self+MODEL_BASE_TEX3, "FILE:WHITE.RGB")
+  // Abyss basalt door pilot: visual assignment only.
+  abyss_art_room = AbyssArtRoom(MAPGEN.GetCurrentRoom()) && (subtype == WOODEN_DOOR || subtype == SHUTTER_DOOR)
+  if(abyss_art_room)
+    ModelAssign(self+MODEL_BASE_TEX0, "FILE:MPDARC.RGB")
+    if(subtype == WOODEN_DOOR)
+      ModelAssign(self+MODEL_BASE_FILE, "FILE:ABYOGWD.RDY")
+      ModelAssign(self+MODEL_BASE_TEX1, "FILE:=MPDWRD.RGB")
+      ModelAssign(self+MODEL_BASE_TEX2, "FILE:=MPDWRD.RGB")
+      ModelAssign(self+MODEL_BASE_TEX3, "FILE:=MPDLCK.RGB")
+    if(subtype == SHUTTER_DOOR)
+      ModelAssign(self+MODEL_BASE_FILE, "FILE:ABYOGSH.RDY")
+      ModelAssign(self+MODEL_BASE_TEX1, "FILE:=MPDGRD.RGB")
+      ModelAssign(self+MODEL_BASE_TEX2, "FILE:=MPDGRD.RGB")
+  // Review-only Upper and Lower art, limited to the 43 authored rooms.
+  DungeonPilotDoorArt(self, subtype, MAPGEN.GetCurrentRoom())
   r = RollDice(1, 256)-1
   g = RollDice(1, 256)-1
   b = RollDice(1, 256)-1
@@ -457,6 +620,10 @@ int ModelSetup()
 // !!!BAD!!!
 // !!!BAD!!!
 // !!!BAD!!!
+  if(abyss_art_room)
+    r = 220
+    g = 209
+    b = 208
   ModelAssign(self+MODEL_BASE_COLOR, (r<<16) | (g<<8) | b)
 
 //-----------------------------------------------------------------------
@@ -472,6 +639,33 @@ int Refresh()
   self = FindSelf()
   SystemSet(SYS_SEETHROUGH, FindIndex(self), 0, 64)
   self.timer = 1
+  if(TowerForward(self))
+    self.flags = self.flags & (65535-CHAR_GRAVITY_ON)
+    self.z = RoomHeightXY(self.x-self.frontx*2.5,self.y-self.fronty*2.5)
+    self.floorz = self.z
+    self.vz = 0
+    if(WTBOSS.IsGuarded(MAPGEN.GetCurrentRoom()))
+      self.action = ACTION_STAND
+      self.daction = ACTION_STAND
+      self.frame = 2
+    else
+      if(self.daction != ACTION_KNOCK_OUT)
+        if(self.action != ACTION_BONING)
+          self.action = ACTION_BONING
+          self.daction = ACTION_STAND
+          self.frame = 2
+          self.charge = 0
+          self.evtimer = 0
+        else
+          self.charge++
+          if(self.charge >= 2)
+            self.charge = 0
+            self.frame++
+            if(self.frame >= 28)
+              self.frame = 28
+              self.action = ACTION_KNOCK_OUT
+              self.daction = ACTION_KNOCK_OUT
+    return TRUE
   if(ARENAQ.IsExit(self))
     // The existing inner shutter must never imprison a party in the arena.
     self.action = ACTION_KNOCK_OUT
@@ -549,6 +743,19 @@ int Spawn()
   if(ARENAQ.IsExit(self))
     self.action = ACTION_KNOCK_OUT
     self.daction = ACTION_KNOCK_OUT
+  if(TowerForward(self))
+    self.flags = self.flags & (65535-CHAR_GRAVITY_ON)
+    self.z = 0.0
+    self.floorz = 0.0
+    self.vz = 0
+    if(WTBOSS.IsGuarded(MAPGEN.GetCurrentRoom()))
+      self.action = ACTION_STAND
+      self.daction = ACTION_STAND
+      self.frame = 2
+    else
+      self.frame = 28
+      self.action = ACTION_KNOCK_OUT
+      self.daction = ACTION_KNOCK_OUT
   ModelSetup()
   if(DesertLocked(self))
     PlaySound("FILE:DSGCLOSE.RAW", 256, 150)

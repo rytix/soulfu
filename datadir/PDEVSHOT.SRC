@@ -1,0 +1,70 @@
+// One genuine dodgeable, interceptable Violet projectile; no homing.
+int Fire(float x,float y,float z,int target)
+  int self,child
+  float dx,dy,dz,d
+  self = FindSelf()
+  if(!target || target.hits == 0 || !CFOREST.Sees(target))
+    return FALSE
+  dx = target.x-x
+  dy = target.y-y
+  dz = target.z+target.height*0.5-z
+  d = sqrt(dx*dx+dy*dy+dz*dz)
+  if(d < 0.1 || d > 22.0)
+    return FALSE
+  if(dx*self.frontx+dy*self.fronty < 0.55*sqrt(dx*dx+dy*dy))
+    return FALSE
+  child = Spawn(PARTICLE,x,y,z,"FILE:PDEVSHOT.RUN")
+  if(child)
+    child.owner = FindIndex(self)
+    child.team = self.team
+    child.vx = dx*0.50/d
+    child.vy = dy*0.50/d
+    child.vz = dz*0.50/d
+    PlaySound("FILE:-SHOCK.RAW",180,205)
+  return child
+
+int Spawn()
+  int self
+  self = FindSelf()
+  self.image = "FILE:DVVDAR.RGB"
+  self.flags = PART_LIGHT_ON | PART_WALL_COLLISION_ON | PART_CHAR_COLLISION_ON
+  self.width = 1.4
+  self.length = 1.4
+  self.colsize = 0.42
+  self.trail = 225
+  self.alpha = 255
+  self.red = 255
+  self.green = 255
+  self.blue = 255
+  self.misc1 = 0
+  self.timer = 1
+
+int Event()
+  int self,owner,target
+  self = FindSelf()
+  owner = FindOwner()
+  if(!owner || owner.hits == 0 || SystemGet(SYS_CHARACTERSCRIPTFILE,0,self.owner) != "FILE:CDEVOUR.RUN")
+    GoPoof(POOF_SELF)
+    return TRUE
+  target = FindTarget()
+  if(self.event == EVENT_HIT_CHARACTER && target)
+    if(target.team != self.team && target.team != TEAM_NEUTRAL && target.hits > 0)
+      if(target.intimer == 0)
+        DamageTarget(DAMAGE_VOLT,5,0)
+      PDEVVFX.Emit(6,self.x,self.y,self.z,3.0,16,240)
+      GoPoof(POOF_SELF)
+      return TRUE
+  if(self.event == EVENT_BLOCKED || self.event == EVENT_HIT_FLOOR || self.event == EVENT_HIT_WALL)
+    PDEVVFX.Emit(6,self.x,self.y,self.z,2.2,16,240)
+    GoPoof(POOF_SELF)
+  return TRUE
+
+int Refresh()
+  int self,owner
+  self = FindSelf()
+  owner = FindOwner()
+  if(!owner || owner.hits == 0 || self.misc1 >= 55 || SystemGet(SYS_CHARACTERSCRIPTFILE,0,self.owner) != "FILE:CDEVOUR.RUN")
+    GoPoof(POOF_SELF)
+    return TRUE
+  self.misc1++
+  self.timer = 1

@@ -3,6 +3,7 @@
 // Free software under the GNU General Public License, version 3 or later.  See main.rs.
 
 use crate::prelude::*;
+use std::collections::BTreeMap;
 
 pub const CHARACTER: u8 = 0; // Object types...
 pub const PARTICLE: u8 = 1;
@@ -26,6 +27,99 @@ pub const GLOBAL_SPAWN_CLASS: i32 = 4;
 pub const MAX_WINDOW: u32 = 16; // The maximum number of windows a machine can have open
 pub const WINDOW_SIZE: i32 = 648; // The number of bytes for a window's data
 
+/// The exact native weapon frame event which made a blade particle. Two
+/// duplicate particles created by the same owner, frame and weapon bone
+/// during one simulation tick are the same strike, not two hits.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) struct WeaponStrike {
+    pub owner: u16,
+    pub tick: u32,
+    pub frame: u16,
+    pub bone: u8,
+}
+
+#[derive(Clone, Copy)]
+struct WeaponContact {
+    strike: WeaponStrike,
+    targets: u128,
+}
+
+/// A sparse runtime-only contact ledger, never written into native object
+/// records or saves. Original chopping swords can hit several different
+/// enemies, and bosses without hurt invincibility still get one hit per swing.
+#[derive(Clone, Default)]
+pub(super) struct WeaponContacts(BTreeMap<u16, WeaponContact>);
+
+impl WeaponContacts {
+    pub fn register(&mut self, particle: u16, strike: WeaponStrike) {
+        let targets = self.0.values().find(|v| v.strike == strike).map_or(0, |v| v.targets);
+        self.0.insert(particle, WeaponContact { strike, targets });
+    }
+
+    pub fn registered(&self, particle: u16) -> bool { self.0.contains_key(&particle) }
+
+    pub fn already_hit(&self, particle: u16, target: u16) -> bool {
+        self.0.get(&particle).is_some_and(|v| v.targets & (1u128 << target) != 0)
+    }
+
+    pub fn record(&mut self, particle: u16, target: u16) {
+        if let Some(strike) = self.0.get(&particle).map(|v| v.strike) {
+            let bit = 1u128 << target;
+            for v in self.0.values_mut().filter(|v| v.strike == strike) {
+                v.targets |= bit;
+            }
+        }
+    }
+
+    pub fn forget_particle(&mut self, particle: u16) { self.0.remove(&particle); }
+
+    pub fn forget_actor(&mut self, actor: u16) -> Vec<u16> {
+        // A reused slot is a different target, and a reused owner's attack
+        // must never inherit an earlier occupant's strike identity.
+        let bit = !(1u128 << actor);
+        let mut stale_owner_particles = Vec::new();
+        self.0.retain(|&particle, v| {
+            v.targets &= bit;
+            if v.strike.owner == actor {
+                stale_owner_particles.push(particle);
+                false
+            } else {
+                true
+            }
+        });
+        stale_owner_particles
+    }
+
+    pub fn clear(&mut self) { self.0.clear(); }
+}
+
+/// Native persistent offensive spells normally inherit the victim's 20-tick
+/// hurt invulnerability. Custom bosses deliberately omit it; preserve that
+/// boss vulnerability to other attacks, while rate-limiting only their
+/// repeated contact with the same player's same persistent spell kind.
+/// Runtime only, bounded by four players and current room boss actors.
+#[derive(Clone, Default)]
+pub(super) struct PersistentSpellContacts(BTreeMap<(u16, u16, u8), u32>);
+
+impl PersistentSpellContacts {
+    pub fn allow(&mut self, caster: u16, victim: u16, kind: u8, now: u32) -> bool {
+        let key = (caster, victim, kind);
+        // Firestorm is a projectile barrage (kind 3), not an ordinary
+        // continuous field. Its boss impact window is deliberately 24 ticks.
+        // All three established persistent spell kinds retain 20 ticks.
+        let interval = if kind == 3 {24} else {20};
+        if self.0.get(&key).is_some_and(|&last| now.wrapping_sub(last) < interval) {
+            return false;
+        }
+        self.0.insert(key, now);
+        true
+    }
+    pub fn forget_actor(&mut self, actor: u16) {
+        self.0.retain(|&(caster, victim, _), _| caster != actor && victim != actor);
+    }
+    pub fn clear(&mut self) { self.0.clear(); }
+}
+
 #[derive(Clone)]
 pub struct ObjectState {
     pub global_spawn_owner: u16,
@@ -35,6 +129,8 @@ pub struct ObjectState {
     pub global_spawn_class: u8,
     pub main_character_script_start: [Ptr; 128],
     pub main_particle_script_start: [Ptr; 4096],
+    pub(super) weapon_contacts: WeaponContacts,
+    pub(super) persistent_spell_contacts: PersistentSpellContacts,
     pub main_window_script_start: [Ptr; 16],
     /// F or I or others...
     pub property_type: [u8; 256],
@@ -66,6 +162,8 @@ impl Default for ObjectState {
             global_spawn_class: 255,
             main_character_script_start: [NULL; 128],
             main_particle_script_start: [NULL; 4096],
+            weapon_contacts: WeaponContacts::default(),
+            persistent_spell_contacts: PersistentSpellContacts::default(),
             main_window_script_start: [NULL; 16],
             property_type: [0; 256],
             property_offset: [0; 256],
@@ -89,6 +187,11 @@ impl Default for ObjectState {
 impl Game {
     /// This function resets all of the lists for spawning objects
     pub fn obj_setup(&mut self) {
+        self.damage.hostile_aggro.fill(None);
+        self.damage.hostile_contact_last.fill(None);
+        self.object.weapon_contacts.clear();
+        self.object.persistent_spell_contacts.clear();
+        self.encounter.reset();
         // Character list...
         for i in 0..MAX_CHARACTER {
             self.object.main_character_on[i as usize] = 0;
@@ -186,8 +289,19 @@ impl Game {
                     }
 
                     // At this point, i should be the correct index to use for this object...
+                    self.damage.hostile_aggro[i as usize] = None;
+                    self.damage.hostile_contact_last[i as usize] = None;
+                    self.object.persistent_spell_contacts.forget_actor(i);
+                    for particle in self.object.weapon_contacts.forget_actor(i) {
+                        // A forced actor-slot replacement must not transfer
+                        // the previous actor's live sword to the new one.
+                        self.obj_destroy(Particle::nth(particle as u32).ptr());
+                    }
+                    self.poof_tower_sigils(i);
+                    self.encounter.spawned(i);
                     self.character.temp_character_bone_frame[i as usize] = NULL;
                     self.blessing.forget(i);
+                    self.mystic.forget(i);
                     self.arcane.0[i as usize] = Default::default();
                     self.tame.forget(i);
                     self.shape.forget(i);
@@ -275,6 +389,7 @@ impl Game {
 
                     // At this point, i should be the correct index to use for this object...
                     self.object.main_particle_on[i as usize] = 1;
+                    self.object.weapon_contacts.forget_particle(i);
                     self.thrown.forget(i);
                     let part = Particle::nth(i as u32);
                     self.mem.fill(part.ptr(), 0, PARTICLE_SIZE as u32);
@@ -306,6 +421,24 @@ impl Game {
 
                     self.object.main_particle_script_start[i as usize] = script_file_start;
                     self.fast_run_script(script_file_start, FAST_FUNCTION_SPAWN, part.ptr());
+
+                    // Attached PATTACK is a native weapon frame, unlike the
+                    // intentionally recurring free PATTACK cone effects.
+                    // The Spawn callback has now installed the hand bone.
+                    if self.object.main_particle_on[i as usize] != 0
+                        && self.mem.get(part.flags()) & PART_STUCK_ON != 0
+                        && new_owner < MAX_CHARACTER && self.mem.get(part.stuck_to()) == new_owner
+                    {
+                        let attack = self.sdf_find_filetype("PATTACK", SDF_FILE_IS_RUN);
+                        if attack != NULL && script_file_start == self.sdf_index_get_data(attack) {
+                            self.object.weapon_contacts.register(i, WeaponStrike {
+                                owner: new_owner,
+                                tick: self.engine.main_game_frame,
+                                frame: self.mem.get(Character::nth(new_owner as u32).frame()),
+                                bone: self.mem[part.bone()],
+                            });
+                        }
+                    }
 
                     return part.ptr();
                 }
@@ -349,11 +482,14 @@ impl Game {
             if self.object.main_particle_on[i as usize] != 0 {
                 self.object.main_unused_particle_count += 1;
                 self.object.main_particle_on[i as usize] = 0;
+                self.object.weapon_contacts.forget_particle(i);
             }
         } else if let Some(ch) = Character::from_ptr(object_data) {
             // It's a character, so destroy it...
             let i = ch.number() as i32;
             if self.object.main_character_on[i as usize] != 0 {
+                self.encounter.destroyed(i as u16);
+                self.object.persistent_spell_contacts.forget_actor(i as u16);
                 self.object.main_character_on[i as usize] = 0;
                 if self.object.main_character_reserve_on[i as usize] == 0 {
                     self.object.main_unused_character_count += 1;
@@ -392,6 +528,28 @@ impl Game {
         }
     }
 
+    /// A delayed Tower effect must not follow a character slot reused for a new actor.
+    /// The owner and target are transient, and nothing is added to the save format.
+    fn poof_tower_sigils(&mut self, character: u16) {
+        if self.object.main_unused_particle_count == MAX_PARTICLE {
+            return;
+        }
+        let index = self.sdf_find_filetype("PTWSIGIL", SDF_FILE_IS_RUN);
+        if index == NULL {
+            return;
+        }
+        let script = self.sdf_index_get_data(index);
+        for i in 0..MAX_PARTICLE as u32 {
+            let part = Particle::nth(i);
+            if self.object.main_particle_on[i as usize] != 0
+                && self.object.main_particle_script_start[i as usize] == script
+                && (self.mem.get(part.owner()) == character || self.mem.get(part.target()) == character)
+            {
+                self.obj_destroy(part.ptr());
+            }
+        }
+    }
+
     /// Destroys all of the particles that are stuck to a character...
     fn poof_stuck_particles(&mut self, character: u16) {
         for i in 0..MAX_PARTICLE as u32 {
@@ -402,6 +560,7 @@ impl Game {
             {
                 self.object.main_unused_particle_count += 1;
                 self.object.main_particle_on[i as usize] = 0;
+                self.object.weapon_contacts.forget_particle(i as u16);
             }
         }
     }
@@ -409,6 +568,9 @@ impl Game {
     /// This function poofs all of the objects of a given type...
     pub fn obj_poof_all(&mut self, type_: u8) {
         if type_ == CHARACTER {
+            self.object.weapon_contacts.clear();
+            self.object.persistent_spell_contacts.clear();
+            self.encounter.reset();
             for i in 0..MAX_CHARACTER {
                 self.object.main_character_on[i as usize] = 0;
                 self.object.main_character_reserve_on[i as usize] = 0;
@@ -421,6 +583,8 @@ impl Game {
             }
         }
         if type_ == PARTICLE {
+            self.object.weapon_contacts.clear();
+            self.object.persistent_spell_contacts.clear();
             for i in 0..MAX_PARTICLE {
                 self.object.main_particle_on[i as usize] = 0;
             }
@@ -691,6 +855,7 @@ impl Game {
         if !numbers.contains(&first) || !numbers.contains(&second) {
             return;
         }
+        self.encounter.swap_slots(first as u16, second as u16);
         let (first, second) = (first as u32, second as u32);
         self.swap_bytes(Character::nth(first).ptr(), Character::nth(second).ptr(), CHARACTER_SIZE as u32);
         self.swap_bytes(MAIN_CHARACTER_SCRIPT_NAME + first * 8, MAIN_CHARACTER_SCRIPT_NAME + second * 8, 8);

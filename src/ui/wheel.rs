@@ -139,7 +139,7 @@ impl Game {
 
         let input = self.input.player_device_xy[player];
         let mut dpad = None;
-        if self.mem[ch.class()] == 1
+        if matches!(self.mem[ch.class()], 1 | 5)
             && wheel.sectors == 5
             && self.input.player_device_type[player] >= PLAYER_DEVICE_JOYSTICK_1
         {

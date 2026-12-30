@@ -26,12 +26,18 @@ type TestSoundEffect = (Ptr, Ptr, u16, u8);
 
 #[cfg(test)]
 thread_local! {
+    static TEST_MUSIC: std::cell::RefCell<Option<Vec<(Ptr, u16, u8)>>> = const { std::cell::RefCell::new(None) };
     static TEST_EFFECTS: std::cell::RefCell<Option<Vec<TestSoundEffect>>> = const { std::cell::RefCell::new(None) };
 }
 
 #[cfg(test)]
 pub(crate) fn trace_test_effects(enabled: bool) -> Vec<TestSoundEffect> {
     TEST_EFFECTS.with(|trace| trace.replace(enabled.then(Vec::new)).unwrap_or_default())
+}
+
+#[cfg(test)]
+pub(crate) fn trace_test_music(enabled: bool) -> Vec<(Ptr, u16, u8)> {
+    TEST_MUSIC.with(|trace| trace.replace(enabled.then(Vec::new)).unwrap_or_default())
 }
 
 /// How many sounds can play at the same time
@@ -95,6 +101,11 @@ impl SoundState {
     #[cfg(test)]
     pub fn take_test_played(&mut self) -> Vec<Ptr> {
         std::mem::take(&mut self.test_played)
+    }
+
+    #[cfg(test)]
+    pub(crate) fn test_music_selection(&self) -> Option<(Ptr,u16,u8)> {
+        self.selection
     }
 
     /// Stops all sounds, but not the song.
@@ -228,10 +239,12 @@ impl Game {
             && self.sound.music_volume > 2
             && self.sound.song.is_some()
             && self.sound.selection == Some((file, start, mode))
-            && ["DESAMB", "DESOASIS", "DESMIRAG", "DESTOMB"].iter().any(|name| {
-                let index = self.sdf_find_filetype(name, SDF_FILE_IS_MUS as u8);
-                index != NULL && self.sdf_index_get_data(index) == file
-            })
+            && ["DESAMB", "DESOASIS", "DESMIRAG", "DESTOMB", "WTMAPP", "WTMEXP", "WTMCITY", "WTMSENT", "WTMARCA", "HKBATTLE"]
+                .iter()
+                .any(|name| {
+                    let index = self.sdf_find_filetype(name, SDF_FILE_IS_MUS as u8);
+                    index != NULL && self.sdf_index_get_data(index) == file
+                })
         {
             return;
         }
@@ -250,6 +263,12 @@ impl Game {
         });
         self.sound.song = Some(song);
         self.sound.selection = Some((file, start, mode));
+        #[cfg(test)]
+        TEST_MUSIC.with(|trace| {
+            if let Some(events) = trace.borrow_mut().as_mut() {
+                events.push((file, start, mode));
+            }
+        });
     }
 }
 
@@ -348,6 +367,59 @@ mod desert_music_tests {
             assert_eq!(room.mem.u32(raw), 1_984_500);
         }
     }
+    #[test]
+    fn authorized_tower_tracks_repeat_exactly_without_restarting_or_overlapping() {
+        let mut room = TestRoom::new();
+        for (name, samples) in [
+            ("WTMAPP", 1_323_000),
+            ("WTMEXP", 1_984_500),
+            ("WTMCITY", 1_984_500),
+            ("WTMSENT", 1_984_500),
+            ("WTMARCA", 1_984_500),
+        ] {
+            let raw = room.file(name, SDF_FILE_IS_RAW);
+            let music = room.file(name, SDF_FILE_IS_MUS as u8);
+            room.play_music(music, 0, 2);
+            assert!(music_files(&room).is_empty());
+            let mut song = room.sound.song.take().expect("music didn't start");
+            let first = song.play(&room.mem, 1);
+            assert_eq!(first.len(), 1);
+            assert_eq!(first[0].1.sound, raw);
+            assert_eq!(first[0].1.pitch, 256);
+            assert_eq!(first[0].1.volume, 120);
+            assert_eq!(first[0].1.duration, Duration::Once);
+            assert!(song.play(&room.mem, samples - 2).is_empty());
+            let next = song.play(&room.mem, 2);
+            assert_eq!(next.len(), 1, "{name} exact loop");
+            let ogg = room.sdf_find_filetype(name, SDF_FILE_IS_OGG);
+            assert_ne!(ogg, NULL);
+            let bytes = room.sdf_read_unsigned_int(ogg + 4) & 0x00ff_ffff;
+            let data = room.sdf_index_get_data(ogg);
+            let mut decoder =
+                lewton::inside_ogg::OggStreamReader::new(std::io::Cursor::new(room.mem.slice(data, bytes))).unwrap();
+            assert_eq!(decoder.ident_hdr.audio_channels, 1);
+            assert_eq!(decoder.ident_hdr.audio_sample_rate, 22050);
+            let mut decoded = 0usize;
+            while let Some(block) = decoder.read_dec_packet_generic::<Vec<Vec<f32>>>().unwrap() {
+                decoded += block[0].len();
+            }
+            assert_eq!(decoder.get_last_absgp(), Some(samples as u64));
+            assert!(decoded.abs_diff(samples as usize) <= 512);
+            println!(
+                "{name}: exact OGG granule {samples}, original decoded {decoded}, effective RAW {}",
+                room.mem.u32(raw)
+            );
+            assert_eq!(room.mem.u32(raw), samples as u32);
+            room.sound.stop_music();
+            room.play_music(music, 0, 2);
+            expect_track(&mut room, name);
+            let slot = room.sound.channels.iter().position(|x| x.as_ref().is_some_and(Channel::is_music)).unwrap();
+            room.play_music(music, 0, 2);
+            assert!(room.sound.channels[slot].as_ref().is_some_and(Channel::is_music), "same track restarted");
+            expect_track(&mut room, name);
+        }
+    }
+
     fn music_files(room: &TestRoom) -> Vec<Ptr> {
         room.sound.channels.iter().flatten().filter(|c| c.is_music()).map(Channel::raw_file).collect()
     }
@@ -367,6 +439,87 @@ mod desert_music_tests {
         assert_eq!(music_files(room), [raw], "{name} must have one live track");
     }
 
+    #[test]
+    fn tower_music_real_campaign_and_test_game_no_overlap() {
+        let mut room = TestRoom::new();
+        let tracks = [
+            ("WIZAPP0", "WTMAPP"),
+            ("WIZTWN0", "WTMEXP"),
+            ("WIZSCR00", "WTMEXP"),
+            ("WIZLAB00", "WTMEXP"),
+            ("WIZRUN00", "WTMEXP"),
+            ("WIZBOSS0", "WTMSENT"),
+            ("WIZCITY0", "WTMCITY"),
+            ("WIZARC00", "WTMEXP"),
+            ("WIZAVY00", "WTMEXP"),
+            ("WIZREL00", "WTMEXP"),
+            ("WIZAST00", "WTMEXP"),
+            ("WIZBOSS1", "WTMARCA"),
+        ];
+        for count in [1usize, 2, 4] {
+            room.sound.stop_music();
+            room.input.player_device_type = std::array::from_fn(|i| if i < count { (i + 1) as u8 } else { 0 });
+            let test = room.file("WTEST", SDF_FILE_IS_RUN);
+            let window = Window::from_ptr(room.obj_spawn(WINDOW, 0., 0., 1., test, 65535)).unwrap();
+            room.fast_run_script(test, FAST_FUNCTION_REFRESH, window.ptr());
+            assert_ne!(room.call_as(window.ptr(), "WTEST.GO", &[21]), 0);
+            finish_fade(&mut room);
+            expect_track(&mut room, "WTMAPP");
+            let rooms: Vec<_> = tracks
+                .iter()
+                .map(|(name, _)| {
+                    let srf = room.file(name, SDF_FILE_IS_SRF);
+                    (0..room.map.num_map_room as i32)
+                        .find(|&n| room.map_get(n, MAP_ROOM_SRF) == Some(srf as i32))
+                        .unwrap()
+                })
+                .collect();
+            for i in 1..tracks.len() {
+                let old = tracks[i - 1].1;
+                let now = tracks[i].1;
+                let slot = room.sound.channels.iter().position(|s| s.as_ref().is_some_and(Channel::is_music)).unwrap();
+                room.call("PGAMEMUS.MUSIC", &[rooms[i - 1], rooms[i]]);
+                if old == now {
+                    assert!(room.sound.channels[slot].as_ref().is_some_and(Channel::is_music), "exploration restarted");
+                }
+                expect_track(&mut room, now);
+            }
+            // Campaign map ordering is independent of the approved Test
+            // Game browse order (its city appears immediately after entry).
+            // Re-enter the real Tower start, then traverse every F3 scenario
+            // via stable ID and exact matching authored SRF.
+            assert_ne!(room.call_as(window.ptr(),"WTEST.GO",&[21]),0);
+            finish_fade(&mut room);
+            expect_track(&mut room,"WTMAPP");
+            for i in [6usize,1,2,3,4,5,7,8,9,10,11] {
+                let now=tracks[i].1;
+                room.input.window_key_pressed[60] = true;
+                room.fast_run_script(test, FAST_FUNCTION_REFRESH, window.ptr());
+                room.input.window_key_pressed[60] = false;
+                let actual = room.map.map_current_room as i32;
+                let scenario = (21 + i) as i32;
+                let fitting = room.call("WTEST.ISFITTING", &[actual, scenario]);
+                let actual_srf = room.map_get(actual, MAP_ROOM_SRF);
+                let actual_name = tracks
+                    .iter()
+                    .find(|(name, _)| actual_srf == Some(room.file(name, SDF_FILE_IS_SRF) as i32))
+                    .map_or("other", |(name, _)| *name);
+                println!("Tower F3 players={count}, scenario={scenario}, actual room={actual} {actual_name}, expected {}, fitting={fitting}", tracks[i].0);
+                assert_eq!(fitting, 1, "Tower F3 scenario {scenario}, player count {count}, actual {actual_name}");
+                assert_eq!(actual_name,tracks[i].0,"exact authored Tower room");
+                assert!(room.sound.selection.is_none() && music_files(&room).is_empty());
+                finish_fade(&mut room);
+                expect_track(&mut room, now);
+                assert_eq!((0..4).filter(|i| room.mem.u16(LOCAL_PLAYER_CHARACTER + i * 2) != 65535).count(), count);
+            }
+            let abyss = (0..room.map.num_map_room as i32).find(|&n| room.map_get(n, MAP_ROOM_AREA) == Some(7)).unwrap();
+            let last=room.map.map_current_room as i32;
+            room.call("PGAMEMUS.MUSIC", &[last, abyss]);
+            assert!(music_files(&room).is_empty());
+            assert_ne!(room.sound.selection.map(|s| s.0), Some(room.file("WTMARCA", SDF_FILE_IS_MUS as u8)));
+            room.obj_destroy(window.ptr());
+        }
+    }
     fn finish_fade(room: &mut TestRoom) {
         let script = room.file("WFADER", SDF_FILE_IS_RUN);
         let fader = Window::from_ptr(room.find_window(script, MAX_CHARACTER as i32)).unwrap();
@@ -442,7 +595,45 @@ mod desert_music_tests {
             let pause = room.file("WPAUSE", SDF_FILE_IS_RUN);
             let p = room.obj_spawn(WINDOW, 0.0, 0.0, 1.0, pause, 65535);
             room.call_as(p, "WPAUSE.LEAVE", &[]);
-            assert!(room.sound.selection.is_none() && music_files(&room).is_empty());
+            // WPAUSE.Leave stops gameplay music then WMAIN.Spawn immediately
+            // selects the approved original title music. No old channel may
+            // survive, and pumping audio must yield only that real title.
+            assert!(music_files(&room).is_empty());
+            assert_ne!(room.find_window(room.file("WMAIN",SDF_FILE_IS_RUN),MAX_CHARACTER as i32),NULL);
+            // GOODNITE is a native sequenced MUS, unlike the regional
+            // one-note same-name OGG wrappers. It contains 103 notes of
+            // the original -XYLO4 instrument, no GOODNITE.RAW resource.
+            let title=room.file("GOODNITE",SDF_FILE_IS_MUS as u8);
+            let instrument=room.file("-XYLO4",SDF_FILE_IS_RAW);
+            assert_eq!(room.sound.selection.map(|s|s.0),Some(title));
+            pump(&mut room);
+            let instruments=music_files(&room);
+            assert!(!instruments.is_empty() && instruments.iter().all(|&raw|raw==instrument),
+                "main menu must play only the genuine title instruments: {instruments:?}");
+        }
+    }
+
+    #[test]
+    fn hollow_final_ost_native_raw_duration_peak_and_single_channel() {
+        let mut room=TestRoom::new();
+        for (name,samples,mode) in [("HKBATTLE",2_646_000u32,2u8),("HKVICTRY",1_323_000,1)] {
+            let raw=room.file(name,SDF_FILE_IS_RAW);
+            let mus=room.file(name,SDF_FILE_IS_MUS as u8);
+            assert_eq!(room.mem.u32(raw),samples);
+            let peak=(0..samples).map(|i| room.mem.i16(raw+4+i*2).unsigned_abs()).max().unwrap();
+            assert!(peak>1000 && peak<32767,"native decoded score must be audible without clipping: {name} {peak}");
+            let duration=u16::from_be_bytes([room.mem[mus+50],room.mem[mus+51]]) as u32;
+            assert_eq!(duration*900,samples,"native note and sample durations must coincide");
+            if mode==2 {
+                let seam=(i32::from(room.mem.i16(raw+4))-i32::from(room.mem.i16(raw+4+(samples-1)*2))).abs();
+                assert!(seam<2000,"battle loop seam {seam}");
+            }
+            room.play_music(mus,0,mode);
+            expect_track(&mut room,name);
+            if mode==2 {
+                room.play_music(mus,0,mode);
+                expect_track(&mut room,name);
+            }
         }
     }
 
@@ -476,5 +667,27 @@ mod desert_music_tests {
             assert!(room.sound.channels.iter().flatten().any(|c| c.raw_file() == dead), "{kind}: death cue");
             room.object.main_character_on[ch.number() as usize] = 0;
         }
+    }
+}
+
+#[cfg(test)]
+mod title_music_tests {
+    use super::*;
+    use crate::prelude::*;
+    use crate::world::test_room::TestRoom;
+
+    #[test]
+    fn main_menu_plays_original_title_track_respects_user_volume() {
+        let mut room = TestRoom::new();
+        let music = room.file("GOODNITE", SDF_FILE_IS_MUS as u8);
+        let main = room.file("WMAIN", SDF_FILE_IS_RUN);
+        room.sound.music_volume = 100;
+        room.obj_spawn(WINDOW,200.,150.,1.,main,MAX_WINDOW as u16);
+        assert_eq!(room.sound.selection,Some((music,room.mem[music+26] as u16,2)));
+        assert!(room.sound.song.is_some());
+        room.play_music(NULL,0,MUSIC_STOP);
+        room.sound.music_volume=0;
+        room.obj_spawn(WINDOW,200.,150.,1.,main,MAX_WINDOW as u16);
+        assert!(room.sound.song.is_none(), "user mute must be honored");
     }
 }

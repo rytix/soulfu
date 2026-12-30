@@ -19,8 +19,49 @@ pub const CIRCLE_TOTAL_POINTS: i32 = CIRCLE_POINTS + 5; // 4 for corners, 1 redu
 pub const WARNING_SIZE: f32 = 20.0;
 pub const ONE_OVER_255: f32 = 0.003921568627450980392156862745098;
 
+/// The progress and animation clocks are independent. Only real loading callbacks
+/// can update progress; cooperative work checkpoints may redraw at the same value.
+struct StartupAnimation {
+    started: std::time::Instant,
+    last_frame: std::time::Instant,
+    progress: f32,
+    frames: usize,
+    reports: usize,
+}
+
+impl StartupAnimation {
+    fn new(now: std::time::Instant, progress: f32) -> Self {
+        Self { started: now, last_frame: now, progress, frames: 0, reports: 0 }
+    }
+
+    fn report(&mut self, now: std::time::Instant, progress: f32) -> (f32, f32) {
+        self.progress = progress;
+        self.reports += 1;
+        self.frame(now)
+    }
+
+    // Decode milestones still report their real progress immediately, but a
+    // second report inside one frame need not synchronously present again.
+    fn report_if_due(&mut self, now: std::time::Instant, progress: f32) -> Option<(f32, f32)> {
+        self.progress = progress;
+        self.reports += 1;
+        self.refresh(now)
+    }
+
+    fn frame(&mut self, now: std::time::Instant) -> (f32, f32) {
+        self.last_frame = now;
+        self.frames += 1;
+        (self.progress, now.saturating_duration_since(self.started).as_secs_f32())
+    }
+
+    fn refresh(&mut self, now: std::time::Instant) -> Option<(f32, f32)> {
+        (now.saturating_duration_since(self.last_frame).as_millis() >= 16).then(|| self.frame(now))
+    }
+}
+
 pub struct DisplayState {
     pub kanji_data: Ptr,
+    startup_animation: Option<StartupAnimation>,
     /// Center of the circle
     pub fade_x: f32,
     /// Center of the circle
@@ -91,6 +132,7 @@ impl Default for DisplayState {
     fn default() -> Self {
         Self {
             kanji_data: NULL,
+            startup_animation: None,
             fade_x: 0.0,
             fade_y: 0.0,
             fade_type: 0,
@@ -446,13 +488,67 @@ impl Game {
 
     /// Draws some stuff onscreen so the player doesn't get too impatient waiting for it
     /// to start...  Amount_done ranges from 0.0 (0%) to 1.0 (100%)
-    pub fn display_loadin(&mut self, mut amount_done: f32) {
+    pub fn display_loadin(&mut self, amount_done: f32) {
+        let now = std::time::Instant::now();
+        let (progress, seconds) = self.display.startup_animation
+            .get_or_insert_with(|| StartupAnimation::new(now, amount_done))
+            .report(now, amount_done);
+        self.draw_loading_frame(progress, seconds);
+        if amount_done >= 1.0 {
+            if let Some(clock) = self.display.startup_animation.take() {
+                log!("INFO:   Startup loading: {} presented frames, {} real progress reports", clock.frames, clock.reports);
+            }
+        }
+    }
+
+    /// Intermediate file-decode callbacks can be numerous. Keep their real
+    /// progress, share the existing 16 ms animation cadence, and never wait.
+    /// Explicit stage endpoints and recorded playtests use display_loadin.
+    pub(crate) fn display_decode_progress(&mut self, amount_done: f32) {
+        if playtest::active() || self.display.startup_animation.is_none() {
+            self.display_loadin(amount_done);
+            return;
+        }
+        let frame = self.display.startup_animation.as_mut()
+            .and_then(|clock| clock.report_if_due(std::time::Instant::now(), amount_done));
+        if let Some((progress, seconds)) = frame {
+            self.draw_loading_frame(progress, seconds);
+        }
+    }
+
+    /// Do not add time-dependent frames to recorded playtests or to hot reloads.
+    pub(crate) fn startup_animation_live(&self) -> bool {
+        self.display.startup_animation.is_some() && !playtest::active()
+    }
+
+    /// Give the loading screen a frame at a cooperative work checkpoint without
+    /// changing the last real progress value or delaying completion.
+    pub(crate) fn startup_refresh(&mut self) {
+        if self.startup_animation_live() {
+            self.startup_refresh_at(std::time::Instant::now());
+        }
+    }
+
+    pub(crate) fn startup_refresh_at(&mut self, now: std::time::Instant) -> bool {
+        let Some((progress, seconds)) = self.display.startup_animation.as_mut().and_then(|clock| clock.refresh(now)) else {
+            return false;
+        };
+        self.draw_loading_frame(progress, seconds);
+        true
+    }
+
+    fn draw_loading_frame(&mut self, mut amount_done: f32, seconds: f32) {
         display_blend_off();
         display_shade_off();
         display_zbuffer_off();
         display_cull_on();
         self.display_clear_buffers();
         self.gl_load_matrix(WINDOW_CAMERA_MATRIX);
+        if self.draw_animated_startup(amount_done, seconds) {
+            self.display_swap();
+            display_texture_on();
+            return;
+        }
         let x_add: f32 = 15.0;
         let mut x = (self.display.virtual_x - x_add * 7.0) * 0.5;
         for i in 0..7u16 {
@@ -682,7 +778,68 @@ impl Game {
         self.display.camera_distance = camera.distance;
         self.display.camera_to_distance = camera.wanted_distance;
         self.mem.set_floats(TARGET_XYZ, &camera.target);
-        self.mem.set_floats(CAMERA_XYZ, &camera.place());
+        let place = self.tower_camera_place(camera);
+        // A fortress wall can be between a near-wall player and the orbiting
+        // camera. Keep the requested orbit unchanged and only shorten the
+        // rendered view when the native room terrain blocks that sight line.
+        let place = if self.room.wizard_camera.is_none() && self.dwarf_camera_active() {
+            dwarf_camera_clear(camera.target, place, |x, y| self.room_heightmap_height(self.common.roombuffer, x, y))
+        } else {
+            place
+        };
+        self.mem.set_floats(CAMERA_XYZ, &place);
+    }
+
+    fn dwarf_camera_active(&mut self) -> bool {
+        let Some(current) = self.map_get(0, MAP_ROOM_CURRENT) else { return false };
+        let city = self.sdf_find_filetype("MINESTN0", SDF_FILE_IS_SRF);
+        city != NULL && self.map_get(current, MAP_ROOM_SRF) == Some(self.sdf_index_get_data(city) as i32)
+    }
+
+    fn tower_camera_place(&mut self, camera: &Camera) -> [f32; 3] {
+        let desired = camera.place();
+        if let Some(cache) = &mut self.room.wizard_camera {
+            cache.clear_cutaway();
+        }
+        if self.room.wizard_camera.is_none() || !self.engine.play_game_active {
+            return desired;
+        }
+        #[cfg(test)]
+        if std::env::var_os("TOWER_CAMERA_BASELINE").is_some() {
+            return desired;
+        }
+        let shown = self.split.shown;
+        let mut focus = vec![];
+        for i in 0..MAX_LOCAL_PLAYER as usize {
+            if shown.is_some_and(|player| player != i) || self.input.player_device_type[i] == 0 {
+                continue;
+            }
+            let slot = self.mem.u16(LOCAL_PLAYER_CHARACTER + i as u32 * 2);
+            if slot >= MAX_CHARACTER || self.object.main_character_on[slot as usize] == 0 {
+                continue;
+            }
+            let actor = Character::nth(u32::from(slot));
+            if self.mem[actor.hits()] == 0 {
+                continue;
+            }
+            let p = [self.mem.get(actor.x()), self.mem.get(actor.y()), self.mem.get(actor.z())];
+            focus.push([p[0], p[1], p[2] + 3.2]);
+            focus.push([p[0], p[1], p[2] + 1.2]);
+        }
+        if focus.is_empty()
+            || !focus.iter().any(|p| {
+                (p[0] - camera.target[0]).hypot(p[1] - camera.target[1]) < 28.0
+                    && (p[2] - camera.target[2]).abs() < 12.0
+            })
+        {
+            return desired;
+        }
+        let cache = self.room.wizard_camera.as_mut().unwrap();
+        if cache.uses_cutaway() {
+            cache.resolve_cutaway(desired, &focus)
+        } else {
+            cache.resolve(camera.target, desired, &focus, shown.unwrap_or(4))
+        }
     }
 
     /// Everything after this is drawn from there.
@@ -976,11 +1133,12 @@ impl Game {
         true
     }
 
-    pub fn display_swap(&mut self) {
+    pub fn display_swap(&mut self) -> bool {
         if playtest::active() {
-            return self.playtest_frame();
+            self.playtest_frame();
+            return false;
         }
-        self.platform.swap_buffers();
+        self.platform.swap_buffers()
     }
 }
 
@@ -1012,5 +1170,77 @@ impl Game {
         } else {
             self.display_start_fade(kind as u8, FADE_OUT, 200.0, 150.0, COLOR_TEMP);
         }
+    }
+}
+
+// Sample the native height map along the camera ray. Do not change the
+// stored distance, rotation, room collision, or the view of other rooms.
+fn dwarf_camera_clear(target: [f32; 3], camera: [f32; 3], height: impl Fn(f32, f32) -> f32) -> [f32; 3] {
+    let ray: [f32; 3] = std::array::from_fn(|i| camera[i] - target[i]);
+    let distance = (ray[X] * ray[X] + ray[Y] * ray[Y] + ray[Z] * ray[Z]).sqrt();
+    if distance < 4.0 {
+        return camera;
+    }
+    let unit = ray.map(|n| n / distance);
+    let mut step = 3.0;
+    while step < distance {
+        let here: [f32; 3] = std::array::from_fn(|i| target[i] + unit[i] * step);
+        if height(here[X], here[Y]) > here[Z] - 0.6 {
+            let clear = (step - 1.5).max(2.5);
+            return std::array::from_fn(|i| target[i] + unit[i] * clear);
+        }
+        step += 0.5;
+    }
+    camera
+}
+
+#[cfg(test)]
+#[test]
+fn dwarf_camera_only_shortens_a_blocked_orbit() {
+    let target = [0.0, 0.0, 4.0];
+    let camera = [0.0, 30.0, 20.0];
+    assert_eq!(dwarf_camera_clear(target, camera, |_, _| 0.0), camera);
+    let clipped = dwarf_camera_clear(target, camera, |_, y| if (10.0..12.0).contains(&y) { 18.0 } else { 0.0 });
+    assert!(clipped[Y] < 10.0 && clipped[Y] > 7.0, "{clipped:?}");
+    assert_eq!(clipped[X], 0.0);
+}
+
+#[cfg(test)]
+mod startup_clock_tests {
+    use super::StartupAnimation;
+    use std::time::{Duration, Instant};
+
+    #[test]
+    fn native_decode_progress_coalesces_without_waiting_or_losing_real_milestones() {
+        let start = Instant::now();
+        let mut clock = StartupAnimation::new(start, 0.0);
+        assert_eq!(clock.report(start, 0.0), (0.0, 0.0));
+        assert!(clock.report_if_due(start + Duration::from_millis(1), 0.01).is_none());
+        assert!(clock.report_if_due(start + Duration::from_millis(15), 0.02).is_none());
+        assert_eq!(clock.refresh(start + Duration::from_millis(16)), Some((0.02, 0.016)));
+        assert!(clock.report_if_due(start + Duration::from_millis(17), 0.03).is_none());
+        let (progress, seconds) = clock.report_if_due(start + Duration::from_millis(32), 0.04).unwrap();
+        assert_eq!(progress, 0.04);
+        assert!((seconds - 0.032).abs() < 0.0001);
+        assert_eq!(clock.frames, 3);
+        assert_eq!(clock.reports, 5);
+        // Final 100% is an explicit stage endpoint, even if only 1 ms elapsed.
+        assert_eq!(clock.report(start + Duration::from_millis(33), 1.0).0, 1.0);
+        assert_eq!(clock.frames, 4);
+    }
+
+    #[test]
+    fn startup_keeps_rendering_when_progress_stalls() {
+        let start = Instant::now();
+        let mut clock = StartupAnimation::new(start, 0.45);
+        assert!(clock.refresh(start + Duration::from_millis(15)).is_none());
+        for milliseconds in [16, 32, 64, 1000, 1800, 4000, 8000, 9000] {
+            let (progress, seconds) = clock.refresh(start + Duration::from_millis(milliseconds)).unwrap();
+            assert_eq!(progress, 0.45);
+            assert!((seconds - milliseconds as f32 / 1000.0).abs() < 0.0001);
+        }
+        assert_eq!(clock.report(start + Duration::from_secs(10), 0.90), (0.90, 10.0));
+        assert_eq!(clock.refresh(start + Duration::from_secs(11)), Some((0.90, 11.0)));
+        assert_eq!(clock.report(start + Duration::from_secs(12), 1.0), (1.0, 12.0));
     }
 }

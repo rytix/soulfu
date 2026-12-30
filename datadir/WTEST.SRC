@@ -11,18 +11,24 @@
 #define KEY_BACK      59  // F2
 #define KEY_FORWARD   60  // F3
 
-#define SCENARIOS     21  // As many as TEXT_TESTS_SCENARIOS has
+#define SCENARIOS     62  // As many as TEXT_TESTS_SCENARIOS has
 #define GOLEM_PLACE   2
 #define JAGUAR_PLACE  3
 #define ROOTS_PLACE   4
 #define SHRINE_PLACE  5
 #define DRAGON_PLACE  14
+#define ABYSS_SANCTUARY_PLACE 60
+#define HOLLOW_THRONE_PLACE 61
 #define DWARF_SIEGE_PLACE 15
 #define DESERT_PLACE  16
 #define OASIS_PLACE   17
 #define MIRAGE_PLACE  18
 #define TOMB_PLACE    19
 #define FAITH_PLACE   20
+#define TOWER_APPROACH_PLACE 21
+#define TOWER_SENTINEL_PLACE 26
+#define TOWER_CITY_PLACE 27
+#define TOWER_ARCANIST_PLACE 32
 #define CLASSES_TO_BE 9
 #define TOP_LEVEL     10
 
@@ -34,46 +40,345 @@
 int IsOn()
   return (FindWindow(65535, "FILE:WTEST.RUN") != 0)
 
+// Independent preview delivery only. Never write a campaign room bit.
+// stat03l is unused by the scene selector and reset by each new scene.
+int EndingPreviewState(int mark)
+  int target
+  target = FindWindow(65535, "FILE:WTEST.RUN")
+  if(!target || target.stat00l != HOLLOW_THRONE_PLACE)
+    return -1
+  if(mark)
+    target.stat03l = 1
+  return target.stat03l
+
 
 //-----------------------------------------------------------------------
 int AreaOf(int number)
-  if(number >= DESERT_PLACE)
-    return AREA_DESERT
-  if(number <= SHRINE_PLACE)
-    return AREA_FOREST
+  if(number == 59)
+    return AREA_SEWERS
   if(number == 6)
     return AREA_SUMMON
-  if(number == 7)
+  if(number == 7 || number == 33 || number == 34 || number == 35)
     return AREA_CELLAR
-  if(number == 8)
+  if(number == 8 || number == 36 || number == 37 || number == 38)
     return AREA_SEWERS
-  if(number == 9)
+  if(number == 0 || number == 1 || number == 2 || number == 3 || number == 4 || number == 5 || number == 39)
+    return AREA_FOREST
+  if(number == 9 || number == 40 || number == 41 || number == 42 || number == 43 || number == 44)
     return AREA_CAVES
-  if(number == 10)
+  if(number == 16 || number == 17 || number == 18 || number == 19 || number == 20 || number == 45)
+    return AREA_DESERT
+  if(number == 10 || number == 46 || number == 47 || number == 48 || number == 49 || number == 50)
     return AREA_UPPER
-  if(number == 11)
+  if(number == 11 || number == 51 || number == 52 || number == 53 || number == 54)
     return AREA_LOWER
-  if(number == 12 || number == DWARF_SIEGE_PLACE)
+  if(number == 12 || number == 15 || number == 55 || number == 56 || number == 57)
     return AREA_MINES
+  if(number == 21 || number == 22 || number == 23 || number == 24 || number == 25 || number == 26 || number == 27 || number == 28 || number == 29 || number == 30 || number == 31 || number == 32)
+    return AREA_WIZARD_TOWER
   return AREA_ABYSS_1
 
-//-----------------------------------------------------------------------
 int KindOf(int number)
-  if(number == 1 || number == 6 || number == OASIS_PLACE || number == DWARF_SIEGE_PLACE)
+  if(number == ABYSS_SANCTUARY_PLACE)
     return MAP_ROOM_FLAG_TOWN
-  if(number == JAGUAR_PLACE || number == ROOTS_PLACE || number == DRAGON_PLACE || number == MIRAGE_PLACE || number == TOMB_PLACE)
+  if(number == HOLLOW_THRONE_PLACE)
     return MAP_ROOM_FLAG_BOSS
-  if(number == SHRINE_PLACE || number == FAITH_PLACE)
+  if(number == 59)
+    return MAP_ROOM_FLAG_BOSS
+  if(number == 1 || number == 6 || number == 17 || number == 15 || number == 27 || number == 40)
+    return MAP_ROOM_FLAG_TOWN
+  if(number == 3 || number == 4 || number == 14 || number == 18 || number == 19 || number == 26 || number == 32 || number == 33 || number == 34 || number == 36)
+    return MAP_ROOM_FLAG_BOSS
+  if(number == 37 || number == 41 || number == 42 || number == 46 || number == 47 || number == 48 || number == 51 || number == 52 || number == 55 || number == 56)
+    return MAP_ROOM_FLAG_BOSS
+  if(number == 5 || number == 20 || number == 43 || number == 49 || number == 53 || number == 57)
     return MAP_ROOM_FLAG_VIRTUE
+  if(number == 35 || number == 38 || number == 39 || number == 44 || number == 45 || number == 50 || number == 54 || number == 58)
+    return MAP_ROOM_FLAG_DUAL_LEVEL
   return ANY_ROOM
 
-//-----------------------------------------------------------------------
+// Internal scene IDs remain stable for native tests and direct WTEST.Go calls.
+int OrderAt(int index)
+  if(index == 0)
+    return 6
+  if(index == 1)
+    return 7
+  if(index == 2)
+    return 33
+  if(index == 3)
+    return 34
+  if(index == 4)
+    return 35
+  if(index == 5)
+    return 8
+  if(index == 6)
+    return 36
+  if(index == 7)
+    return 59
+  if(index == 8)
+    return 37
+  if(index == 9)
+    return 38
+  if(index == 10)
+    return 0
+  if(index == 11)
+    return 1
+  if(index == 12)
+    return 2
+  if(index == 13)
+    return 3
+  if(index == 14)
+    return 4
+  if(index == 15)
+    return 5
+  if(index == 16)
+    return 39
+  if(index == 17)
+    return 9
+  if(index == 18)
+    return 40
+  if(index == 19)
+    return 41
+  if(index == 20)
+    return 42
+  if(index == 21)
+    return 43
+  if(index == 22)
+    return 44
+  if(index == 23)
+    return 16
+  if(index == 24)
+    return 17
+  if(index == 25)
+    return 18
+  if(index == 26)
+    return 19
+  if(index == 27)
+    return 20
+  if(index == 28)
+    return 45
+  if(index == 29)
+    return 10
+  if(index == 30)
+    return 46
+  if(index == 31)
+    return 47
+  if(index == 32)
+    return 48
+  if(index == 33)
+    return 49
+  if(index == 34)
+    return 50
+  if(index == 35)
+    return 11
+  if(index == 36)
+    return 51
+  if(index == 37)
+    return 52
+  if(index == 38)
+    return 53
+  if(index == 39)
+    return 54
+  if(index == 40)
+    return 12
+  if(index == 41)
+    return 15
+  if(index == 42)
+    return 55
+  if(index == 43)
+    return 56
+  if(index == 44)
+    return 57
+  if(index == 45)
+    return 21
+  if(index == 46)
+    return 27
+  if(index == 47)
+    return 22
+  if(index == 48)
+    return 23
+  if(index == 49)
+    return 24
+  if(index == 50)
+    return 25
+  if(index == 51)
+    return 26
+  if(index == 52)
+    return 28
+  if(index == 53)
+    return 29
+  if(index == 54)
+    return 30
+  if(index == 55)
+    return 31
+  if(index == 56)
+    return 32
+  if(index == 57)
+    return 58
+  if(index == 58)
+    return 13
+  if(index == 59)
+    return 14
+  if(index == 60)
+    return 60
+  if(index == 61)
+    return 61
+  return 6
+
+int OrderIndex(int number)
+  int i
+  i = 0
+  while(i < SCENARIOS)
+    if(OrderAt(i) == number)
+      return i
+    i++
+  return 0
+
+int StepScenario(int number,int forward)
+  int i
+  i = OrderIndex(number)
+  if(forward)
+    i++
+    if(i == SCENARIOS)
+      i = 0
+  else
+    i--
+    if(i < 0)
+      i = SCENARIOS-1
+  return OrderAt(i)
+
 // Some places are only in one of the rooms that look the same on the map...
+int AdjacentArea(int room,int area)
+  int door,other
+  door = 0
+  while(door < 5)
+    other = MAPGEN.GetRoomDoorDestination(room,door)
+    if(other < MAPGEN.GetNumberOfRooms())
+      if(MAPGEN.GetRoomArea(other) == area)
+        return TRUE
+    door++
+  return FALSE
+
+int AdjacentFile(int room,int file)
+  int door,other
+  door = 0
+  while(door < 5)
+    other = MAPGEN.GetRoomDoorDestination(room,door)
+    if(other < MAPGEN.GetNumberOfRooms())
+      if(SystemGet(SYS_MAPROOM,other,MAP_ROOM_SRF) == file)
+        return TRUE
+    door++
+  return FALSE
+
 int HasFile(int room, int number)
   int file
   file = SystemGet(SYS_MAPROOM, room, MAP_ROOM_SRF)
+  if(number == 6)
+    return (file == "FILE:TOWN000.SRF")
+  if(number == 7)
+    return (file == "FILE:CELLR000.SRF")
+  if(number == 13)
+    return AdjacentFile(room,"FILE:ABYSSST0.SRF")
+  // Two different Abyss boss maps now exist. Keep the original Dragon ID exact.
+  if(number == DRAGON_PLACE)
+    return (file == "FILE:BOSS000.SRF" || file == "FILE:ABYDEV0.SRF")
+  if(number == ABYSS_SANCTUARY_PLACE)
+    return (file == "FILE:ABYSSH0.SRF")
+  if(number == HOLLOW_THRONE_PLACE)
+    return (file == "FILE:ABYSSF0.SRF")
+  if(number == 0)
+    return AdjacentArea(room,AREA_SEWERS)
+  if(number == 8)
+    return AdjacentArea(room,AREA_CELLAR)
+  if(number == 9)
+    return AdjacentArea(room,AREA_FOREST)
+  if(number == 10)
+    return AdjacentArea(room,AREA_DESERT)
+  if(number == 11)
+    return AdjacentArea(room,AREA_UPPER)
+  if(number == 12)
+    return AdjacentArea(room,AREA_LOWER)
+  if(number == 33)
+    return (file == "FILE:CELLRBS0.SRF")
+  if(number == 34)
+    return (file == "FILE:CELLRBS1.SRF")
+  if(number == 35)
+    return (file == "FILE:CELLRST0.SRF")
+  if(number == 36 || number == 59)
+    return (file == "FILE:SEWERBS0.SRF")
+  if(number == 37)
+    return (file == "FILE:SEWERBS1.SRF")
+  if(number == 38)
+    return (file == "FILE:SEWERST0.SRF")
+  if(number == 39)
+    return (file == "FILE:JUNGCAV0.SRF")
+  if(number == 40)
+    return (file == "FILE:CAVESTN0.SRF")
+  if(number == 41)
+    return (file == "FILE:CAVESBS0.SRF")
+  if(number == 42)
+    return (file == "FILE:CAVESBS1.SRF")
+  if(number == 43)
+    return (file == "FILE:CAVESVR0.SRF")
+  if(number == 44)
+    return (file == "FILE:CAVESST0.SRF")
+  if(number == 45)
+    return (file == "FILE:DESEXIT0.SRF")
+  if(number == 46)
+    return (file == "FILE:UPPERBS0.SRF")
+  if(number == 47)
+    return (file == "FILE:UPPERBS1.SRF")
+  if(number == 48)
+    return (file == "FILE:UPPERBS2.SRF")
+  if(number == 49)
+    return (file == "FILE:UPPERVR0.SRF")
+  if(number == 50)
+    return (file == "FILE:UPPERST0.SRF")
+  if(number == 51)
+    return (file == "FILE:LOWERBS0.SRF")
+  if(number == 52)
+    return (file == "FILE:LOWERBS1.SRF")
+  if(number == 53)
+    return (file == "FILE:LOWERVR0.SRF")
+  if(number == 54)
+    return (file == "FILE:LOWERST0.SRF")
+  if(number == 55)
+    return (file == "FILE:MINESBS0.SRF")
+  if(number == 56)
+    return (file == "FILE:MINESBS1.SRF")
+  if(number == 57)
+    return (file == "FILE:MINESVR0.SRF")
+  if(number == 58)
+    return (file == "FILE:ABYSSST0.SRF")
+  if(number == 21)
+    return (file == "FILE:WIZAPP0.SRF")
+  if(number == 22)
+    return (file == "FILE:WIZTWN0.SRF")
+  if(number == 23)
+    return (file == "FILE:WIZSCR00.SRF")
+  if(number == 24)
+    return (file == "FILE:WIZLAB00.SRF")
+  if(number == 25)
+    return (file == "FILE:WIZRUN00.SRF")
+  if(number == TOWER_SENTINEL_PLACE)
+    return (file == "FILE:WIZBOSS0.SRF")
+  if(number == TOWER_CITY_PLACE)
+    return (file == "FILE:WIZCITY0.SRF")
+  if(number == 28)
+    return (file == "FILE:WIZARC00.SRF")
+  if(number == 29)
+    return (file == "FILE:WIZAVY00.SRF")
+  if(number == 30)
+    return (file == "FILE:WIZREL00.SRF")
+  if(number == 31)
+    return (file == "FILE:WIZAST00.SRF")
+  if(number == TOWER_ARCANIST_PLACE)
+    return (file == "FILE:WIZBOSS1.SRF")
   if(number == DWARF_SIEGE_PLACE)
     return (file == "FILE:MINESTN0.SRF")
+  // Start at the actual Caves entrance, never at a random Desert dead end.
+  if(number == DESERT_PLACE)
+    return AdjacentArea(room,AREA_CAVES)
   if(number == MIRAGE_PLACE)
     return (file == "FILE:DESBOSS0.SRF")
   if(number == TOMB_PLACE)
@@ -90,14 +395,23 @@ int HasFile(int room, int number)
 // What the players would have done before they get there...
 PrepareQuest(int number)
   int i
-  if(number == ROOTS_PLACE || number == SHRINE_PLACE)
+  if(number == ROOTS_PLACE || number == SHRINE_PLACE || number == 39)
     i = 0
     while(i < 3)
       SystemSet(SYS_FORESTQUEST, i, 0, FOREST_CORE_FOUND)
       i++
     SystemSet(SYS_FORESTQUEST, FOREST_JAGUAR, 0, FOREST_BOSS_DEFEATED)
-  if(number == SHRINE_PLACE)
+  if(number == SHRINE_PLACE || number == 39)
     SystemSet(SYS_FORESTQUEST, FOREST_GUARDIAN, 0, FOREST_BOSS_DEFEATED)
+  if(number == 39)
+    i = 0
+    while(i < 3)
+      SystemSet(SYS_FORESTQUEST, i, 0, FOREST_CORE_PLACED)
+      i++
+  if(number == 45 || number == 10)
+    i = DQUEST.FindRoom("FILE:DESSHRN0.SRF")
+    if(i >= 0)
+      SystemSet(SYS_MAPROOM,i,MAP_ROOM_UPDATE_FLAGS, MAPGEN.GetRoomFlags(i) | MAP_ROOM_FLAG_DESERT_REWARD)
 
 
 //-----------------------------------------------------------------------
@@ -138,7 +452,13 @@ int NeighborOf(int room)
   while(door < 5)
     other = MAPGEN.GetRoomDoorDestination(room, door)
     if(other < MAPGEN.GetNumberOfRooms())
-      return other
+      // Test Game may enter a selected room from either side, but never
+      // asks the forward passage of a Tower boss to let it through. Its
+      // live defeat status is only authoritative after the source is loaded.
+      if((!WTBOSS.BossRoom(other) && !CELLBOSS.RoomKind(other)) || room < other)
+        if(!DQUEST.ExitBlocked(other,room) && !FORESTQ.IsClosed(other,room))
+          if((SystemGet(SYS_MAPROOM,room,MAP_ROOM_SRF) != "FILE:BOSS000.SRF" && SystemGet(SYS_MAPROOM,room,MAP_ROOM_SRF) != "FILE:ABYDEV0.SRF") || SystemGet(SYS_MAPROOM,other,MAP_ROOM_SRF) != "FILE:ABYSSH0.SRF")
+            return other
     door++
   return 0
 
@@ -213,9 +533,10 @@ Learn(int hero)
   if(hero.class == CLASS_GNOME)
     Spend(hero, 12,  0,  8,  0, 25)
   if(hero.class == CLASS_ELF)
-    Spend(hero, 12,  0,  0, 28,  5)
+    Spend(hero, 14,  0,  3, 28,  0)
   if(hero.class == CLASS_MYSTIC)
-    Spend(hero, 10, 10,  0, 10, 15)
+    // Current swordsman: the same 45 legal points as other classes, no INT tax.
+    Spend(hero, 10, 10, 10, 15,  0)
   if(hero.class == CLASS_DWARF)
     Spend(hero, 15,  0, 25,  5,  0)
   if(hero.class == CLASS_HUBBIN)
@@ -280,9 +601,10 @@ Equip(int hero)
     hero.item06 = ITEM_QUIVER_10
     hero.item07 = ITEM_QUIVER_10
   if(hero.class == CLASS_MYSTIC)
-    hero.eqleft = ITEM_SPELL_LIGHTNING_BOLT
-    hero.item05 = ITEM_SPELL_KNOCK
-    hero.item06 = ITEM_SPELL_DISENCHANT
+    hero.eqleft = ITEM_MYSTIC_ENCHANT
+    hero.eqspec2 = ITEM_RUNIC_ARTS
+    hero.item05 = ITEM_MYSTIC_FLAME
+    hero.item06 = ITEM_MYSTIC_ICE
     hero.item07 = ITEM_SUPER_MANA
     hero.item08 = ITEM_SUPER_MANA
   if(hero.class == CLASS_DWARF)
@@ -292,8 +614,29 @@ Equip(int hero)
     hero.eqleft = ITEM_HIDE
   if(hero.class == CLASS_DRUID)
     hero.eqleft = ITEM_NONE
+  // Practice-only Tower inspection stock; ordinary campaign stores are unchanged.
+  if(hero.class == CLASS_WIZARD)
+    hero.item11 = ITEM_TW_ROBE
+  if(hero.class == CLASS_PRIEST)
+    if(hero.int < 35)
+      hero.int = 35
+    if(hero.str < 20)
+      hero.str = 20
+    hero.item11 = ITEM_TW_VEST
+    hero.item12 = ITEM_TW_LEGS
+    hero.item13 = ITEM_TW_MACE
+    hero.item14 = ITEM_TW_AEGIS
+  if(hero.class == CLASS_MYSTIC)
+    hero.item11 = ITEM_TW_MAIL
+    hero.item12 = ITEM_TW_LEGS
+    hero.item13 = ITEM_TW_BLADE
+  if(hero.class == CLASS_GNOME)
+    if(hero.int < 35)
+      hero.int = 35
+    hero.item11 = ITEM_TW_TOOLS
   hero.keys = 5
-  hero.money = 1000
+  // Leave room to test coin pickup while keeping funds to try equipment.
+  hero.money = MAX_MONEY / 2
 
 
 //-----------------------------------------------------------------------
@@ -341,18 +684,96 @@ RemoveEverybody()
 
 //-----------------------------------------------------------------------
 // Comes in from the next room, like everybody does...
-Enter(int room)
+int Enter(int room)
   int other
   other = NeighborOf(room)
   MAPGEN.SetCurrentRoom(other)
-  CDOOR.ChangeRoom(room, FALSE)
+  return (CDOOR.ChangeRoom(room, FALSE))
+
+
+// A direct Test Game scenario is not a victory in the campaign. Enter the
+// real sanctuary/throne through the native respawn load without falsifying
+// Twin Dragon object bits or Hollow completion. The rebuilt Test Game map
+// must not record an obsolete current room from the previous scene.
+int EnterFinal(int room,int number)
+  int i,hero
+  float x,y,z
+  SystemSet(SYS_MAPROOM, 0, MAP_ROOM_CURRENT, 0)
+  if(!CDOOR.ChangeRoom(room, TRUE))
+    return FALSE
+  if(number == HOLLOW_THRONE_PLACE)
+    y = -23.0
+  else
+    y = -18.0
+  // Both final authored SRFs have rotation zero and a clear south approach.
+  // Keep all four local players apart, facing north, at actual floor height.
+  i = 0
+  while(i < 4)
+    hero = FindByIndex(SystemGet(SYS_LOCALPLAYER,i,0))
+    if(hero)
+      x = i*2.0-3.0
+      z = RoomHeightXY(x,y)
+      hero.x = x
+      hero.y = y
+      hero.z = z
+      hero.gotox = x
+      hero.gotoy = y
+      hero.floorz = z
+      hero.hoverz = z+1.0
+      hero.spin = 16384
+      hero.vx = 0.0
+      hero.vy = 0.0
+      hero.vz = 0.0
+    i++
+  if(number == HOLLOW_THRONE_PLACE)
+    HOLLOW.Ensure()
+  return TRUE
 
 
 //-----------------------------------------------------------------------
+// Direct Test Game scene: approach the genuine native spawn trap on dry
+// floor. Keep its two original flanking lizards, the giant's entry,
+// treasure and the same controller as the real campaign.
+int PrepareGurmmeroff()
+  int i,hero,room,rot
+  float angle,c,s,lx,ly,x,y,z
+  room = MAPGEN.GetCurrentRoom()
+  if(!GURBOSS.IsRoom(room))
+    return FALSE
+  rot = SystemGet(SYS_MAPROOM,room,MAP_ROOM_ROTATION)
+  angle = rot*360.0/65536.0
+  c = sin(angle+90.0)
+  s = sin(angle)
+  i = 0
+  while(i < 4)
+    hero = FindByIndex(SystemGet(SYS_LOCALPLAYER,i,0))
+    if(hero)
+      lx = -8.0+i*2.5
+      ly = -33.0
+      x = lx*c-ly*s
+      y = lx*s+ly*c
+      z = RoomHeightXY(x,y)
+      if(z > RoomWaterLevel()+0.3 && z < 4.0)
+        hero.x = x
+        hero.y = y
+        hero.z = z
+        hero.gotox = x
+        hero.gotoy = y
+        hero.floorz = z
+        hero.hoverz = z+1.0
+        hero.spin = 49152+rot
+        hero.vx = 0.0
+        hero.vy = 0.0
+        hero.vz = 0.0
+    i++
+  GURBOSS.Ensure()
+  return TRUE
+
 int Go(int number)
   int self, i, room, attempt
   self = FindSelf()
   scenario = number
+  self.stat03l = 0
   is_over = FALSE
   // Drop the previous score before the test map is rebuilt. WFADER starts
   // the selected room's music when its fade-in is complete.
@@ -373,10 +794,15 @@ int Go(int number)
     room = PickRoom(number)
     if(room == 65535)
       return FALSE
-    Enter(room)
-    attempt++
-    if((KindOf(number) != ANY_ROOM && number != DRAGON_PLACE) || CountMonsters() > 2)
-      attempt = 8
+    if(number == ABYSS_SANCTUARY_PLACE || number == HOLLOW_THRONE_PLACE)
+      if(!EnterFinal(room, number))
+        return FALSE
+    else
+      if(!Enter(room))
+        return FALSE
+    attempt = 8
+  if(number == 59)
+    PrepareGurmmeroff()
   SystemSet(SYS_CAMERARESET, 0, 0, 0)
   WFADER.FadeIn()
   return TRUE
@@ -403,7 +829,7 @@ Start()
   SystemSet(SYS_STARTGAME, 0, 0, 0)
   SystemSet(SYS_MESSAGERESET, 0, 0, 0)
   SystemSet(SYS_LUCK, 0, 0, 0)
-  Go(0)
+  Go(OrderAt(0))
   Spawn(WINDOW, middle, 150.0, 1.0, "FILE:WMESSAGE.RUN")
   WLEAVE.OpenStatus()
   Spawn(WINDOW, middle, 150.0, 1.0, "FILE:WFADER.RUN")
@@ -426,13 +852,18 @@ DrawPlace()
   text = String(0)
   StringClear(text)
   StringAppend(text, "F2 < ", 64)
-  StringAppend(text, StringLanguage(TEXT_TESTS_SCENARIOS+scenario), 64)
+  if(scenario == DRAGON_PLACE && PTWINS.Devourer())
+    StringAppend(text, "The Devourer", 64)
+  else
+    StringAppend(text, StringLanguage(TEXT_TESTS_SCENARIOS+scenario), 64)
   StringAppend(text, " ", 64)
-  StringAppendNumber(text, scenario+1, 64)
+  StringAppendNumber(text, OrderIndex(scenario)+1, 64)
   StringAppend(text, "/", 64)
   StringAppendNumber(text, SCENARIOS, 64)
   StringAppend(text, " > F3", 64)
   length = StringLength(text)
+  // The shared encounter HUD uses this exact visible row width.
+  self.stat02l = length
   WindowBorder(FALSE, 0.0, 0.0, length, 1, BORDER_FULL)
   WindowString(WHITE, 0.0, 0.0, text)
 
@@ -448,15 +879,9 @@ Refresh()
     if(is_over)
       Go(scenario)
     if(SystemGet(SYS_KEYPRESSED, KEY_FORWARD, 0))
-      if(scenario+1 < SCENARIOS)
-        Go(scenario+1)
-      else
-        Go(0)
+      Go(StepScenario(scenario,TRUE))
     if(SystemGet(SYS_KEYPRESSED, KEY_BACK, 0))
-      if(scenario > 0)
-        Go(scenario-1)
-      else
-        Go(SCENARIOS-1)
+      Go(StepScenario(scenario,FALSE))
   DrawPlace()
 
 

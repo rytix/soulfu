@@ -1,0 +1,61 @@
+// SoulFu - 3D Rogue-like dungeon crawler
+// Copyright (C) 2007 Aaron Bishop
+// Free software under the GNU General Public License, version 3 or later.  See main.rs.
+// A real second native actor, but never a second opponent. Its authoritative
+// origin, orientation and frame are copied from the front before bone rendering.
+int ModelSetup()
+  int self
+  self = FindSelf()
+  CFOREST.ModelSetup("FILE:GURHIND.RDY","FILE:GURFORE.RGB")
+
+int GetName()
+  StringClear(NAME_STRING)
+
+int Spawn()
+  int self,front
+  self = FindSelf()
+  self.team = TEAM_NEUTRAL
+  self.flags = CHAR_NO_COLLISION | CHAR_NO_BACKSTAB | CHAR_NO_STUCK_PARTS
+  self.oflags = OTHER_FLAG_NO_WALL_COLLIDE | OTHER_FLAG_NO_MORPH | OTHER_FLAG_NO_HEARTS
+  self.mflags = MORE_FLAG_NOSHADOW
+  self.sflags = SCRIPT_NO_PETRIFY | SCRIPT_NO_POISON | SCRIPT_NO_KNOCK_OUT
+  self.boxsize = 0.0
+  self.height = 12
+  self.hits = 1
+  self.hitsmax = 1
+  self.intimer = 65535
+  self.nctimer = 65535
+  self.alpha = 255
+  self.aitimer = 0
+  self.timer = 1
+  self.money = 0
+  self.keys = 0
+  self.expgive = 0
+  ModelSetup()
+  front = FindOwner()
+  if(front)
+    self.spin = front.spin
+    self.frame = front.frame
+    self.action = front.action
+    self.daction = front.daction
+
+int Refresh()
+  int self
+  self = FindSelf()
+  self.timer = 1
+  self.intimer = 65535
+  self.nctimer = 65535
+  self.hits = 1
+  self.hitsmax = 1
+
+int Event()
+  int self
+  self = FindSelf()
+  self.hits = 1
+  self.hitsmax = 1
+
+int AIScript()
+  return FALSE
+
+int ButtonEvent()
+  ButtonHandled()

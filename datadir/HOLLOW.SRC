@@ -1,0 +1,134 @@
+// Hollow Throne encounter controller. The campaign owns the route and sanctuary.
+#define HK_REWARD_BIT 1
+
+int IsRoom(int room)
+  if(room < 0 || room >= MAPGEN.GetNumberOfRooms())
+    return FALSE
+  return (SystemGet(SYS_MAPROOM,room,MAP_ROOM_SRF) == "FILE:ABYSSF0.SRF")
+
+int Guarded(int room)
+  if(!IsRoom(room))
+    return FALSE
+  return ((MAPGEN.GetRoomFlags(room)&HK_REWARD_BIT) == 0)
+
+// Once genuine wake begins, every phase retains the same score.
+int BattleStarted()
+  int i,actor
+  if(!Guarded(MAPGEN.GetCurrentRoom()))
+    return FALSE
+  i = 0
+  while(i < MAX_CHARACTER)
+    actor = FindByIndex(i)
+    if(actor && CharacterScriptFile(i) == "FILE:CHOLLOW.RUN")
+      if(actor.aistate != 0 && actor.hits > 0)
+        return TRUE
+    i++
+  return FALSE
+
+int BossAlive()
+  int i,actor
+  i = 0
+  while(i < MAX_CHARACTER)
+    actor = FindByIndex(i)
+    if(actor && CharacterScriptFile(i) == "FILE:CHOLLOW.RUN")
+      return TRUE
+    i++
+  return FALSE
+
+// A conservative native central court; entire 3.2ft movement hull stays on dry floor.
+int SafeCenter(float x,float y,float z)
+  int i
+  float a,floor
+  if(x*x+y*y > 29.0*29.0)
+    return FALSE
+  floor = RoomHeightXY(x,y)
+  if(floor > z+1.45 || floor < z-1.2 || floor > 78.0 || floor < RoomWaterLevel()+0.2)
+    return FALSE
+  i = 0
+  while(i < 8)
+    a = i*45.0
+    floor = RoomHeightXY(x+sin(a)*3.6,y+sin(a+90.0)*3.6)
+    if(floor > z+1.45 || floor < z-1.2 || floor > 78.0 || floor < RoomWaterLevel()+0.2)
+      return FALSE
+    i++
+  return TRUE
+
+int ClearSpawn(float x,float y,float z)
+  int i,actor
+  float dx,dy,r
+  i = 0
+  while(i < MAX_CHARACTER)
+    actor = FindByIndex(i)
+    if(actor && actor.hits > 0 && !(actor.flags & CHAR_NO_COLLISION))
+      if(actor.z > z-3.0 && actor.z < z+3.0)
+        dx = actor.x-x
+        dy = actor.y-y
+        r = actor.boxsize+4.0
+        if(dx*dx+dy*dy < r*r)
+          return FALSE
+    i++
+  return TRUE
+
+int Ensure()
+  int i,part,found
+  if(!Guarded(MAPGEN.GetCurrentRoom()))
+    return FALSE
+  found = FALSE
+  i = 0
+  while(i < MAX_PARTICLE)
+    part = FindParticle(i)
+    if(part && SystemGet(SYS_PARTICLESCRIPTFILE,0,i) == "FILE:PHOLLOW.RUN")
+      found = TRUE
+    i++
+  if(!found)
+    Spawn(PARTICLE,0.0,0.0,RoomHeightXY(0.0,0.0),"FILE:PHOLLOW.RUN")
+  return SpawnBoss()
+
+int SpawnBoss()
+  int room,rot,n,actor
+  float lx,ly,x,y,z,angle,c,s
+  room = MAPGEN.GetCurrentRoom()
+  if(!Guarded(room) || BossAlive())
+    return FALSE
+  rot = SystemGet(SYS_MAPROOM,room,MAP_ROOM_ROTATION)
+  angle = rot*360.0/65536.0
+  c = sin(angle+90.0)
+  s = sin(angle)
+  n = 0
+  while(n < 26)
+    lx = 0.0
+    ly = 24.0
+    if(n > 0)
+      lx = ((n-1)%5-2)*2.0
+      ly = 24.0-((n-1)/5)*2.0
+    x = lx*c-ly*s
+    y = lx*s+ly*c
+    z = RoomHeightXY(x,y)
+    if(SafeCenter(x,y,z) && ClearSpawn(x,y,z))
+      SetSpawnOwner(65535)
+      SetSpawnTarget(65535)
+      SetSpawnTeam(TEAM_NEUTRAL)
+      actor = Spawn(CHARACTER,x,y,z,"FILE:CHOLLOW.RUN")
+      if(actor)
+        actor.spin = 49152+rot
+        actor.z = z
+        actor.floorz = z
+        return TRUE
+    n++
+  return FALSE
+
+// Only the actual finishing actor can mark a victory, after its full native collapse.
+int Complete()
+  int room,self,flags
+  self = FindSelf()
+  room = MAPGEN.GetCurrentRoom()
+  if(!Guarded(room) || !self || CharacterScriptFile(FindIndex(self)) != "FILE:CHOLLOW.RUN")
+    return FALSE
+  if(self.aistate != 9 || self.chosen != 3 || self.hits != 0 || self.frame != 1011)
+    return FALSE
+  flags = MAPGEN.GetRoomFlags(room) | HK_REWARD_BIT
+  SystemSet(SYS_MAPROOM,room,MAP_ROOM_UPDATE_FLAGS,flags)
+  STANDARD.GiveExperience()
+  LocalMessage(StringLanguage(TEXT_ENCOUNTER_LABELS+14),StringLanguage(TEXT_ENCOUNTER_HOLLOW_VICTORY))
+  ENDGAME.ThroneVictory()
+  return TRUE

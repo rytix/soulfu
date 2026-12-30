@@ -78,6 +78,11 @@ int SetCurrentRoom(int room)
       SystemSet(SYS_ROOMUNCOMPRESS, srf_file, "FILE:WALLSET1.DDD", room)
     TextureSet(srf_file, twset, FALSE)
     DWFQUEST.Ensure()
+    CELLBOSS.Ensure()
+    GURBOSS.Ensure()
+    ABYFINAL.Ensure()
+    HOLLOW.Ensure()
+    ENDGAME.Ensure()
 
 
 //-----------------------------------------------------------------------
@@ -189,7 +194,9 @@ int GetProgressionLevel(int room)
   int level, area
   level = GetRoomLevel(room)
   area = GetRoomArea(room)
-  if(HasDesert() && (area == AREA_DESERT || (area >= AREA_UPPER && area <= AREA_ABYSS_4)))
+  if(HasDesert() && (area == AREA_DESERT || area == AREA_WIZARD_TOWER || (area >= AREA_UPPER && area <= AREA_ABYSS_4)))
+    level--
+  if(HasWizardTower() && area >= AREA_ABYSS_1 && area <= AREA_ABYSS_4)
     level--
   return level
 
@@ -258,6 +265,15 @@ int HasDesert()
   return FALSE
 
 //-----------------------------------------------------------------------
+int HasWizardTower()
+  int room
+  room = GetNumberOfRooms()
+  while(room > 0)
+    room--
+    if(GetRoomArea(room) == AREA_WIZARD_TOWER)
+      return TRUE
+  return FALSE
+
 int GetLastRoom()
   return (SystemGet(SYS_MAPROOM, 0, MAP_ROOM_NUMBER)-1)
 
@@ -382,6 +398,17 @@ int AddDesert(int flags)
   return (GetLastRoom() == from_room)
 
 //-----------------------------------------------------------------------
+int AddWizardTower(int flags)
+  int from_room
+  from_room = GetLastRoom()
+  SystemSet(SYS_MAPROOM, 0, MAP_ROOM_LEVEL, GetRoomLevel(from_room)+1)
+  SystemSet(SYS_MAPROOM, 0, MAP_ROOM_FLAGS, flags)
+  SystemSet(SYS_MAPROOM, 0, MAP_ROOM_AREA, AREA_WIZARD_TOWER)
+  SystemSet(SYS_MAPROOM, 0, MAP_ROOM_DIFFICULTY, (NumLocalPlayer()-1)*42)
+  SystemSet(SYS_MAPROOM, 0, MAP_ROOM_FROM_ROOM, from_room)
+  SystemSet(SYS_MAPROOM, 0, MAP_ROOM_ADD_WIZARD_TOWER, 0)
+  return (GetLastRoom() == from_room)
+
 // This function adds a room to the map...
 AddRoom(float x, float y, int level, int area, int difficulty, int rotation, int file, int from_room, int multi_connect, int seed, int twset, int flags)
   SystemSet(SYS_MAPROOM, 0, MAP_ROOM_SRF, file)
@@ -621,7 +648,8 @@ Setup()
 // !!!BAD!!!
 // !!!BAD!!!  This isn't the right stair to use -- but oh well...
 // !!!BAD!!!
-      fail = fail | SuperPlopRoom("FILE:ABYSSST0.SRF", AREA_ABYSS_1, GetLastRoom(), FALSE, flags | MAP_ROOM_FLAG_DUAL_LEVEL)
+      if(!fail)
+        fail = AddWizardTower(flags)
 // !!!BAD!!!
 // !!!BAD!!!
 // !!!BAD!!!
@@ -655,6 +683,9 @@ Setup()
       fail = fail | SuperPlopRoom("FILE:ABYSS013.SRF", AREA_ABYSS_1, -1, FALSE, flags)
       fail = fail | SuperPlopRoom("FILE:ABYSS014.SRF", AREA_ABYSS_1, -1, FALSE, flags)
       fail = fail | PlopLastRoom("FILE:BOSS000.SRF", AREA_ABYSS_1, first_room, flags | MAP_ROOM_FLAG_BOSS)
+      if(!fail)
+        SystemSet(SYS_MAPROOM, 0, MAP_ROOM_ADD_ABYSS_FINAL, 0)
+        // The atomic native append retains the original Twins ending on failure.
       if(fail)
         ClearLevel()
 

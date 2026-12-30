@@ -1,0 +1,88 @@
+// A single visible, interceptable projectile from the Arcanist's real crystal.
+int Fire(float x,float y,float z,int target)
+  int self,child
+  float dx,dy,dz,distance,leadx,leady
+  self = FindSelf()
+  if(!target || target.hits == 0)
+    return FALSE
+  // Small, bounded lead at release: no homing, intercepts and dodges remain possible.
+  leadx = target.vx*4.0
+  leady = target.vy*4.0
+  if(leadx > 1.2)
+    leadx = 1.2
+  if(leadx < -1.2)
+    leadx = -1.2
+  if(leady > 1.2)
+    leady = 1.2
+  if(leady < -1.2)
+    leady = -1.2
+  dx = target.x+leadx-x
+  dy = target.y+leady-y
+  dz = target.z+target.height*0.5-z
+  distance = sqrt(dx*dx+dy*dy+dz*dz)
+  if(distance < 0.1)
+    return FALSE
+  child = Spawn(PARTICLE,x,y,z,"FILE:PWTBOLT.RUN")
+  if(child)
+    child.owner = FindIndex(self)
+    child.team = self.team
+    child.vx = dx*0.44/distance
+    child.vy = dy*0.44/distance
+    child.vz = dz*0.44/distance
+  return child
+
+int Spawn()
+  int self
+  self = FindSelf()
+  self.image = "FILE:=WTSTAR.RGB"
+  self.flags = PART_LIGHT_ON | PART_WALL_COLLISION_ON | PART_CHAR_COLLISION_ON
+  self.width = 1.2
+  self.length = 1.2
+  self.colsize = 0.45
+  self.trail = 220
+  self.alpha = 255
+  self.red = 180
+  self.green = 105
+  self.blue = 255
+  self.misc1 = 0
+  self.timer = 1
+
+int Event()
+  int self,target,owner
+  self = FindSelf()
+  owner = FindOwner()
+  if(!owner)
+    GoPoof(POOF_SELF)
+    return TRUE
+  if(owner.hits == 0 || (!self.misc2 && SystemGet(SYS_CHARACTERSCRIPTFILE,0,self.owner) != "FILE:CWTMAGUS.RUN") || (self.misc2 && SystemGet(SYS_CHARACTERSCRIPTFILE,0,self.owner) != "FILE:CWTECHO.RUN"))
+    GoPoof(POOF_SELF)
+    return TRUE
+  target = FindTarget()
+  if(self.event == EVENT_HIT_CHARACTER && target)
+    if(target.team != self.team && target.team != TEAM_NEUTRAL && target.hits > 0)
+      if(!self.misc2 && target.intimer == 0)
+        DamageTarget(DAMAGE_VOLT,7,0)
+      PWTMARK.GrandBurst(self.x,self.y,self.z,2.3,1)
+      SystemSet(SYS_SCREENSHAKE,0,3,7)
+      GoPoof(POOF_SELF)
+      return TRUE
+  if(self.event == EVENT_BLOCKED || self.event == EVENT_HIT_WALL || self.event == EVENT_HIT_FLOOR)
+    PWTMARK.GrandBurst(self.x,self.y,self.z,2.0,0)
+    SystemSet(SYS_SCREENSHAKE,0,2,5)
+    GoPoof(POOF_SELF)
+    return TRUE
+
+int Refresh()
+  int self,owner
+  self = FindSelf()
+  owner = FindOwner()
+  if(!owner)
+    GoPoof(POOF_SELF)
+    return TRUE
+  if(owner.hits == 0 || self.misc1 > 90 || (!self.misc2 && SystemGet(SYS_CHARACTERSCRIPTFILE,0,self.owner) != "FILE:CWTMAGUS.RUN") || (self.misc2 && SystemGet(SYS_CHARACTERSCRIPTFILE,0,self.owner) != "FILE:CWTECHO.RUN"))
+    GoPoof(POOF_SELF)
+    return TRUE
+  self.misc1++
+  if(self.misc1%4 == 0)
+    PWTMARK.Flash(self.x,self.y,self.z,3.1,180,115,255)
+  self.timer = 1

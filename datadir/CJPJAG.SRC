@@ -15,7 +15,7 @@ int ButtonEvent()
 
 //-----------------------------------------------------------------------
 int AIScript()
-  CFOREST.Hunt(ACTION_BASH_RIGHT, REACH-0.05, 62, "FILE:JGALERT.RAW")
+  CFOREST.RoamHunt(ACTION_BASH_RIGHT, REACH-0.05, 56, "FILE:JGALERT.RAW", 62)
 
 //-----------------------------------------------------------------------
 int FrameEvent()
@@ -28,6 +28,7 @@ int FrameEvent()
 
 //-----------------------------------------------------------------------
 int Event()
+  CFOREST.RoamEvent()
   CFOREST.Event("FILE:JGHURT.RAW", "FILE:JGDEAD.RAW")
 
 //-----------------------------------------------------------------------

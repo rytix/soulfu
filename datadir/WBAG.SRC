@@ -115,11 +115,11 @@ int HasSlot(int binding, int slot)
 int IsStrongEnough(int binding, int item)
   if(binding.str < SystemGet(SYS_ITEMREGISTRYSTR, item, 0))
     return FALSE
-  if(binding.dex < SystemGet(SYS_ITEMREGISTRYDEX, item, 0))
+  if(binding.dex < CLASSES.RequiredDex(binding,item))
     return FALSE
-  if(binding.int < SystemGet(SYS_ITEMREGISTRYINT, item, 0))
+  if(binding.int < CLASSES.RequiredInt(binding,item))
     return FALSE
-  return (binding.manamax >= SystemGet(SYS_ITEMREGISTRYMANA, item, 0))
+  return (binding.manamax >= CLASSES.RequiredMana(binding,item))
 
 
 //-----------------------------------------------------------------------
@@ -233,6 +233,8 @@ int IsAllowed(int binding, int action)
   if(action == DO_SELL)
     return (shop_on && gem3 && !shop_pet && SellPrice(bag_item) >= 0)
   if(action == DO_USE)
+    if(IBRAND.IsMysticOrb(bag_item) && !IBRAND.CanCast(binding,bag_item))
+      return FALSE
     return SystemGet(SYS_ITEMINFO, ITEM_INFO_USABLE, bag_item)
   if(action == DO_TAKE_OFF)
     return (bag_slot > 239)
@@ -293,6 +295,8 @@ int UseItem(int slot)
     return FALSE
   if(!CLASSES.CanCarry(FindBinding(), item))
     return Refuse(TEXT_BAG_NOT_FOR_CLASS)
+  if(IBRAND.IsMysticOrb(item) && !IBRAND.CanCast(FindBinding(),item))
+    return Refuse(TEXT_MYSTIC_RESTRICTED)
   SystemSet(SYS_ITEMINDEX, 0, 0, item)
   item_script = SystemGet(SYS_ITEMREGISTRYSCRIPT, item, 0)
   SystemSet(SYS_KEEPITEM, 0, 0, TRUE)
@@ -745,6 +749,7 @@ Draw(float y, int is_above)
   if(y > bottom)
     y = bottom
   WindowBorder(FALSE, -7.0, y, 14, (lines*3+1)>>1, BORDER_BOX)
+  WSTATUS.KUR1Panel(14.0,(lines*3+1)>>1)
   if(bag_step == STEP_ACTIONS)
     DrawActions(binding, 0.0)
   else
@@ -1098,12 +1103,15 @@ DrawActionPicker(int binding, float anchor)
   if(self.y+(y+height+1.0)*unit > bottom)
     y = (bottom-self.y)/unit-height-1.0
   WindowBorder(FALSE, x,y, 13,height, BORDER_BOX)
+  WSTATUS.KUR1Panel(13.0,height)
   CenterString(YELLOW, 6.5,0.0, StringLanguage(TEXT_BAG_ACTIONS+DO_WEAR))
   // Selected item's icon next to the title, regardless of the item panel.
   item = bag_item
   icon = SystemGet(SYS_ITEMREGISTRYICON, item, 0)
   WindowMegaImage(0.25,0.1, 1.65,0.1, 1.65,1.5, 0.25,1.5, 0.0,0.0,1.0,1.0, WHITE, ALPHA_NONE, icon)
   overlay = SystemGet(SYS_ITEMREGISTRYOVERLAY, item, 0)
+  if(ARCANE.IsPage(FindBinding(), item))
+    overlay = ARCANE.Icon(item)
   if(overlay)
     WSTATUS.DrawOverlay(0.65,0.5,timer<<1,overlay,255,WHITE,0.6)
   if(cross)
@@ -1157,12 +1165,22 @@ DrawDetails(float y)
   look_item = ITEM_NONE
 
   WindowBorder(FALSE, -9.5, y, 19, 5, BORDER_BOX)
+  WSTATUS.KUR1Panel(19.0,5.0)
   if(item == ITEM_NONE)
     return 0
   SystemGet(SYS_ITEMREGISTRYNAME, item, 0)
+  ARCANE.PageTitle(binding,item)
   DrawName(binding, item)
   if(DQUEST.IsSeal(item))
     WindowString(WHITE, 0.0, 2.5, StringLanguage(TEXT_DESERT_QUEST_DELIVER))
+  // Show the restriction on its own line in the native bag/shop panel.
+  if((IBRAND.IsMysticOrb(item) && !ARCANE.IsPage(binding,item) && (item >= 256 || CharacterScriptFile(FindIndex(binding)) == "FILE:CPLAYER.RUN")) || item == ITEM_RUNIC_ARTS)
+    WindowString(YELLOW, 0.0, 2.5, StringLanguage(TEXT_MYSTIC_ONLY_LABEL))
+    if(IBRAND.IsMysticOrb(item))
+      StringClear(String(0))
+      StringAppend(String(0),StringLanguage(TEXT_MYSTIC_REQ_MANA),32)
+      StringAppendNumber(String(0),CLASSES.RequiredMana(binding,item),32)
+      WindowString(WHITE, 0.0, 3.5, String(0))
   if(item >= 360 && item <= 364)
     WARC.Compare(binding, item-359)
   else

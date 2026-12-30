@@ -25,6 +25,8 @@ int Refresh()
 
 
   self = FindSelf()
+  if(self.misc7 == 173)
+    KFXVIS.Animate(self)
   if(self.alpha <= self.misc5)
     GoPoof(POOF_SELF)
   self.alpha = self.alpha - self.misc5

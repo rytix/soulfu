@@ -13,6 +13,9 @@
 
 use crate::prelude::*;
 use crate::world::character::WAY_OUT;
+#[path = "forest_r1.rs"]
+mod forest_r1;
+use forest_r1::ForestArt;
 
 /// The rooms.  The place in this list is the number of their other files.
 const ROOMS: [&str; 18] = [
@@ -195,12 +198,52 @@ const FILLING_SCALE: f32 = 0.32;
 /// Wall and gate belong together if they aren't farther apart than this.
 const GATE_DISTANCE: f32 = 5.0;
 
+// Draw-only panels share the authored perimeter material. They never enter
+// room strips, collision, heightmap, graph or save data.
+#[derive(Clone, Copy)]
+struct GateWall {
+    id: u8,
+    ends: [[f32; 3]; 2],
+}
+impl GateWall {
+    fn center(self) -> [f32; 2] {
+        [X,Y].map(|axis| (self.ends[0][axis] + self.ends[1][axis]) * 0.5)
+    }
+}
+#[derive(Clone, Copy)]
+struct GatePanel {
+    xyz: [[f32; 3]; 4],
+    uv: [[f32; 2]; 4],
+}
+/// Exact source triangles and edges of unused gate art, never collision.
+#[derive(Default)]
+struct GateCover {
+    triangles: std::collections::HashSet<[u16;3]>,
+    edges: std::collections::HashSet<[u16;2]>,
+}
+impl GateCover {
+    fn insert(&mut self, mut ids:[u16;3]) {
+        for mut edge in [[ids[0],ids[1]],[ids[1],ids[2]],[ids[2],ids[0]]] {
+            edge.sort_unstable();
+            self.edges.insert(edge);
+        }
+        ids.sort_unstable();
+        self.triangles.insert(ids);
+    }
+    fn contains(&self,mut ids:[u16;3]) -> bool {
+        ids.sort_unstable();
+        if ids[0]==ids[1] || ids[1]==ids[2] {
+            self.edges.contains(&[ids[0],ids[2]])
+        } else {self.triangles.contains(&ids)}
+    }
+}
 struct Gate {
     /// The middle, on the ground
     base: [f32; 3],
     /// Where it leads to, out of the room
     out: [f32; 2],
     half_width: f32,
+    tunnel_depth:f32,
     height: f32,
     filling: Vec<[[f32; 3]; 3]>,
 }
@@ -233,13 +276,64 @@ impl Gate {
         let filling: Vec<_> = triangles[GATE_FILLING..][..9].iter().map(|corners| corners.map(forward)).collect();
         let height = filling.iter().flatten().map(|corner| corner[Z] - base[Z]).fold(0.0, f32::max);
         let half_width = (right[X] - left[X]).hypot(right[Y] - left[Y]) * 0.5;
-        (half_width > 1.5 && height > 2.0).then_some(Gate { base, out, half_width, height, filling })
+        (half_width > 1.5 && height > 2.0).then_some(Gate { base, out, half_width, tunnel_depth:length, height, filling })
     }
 
     /// The place that's so far to the side, out and up.
     fn place(&self, [aside, out, up]: [f32; 3]) -> [f32; 3] {
         let [x, y] = self.out;
         [self.base[X] - y * aside + x * out, self.base[Y] + x * aside + y * out, self.base[Z] + up]
+    }
+
+    /// Project the actual exterior edge into this gate's side/out coordinates.
+    fn local_xy(&self, p: [f32; 3]) -> [f32; 2] {
+        let [dx,dy] = [p[X]-self.base[X],p[Y]-self.base[Y]];
+        [-self.out[Y]*dx+self.out[X]*dy,self.out[X]*dx+self.out[Y]*dy]
+    }
+
+    /// Audited native portal envelope: all non-city portal-only materials
+    /// fit this prism. Nonportal bark is excluded by tree owner or distance.
+    fn contains_arch_triangle(&self, xyz:[[f32;3];3]) -> bool {
+        xyz.iter().all(|&p|{
+            let [aside,out]=self.local_xy(p);
+            aside.abs()<=self.half_width*2.30+0.001 &&
+                out.abs()<=self.tunnel_depth*3.60+0.001
+        })
+    }
+
+    /// The authored perimeter omitted the entire door-capable edge; most
+    /// Forest apertures are narrower than that edge. Close only its flanks
+    /// for real connections. For unused connections, a continuous panel
+    /// covers the full omitted edge. City apertures exactly equal their edge
+    /// widths and are deliberately handled by their original stone mesh.
+    fn wall_panels(&self, wall: GateWall, connected: bool) -> Vec<GatePanel> {
+        let mut sides=wall.ends.map(|p| self.local_xy(p)[0]);
+        sides.sort_by(f32::total_cmp);
+        let outer=[sides[0]-0.35,sides[1]+0.35];
+        let mut spans=Vec::new();
+        if connected {
+            if sides[0] < -self.half_width-0.15 { spans.push([outer[0],-self.half_width]); }
+            if sides[1] > self.half_width+0.15 { spans.push([self.half_width,outer[1]]); }
+        } else {
+            spans.push(outer);
+        }
+        let lower=wall.ends.iter().map(|p|p[Z]-self.base[Z]).fold(0.0,f32::min)-0.45;
+        let top=(self.height+3.3).max(11.0);
+        let depth=wall.ends.iter().map(|p|self.local_xy(*p)[1]).sum::<f32>()*0.5+0.10;
+        let ridge=|aside:f32|top+0.32*sin(aside*0.75);
+        let mut panels=Vec::new();
+        for [a,b] in spans {
+            let sections=((b-a)/3.8).ceil().max(1.0) as usize;
+            for section in 0..sections {
+                let l=a+(b-a)*(section as f32/sections as f32);
+                let r=a+(b-a)*((section+1) as f32/sections as f32);
+                let local=[[l,depth,lower],[r,depth,lower],[r,depth,ridge(r)],[l,depth,ridge(l)]];
+                let xyz=local.map(|p|self.place(p));
+                let uv=local.map(|[aside,_,z]|[aside/9.0,1.0-z/12.0]);
+                panels.push(GatePanel{xyz,uv});
+            }
+        }
+        panels
     }
 
     /// Fills it with leaves.  Each gate looks a bit different.
@@ -296,8 +390,36 @@ pub(super) struct StripGroup {
     pub(super) bounds: [[f32; 3]; 2],
 }
 
+/// Upright physical boundary on the native SRF perimeter, not on the
+/// sloped foliage mesh which R1 replaced for drawing.
+#[derive(Clone, Copy, Debug)]
+struct BorderEdge {
+    id: u8,
+    from: [f32; 2],
+    to: [f32; 2],
+    inward: [f32; 2],
+}
+impl BorderEdge {
+    fn push(&self, old: [f32; 2], next: [f32; 2], radius: f32) -> Option<(f32, [f32; 2])> {
+        let d=[X,Y].map(|i|self.to[i]-self.from[i]);
+        let l2=d[X]*d[X]+d[Y]*d[Y];
+        if l2<0.00001{return None;}
+        let toward=(next[X]-old[X])*self.inward[X]+(next[Y]-old[Y])*self.inward[Y];
+        // Inward retreat must always remain possible.
+        if toward>=-0.00001{return None;}
+        let t=(((next[X]-self.from[X])*d[X]+(next[Y]-self.from[Y])*d[Y])/l2).clamp(0.,1.);
+        let near=[X,Y].map(|i|self.from[i]+t*d[i]);
+        let distance=(next[X]-near[X]).hypot(next[Y]-near[Y]);
+        (distance<radius).then_some((radius-distance,self.inward))
+    }
+}
+
 pub struct ForestLook {
+    border: Vec<BorderEdge>,
+    art: Option<ForestArt>,
+    closed_art:Option<std::sync::Arc<GateCover>>,
     number: usize,
+    rotation: u16,
     trees: Trees,
     tree_bounds: Vec<Option<[[f32; 3]; 2]>>,
     visible_vertices: Option<Vec<bool>>,
@@ -320,6 +442,8 @@ pub enum Shown {
 
 /// What can be seen of the room from one camera.
 pub struct ForestView {
+    replaced: Option<std::sync::Arc<[u8]>>,
+    closed_art:Option<std::sync::Arc<GateCover>>,
     is_city: bool,
     /// The sides of the screen that each vertex is out of, one bit for each
     outside: Vec<u8>,
@@ -369,6 +493,14 @@ fn owned_tree_bounds(trees: &Trees, place: &impl Fn(u16) -> Option<[f32; 3]>) ->
     bounds
 }
 impl ForestView {
+    pub(super) fn has_art(&self) -> bool { self.replaced.is_some() }
+    pub(super) fn replaced_triangle(&self, ids:[u16;3]) -> bool {
+        if self.closed_art.as_ref().is_some_and(|cover|cover.contains(ids)){return true;}
+        self.replaced.as_ref().is_some_and(|owners| {
+            let owner=|id:u16|owners.get(id as usize).copied().unwrap_or(0);
+            let a=owner(ids[0]);a!=0 && owner(ids[1])==a && owner(ids[2])==a
+        })
+    }
     pub(super) fn is_elf_city(&self) -> bool {
         self.is_city
     }
@@ -451,15 +583,44 @@ impl ForestView {
 }
 
 impl ForestLook {
+    pub(super) fn replaced_triangle(&self, ids:[u16;3]) -> bool {
+        if self.closed_art.as_ref().is_some_and(|cover|cover.contains(ids)){return true;}
+        self.art.as_ref().is_some_and(|a| {
+            let owner=|id:u16|a.replaced.get(id as usize).copied().unwrap_or(0);
+            let x=owner(ids[0]);x!=0&&owner(ids[1])==x&&owner(ids[2])==x
+        })
+    }
+    pub(super) fn has_art(&self)->bool{self.art.is_some()}
     /// Tree mesh is decorative. Its slanted roots and branches are not terrain.
     /// The owner table is indexed by the original vertex numbers.
     pub(super) fn tree_triangle(&self, triangle: [u16; 3]) -> bool {
+        // These two trees straddle the JUNGLE02 bridge bank. Their canopy
+        // must not become a 9-12ft walkable floor above the roots and deck.
+        // Keep their actual trunk collision, as in the Elf city.
+        if self.bridge_bank_tree_triangle(triangle) { return true; }
         if !self.is_city() {
-            return false;
+            // Only the authenticated draw-replaced owner mesh loses its
+            // invisible sloped collision. Classic fallback and actual
+            // interior trees keep original native heightmap geometry.
+            return self.art.as_ref().is_some_and(|art|{
+                let owner=|i:u16|art.replaced.get(i as usize).copied().unwrap_or(0);
+                let first=owner(triangle[0]);
+                first!=0 && triangle[1..].iter().all(|&i|owner(i)==first)
+            });
         }
         let owner = |i: u16| self.trees.owners.get(i as usize).copied().unwrap_or(0);
         let first = owner(triangle[0]);
         first != 0 && triangle[1..].iter().all(|&i| owner(i) == first)
+    }
+
+    fn bridge_bank_tree(&self, owner: u8) -> bool {
+        self.number == 3 && self.trees.trees.len() == 133 && matches!(owner,130|131)
+    }
+
+    pub(super) fn bridge_bank_tree_triangle(&self, triangle: [u16;3]) -> bool {
+        let owner=|id:u16|self.trees.owners.get(id as usize).copied().unwrap_or(0);
+        let first=owner(triangle[0]);
+        self.bridge_bank_tree(first) && triangle[1..].iter().all(|&id|owner(id)==first)
     }
 
     /// Each tree has one physical column at the base. The added radius used for
@@ -469,7 +630,8 @@ impl ForestLook {
             .trees
             .iter()
             .enumerate()
-            .filter(|(index, _)| self.is_city() && !self.trees.perimeter.get(*index).copied().unwrap_or(false))
+            .filter(|(index, _)| (self.is_city() && !self.trees.perimeter.get(*index).copied().unwrap_or(false))
+                || self.bridge_bank_tree((*index+1) as u8))
             .filter_map(|(_, tree)| tree.first())
             .map(|trunk| (trunk.middle, (trunk.radius - TRUNK_MARGIN).max(0.15)))
     }
@@ -492,6 +654,34 @@ impl ForestLook {
             }
         }
         best
+    }
+
+    // JUNGBOS1 has two 8.5ft-wide, 13-step stairs. A Guardian's
+    // 3.1ft wall probe reaches nearly six legal treads ahead, so the
+    // stock 1.75ft wall rule mistakes the stairs for an invisible wall.
+    // Only the two authored stair lanes qualify. The actual probe must
+    // be on the same measured stair elevation, not a pillar or ledge.
+    pub(super) fn guardian_stair_probe(&self, center:[f32;2], probe:[f32;2], center_floor:f32, floor:f32)->bool {
+        if self.number != 15 { return false; }
+        let inv = crate::world::room::RoomPlace::new([0.0;3], self.rotation.wrapping_neg());
+        let [cx,cy] = inv.turn(center);
+        let [px,py] = inv.turn(probe);
+        let in_lane = |x:f32,y:f32| (14.78..=23.22).contains(&x.abs()) && (4.0..=15.0).contains(&y);
+        if cx.signum() != px.signum() || !in_lane(cx,cy) || !in_lane(px,py) || py <= cy {
+            return false;
+        }
+        let stair = |y:f32| if y < 6.0 { 0.2 } else { (0.66 + ((y-6.0)*13.0/7.0).floor()*0.445).min(6.0) };
+        // Actual rasterized floor, not the animated body's temporarily
+        // lagging Z. The 0.25ft native grid may move a sample onto an
+        // adjoining tread; two 0.445ft treads plus quantization fit 0.95.
+        (center_floor-stair(cy)).abs() <= 0.95 && (floor-stair(py)).abs() <= 0.95
+    }
+
+    pub(super) fn has_border(&self)->bool{!self.border.is_empty()}
+
+    pub(super) fn border_push(&self,old:[f32;2],next:[f32;2],radius:f32)->Option<[f32;2]>{
+        self.border.iter().filter_map(|e|e.push(old,next,radius))
+            .max_by(|a,b|a.0.total_cmp(&b.0)).map(|(_,normal)|normal)
     }
 
     pub(super) fn vertex_owner(&self, id: u16) -> u8 {
@@ -590,6 +780,67 @@ pub(super) fn multiplied(last: &[f32; 16], first: &[f32; 16]) -> [f32; 16] {
 }
 
 impl Game {
+    /// The JUNGLE02 bridge joins two banks through one narrow authored deck.
+    /// Special routing is for ordinary, unowned hostile ground fauna only.
+    pub(super) fn forest_bridge_hunter_rotation(&self,ch:Character)->Option<u16> {
+        let look=self.room.forest.as_ref()?;
+        let script=self.mem.slice(MAIN_CHARACTER_SCRIPT_NAME+ch.number() as u32*8,8);
+        (look.number==3 && look.trees.trees.len()==133
+            && matches!(script,b"CJPFROG\0"|b"CJPJAG\0\0"|b"CJPMONK\0"|b"CJPTATU\0"|b"CJPCENT\0")
+            && self.mem[ch.hits()]!=0 && matches!(self.mem[ch.team()],TEAM_MONSTER|TEAM_EVIL)
+            && self.mem.get(ch.owner())>=MAX_CHARACTER && self.mem.get(ch.mount())>=MAX_CHARACTER
+            && self.mem.get(ch.rider())>=MAX_CHARACTER && !self.tame_holding(ch)).then_some(look.rotation)
+    }
+
+    pub(super) fn forest_bridge_crossing(&self,ch:Character,from:[f32;2],to:[f32;2])
+        ->Option<(u16,[f32;2],[f32;2])> {
+        let rotation=self.forest_bridge_hunter_rotation(ch)?;
+        let inv=crate::world::room::RoomPlace::new([0.;3],rotation.wrapping_neg());
+        let a=inv.turn(from);let b=inv.turn(to);
+        (a[0].abs()<=32.0 && a[1].abs()<=12.0 && b[0].abs()<=32.0 && b[1].abs()<=10.0
+            && (a[0]*b[0]<0.0 || a[0].abs()<15.5 || b[0].abs()<15.5)).then_some((rotation,a,b))
+    }
+
+    /// Actual graph waypoints x=-13 and +13 can skip the near bank when
+    /// approached diagonally. Align on the safe bank at x=+/-16,y=0 first,
+    /// then cross the real deck. Every center and hull shoulder sample must
+    /// have real dry terrain and ordinary climb/drop clearance.
+    pub(super) fn forest_bridge_route_waypoint(&self,ch:Character,from:[f32;2],to:[f32;2])->Option<[f32;2]> {
+        let (rotation,a,b)=self.forest_bridge_crossing(ch,from,to)?;
+        let transform=crate::world::room::RoomPlace::new([0.;3],rotation);
+        let near=[a[0].signum()*16.0,0.0];
+        let far=[b[0].signum()*16.0,0.0];
+        let waypoint=if a[0].abs()>=15.5 && (a[0]-near[0]).hypot(a[1])>1.25 {
+            near
+        } else if b[0].abs()>=15.5 {
+            far
+        } else {
+            [b[0],b[1].clamp(-2.5,2.5)]
+        };
+        let distance=(waypoint[0]-a[0]).hypot(waypoint[1]-a[1]);
+        if distance<0.5 {return None;}
+        let steps=(distance*2.0).ceil().clamp(1.0,100.0) as usize;
+        let dir=[(waypoint[0]-a[0])/distance,(waypoint[1]-a[1])/distance];
+        let radius=self.mem.get(ch.box_size());let shoulder=radius*0.65;
+        let sample=|q:[f32;2]| {let p=transform.turn(q);self.room_heightmap_height(self.common.roombuffer,p[0],p[1])};
+        let water=self.room.room_water_level;
+        let mut last=sample(a);
+        if last<=water || last>75.0 {return None;}
+        for i in 1..=steps {
+            let t=i as f32/steps as f32;
+            let q=[a[0]+(waypoint[0]-a[0])*t,a[1]+(waypoint[1]-a[1])*t];
+            let z=sample(q);
+            if z<=water || z>75.0 || z>last+1.5 || z<last-2.5 {return None;}
+            for side in [-1.0,1.0] {
+                let beside=sample([q[0]-dir[1]*shoulder*side,q[1]+dir[0]*shoulder*side]);
+                if beside<=water || beside>z+1.5 || beside<z-2.5 {return None;}
+            }
+            if self.room.forest.as_ref()?.pillar_push(transform.turn(q),radius).is_some() {return None;}
+            last=z;
+        }
+        Some(transform.turn(waypoint))
+    }
+
     /// Which room of the Forest it is, if it's one.
     pub fn forest_room_number(&self, srf_file: Ptr) -> Option<usize> {
         let index = self.sdf_find_index_by_data(srf_file) as u32;
@@ -609,6 +860,7 @@ impl Game {
         door_walls: Ptr,
         vertices: Ptr,
         num_vertex: u16,
+        rotation: u16,
     ) -> ForestLook {
         let place =
             |vertex: u16| (vertex < num_vertex).then(|| self.mem.floats::<3>(vertices + vertex as u32 * VERTEX_SIZE));
@@ -625,8 +877,10 @@ impl Game {
             let edges = file.get(2..).unwrap_or(&[]).as_chunks().0.iter().map(edge);
             edges.filter(|edge| edge.iter().all(|vertex| *vertex < num_vertex)).collect()
         });
-        let gates = self.forest_closed_gates(number, srf_file, door_walls, &place);
-        let leaves = (0..).zip(&gates).flat_map(|(i, gate)| gate.overgrown(i)).collect();
+        let gates = self.forest_matched_gates(number,srf_file,&place);
+        let connected=|wall: u8|door_walls==NULL || self.mem.slice(door_walls,5).contains(&wall);
+        let leaves = (0..).zip(gates.iter().filter(|(_,wall)|!connected(wall.id)))
+            .flat_map(|(i,(gate,_))|gate.overgrown(i)).collect();
         let mut trees = trees.unwrap_or_default();
         let walls = srf_file + self.sdf_read_unsigned_int(srf_file + SRF_EXTERIOR_WALL_OFFSET);
         let count = self.sdf_read_unsigned_short(walls) as u32;
@@ -640,8 +894,42 @@ impl Game {
         } else {
             Vec::new()
         };
+        let idx=self.sdf_find_filetype(ROOMS[number],SDF_FILE_IS_SRF);
+        let art=if idx!=NULL {
+            self.forest_file("JNGOCC",number).and_then(|occ|ForestArt::load(self,number,self.sdf_file(idx),occ,&trees.owners,rotation))
+        }else{None};
+        let art=art.map(|art| {
+            if number==CITY {return art;}
+            let panels=gates.iter().flat_map(|(gate,wall)|gate.wall_panels(*wall,connected(wall.id))).collect();
+            art.with_gate_panels(panels)
+        });
+        let closed_art=if art.is_some() && number!=CITY && door_walls!=NULL {
+            self.forest_gate_cover(srf_file,&gates,&place,&trees.owners,&connected).map(std::sync::Arc::new)
+        }else{None};
+        // Use native polygon boundaries only when the R1 checksum-backed
+        // replacement exists. Leave connected doors completely open.
+        let mut border=Vec::new();
+        if art.is_some() && number!=CITY && perimeter.len()==count as usize && count>=3 {
+            let area=(0..perimeter.len()).map(|i|{
+                let a=perimeter[(i+perimeter.len()-1)%perimeter.len()];let b=perimeter[i];
+                a[X]*b[Y]-b[X]*a[Y]
+            }).sum::<f32>();
+            let sign=area.signum();
+            for i in 0..count {
+                if self.mem[walls+4+3*i]&15>=ROOM_WALL_FLAG_LOW_DOOR && connected(i as u8){continue;}
+                let from=perimeter[(i as usize+perimeter.len()-1)%perimeter.len()];let to=perimeter[i as usize];
+                let dx=to[X]-from[X];let dy=to[Y]-from[Y];let len=dx.hypot(dy);
+                if len>0.001 && area.abs()>0.001{
+                    border.push(BorderEdge{id:i as u8,from,to,inward:[-dy/len*sign,dx/len*sign]});
+                }
+            }
+        }
         ForestLook {
+            border,
+            art,
+            closed_art,
             number,
+            rotation,
             trees,
             tree_bounds,
             edges,
@@ -662,18 +950,14 @@ impl Game {
         Some(self.mem.slice(self.sdf_index_get_data(index), size))
     }
 
-    /// The gates that aren't next to one of the walls with a door.  All of them are open if nobody knows which
-    /// ones have doors.
-    fn forest_closed_gates(
+    /// Match each authored gate aperture to its real native graph-capable
+    /// exterior edge. The same matching serves camouflage and true jambs.
+    fn forest_matched_gates(
         &self,
         number: usize,
         srf_file: Ptr,
-        door_walls: Ptr,
         place: &impl Fn(u16) -> Option<[f32; 3]>,
-    ) -> Vec<Gate> {
-        if door_walls == NULL {
-            return vec![];
-        }
+    ) -> Vec<(Gate, GateWall)> {
         let mut read = srf_file + self.sdf_read_unsigned_int(srf_file + SRF_TRIANGLE_OFFSET);
         for _ in 0..ForestLook::gate_texture(number) {
             read += 2 + self.sdf_read_unsigned_short(read) as u32 * 12;
@@ -683,18 +967,59 @@ impl Game {
         let triangles: Vec<_> =
             (0..count).map(|i| [0, 4, 8].map(|corner_at| corner(read + 2 + i * 12 + corner_at))).collect();
 
-        let doors = self.forest_doors(srf_file, place);
-        let used = self.mem.slice(door_walls, 5);
-        let is_closed = |gate: &Gate| {
-            let distance = |door: &(u8, [f32; 2])| (door.1[X] - gate.base[X]).hypot(door.1[Y] - gate.base[Y]);
-            let nearest = doors.iter().min_by(|a, b| distance(a).total_cmp(&distance(b)));
-            nearest.is_some_and(|door| distance(door) <= GATE_DISTANCE && !used.contains(&door.0))
-        };
-        triangles.as_chunks().0.iter().filter_map(Gate::new).filter(is_closed).collect()
+        let walls = self.forest_gate_walls(srf_file,place);
+        triangles.as_chunks().0.iter().filter_map(Gate::new).filter_map(|gate|{
+            let distance=|wall:&GateWall|{
+                let [x,y]=wall.center();
+                (x-gate.base[X]).hypot(y-gate.base[Y])
+            };
+            let wall=walls.iter().min_by(|a,b|distance(a).total_cmp(&distance(b)))?;
+            (distance(wall)<=GATE_DISTANCE).then_some((gate,*wall))
+        }).collect()
+    }
+
+    /// Match every candidate decoration triangle against *all* gates and
+    /// require uniqueness. The graph decides camouflage (not lock state).
+    fn forest_gate_cover(
+        &self,srf_file:Ptr,gates:&[(Gate,GateWall)],
+        place:&impl Fn(u16)->Option<[f32;3]>,owners:&[u8],
+        connected:&impl Fn(u8)->bool,
+    ) -> Option<GateCover> {
+        let closed:Vec<bool>=gates.iter().map(|(_,wall)|!connected(wall.id)).collect();
+        if !closed.iter().any(|&v|v) {return None;}
+        let mut black=vec![0;gates.len()];
+        let mut cover=GateCover::default();
+        let mut read=srf_file+self.sdf_read_unsigned_int(srf_file+SRF_TRIANGLE_OFFSET);
+        for slot in 0..MAX_ROOM_TEXTURE as u8 {
+            let n=self.sdf_read_unsigned_short(read) as u32;
+            if matches!(slot,11|12|21|23|24|25) {
+                for i in 0..n {
+                    let ids=[0,4,8].map(|c|self.sdf_read_unsigned_short(read+2+i*12+c));
+                    if ids.iter().any(|&v|owners.get(v as usize)!=Some(&0)) {continue;}
+                    let [Some(a),Some(b),Some(c)]=ids.map(place) else{continue;};
+                    let xyz=[a,b,c];
+                    let mut matches=gates.iter().enumerate().filter(|(_, (gate,_))|gate.contains_arch_triangle(xyz));
+                    let Some((g,_))=matches.next() else{continue;};
+                    if matches.next().is_some() || !closed[g] {continue;}
+                    if slot==25 {black[g]+=1;}
+                    cover.insert(ids);
+                }
+            }
+            read+=2+n*12;
+        }
+        // An unknown or altered aperture falls back to the old native
+        // leaf-filled model rather than partially hiding a real gate.
+        closed.iter().enumerate().all(|(i,&closed)|!closed||black[i]==GATE_TRIANGLES)
+            .then_some(cover)
     }
 
     /// The numbers of the walls that can have a door, and their middles.
+    #[cfg(test)]
     fn forest_doors(&self, srf_file: Ptr, place: &impl Fn(u16) -> Option<[f32; 3]>) -> Vec<(u8, [f32; 2])> {
+        self.forest_gate_walls(srf_file,place).into_iter().map(|wall|(wall.id,wall.center())).collect()
+    }
+
+    fn forest_gate_walls(&self, srf_file: Ptr, place: &impl Fn(u16) -> Option<[f32; 3]>) -> Vec<GateWall> {
         let walls = srf_file + self.sdf_read_unsigned_int(srf_file + SRF_EXTERIOR_WALL_OFFSET);
         let count = self.sdf_read_unsigned_short(walls) as u32;
         let end = |wall: u32| place(self.sdf_read_unsigned_short(walls + 2 + wall * 3));
@@ -703,7 +1028,7 @@ impl Game {
                 return None;
             }
             let (from, to) = (end((wall + count - 1) % count)?, end(wall)?);
-            Some((wall as u8, [X, Y].map(|axis| (from[axis] + to[axis]) * 0.5)))
+            Some(GateWall{id:wall as u8,ends:[from,to]})
         };
         (0..count.min(255)).filter_map(door).collect()
     }
@@ -745,6 +1070,8 @@ impl Game {
         let matrix = multiplied(&gl::get_matrix(gl::PROJECTION_MATRIX), &gl::get_matrix(gl::MODELVIEW_MATRIX));
         let place = |i: u16| self.mem.floats::<3>(vertices + i as u32 * VERTEX_SIZE);
         ForestView {
+            replaced: look.art.as_ref().map(|a|a.replaced.clone()),
+            closed_art:look.closed_art.clone(),
             is_city: look.is_city(),
             perimeter_vertices: if !look.is_city() {
                 Vec::new()
@@ -882,7 +1209,7 @@ impl Game {
             .trees
             .iter()
             .enumerate()
-            .filter(|(index, _)| !look.trees.perimeter[*index])
+            .filter(|(index, _)| !look.trees.perimeter[*index] && !look.art.as_ref().is_some_and(|art|art.replaced.contains(&((*index+1) as u8))))
             .filter_map(shadow)
             .collect();
         self.room.forest.as_mut().unwrap().tree_shadows = shadows;
@@ -930,8 +1257,16 @@ impl Game {
         display_blend_off();
     }
 
+    pub(super) fn forest_art_visibility(&self, look: &ForestLook) -> Vec<Vec<bool>> {
+        look.art.as_ref().map_or_else(Vec::new, |art| art.visibility(self))
+    }
+
+    pub(super) fn forest_art_draw(&self, look:&ForestLook, visible:&[Vec<bool>], outline:bool,size:f32,light:crate::world::room_light::RoomLight) {
+        if let Some(art)=&look.art {art.draw(self,visible,outline,size,light);}
+    }
+
     pub fn forest_draw_gates(&mut self, look: &ForestLook, texture_data: Ptr) {
-        if look.leaves.is_empty() {
+        if look.leaves.is_empty() || look.closed_art.is_some() {
             return;
         }
         display_cull_off();
@@ -958,6 +1293,7 @@ impl Game {
         gl::color3ub(0, 0, 0);
         gl::begin(gl::QUADS);
         for edge in &look.edges {
+            if view.replaced_triangle([edge[0],edge[1],edge[1]]) {continue;}
             // Vegetation card outlines must disappear with their own hidden tree.
             if (look.is_city() && edge.iter().all(|&vertex| view.is_hidden(vertex)))
                 || view.shown(u8::MAX, edge.iter().copied()) == Shown::Nothing
@@ -1027,6 +1363,8 @@ mod tests {
     #[test]
     fn only_what_can_be_seen_is_drawn() {
         let view = ForestView {
+            replaced: None,
+            closed_art:None,
             is_city: false,
             outside: vec![0, 1, 1, 3, 2],
             hidden: vec![false, true, true, true, false],
@@ -1088,6 +1426,149 @@ mod tests {
         let arena = room.file("ARENA000", SDF_FILE_IS_SRF);
         room.map_enter_room(arena, walls, -1);
         assert!(room.room.forest.is_none());
+    }
+
+    #[test]
+    fn forest_r1_perimeter_blocks_exit_but_not_actual_gates() {
+        use crate::world::room::ROOM_HEIGHTMAP_Z;
+        let mut room=TestRoom::new();
+        let walls=room.file("WALLSET0",SDF_FILE_IS_DDD);
+        for (number,name) in ROOMS.iter().enumerate() {
+            room.obj_setup();room.map_clear();
+            let srf=room.file(name,SDF_FILE_IS_SRF);
+            assert!(room.map_add_room(srf,0.,0.,0,0,0,3,MAP_ROOM_FLAG_OUTSIDE,0,11,65535,0));
+            room.map.map_current_room=0;
+            let wall=srf+room.sdf_read_unsigned_int(srf+SRF_EXTERIOR_WALL_OFFSET);
+            let count=room.sdf_read_unsigned_short(wall) as usize;
+            let gates:Vec<_>=(0..count).filter(|i|room.mem[wall+4+3*(*i as u32)]&15>=ROOM_WALL_FLAG_LOW_DOOR).collect();
+            room.mem.fill(MAP_ROOM_DATA+24,255,5);
+            room.map_enter_room(srf,walls,0);
+            let look=room.room.forest.as_ref().unwrap();
+            if number==CITY {
+                assert!(look.border.is_empty(),"{name}: city collision unchanged");continue;
+            }
+            let closed=look.border.clone();
+            assert_eq!(closed.len(),count,"{name}: all closed perimeter edges");
+            for edge in &closed {
+                let mid=[X,Y].map(|i|(edge.from[i]+edge.to[i])*0.5);
+                let p=[X,Y].map(|i|mid[i]+edge.inward[i]*2.);
+                let q=[X,Y].map(|i|mid[i]+edge.inward[i]*0.4);
+                assert!(edge.push(p,q,1.).is_some(),"{name} edge {} outward",edge.id);
+                assert!(edge.push(q,p,1.).is_none(),"{name} edge {} retreat",edge.id);
+            }
+            // Native controls on a supported gentle approach to an ordinary
+            // exterior: don't move a player into an arbitrary pond/cliff.
+            let edge=closed.iter().filter(|e|!gates.contains(&(e.id as usize))).find(|edge|{
+                let mid=[X,Y].map(|i|(edge.from[i]+edge.to[i])*0.5);
+                let hs=[2.,3.,4.,5.,6.].map(|d|{
+                    let p=[X,Y].map(|i|mid[i]+edge.inward[i]*d);
+                    room.room_heightmap_height(room.common.roombuffer,p[X],p[Y])
+                });
+                hs.iter().all(|h|h.abs()<ROOM_HEIGHTMAP_Z && (h-hs[2]).abs()<0.75)
+            }).copied().unwrap_or_else(||panic!("{name}: no supported perimeter test approach"));
+            room.obj_setup();
+            let mid=[X,Y].map(|i|(edge.from[i]+edge.to[i])*0.5);
+            let start=[X,Y].map(|i|mid[i]+edge.inward[i]*5.);
+            let z=room.room_heightmap_height(room.common.roombuffer,start[X],start[Y]);
+            let hero=room.spawn_player(start,0);
+            room.mem.set_floats(hero.ptr(),&[start[X],start[Y],z,start[X],start[Y]]);
+            room.mem.set(hero.floor_z(),z);
+            let signed=|p:[f32;2]|(p[X]-mid[X])*edge.inward[X]+(p[Y]-mid[Y])*edge.inward[Y];
+            let mut nearest=5f32;
+            for _ in 0..100 {
+                room.point(edge.inward.map(|v|-v));room.play(1);
+                let p=room.place(hero);nearest=nearest.min(signed(p));
+                assert!(signed(p)>-0.1,"{name}: crossed foliage boundary");
+                let floor=room.room_heightmap_height(room.common.roombuffer,p[X],p[Y]);
+                assert!(room.mem.get(hero.z())<=floor+1.5,"{name}: feet above actual terrain");
+            }
+            assert!(nearest<4.5,"{name}: player never reached perimeter approach");
+            let before=signed(room.place(hero));
+            for _ in 0..60 {room.point(edge.inward);room.play(1);}
+            room.point([0.;2]);
+            assert!(signed(room.place(hero))>before+0.5,"{name}: cannot retreat");
+            // Open all actual links in the fixture and check both directions
+            // through the full playable lateral lane of every aperture.
+            room.obj_setup();room.mem.fill(MAP_ROOM_DATA+24,255,5);
+            assert!(gates.len()<=5);
+            for (i,&gate) in gates.iter().enumerate(){room.mem[MAP_ROOM_DATA+24+i as u32]=gate as u8;}
+            room.map_enter_room(srf,walls,0);
+            let look=room.room.forest.as_ref().unwrap();
+            assert_eq!(look.border.len(),count-gates.len(),"{name}: gate edges not removed");
+            for gate in gates {
+                let edge=closed.iter().find(|e|e.id as usize==gate).unwrap();
+                assert!(!look.border.iter().any(|e|e.id==edge.id),"{name}: live aperture blocked");
+                let mid=[X,Y].map(|i|(edge.from[i]+edge.to[i])*0.5);
+                let dx=edge.to[X]-edge.from[X];let dy=edge.to[Y]-edge.from[Y];let len=dx.hypot(dy);
+                for side in [-4.1f32,0.,4.1] {
+                    let center=[mid[X]+dx/len*side,mid[Y]+dy/len*side];
+                    let inside=[X,Y].map(|i|center[i]+edge.inward[i]*0.4);
+                    let outside=[X,Y].map(|i|center[i]-edge.inward[i]*0.4);
+                    assert!(look.border_push(inside,outside,1.).is_none(),"{name}: exit side {side}");
+                    assert!(look.border_push(outside,inside,1.).is_none(),"{name}: entry side {side}");
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn forest_gate_seams_leave_all_live_apertures_clear() {
+        let mut room=TestRoom::new();
+        for (number,name) in ROOMS.iter().enumerate() {
+            let srf=room.file(name,SDF_FILE_IS_SRF);
+            let vertices=srf+room.sdf_read_unsigned_int(srf+SRF_VERTEX_OFFSET)+2;
+            let place=|v:u16|Some(room.srf_xyz(vertices+u32::from(v)*6));
+            let native=room.forest_gate_walls(srf,&place);
+            let matched=room.forest_matched_gates(number,srf,&place);
+            assert_eq!(matched.len(),native.len(),"{name}");
+            let mut ids=std::collections::HashSet::new();
+            for (gate,wall) in matched {
+                assert!(ids.insert(wall.id),"{name}: duplicate matching");
+                let [x,y]=wall.center();
+                assert!((x-gate.base[X]).hypot(y-gate.base[Y])<0.10,"{name}: gate center");
+                if number==CITY {continue;}
+                let seams=gate.wall_panels(wall,true);
+                assert!(!seams.is_empty(),"{name}: real jamb missing");
+                for p in seams {
+                    let sides=p.xyz.map(|v|gate.local_xy(v)[0]);
+                    assert!(sides.iter().all(|x|*x>=gate.half_width-0.001)
+                        || sides.iter().all(|x|*x<=-gate.half_width+0.001),"{name}: overlaps live aperture");
+                }
+                let closed=gate.wall_panels(wall,false);
+                assert!(closed.iter().any(|p|{
+                    let sides=p.xyz.map(|v|gate.local_xy(v)[0]);
+                    sides.iter().any(|&x|x<=0.001)&&sides.iter().any(|&x|x>=-0.001)
+                }),"{name}: full panel must cover the unused center");
+            }
+        }
+    }
+
+    #[test]
+    fn forest_unused_arch_mask_is_unique_and_keeps_live_gate_faces() {
+        let mut room=TestRoom::new();
+        for (number,name) in ROOMS.iter().enumerate().skip(1) {
+            let srf=room.file(name,SDF_FILE_IS_SRF);
+            let vertices=srf+room.sdf_read_unsigned_int(srf+SRF_VERTEX_OFFSET)+2;
+            let place=|v:u16|Some(room.srf_xyz(vertices+u32::from(v)*6));
+            let gates=room.forest_matched_gates(number,srf,&place);
+            let occ=room.forest_file("JNGOCC",number).unwrap();
+            let trees=Trees::read(occ,&place).unwrap();
+            assert!(!gates.is_empty());
+            for (closed,(gate,wall)) in gates.iter().enumerate() {
+                let cover=room.forest_gate_cover(srf,&gates,&place,&trees.owners,&|id|id!=wall.id)
+                    .expect("complete native unused gate cover");
+                assert!(cover.triangles.len()>=GATE_TRIANGLES,"{name}");
+                assert!(cover.triangles.iter().all(|tri|gate.contains_arch_triangle(tri.map(|v|place(v).unwrap()))),"{name} exact gate");
+                for (i,(other,_)) in gates.iter().enumerate() {
+                    if i==closed{continue;}
+                    assert!(cover.triangles.iter().all(|tri|{
+                        !other.contains_arch_triangle(tri.map(|v|place(v).unwrap()))
+                    }),"{name} live art was masked");
+                }
+                assert!(cover.triangles.iter().all(|tri|tri.iter().all(|&v|trees.owners[v as usize]==0)));
+            }
+            assert!(room.forest_gate_cover(srf,&gates,&place,&trees.owners,&|_|true).is_none());
+        }
     }
 
     #[test]

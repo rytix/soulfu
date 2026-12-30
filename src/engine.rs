@@ -126,6 +126,15 @@ impl Game {
         self.engine.main_video_frame = 0;
         self.engine.main_video_frame_skipped = 0;
         self.engine.quitgame = 0;
+        // Controller setup already polled held buttons before the first frame.
+        self.discard_startup_input();
+        // Opt-in QA overlay: counts successful native window submissions, not
+        // simulation ticks or estimated GPU throughput. Keep replays unchanged.
+        let fps_enabled = std::env::var_os("SOULFU_SHOW_FPS").is_some() && !crate::playtest::active();
+        let mut fps_start = std::time::Instant::now();
+        let mut fps_count = 0u32;
+        let mut fps_value: Option<f64> = None;
+        let mut fps_playing = false;
         while self.engine.quitgame as i32 == 0 {
             self.main_timer_start(); // Game timer...
 
@@ -229,6 +238,7 @@ impl Game {
             if self.menu.has_backdrop && !self.engine.play_game_active {
                 self.backdrop_draw();
             }
+            self.encounter_draw();
             self.hints_draw();
             self.windows_update();
 
@@ -378,12 +388,51 @@ impl Game {
             self.display_fade();
             display_shade_off();
             display_zbuffer_on();
+            // Display a single FPS counter above the world and split-screen UI.
+            // Display only during gameplay and keep it out of replay goldens.
+            if fps_enabled && self.engine.play_game_active {
+                if !fps_playing {
+                    fps_start = std::time::Instant::now();
+                    fps_count = 0;
+                    fps_value = None;
+                    fps_playing = true;
+                }
+                let label = fps_value.map_or_else(|| "FPS --".to_owned(), |v| format!("FPS {:3.0}", v));
+                self.gl_load_matrix(WINDOW_CAMERA_MATRIX);
+                display_zbuffer_off();
+                display_texture_on();
+                display_blend_trans();
+                display_pick_texture(self.display.texture_ascii);
+                self.display_color(BLACK);
+                self.display_string(label.as_str(), 4.65, 3.65, 6.0);
+                self.display_color(WHITE);
+                self.display_string(label.as_str(), 4.0, 3.0, 6.0);
+                display_texture_off();
+                display_blend_off();
+                display_zbuffer_on();
+            } else {
+                fps_playing = false;
+            }
             // Display everything once it's drawn...
-            self.display_swap();
+            let presented = self.display_swap();
+            if fps_enabled && fps_playing {
+                fps_count += u32::from(presented);
+                let elapsed = fps_start.elapsed().as_secs_f64();
+                if elapsed >= 1.0 {
+                    let measured = f64::from(fps_count) / elapsed;
+                    fps_value = Some(measured);
+                    log!("INFO:   Live FPS {:.1}", measured);
+                    fps_count = 0;
+                    fps_start = std::time::Instant::now();
+                }
+            }
 
             // Reset our input...  Do once per display
             self.input_reset_window_key_pressed();
             self.input_read();
+            if self.engine.main_video_frame == 0 {
+                self.discard_startup_input();
+            }
             self.sound.update(&self.mem);
             // !!!BAD!!!
             // !!!BAD!!!
@@ -408,6 +457,9 @@ impl Game {
 impl Game {
     /// Lets the local players play.
     pub fn start_game(&mut self) {
+        if !self.engine.play_game_active {
+            self.bind_solo_start_pad();
+        }
         self.engine.play_game_active = true;
         log!("INFO:   Starting game");
         for player in 0..MAX_LOCAL_PLAYER as usize {

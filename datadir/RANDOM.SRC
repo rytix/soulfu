@@ -114,6 +114,22 @@ int Goodies(int money)
 //-----------------------------------------------------------------------
 // Returns a random item type to use as treasure...  Level should range
 // from 1 - 6...  Level 0 is random...  Higher levels give better items...
+// A rare staff stays at the current campaign's established merchant tier.
+int WizardStaffForArea(int area,int desert_present)
+  if(area == AREA_CELLAR || area == AREA_SEWERS)
+    return 360
+  if(area == AREA_FOREST)
+    return 361
+  if(area == AREA_DESERT || (area == AREA_UPPER && desert_present))
+    return 363
+  if(area == AREA_CAVES || area == AREA_UPPER)
+    return 362
+  if(area == AREA_LOWER || area == AREA_MINES)
+    return 363
+  if(area == AREA_WIZARD_TOWER || area == AREA_ABYSS_1)
+    return 364
+  return ITEM_NONE
+
 int Treasure(int level)
   int type, enchant, chance, family
   if(level < 0)
@@ -125,16 +141,9 @@ int Treasure(int level)
   if(LocalPlayerIsClass(CLASS_WIZARD))
     family = MAPGEN.GetCurrentArea()
     if(RollDice(1, 32) == 1)
-      if(family == AREA_CELLAR || family == AREA_SEWERS)
-        return 360
-      if(family == AREA_FOREST)
-        return 361
-      if(family == AREA_CAVES || family == AREA_UPPER)
-        return 362
-      if(family == AREA_LOWER || family == AREA_MINES)
-        return 363
-      if(family == AREA_ABYSS_1)
-        return 364
+      family = WizardStaffForArea(family, MAPGEN.HasDesert())
+      if(family != ITEM_NONE)
+        return family
   level--
   chance = 6
   if(level > 0)

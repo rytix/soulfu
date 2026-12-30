@@ -83,11 +83,107 @@ int Spawn()
     self.alpha = 0
   return TRUE
 
+// Inhabitants remember their real authored posts before the siege. They
+// appear in the opened shop recesses in staggered groups, then actually walk.
+int Celebrate(int self, int role, int clock)
+  float angle,c,s,hx,hy,lx,ly,x,y,dx,dy,currentx,entryy
+  int delay
+  angle = DWFQUEST.Rotation()*360.0/65536.0
+  c = sin(angle+90.0)
+  s = sin(angle)
+  hx = KZNPC.HomeX(self)
+  hy = KZNPC.HomeY(self)
+  lx = hx*c+hy*s
+  ly = -hx*s+hy*c
+  entryy = 27.8
+  if(lx > 0.0)
+    entryy = 28.95
+  if(ly < 0.0)
+    entryy = -29.5
+  delay = 12+role*2
+  if(role == 0 && lx > 0.0)
+    delay = delay+3
+  if(self.aistate < 20)
+    self.aistate = 20
+    self.charge = 0
+  if(self.aistate == 20)
+    if(clock < delay)
+      self.aitimer = 5
+      return TRUE
+    // The hidden resident takes its first steps from the actual recessed door.
+    // The facade hides the body until it walks through the open doorway.
+    x = -17.4
+    if(lx > 0.0)
+      x = 27.4
+    y = entryy
+    self.x = x*c-y*s
+    self.y = x*s+y*c
+    self.z = -14.273
+    self.floorz = self.z
+    self.vx = 0.0
+    self.vy = 0.0
+    self.vz = 0.0
+    self.spin = DWFQUEST.Rotation()
+    if(lx > 0.0)
+      self.spin = self.spin+32768
+    self.alpha = 255
+    self.dex = 10
+    self.aistate = 21
+    self.charge = 0
+  if(self.aistate == 21)
+    x = -13.0
+    if(lx > 0.0)
+      x = 19.0
+    y = 15.0
+    if(ly < 0.0)
+      y = -15.0
+    // First cross the door straight on: don't turn into a jamb under the roof.
+    currentx = self.x*c+self.y*s
+    if(lx > 0.0 && currentx > 24.0)
+      x = 23.0
+      y = entryy
+    if(lx < 0.0 && currentx < -14.0)
+      x = -13.0
+      y = entryy
+    self.gotox = x*c-y*s
+    self.gotoy = x*s+y*c
+    dx = self.gotox-self.x
+    dy = self.gotoy-self.y
+    self.charge++
+    if(dx*dx+dy*dy < 2.25 || self.charge > 75)
+      KZNPC.Next(self,22)
+  if(self.aistate == 22)
+    self.gotox = hx
+    self.gotoy = hy
+    dx = hx-self.x
+    dy = hy-self.y
+    self.charge++
+    if(dx*dx+dy*dy < 2.25 || self.charge > 100)
+      KZNPC.Next(self,23)
+  if(self.aistate == 21 || self.aistate == 22)
+    self.daction = ACTION_STAND
+    self.aitimer = 6
+  if(self.aistate == 23)
+    KZNPC.Act(self,ACTION_SPECIAL_4,36,2,24)
+  if(self.aistate == 24)
+    self.aitimer = 10
+  return TRUE
+
 int AIScript()
-  int self, role, step
+  int self, role, step, clock
   float front1, right1, front2, right2
   self = FindSelf()
   role = FileReadByte(self, 223)
+  KZNPC.Home(self)
+  clock = DWFQUEST.VictoryClock()
+  if(clock >= 0 || self.aistate >= 20)
+    if(clock < 0 && (self.aistate == 24 || self.aistate == 20))
+      self.dex = 4
+      KZNPC.Next(self,0)
+    else
+      if(clock < 0)
+        clock = 100
+      return Celebrate(self,role,clock)
   if(DWFQUEST.Closed())
     self.gotox = self.x
     self.gotoy = self.y
@@ -157,7 +253,7 @@ int AIScript()
 int Refresh()
   int self
   self = FindSelf()
-  if(DWFQUEST.Closed())
+  if(DWFQUEST.Closed() && self.aistate < 21)
     self.alpha = 0
   else
     self.alpha = 255

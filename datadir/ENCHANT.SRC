@@ -20,7 +20,7 @@ int Effect(int self, int mana_cost)
   if(self)
     ButtonHandled()
     item_type = SystemGet(SYS_ITEMINDEX, 0, 0)
-    min_int = SystemGet(SYS_ITEMREGISTRYINT, item_type, 0)
+    min_int = CLASSES.RequiredInt(self,item_type)
     if(self.int >= min_int && MagicWillWork(self.manamax, self.mana, mana_cost))
       SystemSet(SYS_ENCHANTCURSOR, 0, 0, self)
       if(IndexIsLocalPlayer(FindIndex(self)) || IndexIsLocalPlayer(self.owner))
@@ -93,7 +93,7 @@ int EventTargetXY(int mana_cost, int image, float size, float speed)
     // Let local players target the spell with their controller...
     // But let's check stats first...
     item_type = SystemGet(SYS_ITEMINDEX, 0, 0)
-    min_int = SystemGet(SYS_ITEMREGISTRYINT, item_type, 0)
+    min_int = CLASSES.RequiredInt(self,item_type)
     if(self.int >= min_int && MagicWillWork(self.manamax, self.mana, mana_cost))
       if(self.action == ACTION_STAND || self.action == ACTION_WALK || self.action == ACTION_JUMP || self.action == ACTION_DOUBLE)
         // Let player move around the targeting circle...
@@ -157,7 +157,7 @@ int Event(int mana_cost, int image, int snap_image, float size, float speed)
     // Let local players target the spell with their controller...
     // But let's check stats first...
     item_type = SystemGet(SYS_ITEMINDEX, 0, 0)
-    min_int = SystemGet(SYS_ITEMREGISTRYINT, item_type, 0)
+    min_int = CLASSES.RequiredInt(self,item_type)
     if(self.int >= min_int && MagicWillWork(self.manamax, self.mana, mana_cost))
       if(self.action == ACTION_STAND || self.action == ACTION_WALK || self.action == ACTION_JUMP || self.action == ACTION_DOUBLE)
         // Let player move around the targeting circle...

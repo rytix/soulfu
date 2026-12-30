@@ -1,0 +1,584 @@
+// Native Devourer: one unified actor, then two independently attacking aspects.
+// Rust owns the saved room encounter and atomic 50% split. Event250 is scoped
+// to this script: its caller has already successfully allocated both children.
+
+#define DV_INTRO 0
+#define DV_ACTIVE 1
+#define DV_SPLIT 2
+#define DV_DYING 3
+#define DV_DEAD 4
+#define DV_ARRIVAL 5
+
+int DevourForm()
+  int self,subtype
+  self = FindSelf()
+  subtype = (self.eqcol01>>6)
+  return subtype
+
+int GetName()
+  int self
+  self = FindSelf()
+  StringClear(NAME_STRING)
+  StringAppend(NAME_STRING,StringLanguage(TEXT_ENCOUNTER_LABELS+17+DevourForm()),256)
+  STANDARD.NameAppendHits()
+
+int ModelSetup()
+  int self
+  self = FindSelf()
+  if(DevourForm() == 1)
+    return CFOREST.ModelSetup("FILE:AVDRED.RDY","FILE:AVDVEIN.RGB")
+  if(DevourForm() == 2)
+    return CFOREST.ModelSetup("FILE:AVDVEIL.RDY","FILE:AVDVEIN.RGB")
+  return CFOREST.ModelSetup("FILE:AVDWHOLE.RDY","FILE:AVDVEIN.RGB")
+
+int ButtonEvent()
+  ButtonHandled()
+
+int Pose(int action,int fallback)
+  int self
+  self = FindSelf()
+  self.action = action
+  self.daction = fallback
+  self.frame = SystemGet(SYS_MODELACTIONSTART,NULL,action)
+  self.flags = self.flags | CHAR_FINISH_ACTION
+  CFOREST.Stop()
+
+int BodySetup()
+  int self
+  self = FindSelf()
+  self.boxsize = 1.95
+  self.height = 8
+  self.str = 22
+  self.dex = 14
+  self.int = 10
+  self.vspin = 1650
+  if(DevourForm() == 1)
+    self.boxsize = 1.75
+    self.height = 7
+    self.str = 26
+    self.vspin = 1950
+  if(DevourForm() == 2)
+    self.boxsize = 1.25
+    self.height = 6
+    self.str = 14
+    self.int = 18
+    self.vspin = 1800
+  self.theight = self.height
+  self.flags = CHAR_GRAVITY_ON | CHAR_NO_BACKSTAB
+  // Violet's supplied rig is already suspended; do not duplicate art altitude.
+  self.oflags = OTHER_FLAG_NO_MORPH | OTHER_FLAG_NO_HEARTS
+  self.sflags = SCRIPT_NO_KNOCK_OUT | SCRIPT_NO_PETRIFY | SCRIPT_NO_POISON
+  self.defedge = 1
+  self.defbash = 1
+  self.defvolt = 1
+  self.team = TEAM_MONSTER
+  self.alpha = 255
+  self.charge = 0
+  self.aimode = 0
+  self.chosen = 0
+  self.target = 65535
+  self.evtimer = 0
+  self.rltimer = 0
+  self.rrtimer = 0
+  self.nctimer = 0
+  self.intimer = 0
+  self.vz = 0.0
+  self.timer = 1
+  self.aitimer = 3
+  ModelSetup()
+
+int Protect()
+  int self
+  self = FindSelf()
+  self.flags = self.flags | CHAR_NO_COLLISION | CHAR_NO_STUCK_PARTS | CHAR_FINISH_ACTION
+  self.intimer = 65535
+  self.nctimer = 65535
+  self.charge = 0
+  self.vz = 0.0
+  CFOREST.Stop()
+
+int Active()
+  int self
+  self = FindSelf()
+  self.aistate = DV_ACTIVE
+  self.flags = CHAR_GRAVITY_ON | CHAR_NO_BACKSTAB
+  self.nctimer = 0
+  self.intimer = 0
+  self.charge = 0
+  self.setimer = 8
+  if(DevourForm() == 1)
+    self.setimer = 12
+  if(DevourForm() == 2)
+    self.setimer = 36
+  self.aitimer = 2
+  Pose(ACTION_STAND,ACTION_STAND)
+  self.flags = self.flags & (65535-CHAR_FINISH_ACTION)
+  PDEVVFX.Aura(self,DevourForm())
+
+int Arrive()
+  int self
+  self = FindSelf()
+  BodySetup()
+  self.aistate = DV_ARRIVAL
+  Protect()
+  Pose(ACTION_SPECIAL_0,ACTION_STAND)
+  PDEVVFX.Emit(13+DevourForm(),self.x,self.y,self.z+self.height*0.55,5.0,24,210)
+  return TRUE
+
+int Transform()
+  int self
+  self = FindSelf()
+  // In-place child keeps native identity and HP; reward is its own share.
+  self.expgive = 117
+  return Arrive()
+
+int Spawn()
+  int self,total,remain
+  self = FindSelf()
+  CFOREST.Setup(1.95,8,94,0,0.0,ITEM_NONE)
+  CFOREST.BossHits(94,47)
+  total = self.hitsmax
+  remain = (total+1)/2
+  self.expgive = 0
+  if(DevourForm() == 1)
+    self.hitsmax = (remain+1)/2
+    self.expgive = 117
+  if(DevourForm() == 2)
+    self.hitsmax = remain/2
+    self.expgive = 117
+  self.hits = self.hitsmax
+  self.money = 0
+  self.keys = 0
+  self.eqleft = ITEM_NONE
+  self.eqright = ITEM_NONE
+  BodySetup()
+  self.aistate = DV_INTRO
+  Protect()
+  Pose(ACTION_EXTRA,ACTION_STAND)
+
+int BeginSplit()
+  int self
+  self = FindSelf()
+  if(DevourForm() || self.aistate != DV_ACTIVE)
+    return FALSE
+  if(self.hits > (self.hitsmax+1)/2)
+    return FALSE
+  self.aistate = DV_SPLIT
+  self.chosen = 0
+  Protect()
+  Pose(ACTION_SPECIAL_0,ACTION_SPECIAL_0)
+  PDEVVFX.Emit(16,self.x,self.y,self.z+self.height*0.55,7.0,36,220)
+  PlaySound("FILE:-SPELL03.RAW",175,240)
+  return TRUE
+
+int Okay(int target)
+  int self
+  self = FindSelf()
+  if(!target || target.team != TEAM_GOOD || target.hits == 0 || target.intimer >= 1000)
+    return FALSE
+  return (target.daction != ACTION_KNOCK_OUT && !(target.flags & CHAR_NO_COLLISION))
+
+int Pick()
+  int self,target,i,hero,best
+  float dx,dy,d,score,bestscore
+  self = FindSelf()
+  target = FindTarget()
+  if(self.evtimer && Okay(target))
+    return target
+  // Real native co-op damage threat is read only at an attack decision.
+  if(NumLocalPlayerActive() > 1)
+    target = FindByIndex(AcquireTarget(ACQUIRE_SEE_BEHIND | ACQUIRE_SEE_ENEMY | ACQUIRE_STANDING_ONLY | 512,NULL,70.0))
+    if(Okay(target) && IndexIsLocalPlayer(FindIndex(target)))
+      self.target = FindIndex(target)
+      self.evtimer = 45
+      return target
+  best = FALSE
+  bestscore = 10000.0
+  i = 0
+  while(i < 4)
+    hero = FindByIndex(SystemGet(SYS_LOCALPLAYER,i,0))
+    if(Okay(hero))
+      dx = hero.x-self.x
+      dy = hero.y-self.y
+      d = sqrt(dx*dx+dy*dy)
+      if(d < 70.0 && (hero.alpha > 100 || d < 15.0))
+        score = d
+        if(!CFOREST.Sees(hero))
+          score = score+16.0
+        if(hero == target)
+          score = score+3.0
+        // The winged aspect prefers a different firing lane and airborne prey.
+        if(DevourForm() == 2 && CFOREST.IsFlyingDruid(hero))
+          score = score-6.0
+        if(score < bestscore)
+          bestscore = score
+          best = hero
+    i++
+  if(!best)
+    best = CFOREST.FindPrey(65.0)
+  if(!Okay(best))
+    self.target = 65535
+    return FALSE
+  self.target = FindIndex(best)
+  self.evtimer = 48
+  return best
+
+int Goal(float x,float y,int route)
+  int self
+  self = FindSelf()
+  if(RoomHeightXY(x,y) > 78.0 || RoomHeightXY(x,y) < self.z-2.0)
+    return FALSE
+  self.gotox = x
+  self.gotoy = y
+  if(route && !FindPath())
+    return FALSE
+  return CFOREST.CanGo(1.2)
+
+int Move(int target)
+  int self
+  float dx,dy,d,desired,s
+  self = FindSelf()
+  dx = self.x-target.x
+  dy = self.y-target.y
+  d = sqrt(dx*dx+dy*dy)
+  desired = 5.0
+  if(DevourForm() == 1)
+    desired = 4.5
+  if(DevourForm() == 2)
+    desired = 10.0
+  if(d < 0.1)
+    return Goal(self.x+self.sidex*3.5,self.y+self.sidey*3.5,FALSE)
+  if(d > desired+1.5)
+    if(Goal(target.x+dx*desired*0.65/d,target.y+dy*desired*0.65/d,TRUE))
+      return TRUE
+  if(d < desired-1.4)
+    if(Goal(target.x+dx*desired/d,target.y+dy*desired/d,FALSE))
+      return TRUE
+  s = 1.0
+  if((self.aimode+DevourForm())%2 == 0)
+    s = -1.0
+  if(Goal(target.x+(dx*desired-dy*3.8*s)/d,target.y+(dy*desired+dx*3.8*s)/d,FALSE))
+    return TRUE
+  if(Goal(target.x+(dx*desired+dy*3.8*s)/d,target.y+(dy*desired-dx*3.8*s)/d,FALSE))
+    return TRUE
+  CFOREST.Stop()
+  STANDARD.AITurnTo(target.x,target.y)
+  return FALSE
+
+// A region's marked circle and hit query are identical. All contact traces
+// come from the approved DDD action frames, not from repeated proximity damage.
+int Region(float side,float front,float radius,float upper,int ground,int kind,int damage,int impact)
+  int self,i,old,hero
+  float x,y,z
+  self = FindSelf()
+  x = self.x+self.sidex*side+self.frontx*front
+  y = self.y+self.sidey*side+self.fronty*front
+  z = RoomHeightXY(x,y)
+  if(z > 78.0 || z < -78.0)
+    return FALSE
+  PDEVWARN.Ring(x,y,radius,impact,DevourForm())
+  if(!impact)
+    return TRUE
+  PDEVWARN.Impact(x,y,z+0.8,radius,DevourForm(),kind)
+  old = self.target
+  i = 0
+  while(i < MAX_CHARACTER)
+    hero = FindByIndex(i)
+    if(CFOREST.InAreaHeight(hero,x,y,radius,-1.0,ground,upper))
+      self.target = i
+      CFOREST.Hit(kind,damage)
+    i++
+  self.target = old
+  return TRUE
+
+int Threat(int attack,int target)
+  int self
+  float x,y,forward,side,d
+  self = FindSelf()
+  x = target.x-self.x
+  y = target.y-self.y
+  d = sqrt(x*x+y*y)
+  forward = x*self.frontx+y*self.fronty
+  side = x*self.sidex+y*self.sidey
+  if(!CFOREST.Sees(target))
+    return FALSE
+  if(DevourForm() == 2 && attack == 14)
+    return (forward > 5.0 && d < 19.0 && forward > d*0.75)
+  if(DevourForm() == 2 && attack == 13)
+    return ((forward-9.0)*(forward-9.0)+side*side < 5.1*5.1 && target.z < self.z+9.0)
+  if(attack == 14)
+    return (d < 7.0 && target.z < self.z+1.5)
+  if(attack == 12)
+    return ((forward-4.2)*(forward-4.2)+side*side < 4.2*4.2 && target.z < self.z+2.0)
+  if(attack == 11)
+    return ((forward-5.0)*(forward-5.0)+(side+1.7)*(side+1.7) < 3.5*3.5 && target.z < self.z+8.5)
+  return ((forward-4.0)*(forward-4.0)+(side-1.2)*(side-1.2) < 3.9*3.9 && target.z < self.z+8.5)
+
+int Gesture(int attack,int impact)
+  int self
+  self = FindSelf()
+  if(attack == 10)
+    return Region(1.2,4.0,3.5,8.5,FALSE,DAMAGE_EDGE,5,impact)
+  if(attack == 11)
+    return Region(-1.7,5.0,3.3,8.5,FALSE,DAMAGE_BASH,6,impact)
+  if(attack == 12)
+    if(impact)
+      SystemSet(SYS_SCREENSHAKE,0,4,13)
+    return Region(-0.7,4.2,4.2,3.4,TRUE,DAMAGE_BASH,6,impact)
+  if(attack == 13)
+    if(DevourForm() == 2)
+      return Region(0.0,9.0,4.8,9.0,FALSE,DAMAGE_VOLT,5,impact)
+    if(DevourForm() == 1)
+      if(!impact)
+        Region(2.3,4.0,2.9,8.5,FALSE,DAMAGE_EDGE,4,FALSE)
+        return Region(-2.5,4.0,2.9,8.5,FALSE,DAMAGE_EDGE,4,FALSE)
+      if(self.charge == 1)
+        return Region(2.3,4.0,2.9,8.5,FALSE,DAMAGE_EDGE,4,TRUE)
+      return Region(-2.5,4.0,2.9,8.5,FALSE,DAMAGE_EDGE,4,TRUE)
+    return Region(0.8,4.5,3.6,10.0,FALSE,DAMAGE_EDGE,6,impact)
+  if(attack == 14)
+    if(DevourForm() == 2)
+      if(!impact)
+        PDEVWARN.Flash(self.x,self.y,self.z+6.5,2.0,2)
+        return TRUE
+      return PDEVSHOT.Fire(self.x+self.frontx*1.1,self.y+self.fronty*1.1,self.z+6.5,FindTarget())
+    if(impact)
+      SystemSet(SYS_SCREENSHAKE,0,5,16)
+    return Region(0.0,2.9,6.0,3.4,TRUE,DAMAGE_BASH,7,impact)
+  return FALSE
+
+int Start(int attack)
+  int self,pause
+  self = FindSelf()
+  if(self.aistate != DV_ACTIVE || self.setimer || self.charge)
+    return FALSE
+  self.aimode = attack
+  self.charge = 1
+  pause = 46
+  if(attack == 12 || attack == 14)
+    pause = 59
+  if(attack == 13)
+    pause = 53
+  if(DevourForm() == 1)
+    pause = pause-4
+  if(DevourForm() == 2)
+    pause = pause+10
+  self.setimer = pause
+  Pose(attack,ACTION_STAND)
+  Gesture(attack,FALSE)
+  return TRUE
+
+int FrameEvent()
+  int self
+  self = FindSelf()
+  if(self.aistate == DV_SPLIT)
+    // The actual last authored unified split pose, not a guessed timer.
+    if(self.action == ACTION_SPECIAL_0 && self.frame == 430 && (self.event&2))
+      self.chosen = 1
+    return TRUE
+  if(self.aistate == DV_DYING)
+    if(self.action == ACTION_KNOCK_OUT_BEGIN && (self.event&4))
+      self.aistate = DV_DEAD
+      self.tetimer = 18
+      Pose(ACTION_KNOCK_OUT,ACTION_KNOCK_OUT)
+    return TRUE
+  if(self.aistate != DV_ACTIVE || self.action != self.aimode || !(self.event&8))
+    return FALSE
+  if(self.charge != 1 && self.charge != 2)
+    return FALSE
+  Gesture(self.aimode,TRUE)
+  PlaySound("FILE:HIT.RAW",200,200)
+  // Verdant A13 alone has two independently authored impacts. Neither is a
+  // generic repeated hit; every other animation emits exactly one damage event.
+  if(DevourForm() == 1 && self.aimode == 13 && self.charge == 1)
+    self.charge = 2
+  else
+    self.charge = 3
+  return TRUE
+
+int AIScript()
+  int self,target,attack,i
+  float dx,dy,d
+  self = FindSelf()
+  self.aitimer = 3
+  if(DevourForm() == 1)
+    self.aitimer = 2
+  if(self.aistate != DV_ACTIVE || self.charge || !CFOREST.CanThink())
+    return FALSE
+  target = Pick()
+  if(!target)
+    CFOREST.Stop()
+    return FALSE
+  if(self.setimer)
+    return Move(target)
+  dx = target.x-self.x
+  dy = target.y-self.y
+  d = sqrt(dx*dx+dy*dy)
+  if(d > 0.1 && d < 20.0 && dx*self.frontx+dy*self.fronty < d*0.85)
+    CFOREST.Stop()
+    STANDARD.AITurnTo(target.x,target.y)
+    return FALSE
+  attack = self.aimode
+  if(attack < 10 || attack > 14)
+    attack = 9
+  i = 0
+  while(i < 5)
+    attack++
+    if(attack > 14)
+      attack = 10
+    if(Threat(attack,target))
+      return Start(attack)
+    i++
+  return Move(target)
+
+int BodyTouch()
+  int self,hero,i,old,hit
+  float dx,dy,r
+  self = FindSelf()
+  if(self.rrtimer || self.charge || self.nctimer)
+    return FALSE
+  if(self.action != ACTION_STAND && self.action != ACTION_WALK)
+    return FALSE
+  old = self.target
+  i = 0
+  hit = FALSE
+  while(i < 4)
+    hero = FindByIndex(SystemGet(SYS_LOCALPLAYER,i,0))
+    if(Okay(hero) && hero.intimer == 0)
+      dx = hero.x-self.x
+      dy = hero.y-self.y
+      r = hero.boxsize+self.boxsize+0.2
+      if(dx*dx+dy*dy <= r*r && hero.z+hero.height > self.z && self.z+self.height > hero.z)
+        self.target = FindIndex(hero)
+        if(CFOREST.Hit(DAMAGE_BASH,2))
+          hit = TRUE
+    i++
+  self.target = old
+  if(hit)
+    self.rrtimer = 60
+  return hit
+
+int React()
+  int self,side
+  float gx,gy
+  self = FindSelf()
+  if(self.rltimer || self.charge || !CFOREST.CanThink())
+    return FALSE
+  if(RollDice(1,100) > 35)
+    return FALSE
+  self.rltimer = 160
+  self.setimer = 30
+  if(RollDice(1,2) == 1)
+    self.charge = 5
+    self.tetimer = 22
+    Pose(ACTION_BLOCK_BEGIN,ACTION_BLOCK)
+    PDEVVFX.Emit(20,self.x+self.frontx*1.2,self.y+self.fronty*1.2,self.z+self.height*0.55,4.5,22,205)
+    return TRUE
+  side = 1
+  if(RollDice(1,2) == 1)
+    side = -1
+  gx = self.x+self.sidex*side*4.0
+  gy = self.y+self.sidey*side*4.0
+  if(!Goal(gx,gy,FALSE))
+    CFOREST.Stop()
+    return FALSE
+  self.charge = 4
+  Pose(ACTION_SPECIAL_1,ACTION_STAND)
+  self.gotox = gx
+  self.gotoy = gy
+  return TRUE
+
+int Refresh()
+  int self
+  float speed,dx,dy,d
+  self = FindSelf()
+  self.timer = 1
+  if(self.aistate == DV_INTRO || self.aistate == DV_ARRIVAL)
+    if(self.action == ACTION_STAND)
+      Active()
+    return TRUE
+  if(self.aistate == DV_SPLIT)
+    CFOREST.Stop()
+    if(self.chosen == 1)
+      self.frame = 430
+    return TRUE
+  if(self.aistate == DV_DYING)
+    CFOREST.Stop()
+    return TRUE
+  if(self.aistate == DV_DEAD)
+    if(!self.tetimer)
+      GoPoof(POOF_SELF)
+    return TRUE
+  if(BeginSplit())
+    return TRUE
+  if(self.charge == 5)
+    CFOREST.Stop()
+    if(!self.tetimer && self.action != ACTION_BLOCK_END)
+      self.charge = 3
+      Pose(ACTION_BLOCK_END,ACTION_STAND)
+    return TRUE
+  if(self.charge == 4 && self.action == ACTION_SPECIAL_1)
+    dx = self.gotox-self.x
+    dy = self.gotoy-self.y
+    d = sqrt(dx*dx+dy*dy)
+    if(d > 0.35 && CFOREST.CanGo(1.2))
+      self.vx = dx*0.24/d
+      self.vy = dy*0.24/d
+    else
+      CFOREST.Stop()
+    return TRUE
+  if(self.action == ACTION_STAND || self.action == ACTION_WALK)
+    self.flags = self.flags & (65535-CHAR_FINISH_ACTION)
+    self.charge = 0
+  else
+    CFOREST.Stop()
+    self.flags = self.flags | CHAR_FINISH_ACTION
+  if(self.action == ACTION_WALK)
+    speed = 0.29
+    if(DevourForm() == 1)
+      speed = 0.34
+    if(DevourForm() == 2)
+      speed = 0.31
+    if(CFOREST.CanGo(1.2))
+      CFOREST.Walk(speed)
+    else
+      CFOREST.Stop()
+  BodyTouch()
+  return TRUE
+
+int Event()
+  int self
+  self = FindSelf()
+  if(self.event == 250)
+    if(DevourForm() == 1)
+      return Transform()
+    if(DevourForm() == 2)
+      return Arrive()
+    return FALSE
+  if(self.event == EVENT_FELL_IN_PIT)
+    // No progression for physics failure: the encounter can retry on reentry.
+    GoPoof(POOF_SELF)
+    return TRUE
+  if(self.event != EVENT_DAMAGED || self.aistate != DV_ACTIVE)
+    return FALSE
+  if(!DevourForm() && BeginSplit())
+    return TRUE
+  if(DevourForm() && self.hits == 0)
+    self.aistate = DV_DYING
+    self.lasthit = SystemGet(SYS_GLOBALATTACKER,0,0)
+    MapObjectDefeated()
+    STANDARD.GiveExperience()
+    self.expgive = 0
+    Protect()
+    self.flags = self.flags & (65535-CHAR_GRAVITY_ON)
+    self.boxsize = 0.0
+    self.vspin = 0
+    Pose(ACTION_KNOCK_OUT_BEGIN,ACTION_KNOCK_OUT)
+    PDEVVFX.Emit(17+DevourForm(),self.x,self.y,self.z+self.height*0.55,5.5,32,210)
+    return TRUE
+  if(SystemGet(SYS_DAMAGEAMOUNT,0,0) > 0)
+    self.lasthit = SystemGet(SYS_GLOBALATTACKER,0,0)
+    self.intimer = 8
+    if(SystemGet(SYS_DAMAGEAMOUNT,0,0) >= 3)
+      React()
+  return TRUE

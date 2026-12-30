@@ -23,6 +23,12 @@ fn cartoon_outline_scale(flags: u16) -> f32 {
 }
 
 pub struct RenderState {
+    pub(crate) avatar_palettes: super::character_palette::AvatarPaletteCache,
+    pub(super) split_pose: super::split_pose_cache::SplitPoseCache,
+    // Explicit opt-in until the native A/B parity and FPS tests pass.
+    pub(super) bulk_native_primitives: bool,
+    #[cfg(test)]
+    pub(super) bulk_primitive_calls: usize,
     pub global_render_light_color_rgb: [u8; 3],
     pub global_render_light_offset_xy: [f32; 2],
     pub global_bump_char: u16,
@@ -93,6 +99,11 @@ pub struct RdyFrame {
 impl Default for RenderState {
     fn default() -> Self {
         Self {
+            avatar_palettes: Default::default(),
+            split_pose: Default::default(),
+            bulk_native_primitives: std::env::var_os("SOULFU_BULK_NATIVE_PRIMITIVES").as_deref() == Some(std::ffi::OsStr::new("1")),
+            #[cfg(test)]
+            bulk_primitive_calls: 0,
             global_render_light_color_rgb: [0; 3],
             global_render_light_offset_xy: [0.0; 2],
             global_bump_char: 0,
@@ -536,6 +547,9 @@ impl Game {
 
                     // Do the crunching
                     for i in 0..num_vertex {
+                        if i & 63 == 0 {
+                            self.startup_refresh();
+                        }
                         self.render_crunch_vertex(start_data, frame, i, false, detail_level);
                     }
                     for i in 0..num_bone {
@@ -557,6 +571,7 @@ impl Game {
         log!("INFO:   Crunching RDY files...");
         let mut filetype: u8;
         for i in 0..self.datafile.sdf_num_files {
+            self.startup_refresh();
             let index = self.datafile.sdf_index + ((i as u32) << 4);
 
             // Check the type of file to decompress, then hand off to a subroutine...
@@ -1162,7 +1177,7 @@ impl Game {
 
         // Generate vertex coordinates based on bone locations...
         if bone_frame_data != NULL {
-            self.render_bone_frame(model.base_model_data, model.bone_data, bone_frame_data);
+            self.split_pose_bone_frame(model.base_model_data, model.bone_data, bone_frame_data);
         }
 
         if DEVTOOL && mode & 240 != WIN_3D_MODEL {
@@ -1200,6 +1215,13 @@ impl Game {
 
     /// Finds where the joints of the character are on the screen, and if the mouse is over them.  Returns false
     /// if they're all outside of it.
+    // A Druid render pose can differ from the logical skeleton. Mouse and
+    // selection still use native joints, never the visual donor pose.
+    pub(crate) fn render_druid_logical_visibility(&mut self, file: Ptr, frame: u16, bones: Ptr) -> bool {
+        let model = self.rdy_frame(file, frame, 0);
+        self.render_onscreen_joints(&model, bones)
+    }
+
     fn render_onscreen_joints(&mut self, model: &RdyFrame, bone_frame_data: Ptr) -> bool {
         let joint_xyz = bone_frame_data + model.num_bone as u32 * 24;
         if DEVTOOL && self.input.key_down[SCANCODE_F11] {
@@ -1309,7 +1331,15 @@ impl Game {
 
     /// Draws the triangles of a model with each of its textures.
     fn render_rdy_skin(&mut self, model: &RdyFrame, textures: Ptr, alpha: u8, petrify: bool, mut eye_frame: u8) {
-        let color = self.mem.u32(textures + 16);
+        let bulk = self.render.bulk_native_primitives && !DEVTOOL && self.platform.uses_gpu_renderer() && !crate::playtest::active();
+        let original_color = self.mem.u32(textures + 16);
+        let palette = self.render.avatar_palettes.texture(
+            &self.mem,
+            self.mem.u32(textures),
+            self.mem.u32(textures + 12),
+            original_color,
+        );
+        let color = if palette.is_some() { 0xFF_FFFF } else { original_color };
         let mut data = model.texture_data;
         for i in 0..MAX_DDD_TEXTURE {
             let texture_mode = self.mem[data];
@@ -1325,7 +1355,11 @@ impl Game {
             let is_enviro = flags & RENDER_ENVIRO_FLAG != 0;
             let is_cartoon = flags & RENDER_CARTOON_FLAG != 0;
             let is_light = flags & RENDER_LIGHT_FLAG != 0;
-            self.render_pick_texture(self.mem.u32(textures + i as u32 * 4), is_enviro, petrify);
+            if let Some(texture) = palette.filter(|_| !(petrify && is_enviro)) {
+                display_pick_texture(texture);
+            } else {
+                self.render_pick_texture(self.mem.u32(textures + i as u32 * 4), is_enviro, petrify);
+            }
             self.render_texture_color(flags, color, alpha, texture_alpha, petrify);
             if flags & RENDER_PAPER_FLAG != 0 {
                 display_paperdoll_on();
@@ -1365,6 +1399,26 @@ impl Game {
                     let num_vertex = self.mem.u16(data);
                     data += 2;
                     start();
+                    if bulk {
+                        #[cfg(test)]
+                        { self.render.bulk_primitive_calls += 1; }
+                        // Same source indices, arithmetic, texel animation, environment
+                        // mapping, color and primitive ordering as the scalar path.
+                        let mem=&self.mem;
+                        super::gl::texture_vertices((0..u32::from(num_vertex)).map(|k| {
+                            let at=data+4*k;
+                            let vertex=model.vertex_data+u32::from(mem.u16(at))*64;
+                            let tex_vertex=model.tex_vertex_data+u32::from(mem.u16(at+2))*8;
+                            let [x,y]=if is_enviro {
+                                let [x,y,z]:[f32;3]=mem.floats(vertex+15);
+                                [x*matrix[0]+y*matrix[1]+z*matrix[2],x*matrix[3]+y*matrix[4]+z*matrix[5]]
+                            } else {mem.floats(tex_vertex)};
+                            (mem.floats(vertex),[x+move_x,y+move_y])
+                        }));
+                        data+=u32::from(num_vertex)*4;
+                        display_end();
+                        continue;
+                    }
                     for _ in 0..num_vertex {
                         let vertex = model.vertex_data + self.mem.u16(data) as u32 * 64;
                         let tex_vertex = model.tex_vertex_data + self.mem.u16(data + 2) as u32 * 8;
@@ -1462,6 +1516,7 @@ impl Game {
 
     /// Draws the cartoon lines of a model: the triangles that look away, a bit bigger than it.
     fn render_rdy_lines(&mut self, model: &RdyFrame, line_size: f32) {
+        let bulk = self.render.bulk_native_primitives && !DEVTOOL && self.platform.uses_gpu_renderer() && !crate::playtest::active();
         display_texture_off();
         display_cull_frontface();
         display_blend_off();
@@ -1487,6 +1542,17 @@ impl Game {
                     data += 2;
                     if has_lines {
                         start();
+                        if bulk {
+                            #[cfg(test)]
+                            { self.render.bulk_primitive_calls += 1; }
+                            let mem=&self.mem;
+                            super::gl::vertex_positions((0..num_vertex).map(|k| {
+                                let vertex=model.vertex_data+u32::from(mem.u16(data+k*4))*64;
+                                let [x,y,z]:[f32;3]=mem.floats(vertex);
+                                let [nx,ny,nz]:[f32;3]=mem.floats(vertex+15);
+                                [x+nx*line_size,y+ny*line_size,z+nz*line_size]
+                            }));
+                        } else {
                         for k in 0..num_vertex {
                             let vertex = model.vertex_data + self.mem.u16(data + k * 4) as u32 * 64;
                             let [x, y, z]: [f32; 3] = self.mem.floats(vertex);
@@ -1496,6 +1562,7 @@ impl Game {
                                 y + normal_y * line_size,
                                 z + normal_z * line_size,
                             );
+                        }
                         }
                         display_end();
                     }

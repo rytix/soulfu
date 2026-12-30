@@ -35,7 +35,13 @@ fn level_goal(level: u8, is_hero: bool) -> Option<u16> {
     let (start, next) = (level_start(level)?, level_start(level + 1)?);
     let percent = match level {
         _ if !is_hero => 0,
-        ..=3 => 10,
+        // Slow the opening hero levels, then return smoothly to the native curve.
+        // LEVEL_START is also the save-file representation and must not change.
+        1..=2 => 100,
+        3 => 75,
+        4 => 60,
+        5 => 35,
+        6 => 20,
         _ => 15,
     };
     Some(next + ((next - start) * percent + 50) / 100)
@@ -178,7 +184,7 @@ mod tests {
     fn heroes_need_a_bit_more_for_each_level() {
         let goals = |is_hero| (1..=MAX_LEVEL).map_while(|level| level_goal(level, is_hero)).collect::<Vec<_>>();
         assert_eq!(goals(false), LEVEL_START[1..]);
-        assert_eq!(goals(true), [110, 265, 745, 1620, 2650, 4225, 5955, 8000, 10345]);
+        assert_eq!(goals(true), [200, 400, 1038, 1980, 2850, 4300, 5955, 8000, 10345]);
         assert_eq!(level_goal(0, true), None);
         assert_eq!(level_goal(255, true), None);
     }
@@ -193,9 +199,9 @@ mod tests {
     #[test]
     fn scores_count_all_that_was_earned() {
         assert_eq!(earned(1, 109), 109);
-        // Three levels, of 110, 165 and 495
-        assert_eq!(earned(4, 700), 110 + 165 + 495);
-        assert_eq!(earned(MAX_LEVEL, 10000), 10000 + 10 + 15 + 45 + 120 + 150 + 225 + 255 + 300 + 345);
+        // Three levels, of 200, 300 and 788.
+        assert_eq!(earned(4, 700), 200 + 300 + 788);
+        assert_eq!(earned(MAX_LEVEL, 10000), 12618);
         for (level, experience) in [(0, 40), (4, 200), (4, 5000), (MAX_LEVEL, 200), (11, 200)] {
             assert_eq!(earned(level, experience), experience, "level {level}");
         }
@@ -216,6 +222,55 @@ mod tests {
         room.mem[player.intelligence()] = 15;
         room.mem.set(player.experience(), experience);
         player
+    }
+
+    #[test]
+    fn campaign_early_curve_keeps_save_bases_and_late_level_costs() {
+        let cumulative = (2..=MAX_LEVEL)
+            .map(|level| earned(level, level_start(level).unwrap()))
+            .collect::<Vec<_>>();
+        assert_eq!(cumulative, [200, 500, 1288, 2568, 3918, 5718, 7673, 9973, 12618]);
+        assert_eq!(LEVEL_START, [0, 100, 250, 700, 1500, 2500, 4000, 5700, 7700, 10000]);
+        assert_eq!((7..MAX_LEVEL).map(|level| level_goal(level, true).unwrap() - LEVEL_START[level as usize - 1])
+            .collect::<Vec<_>>(), [1955, 2300, 2645]);
+    }
+
+    #[test]
+    fn campaign_existing_hero_keeps_level_progress_and_points() {
+        let mut room = TestRoom::new();
+        let hero = player(&mut room, 3, 744);
+        room.mem[hero.stat_points()] = 7;
+        give(&mut room, hero, 1);
+        assert_eq!(level_and_experience(&room, hero), (3, 745));
+        assert_eq!(room.mem[hero.stat_points()], 7);
+        give(&mut room, hero, 293);
+        assert_eq!(level_and_experience(&room, hero), (4, 700));
+        assert_eq!(room.mem[hero.stat_points()], 12);
+    }
+
+    #[test]
+    fn campaign_duo_shared_and_personal_xp_keep_native_distribution() {
+        let mut room = TestRoom::new();
+        let first = player(&mut room, 1, 0);
+        let second = room.spawn("CPLAYER", [5.0, 0.0], TEAM_GOOD, 0);
+        room.mem.set_u16(LOCAL_PLAYER_CHARACTER + 2, second.number());
+        room.input.player_device_type[1] = PLAYER_DEVICE_JOYSTICK_1;
+        room.mem[second.level()] = 1;
+        room.mem[second.intelligence()] = 15;
+        room.mem.set(second.experience(), 0);
+        let enemy_a = room.spawn("CRAT", [10.0, 0.0], TEAM_MONSTER, 0);
+        let enemy_b = room.spawn("CRAT", [12.0, 0.0], TEAM_MONSTER, 0);
+        // An odd reward exercises the killer remainder through the actual script.
+        room.mem.set(enemy_a.experience_given(), 11);
+        room.mem.set(enemy_a.last_hit_by(), first.number());
+        room.call_as(enemy_a.ptr(), "STANDARD.GIVEEXPERIENCE", &[]);
+        assert_eq!(level_and_experience(&room, first), (1, 11));
+        assert_eq!(level_and_experience(&room, second), (1, 5));
+        room.mem.set(enemy_b.experience_given(), 11);
+        room.mem.set(enemy_b.last_hit_by(), second.number());
+        room.call_as(enemy_b.ptr(), "STANDARD.GIVEEXPERIENCE", &[]);
+        assert_eq!(level_and_experience(&room, first), (1, 16));
+        assert_eq!(level_and_experience(&room, second), (1, 16));
     }
 
     #[test]

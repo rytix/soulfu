@@ -258,7 +258,7 @@ impl Game {
         let mut packet = PacketWriter::new(packet::ROOM_UPDATE);
         packet.add_short(room);
         packet.add_short(0); // Should be the seed of the map
-        packet.add(self.mem[MAP_ROOM_DATA + room as u32 * 40 + 29]); // Doors that are open
+        packet.add(self.mem[MAP_ROOM_DATA + room as u32 * 40 + 29] & 0x1f); // Doors that are open
         packet.add(updates.len() as u8);
         updates.iter().for_each(|update| update.write(&mut packet));
         let packet = self.finish_packet(packet);

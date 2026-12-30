@@ -1,0 +1,76 @@
+// SoulFu - 3D Rogue-like dungeon crawler
+// Copyright (C) 2007 Aaron Bishop
+// Free software under the GNU General Public License, version 3 or later. See main.rs.
+// Original Hollow King one-shot effects. No random pitch or gameplay state.
+int Play(int cue)
+  if(cue == 1)
+    PlaySound("FILE:HKSWAKE.RAW",256,205)
+  if(cue == 2)
+    PlaySound("FILE:HKSROAR.RAW",256,215)
+  if(cue == 3)
+    PlaySound("FILE:HKSSTP1.RAW",256,100)
+  if(cue == 4)
+    PlaySound("FILE:HKSSTP2.RAW",256,100)
+  if(cue == 5)
+    PlaySound("FILE:HKSDODGE.RAW",256,125)
+  if(cue == 6)
+    PlaySound("FILE:HKSJUMP.RAW",256,140)
+  if(cue == 7)
+    PlaySound("FILE:HKSLAND.RAW",256,195)
+  if(cue == 8)
+    PlaySound("FILE:HKSGUARD.RAW",256,150)
+  if(cue == 9)
+    PlaySound("FILE:HKSCOUNT.RAW",256,190)
+  if(cue == 10)
+    PlaySound("FILE:HKSHURT.RAW",256,125)
+  if(cue == 11)
+    PlaySound("FILE:HKSCLCG.RAW",256,155)
+  if(cue == 12)
+    PlaySound("FILE:HKSCLV.RAW",256,210)
+  if(cue == 13)
+    PlaySound("FILE:HKSARC.RAW",256,195)
+  if(cue == 14)
+    PlaySound("FILE:HKSQKCG.RAW",256,170)
+  if(cue == 15)
+    PlaySound("FILE:HKSQUAKE.RAW",256,225)
+  if(cue == 16)
+    PlaySound("FILE:HKSCHNCS.RAW",256,160)
+  if(cue == 17)
+    PlaySound("FILE:HKSCHNHT.RAW",256,190)
+  if(cue == 18)
+    PlaySound("FILE:HKSCRWCS.RAW",256,165)
+  if(cue == 19)
+    PlaySound("FILE:HKSCRWHT.RAW",256,200)
+  if(cue == 20)
+    PlaySound("FILE:HKSRUSH.RAW",256,180)
+  if(cue == 21)
+    PlaySound("FILE:HKSPHS2.RAW",256,225)
+  if(cue == 22)
+    PlaySound("FILE:HKSPHS3.RAW",256,225)
+  if(cue == 23)
+    PlaySound("FILE:HKSDEATH.RAW",256,220)
+  if(cue == 24)
+    PlaySound("FILE:HKSSOUL.RAW",256,190)
+  return TRUE
+
+// The original approved walk banks have no authored footstep flags. Only
+// add a modest deterministic alternating cadence while the body is really
+// translating on the ground. Reactive dodge owns a separate cue.
+int Step()
+  int self,interval,tick
+  self = FindSelf()
+  if(self.action != ACTION_WALK || !(self.flags & CHAR_ON_GROUND))
+    return FALSE
+  if(self.vx*self.vx+self.vy*self.vy < 0.0225)
+    return FALSE
+  interval = 32
+  if(self.chosen == 2)
+    interval = 28
+  if(self.chosen == 3)
+    interval = 24
+  tick = SystemGet(SYS_MAINGAMEFRAME,0,0)+FindIndex(self)*7
+  if(tick%interval == 0)
+    if((tick/interval)&1)
+      return Play(3)
+    return Play(4)
+  return FALSE

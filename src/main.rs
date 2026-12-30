@@ -63,6 +63,10 @@ impl Game {
                 return false;
             }
         }
+        if !self.sdf_has_index_room() {
+            log!("ERROR:  No room to replace CONFIG.DAT, keeping the existing settings");
+            return false;
+        }
         self.sdf_delete_file("CONFIG.DAT");
         let stack = self.mem.enter();
         let name = self.mem.alloca(16);
@@ -137,10 +141,14 @@ impl Game {
 
     /// Loads everything, up to the title screen...
     fn setup(&mut self, config_path: Option<&Path>) -> Result<(), String> {
+        let startup_begin = std::time::Instant::now();
+        let mut stage_begin = startup_begin;
         self.get_mainbuffer();
         if !self.sdf_load(DATAFILE_PATH) {
             return Err("sdf_load() failed".into());
         }
+        log!("INFO:   Startup archive read and memory: {:.1} ms", stage_begin.elapsed().as_secs_f64() * 1000.0);
+        stage_begin = std::time::Instant::now();
         self.display_kanji_setup();
         log!("INFO:   SoulFu version {}", env!("CARGO_PKG_VERSION"));
         self.generate_game_seed();
@@ -152,8 +160,11 @@ impl Game {
             self.load_config(Path::new("CONFIG.DAT"));
         }
         self.setup_display()?;
+        log!("INFO:   Startup display and settings: {:.1} ms", stage_begin.elapsed().as_secs_f64() * 1000.0);
+        stage_begin = std::time::Instant::now();
 
         // Draw a please wait type of thing onscreen...
+        self.prepare_startup_atlas();
         self.display_loadin(0.0);
         self.sine_table_setup();
         if !self.random_setup(self.random.game_seed as _) {
@@ -163,12 +174,20 @@ impl Game {
             return Err("load_definitions() failed".into());
         }
 
+        log!("INFO:   Startup bootstrap image and definitions: {:.1} ms", stage_begin.elapsed().as_secs_f64() * 1000.0);
+        stage_begin = std::time::Instant::now();
         // Decode all of the files...
         self.sdf_decode(SDF_ALL, true);
+        log!("INFO:   Startup asset decode: {:.1} ms", stage_begin.elapsed().as_secs_f64() * 1000.0);
+        stage_begin = std::time::Instant::now();
         self.ddd_magic_update_thing(SDF_ALL);
         self.display_loadin(0.50);
+        log!("INFO:   Startup model references and normals: {:.1} ms", stage_begin.elapsed().as_secs_f64() * 1000.0);
+        stage_begin = std::time::Instant::now();
         self.render_crunch_all(SDF_ALL);
         self.display_loadin(0.60);
+        log!("INFO:   Startup model geometry preparation: {:.1} ms", stage_begin.elapsed().as_secs_f64() * 1000.0);
+        stage_begin = std::time::Instant::now();
         self.sdf_flag_clear(SDF_FLAG_WAS_UPDATED);
 
         // set-up the messaging system
@@ -179,17 +198,26 @@ impl Game {
         self.compiler.has_errors = false;
         self.link_scripts();
         self.display_loadin(0.90);
+        log!("INFO:   Startup script linking and messages: {:.1} ms", stage_begin.elapsed().as_secs_f64() * 1000.0);
+        stage_begin = std::time::Instant::now();
 
         self.damage_setup();
         self.input_setup();
+        self.startup_refresh();
         self.sound_setup();
+        self.startup_refresh();
         self.page_setup();
         self.render_shadow_setup();
+        self.startup_refresh();
         self.water_setup();
         self.water_drown_delay_setup();
         self.character_action_setup();
-        self.display_load_all_textures();
+        log!("INFO:   Startup runtime and sound preparation: {:.1} ms", stage_begin.elapsed().as_secs_f64() * 1000.0);
+        stage_begin = std::time::Instant::now();
+        self.display_load_startup_textures();
         self.display_loadin(1.00);
+        log!("INFO:   Startup texture preparation and final frame: {:.1} ms", stage_begin.elapsed().as_secs_f64() * 1000.0);
+        stage_begin = std::time::Instant::now();
 
         // Start by spawning the first window object...  Main menu/Title...
         self.obj_setup();
@@ -209,6 +237,7 @@ impl Game {
                 self.promote_window(self.object.promotion_buffer[i] as _);
             }
         }
+        log!("INFO:   Startup first menu state: {:.1} ms; total setup: {:.1} ms", stage_begin.elapsed().as_secs_f64() * 1000.0, startup_begin.elapsed().as_secs_f64() * 1000.0);
         Ok(())
     }
 }

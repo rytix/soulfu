@@ -1,0 +1,169 @@
+// SoulFu - 3D Rogue-like dungeon crawler
+// Copyright (C) 2007 Aaron Bishop
+// Free software under the GNU General Public License, version 3 or later.  See main.rs.
+
+// Diligence merchant catalogue. Other towns cannot select it.
+int IsGear(int item)
+  return (item >= ITEM_TW_ROBE && item <= ITEM_TW_TOOLS && (item&7) == 0)
+
+int Catalogue(int position)
+  if(position < 0 || position >= 8)
+    return ITEM_NONE
+  return (ITEM_TW_ROBE+position*8)
+
+int FitsClass(int hero, int item)
+  if(item == ITEM_TW_ROBE)
+    return (hero.class == CLASS_WIZARD)
+  if(item == ITEM_TW_VEST || item == ITEM_TW_MACE || item == ITEM_TW_AEGIS)
+    return (hero.class == CLASS_PRIEST)
+  if(item == ITEM_TW_LEGS)
+    return (hero.class == CLASS_MYSTIC || hero.class == CLASS_PRIEST)
+  if(item == ITEM_TW_TOOLS)
+    return (hero.class == CLASS_GNOME)
+  return (hero.class == CLASS_MYSTIC && (item == ITEM_TW_MAIL || item == ITEM_TW_BLADE))
+
+ // Only the two Tower weapons: a stable Tier V sidegrade to native high
+ // tier equipment, not a multiplier or a change to every weapon.
+int WeaponLow(int item)
+  if(item == ITEM_TW_MACE)
+    return 4
+  return 3
+
+int WeaponHigh(int item)
+  if(item == ITEM_TW_MACE)
+    return 6
+  return 5
+
+int GetName()
+  int item, title
+  item = SystemGet(SYS_ITEMINDEX, 0, 0)
+  title = StringLanguage(TEXT_ARCANE_TOWER+((item-ITEM_TW_ROBE)>>3))
+  if(item == ITEM_TW_MACE)
+    STANDARD.ItemName(title, NULL, DAMAGE_BASH, WeaponLow(item), WeaponHigh(item), 1, 1)
+    return TRUE
+  if(item == ITEM_TW_BLADE)
+    STANDARD.ItemName(title, NULL, DAMAGE_EDGE, WeaponLow(item), WeaponHigh(item), 1, 1)
+    return TRUE
+  STANDARD.ItemName(title, NULL, 255, 0, 0, 0, 0)
+
+int DefenseRating()
+  int item
+  item = SystemGet(SYS_ITEMINDEX, 0, 0)
+  if(item == ITEM_TW_ROBE)
+    SystemSet(SYS_DEFENSERATING, 0, 0, 2)
+    SystemSet(SYS_DEFENSERATING, 0, 1, 1)
+    SystemSet(SYS_DEFENSERATING, 0, 2, 0)
+    SystemSet(SYS_DEFENSERATING, 0, 3, 0)
+    SystemSet(SYS_DEFENSERATING, 0, 4, 1)
+    SystemSet(SYS_DEFENSERATING, 0, 5, 1)
+    SystemSet(SYS_DEFENSERATING, 0, 6, 0)
+  if(item == ITEM_TW_VEST)
+    SystemSet(SYS_DEFENSERATING, 0, 0, 2)
+    SystemSet(SYS_DEFENSERATING, 0, 1, 2)
+    SystemSet(SYS_DEFENSERATING, 0, 2, 0)
+    SystemSet(SYS_DEFENSERATING, 0, 3, 1)
+    SystemSet(SYS_DEFENSERATING, 0, 4, 0)
+    SystemSet(SYS_DEFENSERATING, 0, 5, 0)
+    SystemSet(SYS_DEFENSERATING, 0, 6, 0)
+  if(item == ITEM_TW_MAIL)
+    SystemSet(SYS_DEFENSERATING, 0, 0, 3)
+    SystemSet(SYS_DEFENSERATING, 0, 1, 1)
+    SystemSet(SYS_DEFENSERATING, 0, 2, 0)
+    SystemSet(SYS_DEFENSERATING, 0, 3, 0)
+    SystemSet(SYS_DEFENSERATING, 0, 4, 0)
+    SystemSet(SYS_DEFENSERATING, 0, 5, 1)
+    SystemSet(SYS_DEFENSERATING, 0, 6, 0)
+  if(item == ITEM_TW_LEGS)
+    SystemSet(SYS_DEFENSERATING, 0, 0, 2)
+    SystemSet(SYS_DEFENSERATING, 0, 1, 1)
+    SystemSet(SYS_DEFENSERATING, 0, 2, 0)
+    SystemSet(SYS_DEFENSERATING, 0, 3, 0)
+    SystemSet(SYS_DEFENSERATING, 0, 4, 1)
+    SystemSet(SYS_DEFENSERATING, 0, 5, 0)
+    SystemSet(SYS_DEFENSERATING, 0, 6, 0)
+
+  if(item == ITEM_TW_AEGIS)
+    SystemSet(SYS_DEFENSERATING, 0, 0, 2)
+    SystemSet(SYS_DEFENSERATING, 0, 1, 1)
+    SystemSet(SYS_DEFENSERATING, 0, 2, 0)
+    SystemSet(SYS_DEFENSERATING, 0, 3, 0)
+    SystemSet(SYS_DEFENSERATING, 0, 4, 0)
+    SystemSet(SYS_DEFENSERATING, 0, 5, 1)
+    SystemSet(SYS_DEFENSERATING, 0, 6, 0)
+
+  if(item == ITEM_TW_TOOLS)
+    SystemSet(SYS_DEFENSERATING, 0, 0, 2)
+    SystemSet(SYS_DEFENSERATING, 0, 1, 1)
+    SystemSet(SYS_DEFENSERATING, 0, 2, 1)
+    SystemSet(SYS_DEFENSERATING, 0, 3, 1)
+    SystemSet(SYS_DEFENSERATING, 0, 4, 0)
+    SystemSet(SYS_DEFENSERATING, 0, 5, 0)
+    SystemSet(SYS_DEFENSERATING, 0, 6, 0)
+int AttachTexture(int addr, int model, int texture)
+  ModelAssign(addr, model)
+  ModelAssign(addr+4, texture)
+  ModelAssign(addr+8, texture)
+  ModelAssign(addr+12, texture)
+  ModelAssign(addr+16, texture)
+  ModelAssign(addr+20, WHITE)
+
+int Attach(int addr, int model)
+  AttachTexture(addr, model,"FILE:TWLOOM.RGB")
+
+int Wear(int hero, int item)
+  if(!FitsClass(hero,item))
+    return FALSE
+  if(item == ITEM_TW_LEGS)
+    Attach(hero+MODEL_LEGS_FILE, "FILE:TWLEGS.RDY")
+    Attach(hero+MODEL_FEET_FILE, "FILE:TWFEET.RDY")
+    return TRUE
+  ModelAssign(hero+MODEL_PADS_FILE, NULL)
+  if(item == ITEM_TW_ROBE)
+    AttachTexture(hero+MODEL_CHEST_FILE, "FILE:TWROBE.RDY", "FILE:TWRBART.RGB")
+  if(item == ITEM_TW_VEST)
+    AttachTexture(hero+MODEL_CHEST_FILE, "FILE:TWVEST.RDY", "FILE:TWVTART.RGB")
+  if(item == ITEM_TW_MAIL)
+    AttachTexture(hero+MODEL_CHEST_FILE, "FILE:TWMAIL.RDY", "FILE:TWMLART.RGB")
+  if(item == ITEM_TW_TOOLS)
+    AttachTexture(hero+MODEL_CHEST_FILE, "FILE:TWTOOLS.RDY", "FILE:TWGNART.RGB")
+
+int ModelSetup()
+  int item, grip, hero
+  item = SystemGet(SYS_ITEMINDEX, 0, 0)
+  grip = SystemGet(SYS_WEAPONGRIP, 0, 0)
+  if(grip != MODEL_LEFT_FILE && grip != MODEL_RIGHT_FILE)
+    return FALSE
+  hero = FindSelf()
+  if(item == ITEM_TW_MACE)
+    Attach(hero+grip, "FILE:TWMACE.RDY")
+  if(item == ITEM_TW_AEGIS)
+    Attach(hero+grip, "FILE:TWAEGIS.RDY")
+  if(item == ITEM_TW_BLADE)
+    Attach(hero+grip, "FILE:TWBLADE.RDY")
+
+int Event()
+  int item
+  item = SystemGet(SYS_ITEMINDEX, 0, 0)
+  if(item == ITEM_TW_AEGIS)
+    ISHIELD.Event()
+  if(item == ITEM_TW_MACE)
+    STANDARD.WeaponAttackStart(WEAPON_RELOAD_MEDIUM, WEAPON_ATTACK_BASH)
+  if(item == ITEM_TW_BLADE)
+    STANDARD.WeaponAttackStart(WEAPON_RELOAD_MEDIUM, WEAPON_ATTACK_SLASH)
+
+int Unpressed()
+  if(SystemGet(SYS_ITEMINDEX, 0, 0) == ITEM_TW_AEGIS)
+    ISHIELD.Unpressed()
+
+int FrameEvent()
+  int item, grip, dmg
+  item = SystemGet(SYS_ITEMINDEX, 0, 0)
+  grip = SystemGet(SYS_WEAPONGRIP, 0, 0)
+  if(item != ITEM_TW_MACE && item != ITEM_TW_BLADE)
+    return FALSE
+  dmg = WeaponLow(item)+RollDice(1, WeaponHigh(item)-WeaponLow(item)+1)-1
+  if(item == ITEM_TW_MACE)
+    PATTACK.FrameEvent(DAMAGE_BASH, dmg, 1, grip, WEAPON_RANGE_SHORT, WEAPON_RADIUS_LARGE, 0, 0)
+  else
+    PATTACK.FrameEvent(DAMAGE_EDGE, dmg, 1, grip, WEAPON_RANGE_MEDIUM, WEAPON_RADIUS_MEDIUM, SPECIAL_FLAG_CHOP_THROUGH, 0)
+  PlaySound("FILE:SWIPE.RAW", 235, 235)

@@ -277,11 +277,13 @@ impl Game {
     /// Calls the ModelSetup callback for the weapon in the grip...
     pub fn weapon_model_setup(&mut self) {
         let weapon = self.weapon_in_grip();
+        let grip = self.item.weapon_setup_grip;
         self.item.global_item_index = weapon;
 
         // Clear out the current ModelAssign() thing...
         self.mem.set_u32(self.script.current_object_data + self.item.weapon_setup_grip as u32, 0);
         self.item_run_function(weapon, FAST_FUNCTION_MODELSETUP);
+        self.equipment_visuals_after_setup(weapon, grip);
     }
 
     /// Finds a random XYZ location at which to spawn an enchantment effect particle.  Should only be

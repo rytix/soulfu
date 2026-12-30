@@ -1,0 +1,37 @@
+// Non-colliding, persistent final portal; a living local hero within the
+// approved radius activates a real native CDOOR transition for the party.
+int Spawn()
+  int self, child
+  self = FindSelf()
+  FORESTQ.SetupThing()
+  self.alpha = 0
+  self.mflags = MORE_FLAG_NOSHADOW
+  self.oflags = self.oflags | OTHER_FLAG_NO_WALL_COLLIDE
+  self.timer = 1
+  child = Spawn(PARTICLE,self.x,self.y,self.z+0.12,"FILE:PABYPORT.RUN")
+
+int Event()
+  int self
+  self = FindSelf()
+  self.hits = self.hitsmax
+
+int Refresh()
+  int self,room,twins,next_room,hero
+  self = FindSelf()
+  self.timer = 5
+  self.intimer = 65535
+  self.nctimer = 65535
+  room = MAPGEN.GetCurrentRoom()
+  twins = ABYFINAL.Twins(room)
+  if(twins < 0 || !ABYFINAL.Ready(room))
+    GoPoof(POOF_SELF)
+    return FALSE
+  next_room = twins+1
+  if(room == twins+1)
+    next_room = twins
+  hero = FORESTQ.PlayerNear(self.x,self.y,self.z,2.5)
+  if(hero && hero.z < self.z+2.5 && hero.z > self.z-1.5)
+    if(CDOOR.ChangeRoom(next_room,FALSE))
+      PGAMEMUS.Music(room,next_room)
+      GoPoof(POOF_SELF)
+  return TRUE

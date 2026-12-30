@@ -28,63 +28,62 @@ int IsAnimal(int self)
 //-----------------------------------------------------------------------
 // ---- what they look like...  CPLAYER has cleared the model before.
 //-----------------------------------------------------------------------
-int Jewels(int self, int file)
-  ModelAssign(self+MODEL_PADS_FILE, file)
-  ModelAssign(self+MODEL_PADS_TEX0, "FILE:DRUJEWEL.RGB")
-  ModelAssign(self+MODEL_PADS_COLOR, WHITE)
-
-//-----------------------------------------------------------------------
+// Only Druids use KDF files. CPLAYER already cleared every model slot.
 int Wolf(int self)
-  CWUFF.ModelSetup()
-  ModelAssign(self+MODEL_BASE_FILE, "FILE:DRUWOLF.RDY")
-  ModelAssign(self+MODEL_CHEST_FILE, "FILE:DRUWOLFB.RDY")
-  ModelAssign(self+MODEL_CHEST_TEX0, "FILE:WOLFFUR.RGB")
-  ModelAssign(self+MODEL_CHEST_TEX1, "FILE:WOLFMANE.RGB")
-  Jewels(self, "FILE:DRUWOLFJ.RDY")
+  ModelAssign(self+MODEL_BASE_FILE, "FILE:KDF1.RDY")
+  ModelAssign(self+MODEL_BASE_COLOR, WHITE)
+  ModelAssign(self+MODEL_CHEST_FILE, "FILE:KDF1B.RDY")
+  ModelAssign(self+MODEL_CHEST_TEX0, "FILE:KDF1F.RGB")
+  ModelAssign(self+MODEL_CHEST_TEX1, "FILE:KDF1M.RGB")
+  ModelAssign(self+MODEL_CHEST_TEX2, "FILE:=KDF1T.RGB")
+  ModelAssign(self+MODEL_CHEST_TEX3, "FILE:KDF1D.RGB")
+  ModelAssign(self+MODEL_CHEST_COLOR, WHITE)
+  ModelAssign(self+MODEL_HEAD_FILE, "FILE:KDF1H.RDY")
+  ModelAssign(self+MODEL_HEAD_TEX1, "FILE:KDF1N.RGB")
+  ModelAssign(self+MODEL_HEAD_TEX3, "FILE:=KDF1E.RGB")
+  ModelAssign(self+MODEL_HEAD_COLOR, WHITE)
 
 //-----------------------------------------------------------------------
 int Spider(int self)
-  CTRANCH.ModelSetup()
-  ModelAssign(self+MODEL_BASE_FILE, "FILE:DRUSPID.RDY")
-  ModelAssign(self+MODEL_BASE_TEX0, "FILE:SPIDBARK.RGB")
-  ModelAssign(self+MODEL_BASE_TEX1, "FILE:SPIDGOLD.RGB")
-  Jewels(self, "FILE:DRUSPIDJ.RDY")
+  ModelAssign(self+MODEL_BASE_FILE, "FILE:KDF2.RDY")
+  ModelAssign(self+MODEL_BASE_TEX0, "FILE:KDF2A.RGB")
+  ModelAssign(self+MODEL_BASE_TEX1, "FILE:KDF2A.RGB")
+  ModelAssign(self+MODEL_BASE_TEX3, "FILE:=KDF2E.RGB")
+  ModelAssign(self+MODEL_BASE_COLOR, WHITE)
 
 //-----------------------------------------------------------------------
 int Bear(int self)
-  CWUFF.ModelSetup()
-  ModelAssign(self+MODEL_BASE_FILE, "FILE:DRUBEAR.RDY")
-  ModelAssign(self+MODEL_CHEST_FILE, NULL)
-  ModelAssign(self+MODEL_HEAD_FILE, NULL)
-  ModelAssign(self+MODEL_BASE_TEX0, "FILE:BEARFUR.RGB")
-  ModelAssign(self+MODEL_BASE_TEX1, "FILE:BEARFUR.RGB")
+  ModelAssign(self+MODEL_BASE_FILE, "FILE:KDF3.RDY")
+  ModelAssign(self+MODEL_BASE_TEX0, "FILE:KDF3A.RGB")
+  ModelAssign(self+MODEL_BASE_TEX1, "FILE:KDF3A.RGB")
+  ModelAssign(self+MODEL_BASE_COLOR, WHITE)
 
 //-----------------------------------------------------------------------
 int Bat(int self)
-  CBAT.ModelSetup()
-  ModelAssign(self+MODEL_BASE_FILE, "FILE:DRUBAT.RDY")
-  ModelAssign(self+MODEL_CHEST_FILE, "FILE:DRUBATB.RDY")
-  ModelAssign(self+MODEL_CHEST_TEX0, "FILE:BATSLATE.RGB")
-  ModelAssign(self+MODEL_CHEST_TEX1, "FILE:BATGOLD.RGB")
-  ModelAssign(self+MODEL_CHEST_COLOR, 6921034)
-  Jewels(self, "FILE:DRUBATJ.RDY")
+  ModelAssign(self+MODEL_BASE_FILE, "FILE:KDF4.RDY")
+  ModelAssign(self+MODEL_BASE_COLOR, WHITE)
+  ModelAssign(self+MODEL_CHEST_FILE, "FILE:KDF4B.RDY")
+  ModelAssign(self+MODEL_CHEST_TEX0, "FILE:KDF4A.RGB")
+  ModelAssign(self+MODEL_CHEST_TEX1, "FILE:KDF4A.RGB")
+  ModelAssign(self+MODEL_CHEST_TEX2, "FILE:=KDF4W.RGB")
+  ModelAssign(self+MODEL_CHEST_TEX3, "FILE:=KDF4E.RGB")
+  ModelAssign(self+MODEL_CHEST_COLOR, WHITE)
 
 //-----------------------------------------------------------------------
 int Draco(int self)
-  CDRAGON.ModelSetup()
-  ModelAssign(self+MODEL_BASE_FILE, "FILE:DRUDRACO.RDY")
-  ModelAssign(self+MODEL_BASE_TEX0, "FILE:DRACJADE.RGB")
-  ModelAssign(self+MODEL_BASE_TEX1, "FILE:DRACIVRY.RGB")
-  ModelAssign(self+MODEL_BASE_COLOR, 12687708)
-  Jewels(self, "FILE:DRUDRACJ.RDY")
+  ModelAssign(self+MODEL_BASE_FILE, "FILE:KDF5.RDY")
+  ModelAssign(self+MODEL_BASE_TEX0, "FILE:KDF5A.RGB")
+  ModelAssign(self+MODEL_BASE_TEX1, "FILE:KDF5A.RGB")
+  ModelAssign(self+MODEL_BASE_TEX2, "FILE:KDF5W.RGB")
+  ModelAssign(self+MODEL_BASE_TEX3, "FILE:=KDF5E.RGB")
+  ModelAssign(self+MODEL_BASE_COLOR, WHITE)
 
 //-----------------------------------------------------------------------
 int ModelSetup()
-  int self, colors
+  int self
   self = FindSelf()
-  // The monsters have their kind where players have their colors
-  colors = self.eqcol01
-  self.eqcol01 = 0
+  // No common monster or jewel models are assigned to these forms.
+  ModelAssign(self+MODEL_PADS_FILE, NULL)
   if(self.chosen == SHAPE_WOLF)
     Wolf(self)
   if(self.chosen == SHAPE_SPIDER)
@@ -95,7 +94,6 @@ int ModelSetup()
     Bat(self)
   if(self.chosen == SHAPE_DRACO)
     Draco(self)
-  self.eqcol01 = colors
 
 //-----------------------------------------------------------------------
 int DefenseRating(int self)
@@ -120,71 +118,15 @@ int HurtSound(int self)
 
 //-----------------------------------------------------------------------
 int ChangeEffect(int self)
-  int child, i
-  float angle, x, y, z
-  i = 0
-  while(i < 12)
-    angle = i*30.0
-    x = self.x+(sin(angle)*1.15)
-    y = self.y+(sin(angle+90.0)*1.15)
-    z = self.z+0.65+((i&1)*0.55)
-    child = Spawn(PARTICLE, x, y, z, "FILE:PSPARK.RUN")
-    if(child)
-      child.image = "FILE:SPARK4.RGB"
-      child.red = 94+((i&1)*140)
-      child.green = 244
-      child.blue = 85
-      child.flags = PART_LIGHT_ON
-      child.vx = sin(angle+85.0)*0.12
-      child.vy = sin(angle+175.0)*0.12
-      child.vz = 0.13
-      child.alpha = 235
-      child.width = 0.55
-      child.length = 0.55
-      child.misc6 = 0
-      child.misc7 = 15
-      child.evtimer = 1
-    i++
+  // Transition art is rendered once per tick by the scoped R2 adapter.
+  // Keep the existing accepted/confirmed audio cues unchanged.
   PlaySound("FILE:-SPELL02.RAW", 256, 130)
 
 //-----------------------------------------------------------------------
-int Thorn(float x, float y, float z)
-  int child
-  child = PCHARGE.BallAlphaEffect(x, y, z+0.38, 1.25, "FILE:=TANGLE2.RGB", 255)
-  if(child)
-    child.flags = 0
-    child.length = 1.95
-    child.width = 1.22
-    child.vz = 0.085
-    child.timer = 13
-    child.vspin = 0
-  child = PCHARGE.BallAlphaEffect(x, y, z+0.06, 2.15, "FILE:=TANGLE4.RGB", 185)
-  if(child)
-    child.flags = PART_FLAT_ON
-    child.timer = 10
-
-//-----------------------------------------------------------------------
-// When the bear hits the floor...
+// The bear's original impact sound; art-only quake and dust.
 int SlamEffect(int self)
-  int child, i
-  float angle, x, y, z
-  PSPARK.Effect(self.x, self.y, self.z+0.25, 16, 3)
-  child = PCHARGE.BallAlphaEffect(self.x, self.y, self.z+0.25, 7.0, "FILE:LITERING.RGB", 215)
-  if(child)
-    child.flags = PART_FLAT_ON | PART_LIGHT_ON
-    child.red = 236
-    child.green = 194
-    child.blue = 126
-    child.timer = 9
-  i = 0
-  while(i < 8)
-    angle = i*45.0
-    x = self.x+(sin(angle)*2.35)
-    y = self.y+(sin(angle+90.0)*2.35)
-    z = RoomHeightXY(x, y)
-    if(z < self.z+1.05 && z > self.z-0.95)
-      Thorn(x, y, z)
-    i++
+  PDRUFX.Effect("FILE:=KDXSLAM.RGB", self.x, self.y, self.z+0.18, 2.0, 2.0, 13, DRUFX_SLAM, FindIndex(self), 0)
+  PDRUFX.Effect("FILE:=KDXDUST.RGB", self.x, self.y, self.z+0.35, 4.0, 4.0, 12, DRUFX_BILLBOARD, FindIndex(self), 0)
   PlaySound("FILE:BAD4.RAW", 180, 170)
 
 //-----------------------------------------------------------------------
@@ -249,17 +191,117 @@ int CheckButton(int self)
   return FALSE
 
 //-----------------------------------------------------------------------
+// Every effect here is visual-only. Damage, area and cooldowns belong to shape.rs.
+int WebEffect(int index)
+  int child
+  float x, y, z
+  x = SystemGet(SYS_SHAPE, index, SHAPE_WEB_X)*0.001
+  y = SystemGet(SYS_SHAPE, index, SHAPE_WEB_Y)*0.001
+  z = SystemGet(SYS_SHAPE, index, SHAPE_WEB_Z)*0.001
+  PDRUFX.Effect("FILE:=KDXWEB.RGB", x, y, z+0.08, 4.0, 4.0, 12, DRUFX_WEB, index, 0)
+  if(SystemGet(SYS_SHAPE, index, SHAPE_WEB_PLANTED))
+    PlaySound("FILE:-BOW00.RAW", 300, 130)
+
+int WebSnag(int index)
+  float x, y, z
+  x = SystemGet(SYS_SHAPE, index, SHAPE_SNAG_X)*0.001
+  y = SystemGet(SYS_SHAPE, index, SHAPE_SNAG_Y)*0.001
+  z = SystemGet(SYS_SHAPE, index, SHAPE_SNAG_Z)*0.001
+  PDRUFX.Effect("FILE:=KDXSNAG.RGB", x, y, z+0.12, 4.0, 4.0, 7, DRUFX_FLOOR, index, 0)
+  PDRUFX.Effect("FILE:=KDXVEN.RGB", x, y, z+0.8, 1.5, 1.5, 6, DRUFX_BILLBOARD, index, 0)
+  PlaySound("FILE:-BUGHIT.RAW", 260, 110)
+
+int SonarEffect(int self)
+  int child, i, index
+  index = FindIndex(self)
+  i = 0
+  while(i < 3)
+    child = PDRUFX.Effect("FILE:=KDXECHO.RGB", self.x, self.y, self.z+0.4, 2.0, 2.0, 13+i*3, DRUFX_ECHO, index, 0)
+    if(child)
+      child.misc3 = i*3
+      if(i > 0)
+        child.alpha = 0
+    i++
+  PlaySound("FILE:-SHOCK.RAW", 265, 165)
+
+int BreathCharge(int self)
+  int index
+  float x, y, z
+  index = FindIndex(self)
+  x = SystemGet(SYS_SHAPE, index, SHAPE_MOUTH_X)*0.001
+  y = SystemGet(SYS_SHAPE, index, SHAPE_MOUTH_Y)*0.001
+  z = SystemGet(SYS_SHAPE, index, SHAPE_MOUTH_Z)*0.001
+  PDRUFX.Effect("FILE:=KDXHEAT.RGB", x, y, z, 1.6, 1.6, 5, DRUFX_HEAT, index, 0)
+
+int BreathEffect(int self)
+  int index
+  float x, y, z, advance, range, f
+  index = FindIndex(self)
+  x = SystemGet(SYS_SHAPE, index, SHAPE_MOUTH_X)*0.001
+  y = SystemGet(SYS_SHAPE, index, SHAPE_MOUTH_Y)*0.001
+  z = SystemGet(SYS_SHAPE, index, SHAPE_MOUTH_Z)*0.001
+  advance = ((x-self.x)*self.frontx)+((y-self.y)*self.fronty)
+  range = 12.0-advance
+  if(range < 1.0)
+    range = 1.0
+  f = 1.0
+  while(f <= range)
+    if(!AIMING.IsClear(x, y, z, x+self.frontx*f, y+self.fronty*f, z))
+      range = f-0.5
+      f = 99.0
+    f = f+1.0
+  if(range > 0.5)
+    // U increases towards the target; U=8/256 is the root of the painted jet.
+    PDRUFX.Effect("FILE:=KDXFIR0.RGB", x+self.frontx*range*0.47, y+self.fronty*range*0.47, z, range, range*1.55, 13, DRUFX_FLAME, index, 0-self.spin)
+    PDRUFX.Effect("FILE:=KDXEMB.RGB", x+self.frontx*range*0.7, y+self.fronty*range*0.7, z+0.45, 2.5, 2.5, 12, DRUFX_BILLBOARD, index, 0)
+  PlaySound("FILE:-SPELL03.RAW", 255, 185)
+
+int ContactEffects(int self)
+  int index, j, key, kind, image
+  float x, y, z
+  index = FindIndex(self)
+  j = 0
+  while(j < 4)
+    key = SHAPE_VFX_HIT+4*j
+    kind = SystemGet(SYS_SHAPE, index, key)
+    if(kind)
+      x = SystemGet(SYS_SHAPE, index, key+1)*0.001
+      y = SystemGet(SYS_SHAPE, index, key+2)*0.001
+      z = SystemGet(SYS_SHAPE, index, key+3)*0.001
+      image = "FILE:=KDXPAW.RGB"
+      if(kind == 1)
+        image = "FILE:=KDXCUT.RGB"
+      if(kind == 2)
+        image = "FILE:=KDXVEN.RGB"
+      if(kind == 4)
+        image = "FILE:=KDXSEEN.RGB"
+      PDRUFX.Effect(image, x, y, z, 1.7, 1.7, 8, DRUFX_BILLBOARD, index, self.spin)
+    j++
+
+//-----------------------------------------------------------------------
 // Every frame, from ISHAPE...
 int Refresh(int self)
   int index, hit
   index = FindIndex(self)
   if(SystemGet(SYS_SHAPE, index, SHAPE_CHANGED))
     ChangeEffect(self)
+  if(SystemGet(SYS_SHAPE, index, SHAPE_WEB_PULSE))
+    WebEffect(index)
+  if(SystemGet(SYS_SHAPE, index, SHAPE_WEB_SNAG))
+    WebSnag(index)
+  if(SystemGet(SYS_SHAPE, index, SHAPE_BREATH_CHARGE))
+    BreathCharge(self)
   hit = SystemGet(SYS_SHAPE, index, SHAPE_STRIKE)
-  if(hit == 2)
+  if(hit)
+    ContactEffects(self)
     if(self.chosen == SHAPE_BEAR)
-      SlamEffect(self)
-    if(self.chosen == SHAPE_SPIDER || self.chosen >= SHAPE_BAT)
-      PSHAPE.Shoot(self)
+      if(hit == 2)
+        SlamEffect(self)
+      else
+        PDRUFX.Effect("FILE:=KDXDUST.RGB", self.x, self.y, self.z+0.15, 3.0, 3.0, 10, DRUFX_BILLBOARD, index, 0)
+    if(hit == 2 && self.chosen == SHAPE_BAT)
+      SonarEffect(self)
+    if(hit == 2 && self.chosen == SHAPE_DRACO)
+      BreathEffect(self)
 
 //-----------------------------------------------------------------------

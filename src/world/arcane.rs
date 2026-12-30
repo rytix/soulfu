@@ -35,6 +35,9 @@ pub struct Journal {
     available: u64,
     last_book: u8,
     notified: bool,
+    // Transient hostile field control: never part of ARC1/ARC2 saves.
+    field_control_end: u32,
+    field_control_kind: u8,
 }
 
 pub fn page(item: u16) -> Option<u8> {
@@ -437,11 +440,53 @@ impl Game {
             _ => 0,
         }
     }
+    fn arcane_field_eligible(&self,ch:Character)->bool {
+        let name=self.mem.slice(MAIN_CHARACTER_SCRIPT_NAME+u32::from(ch.number())*8,8);
+        let boss=matches!(name,b"CKRATK\0\0"|b"CKGRAVE\0"|b"CGURMFR\0"|b"CGURMHD\0"
+            |b"CSOVJAG\0"|b"CJROOTBS"|b"CDWEAVE\0"|b"CDTOMB\0\0"|b"CDWBRUTE"
+            |b"CWTSENT\0"|b"CWTMAGUS"|b"CWTECHO\0"|b"CHOLLOW\0"|b"CDRAGON\0");
+        !boss && self.object.main_character_on[ch.number() as usize]!=0
+            && self.mem[ch.team()]==TEAM_MONSTER
+            && self.mem[ch.hits()]>0 && self.mem[ch.hits_max()]<255
+            && self.mem[ch.script_flags()]&(2|4)==0 // native knockout/petrify protection
+            && self.mem.get(ch.owner())>=MAX_CHARACTER
+    }
+
+    // Apply after scripted Refresh/Walk have set the actual movement velocity.
+    // Only ordinary pursuit is affected, not strike frames, jumps, HP or AI.
+    pub(super) fn arcane_field_movement(&mut self,ch:Character) {
+        if !self.arcane_field_eligible(ch) || self.mem[ch.action()]!=ACTION_WALK {return;}
+        let j=self.arcane.0[ch.number() as usize];
+        if self.engine.main_game_frame>=j.field_control_end {return;}
+        let scale=if j.field_control_kind==3 {0.35} else {0.55};
+        for f in [ch.velocity_x(),ch.velocity_y()] {
+            self.mem.set(f,self.mem.get(f)*scale);
+        }
+    }
     pub fn arcane_set(&mut self, n: i32, op: i32, value: i32) -> bool {
         if !(0..MAX_CHARACTER as i32).contains(&n) {
             return false;
         }
         let ch = Character::nth(n as u32);
+        if op == 26 {
+            // Called by PFSTORM only after a real native character impact and
+            // its own DEFLECT check. Reject arbitrary/non-impact invocations.
+            return self.allow_firestorm_boss_impact(ch, value);
+        }
+        if op == 25 {
+            // PARC's native field has already checked range, height and clear
+            // route. Recheck eligibility here, independently of Wizard class.
+            if !self.arcane_field_eligible(ch) || !matches!(value,1|3) {return false;}
+            let now=self.engine.main_game_frame;
+            let j=&mut self.arcane.0[n as usize];
+            // Singularity is the stronger short pull/slow, not a permanent
+            // stun or damage multiplier. Overlapping fields never stack.
+            if j.field_control_end<=now || value as u8>=j.field_control_kind {
+                j.field_control_kind=value as u8;
+                j.field_control_end=now.saturating_add(if value==3 {7} else {12});
+            }
+            return true;
+        }
         if self.mem[ch.class()] != 1 {
             return false;
         }
@@ -547,8 +592,11 @@ mod tests {
         r.mem[h.intelligence()] = 55;
         r.mem[h.mana_max()] = 100;
         r.arcane.0[n as usize].mage_mode = true;
-        for (i, cost) in [10, 9, 8, 8, 5, 12].into_iter().enumerate() {
+        // Astral Judgment is checked by the native targeted callbacks.
+        for (i, cost) in [8, 7, 5, 5, 5].into_iter().enumerate() {
             let id = 370 + i as i32;
+            // Native Tier V registry and actual casting must agree after the mana rebalance.
+            assert_eq!(r.call("IARC.COST", &[id]), cost as i32);
             if id == 372 {
                 let foe = r.spawn("CSQUIRE", [10., 0.], TEAM_MONSTER, 0);
                 r.mem[foe.hits()] = 9;
@@ -648,13 +696,24 @@ mod tests {
         room.fast_run_script(script, FAST_FUNCTION_REFRESH, panel.ptr());
         assert_eq!(room.arcane_get(n, 124), 3);
         picture(&mut room, "05-learned-page.bmp");
-        assert!(room.action_at_widget_for_test(0, panel.ptr(), 50, Action::Confirm));
-        room.fast_run_script(script, FAST_FUNCTION_REFRESH, panel.ptr());
-        assert_eq!(room.arcane_get(n, 10), 370);
-        // All four cross buttons are native focusable targets, not just painted icons.
-        for slot in 0..4u16 {
-            assert!(room.action_at_widget_for_test(0, panel.ptr(), 60 + slot, Action::Confirm));
+        let choose = |room: &mut TestRoom, row: u16, target: u16| {
+            assert!(room.action_at_widget_for_test(0, panel.ptr(), row, Action::Confirm));
             room.fast_run_script(script, FAST_FUNCTION_REFRESH, panel.ptr());
+            room.end_window_view();
+            room.windows_update();
+            assert_eq!(room.focused_item_for_test(0, panel.ptr()), Some(60));
+            assert!(room.action_at_widget_for_test(0, panel.ptr(), target, Action::Confirm));
+            room.fast_run_script(script, FAST_FUNCTION_REFRESH, panel.ptr());
+            room.end_window_view();
+            assert_eq!(room.focused_item_for_test(0, panel.ptr()), Some(row));
+            assert_eq!(room.mem[panel.ptr() + 19], 0);
+            room.windows_update();
+        };
+        choose(&mut room, 20, 50);
+        assert_eq!(room.arcane_get(n, 10), 370);
+        // All four cross buttons are native focusable targets during an explicit choice.
+        for slot in 0..4u16 {
+            choose(&mut room, 20, 60 + slot);
             assert_eq!(room.arcane_get(n, 15 + slot as i32), 370);
         }
         picture(&mut room, "06-cross-four-bindings.bmp");
@@ -677,8 +736,7 @@ mod tests {
         room.fast_run_script(script, FAST_FUNCTION_REFRESH, panel.ptr());
         assert_eq!(room.arcane_get(n, 132), 3);
         picture(&mut room, "10-learned-regional-Sunseal.bmp");
-        assert!(room.action_at_widget_for_test(0, panel.ptr(), 63, Action::Confirm));
-        room.fast_run_script(script, FAST_FUNCTION_REFRESH, panel.ptr());
+        choose(&mut room, 22, 63);
         assert_eq!(room.arcane_get(n, 18), 357);
         assert_eq!(room.arcane_get(n, 130), 0);
         assert_eq!(room.arcane_get(n, 131), 0);
@@ -689,7 +747,6 @@ mod tests {
     #[test]
     #[ignore = "native controller and offscreen book navigation"]
     fn book_navigation_physical_dpad_and_stick_one_two_four() {
-        use crate::ui::focus::Action;
         let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("target").join("book-navigation-r6");
         std::fs::create_dir_all(&dir).unwrap();
         for count in [1usize, 2, 4] {
@@ -775,43 +832,76 @@ mod tests {
             };
             for (p, &panel) in panels.iter().enumerate() {
                 let ptr = panel.ptr();
+                let n = heroes[p].number() as i32;
                 assert_eq!(room.focused_item_for_test(p, ptr), Some(10));
-                // Down from the tier enters a known row, skips blanks and returns to the tier.
                 move_pad(&mut room, p, 1, false);
                 let row = room.focused_item_for_test(p, ptr).unwrap();
-                assert!((20..26).contains(&row));
-                // The problem was every right-side widget was unable to cross left.
-                // Seed each widget through the existing test hook, but crossing is physical input.
-                for item in (50..55).chain(60..64) {
-                    assert!(room.action_at_widget_for_test(p, ptr, item, Action::Confirm));
-                    room.fast_run_script(book_script, FAST_FUNCTION_REFRESH, ptr);
-                    room.end_window_view();
-                    draw(&mut room);
-                    assert_eq!(room.focused_item_for_test(p, ptr), Some(item));
-                    move_pad(&mut room, p, 2, item % 2 == 0);
-                    assert_eq!(room.focused_item_for_test(p, ptr), Some(row), "player {p} left from {item}");
-                    move_pad(&mut room, p, 3, item % 2 == 0);
-                    assert_eq!(room.focused_item_for_test(p, ptr), Some(54));
+                assert_eq!(row, 20);
+                assert_eq!(room.mem[ptr + 17], 0, "highlight selects the matching detail");
+                for slot in 0..4 {
+                    assert!(room.arcane_set(n, 15 + slot, 237));
                 }
-                // Use physical right to visit all five favorites and four actual action slots.
+                // Selecting a spell does not mutate a shortcut until a destination is confirmed.
+                for slot in 0..4usize {
+                    confirm(&mut room, p, 1);
+                    assert_eq!(room.focused_item_for_test(p, ptr), Some(60));
+                    assert_eq!(room.mem[ptr + 19], 1);
+                    assert_eq!(room.arcane_get(n, 15 + slot as i32), 237);
+                    if p < 3 && slot != 0 {
+                        let key = room.input.player_device_button[p][slot];
+                        let direction = match key {
+                            1 => 1,
+                            2 => 3,
+                            3 => 2,
+                            4 => 0,
+                            _ => unreachable!(),
+                        };
+                        move_pad(&mut room, p, direction, slot % 2 == 0);
+                    }
+                    if p == 3 {
+                        // Non-face-button mappings keep the original two by two arrangement.
+                        if slot >= 2 {
+                            move_pad(&mut room, p, 1, true);
+                        }
+                        if slot % 2 != 0 {
+                            move_pad(&mut room, p, 3, false);
+                        }
+                    }
+                    assert_eq!(room.focused_item_for_test(p, ptr), Some(60 + slot as u16));
+                    confirm(&mut room, p, 1);
+                    assert_eq!(room.arcane_get(n, 15 + slot as i32), 232);
+                    assert_eq!(room.focused_item_for_test(p, ptr), Some(row));
+                    assert_eq!(room.mem[ptr + 19], 0);
+                }
+                // Back cancels a destination choice rather than closing the book.
+                confirm(&mut room, p, 1);
+                confirm(&mut room, p, 2);
+                assert_eq!(room.focused_item_for_test(p, ptr), Some(row));
+                assert_eq!(room.mem[ptr + 19], 0);
+                for slot in 0..4 {
+                    assert_eq!(room.arcane_get(n, 15 + slot), 232);
+                }
+                // Up from the pad still reaches the five favorites using the existing keys.
+                confirm(&mut room, p, 1);
+                for _ in 0..2 {
+                    if room.focused_item_for_test(p, ptr).is_some_and(|item| (60..64).contains(&item)) {
+                        move_pad(&mut room, p, 0, false);
+                    }
+                }
+                assert_eq!(room.focused_item_for_test(p, ptr), Some(53));
                 let mut favorite_ids = std::collections::BTreeSet::new();
                 for _ in 0..5 {
                     favorite_ids.insert(room.focused_item_for_test(p, ptr).unwrap());
                     move_pad(&mut room, p, 3, false);
                 }
                 assert_eq!(favorite_ids, (50..55).collect());
-                move_pad(&mut room, p, 1, false);
-                let mut slot_ids = std::collections::BTreeSet::new();
-                for _ in 0..4 {
-                    slot_ids.insert(room.focused_item_for_test(p, ptr).unwrap());
-                    move_pad(&mut room, p, 3, true);
-                }
-                assert_eq!(slot_ids, (60..64).collect());
-                move_pad(&mut room, p, 2, true);
+                confirm(&mut room, p, 1);
+                assert_eq!(room.arcane_get(n, 13), 232);
                 assert_eq!(room.focused_item_for_test(p, ptr), Some(row));
+
                 move_pad(&mut room, p, 2, false);
                 assert_eq!(room.focused_item_for_test(p, ptr), Some(10));
-                for tier in 11..=14 {
+                for tier in 11..=15 {
                     move_pad(&mut room, p, 3, true);
                     assert_eq!(room.focused_item_for_test(p, ptr), Some(tier));
                     if tier < 14 {
@@ -819,41 +909,27 @@ mod tests {
                         assert_eq!(room.focused_item_for_test(p, ptr), Some(tier), "empty tier keeps its own tab");
                     }
                 }
+                // The last spread has three rows. Highlight skips its unknown middle page.
                 move_pad(&mut room, p, 1, false);
                 assert_eq!(room.focused_item_for_test(p, ptr), Some(20));
-                move_pad(&mut room, p, 3, false);
-                assert_eq!(room.focused_item_for_test(p, ptr), Some(54));
-                confirm(&mut room, p, 1);
-                assert_eq!(room.arcane_get(heroes[p].number() as i32, 14), 370);
-                move_pad(&mut room, p, 2, false);
-                assert_eq!(room.focused_item_for_test(p, ptr), Some(20));
-                // The sixth tab has three slots, skipping the unknown middle page.
-                move_pad(&mut room, p, 2, true);
-                assert_eq!(room.focused_item_for_test(p, ptr), Some(14));
-                move_pad(&mut room, p, 3, false);
-                assert_eq!(room.focused_item_for_test(p, ptr), Some(15));
                 move_pad(&mut room, p, 1, true);
-                assert_eq!(room.focused_item_for_test(p, ptr), Some(20));
-                move_pad(&mut room, p, 1, false);
                 assert_eq!(room.focused_item_for_test(p, ptr), Some(22));
-                assert_eq!((room.mem[ptr + 15], room.mem[ptr + 17]), (5, 2), "tier and row after down");
-                move_pad(&mut room, p, 3, true);
-                assert_eq!(room.focused_item_for_test(p, ptr), Some(54));
-                assert_eq!((room.mem[ptr + 15], room.mem[ptr + 17]), (5, 2), "tier and row after right");
-                assert_eq!(room.arcane_get(heroes[p].number() as i32, 132), 3);
-                move_pad(&mut room, p, 2, false);
-                assert_eq!((room.mem[ptr + 15], room.mem[ptr + 17]), (5, 2), "tier and row after return");
-                assert_eq!(room.focused_item_for_test(p, ptr), Some(22));
+                assert_eq!((room.mem[ptr + 15], room.mem[ptr + 17]), (5, 2));
+                assert_eq!(room.arcane_get(n, 132), 3);
             }
             draw(&mut room);
             crate::playtest::drawing::save_picture(dir.join(format!("left-{count}.bmp")).to_str().unwrap()).unwrap();
             for (p, panel) in panels.iter().enumerate() {
-                move_pad(&mut room, p, 3, false);
-                assert_eq!(room.focused_item_for_test(p, panel.ptr()), Some(54));
+                confirm(&mut room, p, 1);
+                assert_eq!(room.focused_item_for_test(p, panel.ptr()), Some(60));
+                assert_eq!(room.mem[panel.ptr() + 19], 33);
             }
             draw(&mut room);
             crate::playtest::drawing::save_picture(dir.join(format!("right-{count}.bmp")).to_str().unwrap()).unwrap();
             for (p, hero) in heroes.iter().enumerate() {
+                confirm(&mut room, p, 2);
+                assert_eq!(room.focused_item_for_test(p, panels[p].ptr()), Some(22));
+                assert_eq!(room.mem[panels[p].ptr() + 19], 0);
                 confirm(&mut room, p, 2);
                 assert_eq!(room.find_window(book_script, hero.number() as i32), NULL);
             }
@@ -939,37 +1015,33 @@ mod tests {
                 press(&mut room, p, 21);
                 assert_eq!(room.focused_item_for_test(p, panel.ptr()), Some(20));
                 assert_eq!(room.mem[panel.ptr() + 19], 0, "focus alone doesn't arm a spell");
+                assert_eq!(room.mem[panel.ptr() + 17], 0);
             }
             picture(&mut room, "focus-only");
             for (p, panel) in panels.iter().enumerate() {
                 press(&mut room, p, 1);
-                assert_eq!(room.mem[panel.ptr() + 19], 1, "confirm visually arms the selected learned page");
+                assert_eq!(room.mem[panel.ptr() + 19], 1, "confirm visually arms the learned page");
+                assert_eq!(room.focused_item_for_test(p, panel.ptr()), Some(60));
                 assert_eq!(room.arcane_get(heroes[p].number() as i32, 14), 237);
+                assert_eq!(room.arcane_get(heroes[p].number() as i32, 15), 237);
             }
             picture(&mut room, "armed");
             for (p, panel) in panels.iter().enumerate() {
-                press(&mut room, p, 23);
-                assert_eq!(room.focused_item_for_test(p, panel.ptr()), Some(54));
-                assert_eq!(room.mem[panel.ptr() + 19], 1);
-                press(&mut room, p, 1);
-                assert_eq!(room.arcane_get(heroes[p].number() as i32, 14), 232);
-                assert_eq!(room.mem[panel.ptr() + 19], 1, "stay armed to assign additional slots");
-                press(&mut room, p, 21);
-                assert_eq!(room.focused_item_for_test(p, panel.ptr()), Some(60));
                 press(&mut room, p, 1);
                 assert_eq!(room.arcane_get(heroes[p].number() as i32, 15), 232);
-                assert_eq!(room.mem[panel.ptr() + 19], 1);
+                assert_eq!(room.mem[panel.ptr() + 19], 0);
+                assert_eq!(room.focused_item_for_test(p, panel.ptr()), Some(20));
+                press(&mut room, p, 1);
+                press(&mut room, p, 2);
+                assert_eq!(room.arcane_get(heroes[p].number() as i32, 15), 232);
+                assert_eq!(room.focused_item_for_test(p, panel.ptr()), Some(20));
             }
             picture(&mut room, "assigned");
             for (p, panel) in panels.iter().enumerate() {
-                press(&mut room, p, 1);
-                assert_eq!(room.arcane_get(heroes[p].number() as i32, 15), 0, "second click unbinds the same slot");
-                assert_eq!(room.mem[panel.ptr() + 19], 1);
-                press(&mut room, p, 22);
-                assert_eq!(room.focused_item_for_test(p, panel.ptr()), Some(20));
                 press(&mut room, p, 21);
                 assert!(room.focused_item_for_test(p, panel.ptr()).is_some_and(|id| (21..=25).contains(&id)));
-                assert_eq!(room.mem[panel.ptr() + 19], 0, "different focused spell clears prior armed state");
+                assert_eq!(room.mem[panel.ptr() + 19], 0, "highlight is not a pending choice");
+                assert_eq!(room.mem[panel.ptr() + 17] as u16 + 20, room.focused_item_for_test(p, panel.ptr()).unwrap());
             }
             picture(&mut room, "changed");
             for (p, panel) in panels.iter().enumerate() {
@@ -982,28 +1054,156 @@ mod tests {
                 }
                 press(&mut room, p, 21);
                 assert_eq!(room.focused_item_for_test(p, ptr), Some(20));
-                press(&mut room, p, 1);
-                assert_eq!(room.mem[ptr + 19], 31);
                 press(&mut room, p, 21);
                 assert_eq!(room.focused_item_for_test(p, ptr), Some(22));
+                assert_eq!(room.mem[ptr + 17], 2);
                 assert_eq!(room.mem[ptr + 19], 0);
-                press(&mut room, p, 23);
-                assert_eq!(room.focused_item_for_test(p, ptr), Some(54));
-                assert_eq!(room.mem[ptr + 19], 33);
                 press(&mut room, p, 1);
-                assert_eq!(room.arcane_get(heroes[p].number() as i32, 14), 357);
-                press(&mut room, p, 22);
-                assert_eq!(room.focused_item_for_test(p, ptr), Some(22));
+                assert_eq!(room.focused_item_for_test(p, ptr), Some(60));
                 assert_eq!(room.mem[ptr + 19], 33);
             }
             picture(&mut room, "regional-sunseal-armed");
+            // Inspect the existing translated regional page under the same real local view.
+            // No test-only title or substituted spell data; the archive supplies its actual language.
+            if count == 1 || count == 4 {
+                for language in ["GERMAN", "FRENCH", "POLISH", "SPANISH"] {
+                    room.engine.language_file[1] = room.file(language, SDF_FILE_IS_LAN);
+                    room.set_language(1);
+                    picture(&mut room, &format!("regional-{language}"));
+                    assert_eq!(room.mem[panels[0].ptr() + 19], 33);
+                    assert_eq!(room.focused_item_for_test(0, panels[0].ptr()), Some(60));
+                }
+                room.set_language(0);
+            }
 
             for (p, hero) in heroes.iter().enumerate() {
+                press(&mut room, p, 2);
+                assert_eq!(room.focused_item_for_test(p, panels[p].ptr()), Some(22));
                 press(&mut room, p, 2);
                 assert_eq!(room.find_window(book_script, hero.number() as i32), NULL);
             }
         }
     }
+
+    #[test]
+    #[ignore = "native mouse and keyboard grimoire review without visible window"]
+    fn book_hover_click_and_keyboard_confirm_cancel() {
+        let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("target/book-mouse-keyboard");
+        std::fs::create_dir_all(&dir).unwrap();
+        let inputs = dir.join("input.txt");
+        let frames = dir.join("frames.txt");
+        std::fs::write(&inputs, "seed 21\n999 end\n").unwrap();
+        crate::playtest::start(inputs.to_str().unwrap(), frames.to_str().unwrap()).unwrap();
+        let mut room = TestRoom::new();
+        room.engine.play_game_active = true;
+        assert!(room.display_setup((1280, 720), false));
+        room.display_load_all_textures();
+        crate::playtest::stop_recording_for_benchmark();
+        let hero = room.spawn_player([0., 0.], 1);
+        let n = hero.number() as i32;
+        room.mem.set_u16(LOCAL_PLAYER_CHARACTER, hero.number());
+        for p in 1..4 {
+            room.mem.set_u16(LOCAL_PLAYER_CHARACTER + p * 2, 65535);
+        }
+        room.input.player_device_type[0] = PLAYER_DEVICE_KEYBOARD;
+        room.input.player_device_controls_active[0] = 1;
+        room.equip(hero, 0, 369);
+        assert!(room.arcane_set(n, 2, 232));
+        assert!(room.arcane_set(n, 2, 237));
+        for slot in 15..19 {
+            assert!(room.arcane_set(n, slot, 232));
+        }
+        let status = room.open_status(hero);
+        room.call_as(status.ptr(), "WSTATUS.OPENPANELS", &[status.ptr() as i32, hero.ptr() as i32]);
+        assert_eq!(room.call_as(status.ptr(), "IGRIM.OPEN", &[hero.ptr() as i32]), 1);
+        let script = room.file("WARC", SDF_FILE_IS_RUN);
+        let panel = Window::from_ptr(room.find_window(script, n)).unwrap();
+        let draw = |room: &mut TestRoom| {
+            gl::skip(false);
+            room.mem.slice_mut(COLOR_TEMP, 3).copy_from_slice(&[40, 40, 40]);
+            room.display_clear_buffers();
+            room.gl_load_matrix(WINDOW_CAMERA_MATRIX);
+            display_zbuffer_off();
+            display_texture_on();
+            display_blend_trans();
+            display_cull_on();
+            room.windows_update();
+        };
+        draw(&mut room);
+        draw(&mut room);
+        // The responsive book can choose a different scale than the global menu.
+        // Move the real mouse to the current native registered rectangle, then
+        // verify the engine's hover ID before doing the physical click.
+        let pointer = |room: &mut TestRoom, item: u16| {
+            let [left, top, right, bottom] =
+                room.widget_area_for_test(0, panel.ptr(), item).expect("actual native book hitbox");
+            room.input.mouse_is_elsewhere = false;
+            room.input.mouse_x = (left + right) * 0.5;
+            room.input.mouse_y = (top + bottom) * 0.5;
+            draw(room);
+            room.input_update();
+            draw(room);
+            room.input_update();
+            assert_eq!(room.input.mouse_last_object, panel.ptr());
+            assert_eq!(room.input.mouse_last_item, item);
+        };
+        let click = |room: &mut TestRoom| {
+            room.input.mouse_pressed[0] = true;
+            room.input.mouse_down[0] = 1;
+            draw(room);
+            room.input_update();
+            room.input.mouse_down[0] = 0;
+            draw(room);
+            room.input_update();
+        };
+        pointer(&mut room, 25);
+        assert_eq!(room.input.mouse_last_object, panel.ptr());
+        assert_eq!(room.input.mouse_last_item, 25);
+        assert_eq!(room.mem[panel.ptr() + 17], 5, "hover shows the last learned row");
+        assert_eq!(room.mem[panel.ptr() + 19], 0);
+        crate::playtest::drawing::save_picture(dir.join("hover.bmp").to_str().unwrap()).unwrap();
+        click(&mut room);
+        assert_eq!(room.focused_item_for_test(0, panel.ptr()), Some(60));
+        assert_eq!(room.mem[panel.ptr() + 19], 6);
+        assert_eq!(room.arcane_get(n, 15), 232);
+        pointer(&mut room, 80);
+        click(&mut room);
+        assert_eq!(room.mem[panel.ptr() + 19], 0);
+        assert_eq!(room.focused_item_for_test(0, panel.ptr()), Some(25));
+        for slot in 15..19 {
+            assert_eq!(room.arcane_get(n, slot), 232);
+        }
+        room.input.mouse_is_elsewhere = true;
+        let key = |room: &mut TestRoom, code: usize| {
+            room.input.key_down[code] = true;
+            room.input.key_pressed[code] = true;
+            draw(room);
+            room.input.key_down[code] = false;
+            room.input.key_pressed[code] = false;
+            draw(room);
+        };
+        key(&mut room, SCANCODE_RETURN);
+        if room.mem[panel.ptr() + 19] == 0 {
+            // The first key after mouse motion wakes the native keyboard focus.
+            key(&mut room, SCANCODE_RETURN);
+        }
+        assert_eq!(room.focused_item_for_test(0, panel.ptr()), Some(60));
+        key(&mut room, SCANCODE_RIGHT);
+        key(&mut room, SCANCODE_DOWN);
+        assert_eq!(room.focused_item_for_test(0, panel.ptr()), Some(63));
+        key(&mut room, SCANCODE_RETURN);
+        assert_eq!(room.arcane_get(n, 18), 237);
+        assert_eq!(room.focused_item_for_test(0, panel.ptr()), Some(25));
+        assert_eq!(room.mem[panel.ptr() + 19], 0);
+        key(&mut room, SCANCODE_RETURN);
+        key(&mut room, SCANCODE_ESCAPE);
+        assert_eq!(room.focused_item_for_test(0, panel.ptr()), Some(25));
+        assert_eq!(room.arcane_get(n, 15), 232);
+        assert_eq!(room.arcane_get(n, 18), 237);
+        assert_eq!(room.mem[panel.ptr() + 19], 0);
+        crate::playtest::drawing::save_picture(dir.join("cancelled.bmp").to_str().unwrap()).unwrap();
+    }
+
     #[test]
     fn new_wizards_only_start_with_three_distinct_tier_one_pages() {
         let mut room = TestRoom::new();
@@ -1083,7 +1283,7 @@ mod tests {
             std::fs::write(&inputs, "seed 17\n999 end\n").unwrap();
             crate::playtest::start(inputs.to_str().unwrap(), frames.to_str().unwrap()).unwrap();
             room.engine.play_game_active = true;
-            assert!(room.display_setup((1280, 720), false));
+            assert!(room.display_setup((1920, 1080), false));
             room.display_load_all_textures();
             crate::playtest::stop_recording_for_benchmark();
             room.split.is_wanted = true;
@@ -2047,4 +2247,26 @@ mod regional_page_tests {
         assert_eq!(room.arcane_get(n, 15), 357);
         assert_eq!(room.arcane_get(n, 18), 375);
     }
+}
+
+#[cfg(test)]
+#[path = "tower_tests.rs"]
+mod tower_tests;
+
+#[cfg(test)]
+#[test]
+fn arcane_field_eligibility_uses_actor_role_not_arbitrary_hp_threshold() {
+    use crate::world::test_room::TestRoom;
+    let mut r=TestRoom::new();
+    let squire=r.spawn("CSQUIRE",[0.,0.],TEAM_MONSTER,0);
+    r.mem[squire.hits_max()]=100;
+    r.mem[squire.hits()]=100;
+    assert!(r.arcane_field_eligible(squire),"ordinary squire retains pull susceptibility at 100 HP");
+    let boss=r.spawn("CSOVJAG",[10.,0.],TEAM_MONSTER,0);
+    r.mem[boss.hits_max()]=52;
+    r.mem[boss.hits()]=52;
+    r.mem[boss.script_flags()]=0; // exact boss identity remains a second safeguard
+    assert!(!r.arcane_field_eligible(boss));
+    r.mem[squire.script_flags()]=2;
+    assert!(!r.arcane_field_eligible(squire),"native explicit knockout immunity remains respected");
 }

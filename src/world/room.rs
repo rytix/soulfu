@@ -9,6 +9,7 @@ use crate::world::forest_look::{
 };
 use crate::world::room_build::RoomPlan;
 use crate::world::room_light::RoomLight;
+use crate::world::wizard_visibility::{triangle_key, TriangleKey};
 
 pub const ROOM_CEILING_BUMP_Z: f32 = 18.0;
 pub const ROOM_HEIGHTMAP_Z: f32 = 40.0;
@@ -41,6 +42,12 @@ pub const ROOM_TEXTURE_FLAG_ALPHATRANS: u8 = 16;
 pub const ROOM_TEXTURE_FLAG_NOSHADOW: u8 = 32;
 pub const ROOM_TEXTURE_FLAG_PAPERDOLL: u8 = 64;
 pub const ROOM_TEXTURE_FLAG_SMOOTH: u8 = 128;
+
+pub(super) fn cutaway_material(flags: u8) -> bool {
+    let portal_mask = ROOM_TEXTURE_FLAG_NOLINE | ROOM_TEXTURE_FLAG_NOHEIGHT | ROOM_TEXTURE_FLAG_NOSHADOW;
+    flags & (ROOM_TEXTURE_FLAG_NODRAW | ROOM_TEXTURE_FLAG_ALPHATRANS | ROOM_TEXTURE_FLAG_PAPERDOLL) == 0
+        && flags & portal_mask != portal_mask
+}
 pub const SCREEN_FORE_SCALE: f32 = -ZNEAR;
 pub const ROOM_WORKMODE_VERTEX: u8 = 0;
 pub const ROOM_WORKMODE_WAYPOINT: u8 = 1;
@@ -80,6 +87,11 @@ pub struct RoomState {
     /// If the room belongs to the Forest
     pub forest: Option<ForestLook>,
     pub(crate) desert_passages: bool,
+    /// WIZAPP0 supplies its own rock mouth and masonry portal. Only the actor art is redundant.
+    pub(crate) wizard_approach_portals: bool,
+    pub(crate) wizard_abyss_portal: bool,
+    pub(crate) wizard_abyss_images: [u32; 32],
+    pub(crate) wizard_camera: Option<crate::world::wizard_visibility::TowerVisibility>,
     pub(crate) desert_backdrop: bool,
     pub(crate) desert_contact_shadows: bool,
     pub(super) desert_strips: Vec<(u8, Ptr)>,
@@ -123,6 +135,7 @@ struct ResidentTexture {
 /// One immutable corner from the assembled room, with the same UV and lighting
 /// values the ordinary strip drawing path reads from the room buffer each frame.
 struct DenseCorner {
+    id: u16,
     xyz: [f32; 3],
     normal: [f32; 3],
     uv: [f32; 2],
@@ -143,7 +156,7 @@ impl DenseCorner {
 
 impl DenseCityLook {
     /// GPU drawing in the Gnome town is faster without submitting the opaque mesh twice.
-    /// Only drawing in memory is faster with a separate step for the depth.
+    /// The software renderer still benefits from the depth summary, including GPU fallback.
     fn uses_depth_prepass(&self, gpu_active: bool) -> bool {
         self.depth_prepass && !(self.is_gnome_town && gpu_active)
     }
@@ -202,11 +215,20 @@ struct RoomDrawing<'a> {
     dense_city: Option<Vec<Vec<(Ptr, u16)>>>,
     dense_mesh: Option<&'a DenseCityLook>,
     forest_mesh: Option<&'a ForestMesh>,
+    cutaway: Option<&'a std::collections::HashSet<TriangleKey>>,
     line_size: f32,
     line_xyz: Ptr,
 }
 
 impl RoomDrawing<'_> {
+    fn hides(&self, ids: TriangleKey) -> bool {
+        self.cutaway.is_some_and(|mask| mask.contains(&triangle_key(ids)))
+    }
+
+    fn visible_corners<'b>(&'b self, corners: &'b [DenseCorner]) -> impl Iterator<Item = &'b DenseCorner> + 'b {
+        corners.chunks_exact(3).filter(move |tri| !self.hides([tri[0].id, tri[1].id, tri[2].id])).flatten()
+    }
+
     fn outline_size(&self, texture: u8, z: f32) -> f32 {
         if self.dense_mesh.is_some_and(|mesh| mesh.is_castle_town) {
             self.line_size * castle_outline_scale(texture, z)
@@ -296,6 +318,10 @@ impl Default for RoomState {
             room_water_level: -2.0,
             forest: None,
             desert_passages: false,
+            wizard_approach_portals: false,
+            wizard_abyss_portal: false,
+            wizard_abyss_images: [0; 32],
+            wizard_camera: None,
             desert_backdrop: false,
             desert_contact_shadows: false,
             desert_strips: vec![],
@@ -353,6 +379,12 @@ impl Game {
         let mut script: Ptr;
         let mut temp_xyz: [f32; 3] = [0.0; 3];
         let mut vertex_xyz: [f32; 3] = [0.0; 3];
+        // The Gurmmeroff arena retains the two outer native lizards.
+        // Skip only the two inner records, keeping all source IDs and
+        // native PTRAP/reward/chest semantics unchanged.
+        let gurmmeroff_horde=self.sdf_find_filetype("SEWERBS0",SDF_FILE_IS_SRF);
+        let gurmmeroff_horde=gurmmeroff_horde!=NULL &&
+            self.sdf_index_get_data(gurmmeroff_horde)==srf_file && num_group==1;
         if num_group > 0 {
             // Make sure the object group is valid...
             object_group %= num_group;
@@ -471,6 +503,14 @@ impl Game {
                                     do_spawn = ((do_spawn >> (object_number & 7)) + 1) & 1;
                                 }
 
+                                if type_==CHARACTER {
+                                    do_spawn=self.abyss_gate_spawn(object_number,do_spawn);
+                                    self.object.global_spawn_subtype=self.abyss_devourer_subtype(object_number,self.object.global_spawn_subtype);
+                                }
+                                if gurmmeroff_horde && num_object==36 && matches!(i,8|9)
+                                    && self.mem.slice(object_group_data,11)==b"CLIZZER.RUN" {
+                                    do_spawn=0;
+                                }
                                 if do_spawn != 0 {
                                     let child_data = self.obj_spawn(
                                         type_,
@@ -818,7 +858,16 @@ impl Game {
                         let index = self.sdf_find_filetype(&name, SDF_FILE_IS_SRF);
                         index != NULL && self.sdf_index_get_data(index) == data
                     });
-                if forest.is_some() || self.is_castle_town(data) || desert_edge {
+                let wizard_edge = [
+                    "WIZAPP0", "WIZTWN0", "WIZSCR00", "WIZLAB00", "WIZRUN00", "WIZBOSS0", "WIZCITY0", "WIZARC00",
+                    "WIZAVY00", "WIZREL00", "WIZAST00", "WIZBOSS1",
+                ]
+                .iter()
+                .any(|name| {
+                    let index = self.sdf_find_filetype(name, SDF_FILE_IS_SRF);
+                    index != NULL && self.sdf_index_get_data(index) == data
+                });
+                if forest.is_some() || self.is_castle_town(data) || desert_edge || wizard_edge {
                     // The gates are at the edge of the room, and the way is inside of it
                     normal_add = -normal_add;
                 }
@@ -1025,6 +1074,7 @@ impl Game {
                         let smooth_light = self.mem[vertex + 25];
                         let flat_light = ((smooth_light as u16 * self.mem[tex + 21] as u16) >> 8) as u8;
                         target.push(DenseCorner {
+                            id: self.mem.u16(pair),
                             xyz: self.mem.floats(vertex),
                             normal: self.mem.floats(vertex + 12),
                             uv: self.mem.floats(tex),
@@ -1072,6 +1122,7 @@ impl Game {
         let forest = self.room.forest.take();
         let dense_city = self.room.dense_city.take();
         let forest_mesh = self.room.forest_mesh.take();
+        let camera = self.room.wizard_camera.take();
         let line_size = (self.display.camera_distance + 60.0) * ROOM_LINE_SIZE;
         let mut drawing = RoomDrawing {
             vertices,
@@ -1083,6 +1134,7 @@ impl Game {
             dense_city: dense_city.as_ref().map(|look| look.visible(line_size)),
             dense_mesh: dense_city.as_ref(),
             forest_mesh: forest_mesh.as_ref().filter(|_| resident),
+            cutaway: camera.as_ref().map(|cache| cache.hidden()).filter(|mask| !mask.is_empty()),
             line_size,
             line_xyz: self.mem.alloca(12), // [f32; 3]
         };
@@ -1120,8 +1172,10 @@ impl Game {
                 self.dense_city_depth(&drawing, &strips);
             }
         }
+        let art_visibility = forest.as_ref().map(|look| self.forest_art_visibility(look)).unwrap_or_default();
         self.room_draw_layer(&drawing, RoomLayer::Solid, &strips);
         if let Some(look) = &forest {
+            self.forest_art_draw(look,&art_visibility,false,line_size,drawing.light);
             self.forest_draw_gates(look, drawing.textures);
         }
         self.room_draw_layer(&drawing, RoomLayer::Transparent, &strips);
@@ -1138,6 +1192,7 @@ impl Game {
                 drawing.line_size *= FOREST_LINE_SCALE;
             }
             self.room_draw_layer(&drawing, RoomLayer::Outline, &strips);
+            if let Some(look)=&forest {self.forest_art_draw(look,&art_visibility,true,drawing.line_size,drawing.light);}
             display_cull_on();
             if let (Some(look), Some(view)) = (&forest, &drawing.forest) {
                 self.forest_draw_edges(look, view, vertices);
@@ -1147,6 +1202,7 @@ impl Game {
         self.room.forest = forest;
         self.room.dense_city = dense_city;
         self.room.forest_mesh = forest_mesh;
+        self.room.wizard_camera = camera;
         self.mem.leave(stack);
     }
 
@@ -1167,8 +1223,12 @@ impl Game {
 
     /// Pre-fill the nearest opaque surface depth, so obscured texture work is skipped.
     fn dense_city_depth(&self, drawing: &RoomDrawing<'_>, strips: &[(u8, Ptr)]) {
-        let Some(mesh) = drawing.dense_mesh else { return };
-        let Some(visible) = &drawing.dense_city else { return };
+        let Some(mesh) = drawing.dense_mesh else {
+            return;
+        };
+        let Some(visible) = &drawing.dense_city else {
+            return;
+        };
         gl::color_mask(false, false, false, false);
         display_texture_off();
         display_shade_off();
@@ -1179,7 +1239,12 @@ impl Game {
                 continue;
             }
             for &(start, _) in &visible[texture as usize] {
-                gl::vertex_positions(mesh.corners[&start].iter().map(|corner| corner.xyz));
+                let corners = &mesh.corners[&start];
+                if drawing.cutaway.is_some() {
+                    gl::vertex_positions(drawing.visible_corners(corners).map(|corner| corner.xyz));
+                } else {
+                    gl::vertex_positions(corners.iter().map(|corner| corner.xyz));
+                }
             }
         }
         gl::end();
@@ -1213,6 +1278,7 @@ impl Game {
                             corners.push((
                                 id,
                                 DenseCorner {
+                                    id,
                                     xyz: self.mem.floats(vertex),
                                     normal: self.mem.floats(vertex + 12),
                                     uv: self.mem.floats(tex),
@@ -1223,6 +1289,16 @@ impl Game {
                         }
                     }
                     read += num * 4;
+                    if let Some(look)=self.room.forest.as_ref().filter(|f|f.has_art()) {
+                        let mut kept = Vec::new();
+                        let mut original = corners.into_iter();
+                        while let (Some(a), Some(b), Some(c)) = (original.next(), original.next(), original.next()) {
+                            if !look.replaced_triangle([a.0, b.0, c.0]) {
+                                kept.extend([a, b, c]);
+                            }
+                        }
+                        corners = kept;
+                    }
                     let owners = corners
                         .iter()
                         .map(|(id, _)| self.room.forest.as_ref().map_or(0, |look| look.vertex_owner(*id)))
@@ -1365,7 +1441,15 @@ impl Game {
                 continue;
             }
             if is_drawn && layer != RoomLayer::Outline {
-                display_pick_texture(self.mem.u32(texture_data));
+                let fallback = self.mem.u32(texture_data);
+                // WIZBOSS1 material 9 is the final portal only. All views use the same
+                // simulation frame; an incomplete asset falls back to its native texture.
+                let animation = if self.room.wizard_abyss_portal && texture == 9 {
+                    self.room.wizard_abyss_images[((self.engine.main_game_frame / 3) & 31) as usize]
+                } else {
+                    0
+                };
+                display_pick_texture(if animation != 0 { animation } else { fallback });
             }
             if is_drawn && layer == RoomLayer::Transparent {
                 display_blend_trans();
@@ -1405,7 +1489,19 @@ impl Game {
                 gl::begin(gl::TRIANGLES);
                 for &(start, _) in groups {
                     let corners = &mesh.corners[&start];
-                    if layer == RoomLayer::Outline {
+                    if drawing.cutaway.is_some() {
+                        let visible = || drawing.visible_corners(corners);
+                        if layer == RoomLayer::Outline {
+                            gl::vertex_positions(visible().map(|corner| {
+                                std::array::from_fn(|i| corner.xyz[i] + corner.normal[i] * drawing.outline_size(texture, corner.xyz[2]))
+                            }));
+                        } else {
+                            gl::colored_tex_vertices(visible().map(|corner| (corner.xyz, corner.uv, corner.color(layer, flags, drawing.light))));
+                            if let Some(last) = visible().last() {
+                                self.mem.slice_mut(COLOR_TEMP, 3).copy_from_slice(&last.color(layer, flags, drawing.light));
+                            }
+                        }
+                    } else if layer == RoomLayer::Outline {
                         gl::vertex_positions(corners.iter().map(|corner| {
                             std::array::from_fn(|i| {
                                 corner.xyz[i] + corner.normal[i] * drawing.outline_size(texture, corner.xyz[2])
@@ -1429,14 +1525,27 @@ impl Game {
                         let num_vertex = self.mem.u16(read);
                         read += 2;
                         if is_drawn {
-                            if drawing.dense_city.is_some() && (3..=6).contains(&num_vertex) {
+                            if let Some(view)=drawing.forest.as_ref().filter(|v|v.has_art()) {
+                                if !batch {gl::begin(gl::TRIANGLES);batch=true;}
+                                for i in 2..u32::from(num_vertex) {
+                                    let corners=[i-2+i%2,i-1-i%2,i].map(|k|read+k*4);
+                                    let ids=corners.map(|k|self.mem.u16(k));
+                                    if view.replaced_triangle(ids)||view.shown(texture,ids.into_iter())==Shown::Nothing
+                                        || (layer==RoomLayer::Outline&&!view.has_outline(ids.into_iter())) {continue;}
+                                    for corner in corners {self.room_draw_corner(drawing,layer,texture,flags,corner);}
+                                }
+                            } else if (drawing.cutaway.is_some()) || (drawing.dense_city.is_some() && (3..=6).contains(&num_vertex)) {
                                 if !batch {
                                     gl::begin(gl::TRIANGLES);
                                     batch = true;
                                 }
                                 for i in 2..num_vertex as u32 {
-                                    for corner in [i - 2 + i % 2, i - 1 - i % 2, i] {
-                                        self.room_draw_corner(drawing, layer, texture, flags, read + corner * 4);
+                                    let corners = [i - 2 + i % 2, i - 1 - i % 2, i].map(|corner| read + corner * 4);
+                                    if drawing.hides(corners.map(|corner| self.mem.u16(corner))) {
+                                        continue;
+                                    }
+                                    for corner in corners {
+                                        self.room_draw_corner(drawing, layer, texture, flags, corner);
                                     }
                                 }
                             } else if let Some(view) =
@@ -1587,6 +1696,13 @@ impl Game {
     /// waypoint's location (or to_xy if that's better) is written into write_xy...
     /// Returns TRUE if a path was found, FALSE if not...
     pub fn room_findpath(&mut self, data: Ptr, from_xy: Ptr, to_xy: Ptr, write_xy: Ptr, ch: Character) -> bool {
+        if let Some(found) = self.dwarf_siege_findpath(data, from_xy, to_xy, write_xy, ch) {
+            return found;
+        }
+        if let Some(next)=self.forest_bridge_route_waypoint(ch,self.mem.floats(from_xy),self.mem.floats(to_xy)) {
+            self.mem.set_floats(write_xy,&next);
+            return true;
+        }
         let mut return_code = true;
         let mut waypoint_data = data + self.mem.u32(data + SRF_WAYPOINT_OFFSET);
         let num_waypoint = self.mem[waypoint_data];
@@ -1730,10 +1846,13 @@ fn dense_city_depth_policy() {
     assert!(!castle.uses_depth_prepass(true));
     assert!(dwarf.uses_depth_prepass(false));
     assert!(dwarf.uses_depth_prepass(true));
+    // Headless memory drawing and graphics-card drawing use different depth policies.
     let mut platform = crate::platform::Platform::default();
     assert!(gnome.uses_depth_prepass(platform.uses_gpu_renderer()));
     platform.set_test_gpu_renderer(true);
     assert!(!gnome.uses_depth_prepass(platform.uses_gpu_renderer()));
+    platform.set_test_gpu_renderer(false);
+    assert!(gnome.uses_depth_prepass(platform.uses_gpu_renderer()));
     assert!(!gnome.uses_depth_prepass(true));
 }
 
@@ -1747,4 +1866,33 @@ fn castle_outlines_keep_silhouette_without_expanding_small_props() {
     assert_eq!(castle_outline_scale(4, 16.0), 1.0);
     assert_eq!(castle_outline_scale(25, 1.0), 0.35);
     assert_eq!(castle_outline_scale(3, 1.0), 1.0);
+}
+
+#[test]
+fn wall_cutaway_material_protects_portal_and_translucent_materials() {
+    assert!(cutaway_material(ROOM_TEXTURE_FLAG_SMOOTH));
+    assert!(cutaway_material(ROOM_TEXTURE_FLAG_FLOORTEX)); // geometry, not the texture determines a floor
+    assert!(!cutaway_material(35)); // black portal interior
+    assert!(!cutaway_material(ROOM_TEXTURE_FLAG_NODRAW));
+    assert!(!cutaway_material(ROOM_TEXTURE_FLAG_ALPHATRANS));
+    assert!(!cutaway_material(ROOM_TEXTURE_FLAG_PAPERDOLL));
+}
+
+#[test]
+fn wall_cutaway_filters_complete_triangles_in_the_dense_draw_batches() {
+    let mask = std::collections::HashSet::from([[1, 2, 3]]);
+    let drawing = RoomDrawing {
+        vertices: NULL, tex_vertices: NULL, triangles: NULL, textures: NULL,
+        light: RoomLight::White, forest: None, dense_city: None, dense_mesh: None,
+        forest_mesh: None, cutaway: Some(&mask), line_size: 0., line_xyz: NULL,
+    };
+    let corners = [3, 2, 1, 4, 5, 6].map(|id| DenseCorner {
+        id, xyz: [id as f32, 0., 0.], normal: [0., 1., 0.], uv: [0.; 2],
+        smooth_light: 128, flat_light: 128,
+    });
+    // This iterator is used by depth, solid and outline drawing, with identical membership.
+    let visible: Vec<_> = drawing.visible_corners(&corners).map(|c| c.id).collect();
+    assert_eq!(visible, vec![4, 5, 6]);
+    assert!(drawing.hides([3, 1, 2])); // ordinary native strip path uses the same key
+    assert!(!drawing.hides([4, 5, 6]));
 }

@@ -27,6 +27,8 @@ int Effect(int self)
 
   if(self)
     if(self.action == ACTION_WALK || self.action == ACTION_STAND)
+      if(IndexIsLocalPlayer(FindIndex(self)) && WAYSTONE.Interact(self))
+        return TRUE
       ButtonHandled()
       if(self.class == CLASS_NONE)
         // No pray animation for monsters...

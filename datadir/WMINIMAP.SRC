@@ -17,10 +17,30 @@ Toggle()
 
 //-----------------------------------------------------------------------
 Open()
+  int message, test, length
+  float x, y, scale
   // The window of the messages does this all the time...
   if(IsOn())
     if(!FindWindow(65535, "FILE:WMINIMAP.RUN"))
-      Spawn(WINDOW, SystemGet(SYS_SCREENPARAMS, 0, 2)*0.5, 0.0, 1.0, "FILE:WMINIMAP.RUN")
+      // One stable global right-side atlas, including the very first frame.
+      scale = WSTATUS.WindowUnit()
+      x = SystemGet(SYS_SCREENPARAMS, 0, 2) - 5.65*scale
+      y = 0.0
+      message = FindWindow(65535, "FILE:WMESSAGE.RUN")
+      if(message)
+        y = message.y + 8.75*scale
+      if(y < 0.0)
+        y = 0.0
+      y = y + 1.15*scale
+      // Match the native measured WTEST row bounds, independent of combat.
+      test = FindWindow(65535, "FILE:WTEST.RUN")
+      if(test)
+        length = test.stat02l
+        if(length == 0 || length > 64)
+          length = 64
+        if(x-4.9*scale < test.x+(length+1.0)*scale && x+5.4*scale > test.x-0.5*scale && y-0.4*scale < test.y+2.0*scale && y+9.9*scale > test.y-0.5*scale)
+          y = test.y+2.4*scale
+      Spawn(WINDOW, x, y, 1.0, "FILE:WMINIMAP.RUN")
 
 //-----------------------------------------------------------------------
 Spawn()
@@ -50,6 +70,8 @@ Refresh()
 
   // The border is above the screen, because the mouse can't click through it...
   WindowBorder(FALSE, -4.5, -3.0, 0, 0, BORDER_NONE)
+  // The atlas panel is visual only. Preserve the off-screen native mouse target.
+  WSTATUS.KUR1Region(-0.40,2.60,9.80,9.80,4,4,114,114,"FILE:=KUFIELD.RGB")
   Window3DStart(0.0, 3.0, 9, 9, FALSE)
   Window3DPosition(0.23, 0.23, 3000.0, WIN_FRUSTUM)
   Window3DPosition(x, y, 0.0, WIN_TARGET)

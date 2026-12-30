@@ -6,14 +6,9 @@ int GetName()
   STANDARD.ItemName(StringLanguage(TEXT_ARCANE_PAGES+SystemGet(SYS_ITEMINDEX, 0, 0)-346), NULL, 255, 0, 0, 0, 0)
 
 int Cost(int id)
-  if(id == 370)
-    return 10
-  if(id == 371)
-    return 9
-  if(id == 374)
-    return 5
-  if(id == 375)
-    return 12
+  // One native source for both casting and the registry requirements.
+  if(id >= 370 && id <= 375)
+    return SystemGet(SYS_ITEMREGISTRYMANA,id,0)
   return 8
 
 int Enemy(int foe)
@@ -84,6 +79,8 @@ int Event()
   hero = FindSelf()
   n = FindIndex(hero)
   id = SystemGet(SYS_ITEMINDEX, 0, 0)
+  if(id == 375 && TWSPELL.LocalWizard())
+    return TWSPELL.BeginCast()
   price = Cost(id)
   ButtonHandled()
   if(hero.class != CLASS_WIZARD || hero.int < 50 || hero.mana < price || SystemGet(SYS_ARCANE, n, id-246) != 3)
@@ -161,3 +158,7 @@ int Event()
   if(id == 375)
     PlaySound("FILE:ARCS05.RAW", 256, 205)
   return TRUE
+
+int Unpressed()
+  if(SystemGet(SYS_ITEMINDEX,0,0) == 375 && TWSPELL.LocalWizard())
+    return TWSPELL.Confirm()

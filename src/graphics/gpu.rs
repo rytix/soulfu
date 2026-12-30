@@ -111,6 +111,8 @@ fn wait<T>(future: impl Future<Output = T>) -> T {
 pub struct Gpu {
     device: wgpu::Device,
     queue: wgpu::Queue,
+    #[cfg(test)]
+    profile_adapter: wgpu::AdapterInfo,
     lost: Arc<AtomicBool>,
     shader: wgpu::ShaderModule,
     image_layout: wgpu::BindGroupLayout,
@@ -236,6 +238,8 @@ impl Gpu {
         Ok(Gpu {
             device,
             queue,
+            #[cfg(test)]
+            profile_adapter: adapter.get_info(),
             lost,
             shader,
             image_layout,
@@ -823,6 +827,70 @@ fn blend_state(blend: Blend) -> wgpu::BlendState {
         operation: wgpu::BlendOperation::Add,
     };
     wgpu::BlendState { color, alpha: wgpu::BlendComponent::OVER }
+}
+
+
+// Diagnostic-only access to the actual adapter and submission counts.
+// The normal renderer and its fresh offscreen capture are unchanged.
+#[cfg(test)]
+pub(super) struct ProfileFrame {
+    pub commands: usize,
+    pub paints: usize,
+    pub corners: usize,
+    pub steps: usize,
+    pub resident_commands: usize,
+    pub resident_vertices: usize,
+}
+
+#[cfg(test)]
+impl Gpu {
+    pub(super) fn profile_adapter(&self) -> &wgpu::AdapterInfo {
+        &self.profile_adapter
+    }
+
+    pub(super) fn profile_counts(&self, frame: &Frame) -> ProfileFrame {
+        let mut resident_commands = 0;
+        let mut resident_vertices = 0;
+        for command in frame.commands {
+            if let Command::ResidentMesh { vertices, .. } = command {
+                resident_commands += 1;
+                resident_vertices += vertices.len();
+            }
+        }
+        ProfileFrame {
+            commands: frame.commands.len(),
+            paints: frame.paints.len(),
+            // Keep the historic CSV column; it now measures submitted world-space points.
+            corners: frame.points.len(),
+            steps: self.list.steps.len(),
+            resident_commands,
+            resident_vertices,
+        }
+    }
+
+    /// Exactly the same format and usage as draw_unseen, but allocated once
+    /// for the benchmark rather than each frame. Keep the texture and its
+    /// view alive to resemble a preallocated swapchain image.
+    pub(super) fn profile_color_target(&self, size: (usize, usize)) -> (wgpu::Texture, wgpu::TextureView) {
+        let texture = self.device.create_texture(&wgpu::TextureDescriptor {
+            label: Some("profile reused picture"),
+            size: wgpu::Extent3d { width: size.0 as u32, height: size.1 as u32, depth_or_array_layers: 1 },
+            mip_level_count: 1,
+            sample_count: 1,
+            dimension: wgpu::TextureDimension::D2,
+            format: COLOR_FORMAT,
+            usage: wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::COPY_SRC,
+            view_formats: &[],
+            texture_binding_view_dimension: None,
+        });
+        let view = texture.create_view(&Default::default());
+        (texture, view)
+    }
+
+    pub(super) fn profile_draw_reused(&mut self, frame: &Frame, texture: &wgpu::Texture, view: &wgpu::TextureView) {
+        assert_eq!(frame.size, (texture.width() as usize, texture.height() as usize));
+        self.draw(frame, view);
+    }
 }
 
 // ---- without a window

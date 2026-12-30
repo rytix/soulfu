@@ -1,0 +1,272 @@
+// Legacy nonquest shrines only. Actual activation persists in the room's
+// existing reserved door-mask bit; FOUND/VISITED alone never unlock travel.
+int Kind(int room)
+  int file
+  if(room < 0 || room >= MAPGEN.GetNumberOfRooms())
+    return 0
+  if(!(MAPGEN.GetRoomFlags(room) & MAP_ROOM_FLAG_VIRTUE))
+    return 0
+  file = SystemGet(SYS_MAPROOM,room,MAP_ROOM_SRF)
+  if(file == "FILE:TOWNVR0.SRF")
+    return 1
+  if(file == "FILE:CAVESVR0.SRF")
+    return 2
+  if(file == "FILE:UPPERVR0.SRF")
+    return 3
+  if(file == "FILE:LOWERVR0.SRF")
+    return 4
+  if(file == "FILE:MINESVR0.SRF")
+    return 5
+  return 0
+
+int Name(int region_id)
+  if(region_id == 1)
+    return "Castle altar"
+  if(region_id == 2)
+    return "Caves altar"
+  if(region_id == 3)
+    return "Upper Dungeon altar"
+  if(region_id == 4)
+    return "Lower Dungeon altar"
+  if(region_id == 5)
+    return "Mines altar"
+  return "Waystone"
+
+// The Upper altar's original six Porcs and traps are not safe to bypass.
+int UpperCleared(int room)
+  int object
+  if(Kind(room) != 3)
+    return TRUE
+  object = 2
+  while(object <= 7)
+    if(!SystemGet(SYS_MAPROOM, room | (object<<16), MAP_ROOM_DEFEATED_CHARACTER))
+      return FALSE
+    object++
+  return TRUE
+
+int Destination(int region_id)
+  int room
+  if(region_id < 1 || region_id > 5)
+    return -1
+  room = 0
+  while(room < MAPGEN.GetNumberOfRooms())
+    if(Kind(room) == region_id && SystemGet(SYS_MAPROOM,room,MAP_ROOM_WAYSTONE) && UpperCleared(room))
+      return room
+    room++
+  return -1
+
+// Center is eight feet in front of the authored VIRTUE00 pedestal.
+// These positions are native SRF local coordinates (not generic room origin).
+float Center(int room,int axis)
+  int region_id
+  float x,y
+  region_id = Kind(room)
+  x = 0.0
+  y = 0.0
+  if(region_id == 1)
+    x = 0.640625
+    y = -11.1640625
+  if(region_id == 2)
+    x = 4.48828125
+    y = -47.04296875
+  if(region_id == 3)
+    x = 0.10546875
+    y = -31.2109375
+  if(region_id == 4)
+    x = 2.015625
+    y = -16.25390625
+  if(region_id == 5)
+    x = -18.95703125
+    y = -63.83984375
+  if(axis == 0)
+    return x
+  return y
+
+float Anchor(int room,int actor,int axis)
+  int slot, owner, helper, quarter
+  float x,y,temp,origin_coord,slot_offset
+  slot = ABYFINAL.Slot(actor)
+  x = 0.0
+  y = 0.0
+  if(!IndexIsLocalPlayer(actor))
+    helper = FindByIndex(actor)
+    if(helper)
+      owner = helper.owner
+      if(IndexIsLocalPlayer(owner))
+        slot = ABYFINAL.Slot(owner)
+      else
+        helper = FindByIndex(owner)
+        if(helper && IndexIsLocalPlayer(helper.owner))
+          slot = ABYFINAL.Slot(helper.owner)
+    y = y+2.0+(actor&1)*0.5
+  x = x-4.5+slot*3.0
+  if(room == MAPGEN.GetCurrentRoom())
+    quarter = SystemGet(SYS_MAPROOM,room,MAP_ROOM_WAYSTONE_TURN)
+    if(quarter == 1)
+      temp = -y
+      y = x
+      x = temp
+    if(quarter == 2)
+      x = -x
+      y = -y
+    if(quarter == 3)
+      temp = y
+      y = -x
+      x = temp
+  // SSC treats a bare return before arithmetic as an early return.
+  origin_coord = CenterWorld(room,axis)
+  slot_offset = ABYFINAL.Rotated(room,x,y,axis)
+  temp = origin_coord+slot_offset
+  return temp
+
+float CenterWorld(int room,int axis)
+  float value_ft
+  if(room == MAPGEN.GetCurrentRoom() && SystemGet(SYS_MAPROOM,room,MAP_ROOM_WAYSTONE_OK))
+    if(axis == 0)
+      value_ft = SystemGet(SYS_MAPROOM,room,MAP_ROOM_WAYSTONE_X)
+    else
+      value_ft = SystemGet(SYS_MAPROOM,room,MAP_ROOM_WAYSTONE_Y)
+    // Convert the signed native milifeet before returning the result.
+    value_ft = value_ft*0.001
+    return value_ft
+  return ABYFINAL.Rotated(room,Center(room,0),Center(room,1),axis)
+
+int IsActor(int actor)
+  if(!actor)
+    return FALSE
+  if(SystemGet(SYS_CHARACTERSCRIPTFILE,0,FindIndex(actor)) != "FILE:CWAYSTN.RUN")
+    return FALSE
+  return (actor.eqcol01 == Kind(MAPGEN.GetCurrentRoom()) && actor.eqcol01 > 0)
+
+int FindActor()
+  int i,actor
+  i = 0
+  while(i < MAX_CHARACTER)
+    actor = FindByIndex(i)
+    if(IsActor(actor))
+      return actor
+    i++
+  return NULL
+
+int Ensure(int marker)
+  int room,region_id,actor
+  float x,y,z
+  room = MAPGEN.GetCurrentRoom()
+  region_id = Kind(room)
+  if(!region_id || WTEST.IsOn() || SystemGet(SYS_ARENATRAINING,0,0))
+    return FALSE
+  if(FindActor())
+    return TRUE
+  if(!SystemGet(SYS_MAPROOM,room,MAP_ROOM_WAYSTONE_OK))
+    return FALSE
+  x = CenterWorld(room,0)
+  y = CenterWorld(room,1)
+  z = RoomHeightXY(x,y)
+  if(z < -18.0 || z > 16.0)
+    return FALSE
+  SetSpawnTeam(TEAM_NEUTRAL)
+  SetSpawnOwner(MAX_CHARACTER)
+  SetSpawnTarget(65535)
+  SetSpawnSubtype(0)
+  actor = Spawn(CHARACTER,x,y,z,"FILE:CWAYSTN.RUN")
+  if(actor)
+    actor.eqcol01 = region_id
+    return TRUE
+  return FALSE
+
+int Near(int hero,int actor)
+  int room
+  float dx,dy,dz,x,y
+  if(!hero || !IsActor(actor))
+    return FALSE
+  if(!IndexIsLocalPlayer(FindIndex(hero)) || hero.hits == 0 || hero.team != TEAM_GOOD)
+    return FALSE
+  dx = hero.x-actor.x
+  dy = hero.y-actor.y
+  dz = hero.z-actor.z
+  if(dx*dx+dy*dy < 100.0 && dz > -3.0 && dz < 3.0)
+    return TRUE
+  // The actual altar platform remains an interaction point. Landing is
+  // separate because its narrow steps and columns cannot fit the party.
+  room = MAPGEN.GetCurrentRoom()
+  x = ABYFINAL.Rotated(room,Center(room,0),Center(room,1),0)
+  y = ABYFINAL.Rotated(room,Center(room,0),Center(room,1),1)
+  dx = hero.x-x
+  dy = hero.y-y
+  dz = hero.z-RoomHeightXY(x,y)
+  return (dx*dx+dy*dy < 100.0 && dz > -3.0 && dz < 3.0)
+
+int PartyReady(int hero,int actor)
+  int i,other,index,count
+  if(WTEST.IsOn() || SystemGet(SYS_ARENATRAINING,0,0) || !Near(hero,actor))
+    return FALSE
+  if(!(MAPGEN.GetRoomFlags(MAPGEN.GetCurrentRoom()) & MAP_ROOM_FLAG_VISITED))
+    return FALSE
+  if(!SystemGet(SYS_MAPROOM,MAPGEN.GetCurrentRoom(),MAP_ROOM_WAYSTONE_SAFE) || !UpperCleared(MAPGEN.GetCurrentRoom()))
+    return FALSE
+  i = 0
+  count = 0
+  while(i < 4)
+    index = SystemGet(SYS_LOCALPLAYER,i,0)
+    if(index >= 0 && index < MAX_CHARACTER && IndexIsLocalPlayer(index))
+      other = FindByIndex(index)
+      if(!Near(other,actor))
+        return FALSE
+      if(other.action != ACTION_STAND && other.action != ACTION_WALK)
+        return FALSE
+      if(other.mount < MAX_CHARACTER || other.rider < MAX_CHARACTER || other.dmtimer > 0)
+        return FALSE
+      count++
+    i++
+  if(count == 0)
+    return FALSE
+  return TRUE
+
+int CanTravel(int actor,int next_room)
+  int hero,room,region_id,win
+  room = MAPGEN.GetCurrentRoom()
+  if(!IsActor(actor) || !actor.aistate)
+    return FALSE
+  hero = FindByIndex(actor.eqcol23)
+  region_id = actor.aistate
+  win = FindWindow(65535,"FILE:WWAYSTN.RUN")
+  if(!win || !win.stat06w || win.stat00w != FindIndex(actor) || win.binding != actor.eqcol23 || win.stat01w != region_id)
+    return FALSE
+  if(next_room == room || Destination(region_id) != next_room)
+    return FALSE
+  if(!SystemGet(SYS_MAPROOM,room,MAP_ROOM_WAYSTONE))
+    return FALSE
+  return PartyReady(hero,actor)
+
+int Request(int hero,int actor,int region_id)
+  int next_room,win
+  if(!PartyReady(hero,actor) || actor.aistate)
+    return FALSE
+  win = FindWindow(65535,"FILE:WWAYSTN.RUN")
+  if(!win || win.stat00w != FindIndex(actor) || win.binding != FindIndex(hero) || win.stat01w != region_id)
+    return FALSE
+  next_room = Destination(region_id)
+  if(next_room < 0 || next_room == MAPGEN.GetCurrentRoom())
+    return FALSE
+  if(!SystemGet(SYS_MAPROOM,MAPGEN.GetCurrentRoom(),MAP_ROOM_WAYSTONE))
+    return FALSE
+  actor.eqcol23 = FindIndex(hero)
+  actor.aistate = region_id
+  return TRUE
+
+int Interact(int hero)
+  int actor,room
+  if(!Kind(MAPGEN.GetCurrentRoom()))
+    return FALSE
+  actor = FindActor()
+  if(!Near(hero,actor))
+    return FALSE
+  ButtonHandled()
+  if(!PartyReady(hero,actor))
+    LocalMessage("Waystone","Gather the living party and clear the area first.")
+    return TRUE
+  room = MAPGEN.GetCurrentRoom()
+  SystemSet(SYS_MAPROOM,room,MAP_ROOM_WAYSTONE,FindIndex(hero))
+  if(SystemGet(SYS_MAPROOM,room,MAP_ROOM_WAYSTONE))
+    WWAYSTN.Open(hero,actor)
+  return TRUE

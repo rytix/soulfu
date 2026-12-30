@@ -92,6 +92,7 @@ DrawMenu()
   if(CanSplit())
     y = 8
   WindowBorder(FALSE, -9.0, -7.0, 18, y+6, BORDER_FULL)
+  WSTATUS.KUR1Panel(18.0,y+6.0)
   SystemSet(SYS_MENU, MENU_FIRST, 0, TRUE)
   button_resume = ButtonImage(button_resume, 0.0, 0.0, 18.0, 2.0, StringLanguage(TEXT_PAUSE_RESUME))
   button_map = ButtonImage(button_map, 0.0, 2.0, 18.0, 2.0, StringLanguage(TEXT_WINDOWS_MAP))
@@ -155,11 +156,15 @@ DrawLines()
   left = width * -0.5
   TitleBar(FALSE, 0.0, -9.0, StringLanguage(TEXT_PAUSE_MESSAGES))
   WindowBorder(FALSE, left, -9.0, width, 18, BORDER_FULL)
+  WSTATUS.KUR1Panel(width,18.0)
   i = 0
   while(i < LINES)
     WindowString(WHITE, 0.0, LINES-1-i, SystemGet(SYS_MESSAGE, i, 0))
     i++
-  button_resume = ButtonImage(button_resume, 0.0, 16.0, width, 2.0, StringLanguage(TEXT_BUTTONS_GO_BACK))
+  if(width > 18)
+    button_resume = ButtonImage(button_resume, (width-18)*0.5, 16.0, 18.0, 2.0, StringLanguage(TEXT_BUTTONS_GO_BACK))
+  else
+    button_resume = ButtonImage(button_resume, 0.0, 16.0, width, 2.0, StringLanguage(TEXT_BUTTONS_GO_BACK))
   if(button_resume == 250 || SystemGet(SYS_MENU, MENU_TAKE, ACT_BACK))
     ButtonSound()
     button_resume = 0
@@ -179,6 +184,7 @@ DrawExit()
   width = width + 2
   left = width * -0.5
   WindowBorder(FALSE, left, -3.0, width, 6, BORDER_FULL)
+  WSTATUS.KUR1Panel(width,6.0)
   left = width * 0.5
   CenterString(WHITE, left, 0.5, StringLanguage(TEXT_PAUSE_REALLY_EXIT))
   CenterString(YELLOW, left, 2.0, StringLanguage(TEXT_PAUSE_NOT_SAVED))

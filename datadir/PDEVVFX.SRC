@@ -1,0 +1,160 @@
+// Devourer-only cosmetic native particle. No collisions, damage, RNG or AI.
+int Pic(int group,int phase)
+  if(group == 1)
+    if(phase == 0)
+      return "FILE:DVUON0.RGB"
+    if(phase == 1)
+      return "FILE:DVUON1.RGB"
+    if(phase == 2)
+      return "FILE:DVUON2.RGB"
+    return "FILE:DVUON3.RGB"
+  if(group == 2)
+    if(phase == 0)
+      return "FILE:DVGON0.RGB"
+    if(phase == 1)
+      return "FILE:DVGON1.RGB"
+    if(phase == 2)
+      return "FILE:DVGON2.RGB"
+    return "FILE:DVGON3.RGB"
+  if(group == 3)
+    if(phase == 0)
+      return "FILE:DVVON0.RGB"
+    if(phase == 1)
+      return "FILE:DVVON1.RGB"
+    if(phase == 2)
+      return "FILE:DVVON2.RGB"
+    return "FILE:DVVON3.RGB"
+  if(group == 4)
+    if(phase == 0)
+      return "FILE:DVUIP0.RGB"
+    if(phase == 1)
+      return "FILE:DVUIP1.RGB"
+    if(phase == 2)
+      return "FILE:DVUIP2.RGB"
+    return "FILE:DVUIP3.RGB"
+  if(group == 5)
+    if(phase == 0)
+      return "FILE:DVGIP0.RGB"
+    if(phase == 1)
+      return "FILE:DVGIP1.RGB"
+    if(phase == 2)
+      return "FILE:DVGIP2.RGB"
+    return "FILE:DVGIP3.RGB"
+  if(group == 6)
+    if(phase == 0)
+      return "FILE:DVVIP0.RGB"
+    if(phase == 1)
+      return "FILE:DVVIP1.RGB"
+    if(phase == 2)
+      return "FILE:DVVIP2.RGB"
+    return "FILE:DVVIP3.RGB"
+  if(group == 7)
+    if(phase == 0)
+      return "FILE:DVUCL0.RGB"
+    if(phase == 1)
+      return "FILE:DVUCL1.RGB"
+    if(phase == 2)
+      return "FILE:DVUCL2.RGB"
+    return "FILE:DVUCL3.RGB"
+  if(group == 8)
+    if(phase == 0)
+      return "FILE:DVGCL0.RGB"
+    if(phase == 1)
+      return "FILE:DVGCL1.RGB"
+    if(phase == 2)
+      return "FILE:DVGCL2.RGB"
+    return "FILE:DVGCL3.RGB"
+  if(group == 9)
+    if(phase == 0)
+      return "FILE:DVVCL0.RGB"
+    if(phase == 1)
+      return "FILE:DVVCL1.RGB"
+    if(phase == 2)
+      return "FILE:DVVCL2.RGB"
+    return "FILE:DVVCL3.RGB"
+  if(group == 10)
+    return "FILE:DVUAU.RGB"
+  if(group == 11)
+    return "FILE:DVGAU.RGB"
+  if(group == 12)
+    return "FILE:DVVAU.RGB"
+  if(group == 13)
+    return "FILE:DVUSI.RGB"
+  if(group == 14)
+    return "FILE:DVGSI.RGB"
+  if(group == 15)
+    return "FILE:DVVSI.RGB"
+  if(group == 16)
+    return "FILE:DVSPLT.RGB"
+  if(group == 17)
+    return "FILE:DVVDAR.RGB"
+  if(group == 18)
+    return "FILE:DVGEND.RGB"
+  if(group == 19)
+    return "FILE:DVVEND.RGB"
+  if(group == 20)
+    return "FILE:DVBLOC.RGB"
+  return NULL
+
+int Emit(int group,float x,float y,float z,float size,int life,int opacity)
+  int child
+  child = Spawn(PARTICLE,x,y,z,"FILE:PDEVVFX.RUN")
+  if(child)
+    child.image = Pic(group,0)
+    child.flags = PART_LIGHT_ON | PART_SPIN_ON
+    child.width = size
+    child.length = size
+    child.red = 255
+    child.green = 255
+    child.blue = 255
+    child.alpha = opacity
+    child.misc1 = group
+    child.misc2 = 0
+    child.misc3 = life
+    child.misc4 = 0
+    child.misc6 = opacity
+  return child
+
+int Aura(int actor,int form)
+  int child
+  child = Emit(10+form,actor.x,actor.y,actor.z+actor.height*0.60,4.8,0,88)
+  if(child)
+    child.owner = FindIndex(actor)
+    child.misc4 = 1
+    child.misc5 = form
+  return child
+
+int Spawn()
+  int self
+  self = FindSelf()
+  self.timer = 1
+  self.alpha = 0
+
+int Refresh()
+  int self,actor,phase
+  self = FindSelf()
+  self.timer = 1
+  if(self.misc4)
+    actor = FindOwner()
+    if(!actor || SystemGet(SYS_CHARACTERSCRIPTFILE,0,self.owner) != "FILE:CDEVOUR.RUN")
+      GoPoof(POOF_SELF)
+      return TRUE
+    if(actor.hits == 0 || actor.aistate != 1 || (actor.eqcol01>>6) != self.misc5)
+      GoPoof(POOF_SELF)
+      return TRUE
+    self.x = actor.x
+    self.y = actor.y
+    self.z = actor.z+actor.height*0.60
+    return TRUE
+  if(self.misc2 < 60)
+    self.misc2++
+  if(self.misc2 >= self.misc3)
+    GoPoof(POOF_SELF)
+    return TRUE
+  phase = self.misc2>>2
+  if(phase > 3)
+    phase = 3
+  self.image = Pic(self.misc1,phase)
+  if(self.misc3-self.misc2 < 8)
+    self.alpha = (self.misc6*(self.misc3-self.misc2))/8
+  return TRUE

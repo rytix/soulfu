@@ -1,0 +1,59 @@
+// SoulFu - 3D Rogue-like dungeon crawler
+// Copyright (C) 2007 Aaron Bishop
+// Free software under the GNU General Public License, version 3 or later.  See main.rs.
+//! Short, visible, single-impact Tower projectile. It terminates on a wall, floor, water or any hostile target.
+int Shoot(float x,float y,float z,float vx,float vy,float vz,int type,int damage,int image)
+  int self,child
+  self=FindSelf()
+  SetSpawnOwner(FindIndex(self))
+  SetSpawnTeam(self.team)
+  SetSpawnTarget(65535)
+  child=Spawn(PARTICLE,x,y,z,"FILE:PWTORB.RUN")
+  if(child)
+    child.vx=vx
+    child.vy=vy
+    child.vz=vz
+    child.dtype=type
+    child.misc6=damage
+    child.image=image
+  return child
+
+int Spawn()
+  int self
+  self=FindSelf()
+  self.flags=PART_SPIN_ON | PART_CHAR_COLLISION_ON | PART_WALL_COLLISION_ON | PART_LIGHT_ON
+  self.width=0.72
+  self.length=0.72
+  self.colsize=0.24
+  self.alpha=220
+  self.evtimer=60
+  self.timer=1
+  self.red=255
+  self.green=255
+  self.blue=255
+
+int Event()
+  int self,target
+  self=FindSelf()
+  target=FindTarget()
+  if(self.event==EVENT_HIT_CHARACTER)
+    if(target)
+      if(target.team!=self.team && target.team!=TEAM_NEUTRAL && target.hits>0)
+        DamageTarget(self.dtype,self.misc6,0)
+        PSPARK.Effect(self.x,self.y,self.z,8,2)
+        GoPoof(POOF_SELF)
+        return TRUE
+    return FALSE
+  if(self.event==EVENT_DEFLECTED)
+    if(DEFLECT.Event(55,1.0,FALSE))
+      return TRUE
+  if(self.event==EVENT_BLOCKED || self.event==EVENT_HIT_FLOOR || self.event==EVENT_HIT_WALL || self.event==EVENT_HIT_WATER || self.event==EVENT_SPAWNED_IN_WATER || self.event==EVENT_TIMER)
+    PSPARK.Effect(self.x,self.y,self.z,6,2)
+    GoPoof(POOF_SELF)
+  return TRUE
+
+int Refresh()
+  int self
+  self=FindSelf()
+  self.timer=1
+  self.spin=self.spin+650

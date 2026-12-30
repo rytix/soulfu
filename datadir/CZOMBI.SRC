@@ -53,7 +53,7 @@ int ButtonEvent()
 
 //-----------------------------------------------------------------------
 int Event()
-  int self, subtype, child
+  int self, subtype, child, pitch
 
 
   self = FindSelf()
@@ -71,10 +71,14 @@ int Event()
         if(self.daction != ACTION_SPECIAL_0 && self.daction != ACTION_KNOCK_OUT)
           if(RollDice(1, 100) < 5 && self.team == TEAM_GOOD)
             // I love brains to eat...
-            PlaySound("FILE:ZOMBI1.RAW", 210+RollDice(1, 20), 255)
+            pitch = 210+RollDice(1, 20)
+            if(CELLSFX.WaveVoiceAllowed(self))
+              PlaySound("FILE:ZOMBI1.RAW", pitch, 255)
           else
             // Brains...
-            PlaySound("FILE:ZOMBI0.RAW", 230+RollDice(1, 20), 255)
+            pitch = 230+RollDice(1, 20)
+            if(CELLSFX.WaveVoiceAllowed(self))
+              PlaySound("FILE:ZOMBI0.RAW", pitch, 255)
   if(self.event == EVENT_RIPPLE || self.event == EVENT_HIT_WATER)
     if(self.daction == ACTION_SPECIAL_0)
       // Hidden zombi's shouldn't make ripples...

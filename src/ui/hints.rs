@@ -360,7 +360,7 @@ enum Room {
     /// There are only menus, which are in front of it
     Free,
     /// The windows of so many players are at the bottom, with letters of this size
-    Status(usize, f32),
+    Status(usize, f32, f32),
     /// The player uses that window, which is large then
     BesideStatus(f32),
 }
@@ -371,8 +371,8 @@ fn place([width, height]: [f32; 2], [w, h]: [f32; 2], room: Room) -> Option<[f32
     let fits_beside = |letter: f32| corner[X] >= width * 0.5 + STATUS_HALF * letter;
     match room {
         Room::Free => Some(corner),
-        Room::Status(1, letter) | Room::BesideStatus(letter) if fits_beside(letter) => Some(corner),
-        Room::Status(_, letter) => Some([corner[X], corner[Y] - STATUS_HEIGHT * letter]),
+        Room::Status(1, letter, _) | Room::BesideStatus(letter) if fits_beside(letter) => Some(corner),
+        Room::Status(_, letter, status_height) => Some([corner[X], corner[Y] - status_height * letter]),
         Room::BesideStatus(_) => None,
     }
 }
@@ -507,6 +507,22 @@ impl Game {
         lists
     }
 
+    /// WSTATUS already measures its body in quarter letters. Reserve that actual
+    /// height plus the native title/spacing, rather than guessing from its class.
+    fn hints_status_height(&self, player: usize) -> f32 {
+        let binding = self.mem.u16(LOCAL_PLAYER_CHARACTER + player as u32 * 2);
+        let script = self.sdf_find_filetype("WSTATUS", SDF_FILE_IS_RUN);
+        if script != NULL && binding < MAX_CHARACTER {
+            if let Some(win) = Window::from_ptr(self.find_window(self.sdf_index_get_data(script), i32::from(binding))) {
+                let measured = self.mem.get(win.stat(17));
+                if measured > 0 {
+                    return (f32::from(measured) * 0.25 + 1.85).max(STATUS_HEIGHT);
+                }
+            }
+        }
+        STATUS_HEIGHT + 3.75
+    }
+
     fn hints_playing(&self, picks: [Option<i32>; PLAYERS]) -> Vec<List> {
         let players: Vec<(usize, Controls)> = self
             .split_players()
@@ -519,7 +535,8 @@ impl Game {
         };
         if players.len() > 1 && !self.split.is_on() {
             let (lines, columns) = shared_lines(&players);
-            let room = Room::Status(players.len(), letter(players.len(), players[0].0));
+            let height = players.iter().map(|(p, _)| self.hints_status_height(*p)).fold(STATUS_HEIGHT, f32::max);
+            let room = Room::Status(players.len(), letter(players.len(), players[0].0), height);
             return vec![List { view: None, lines, columns, room }];
         }
         let mut lists = vec![];
@@ -537,7 +554,7 @@ impl Game {
                 };
                 (lines, Room::BesideStatus(letter))
             } else {
-                (player_lines(&controls, &self.hints_doing(player), is_small), Room::Status(1, letter))
+                (player_lines(&controls, &self.hints_doing(player), is_small), Room::Status(1, letter, self.hints_status_height(player)))
             };
             lists.push(List { view: Some(player), lines, columns: vec![], room });
         }
@@ -791,11 +808,13 @@ mod tests {
         let list = [100.0, 60.0];
         let corner = [400.0 - MARGIN - 100.0, 300.0 - MARGIN - 60.0];
         assert_eq!(place([400.0, 300.0], list, Room::Free), Some(corner));
-        assert_eq!(place([400.0, 300.0], list, Room::Status(1, 6.0)), Some(corner), "there's room beside it");
+        assert_eq!(place([400.0, 300.0], list, Room::Status(1, 6.0, STATUS_HEIGHT)), Some(corner), "there's room beside it");
         let above = Some([corner[X], corner[Y] - STATUS_HEIGHT * 6.0]);
-        assert_eq!(place([400.0, 300.0], list, Room::Status(2, 6.0)), above);
-        let narrow = place([260.0, 200.0], list, Room::Status(1, 6.0)).unwrap();
+        assert_eq!(place([400.0, 300.0], list, Room::Status(2, 6.0, STATUS_HEIGHT)), above);
+        let narrow = place([260.0, 200.0], list, Room::Status(1, 6.0, STATUS_HEIGHT)).unwrap();
         assert!(narrow[Y] + 60.0 <= 200.0 - STATUS_HEIGHT * 6.0);
+        let enlarged = place([260.0, 200.0], list, Room::Status(1, 6.0, STATUS_HEIGHT + 2.5)).unwrap();
+        assert!((narrow[Y] - enlarged[Y] - 15.0).abs() < 0.001, "extra real HUD rows reserve exactly their measured height");
         assert_eq!(place([260.0, 200.0], list, Room::BesideStatus(6.0)), None);
     }
 

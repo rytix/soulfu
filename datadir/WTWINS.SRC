@@ -21,17 +21,25 @@ Refresh()
     // It's in the same place...
     return 0
 
+  if(SystemGet(SYS_ENCOUNTER, 0, 0))
+    return 0
   count = PTWINS.NumberDefeated()
   StringClear(String(0))
   if(count < 2)
     color = 16768128
-    StringAppend(String(0), StringLanguage(TEXT_TWINS_DRAGONS), 256)
+    if(PTWINS.Devourer())
+      StringAppend(String(0), "Devourer aspects", 256)
+    else
+      StringAppend(String(0), StringLanguage(TEXT_TWINS_DRAGONS), 256)
     StringAppend(String(0), "  ", 256)
     StringAppendNumber(String(0), count, 256)
     StringAppend(String(0), "/2", 256)
   else
     color = 7471091
-    StringAppend(String(0), StringLanguage(TEXT_TWINS_CONQUERED), 256)
+    if(PTWINS.Devourer())
+      StringAppend(String(0), "The Devourer is defeated", 256)
+    else
+      StringAppend(String(0), StringLanguage(TEXT_TWINS_CONQUERED), 256)
 
   // The border is above the screen, because the mouse can't click through it...
   WindowBorder(FALSE, 0.0, -3.0, 0, 0, BORDER_NONE)

@@ -90,7 +90,7 @@ impl Game {
 
         // Generate vertex coordinates based on bone locations...
         if bone_frame_data != NULL {
-            self.render_bone_frame(base_model_data, bone_data, bone_frame_data);
+            self.split_pose_bone_frame(base_model_data, bone_data, bone_frame_data);
         }
 
         // Edge line data start...
@@ -226,6 +226,14 @@ impl Game {
             if ids[2] == ids[3] {
                 continue;
             }
+            // Room geometry cut away for this camera must not cast its
+            // removed surfaces' shadow volumes into this view.
+            if self.room.wizard_camera.as_ref().is_some_and(|cache|
+                cache.hidden_component_triangle([ids[0], ids[1], ids[2]])
+                    || cache.hidden_component_triangle([ids[0], ids[1], ids[3]]))
+            {
+                continue;
+            }
             let [a, b, c, d] = ids.map(|id| self.mem.floats(vertex + id as u32 * 26));
             let edge = sub(b, a);
             let plane = cross(edge, light);
@@ -315,13 +323,23 @@ impl Game {
             shown.push(sides);
         }
         if !self.room.desert_passages || self.room.desert_contact_shadows {
-            if self.volume.room.is_none() {
+            // Ordinary room volume is shared across views. Camera cutaway
+            // rooms have independent masks, so only the terrain volume is
+            // regenerated per camera; character volumes stay shared.
+            if self.room.wizard_camera.is_some() {
                 let first = self.volume.sides.len();
                 let sides = self.volume_room_sides(self.common.roombuffer);
                 self.volume.sides.extend(sides);
-                self.volume.room = Some(first..self.volume.sides.len());
+                shown.push(first..self.volume.sides.len());
+            } else {
+                if self.volume.room.is_none() {
+                    let first = self.volume.sides.len();
+                    let sides = self.volume_room_sides(self.common.roombuffer);
+                    self.volume.sides.extend(sides);
+                    self.volume.room = Some(first..self.volume.sides.len());
+                }
+                shown.extend(self.volume.room.clone());
             }
-            shown.extend(self.volume.room.clone());
         }
         shown
     }

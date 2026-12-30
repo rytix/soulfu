@@ -1,0 +1,661 @@
+// SoulFu - 3D Rogue-like dungeon crawler
+// Copyright (C) 2007 Aaron Bishop
+// Free software under the GNU General Public License, version 3 or later.  See main.rs.
+//! Shared gameplay for the seven creatures of the Wizard Tower. Their DDDs hold the actual action poses.
+#define WT_FOLIO 0
+#define WT_INK 1
+#define WT_NOVIC 2
+#define WT_PLATE 3
+#define WT_OWL 4
+#define WT_LECT 5
+#define WT_WISP 6
+#define WT_DYING 3
+#define WT_ASLEEP 4
+#define WT_WAKING 5
+#define WT_LANDING 6
+#define WT_GROUNDED 7
+#define WT_WARD 8
+// Optional native AcquireTarget terrain sight, used only by these scripts.
+#define WT_ACQUIRE_TERRAIN_SIGHT 256
+
+// One-shot sounds from the approved original recordings. No flight or ambience loop.
+int Cue(int kind, int sound_slot)
+  if(kind == 0 && sound_slot == 0)
+    return PlaySound("FILE:WFOC0.RAW", 256, 100)
+  if(kind == 0 && sound_slot == 1)
+    return PlaySound("FILE:WFOC1.RAW", 256, 120)
+  if(kind == 0 && sound_slot == 2)
+    return PlaySound("FILE:WFOC2.RAW", 256, 100)
+  if(kind == 0 && sound_slot == 3)
+    return PlaySound("FILE:WFOC3.RAW", 256, 145)
+  if(kind == 1 && sound_slot == 0)
+    return PlaySound("FILE:WINK0.RAW", 256, 120)
+  if(kind == 1 && sound_slot == 1)
+    return PlaySound("FILE:WINK1.RAW", 256, 110)
+  if(kind == 1 && sound_slot == 2)
+    return PlaySound("FILE:WINK2.RAW", 256, 100)
+  if(kind == 1 && sound_slot == 3)
+    return PlaySound("FILE:WINK3.RAW", 256, 145)
+  if(kind == 2 && sound_slot == 0)
+    return PlaySound("FILE:WNOV0.RAW", 256, 100)
+  if(kind == 2 && sound_slot == 1)
+    return PlaySound("FILE:WNOV1.RAW", 256, 120)
+  if(kind == 2 && sound_slot == 4)
+    return PlaySound("FILE:WNOV4.RAW", 256, 95)
+  if(kind == 2 && sound_slot == 2)
+    return PlaySound("FILE:WNOV2.RAW", 256, 100)
+  if(kind == 2 && sound_slot == 3)
+    return PlaySound("FILE:WNOV3.RAW", 256, 145)
+  if(kind == 3 && sound_slot == 0)
+    return PlaySound("FILE:WPLA0.RAW", 256, 100)
+  if(kind == 3 && sound_slot == 1)
+    return PlaySound("FILE:WPLA1.RAW", 256, 120)
+  if(kind == 3 && sound_slot == 4)
+    return PlaySound("FILE:WPLA4.RAW", 256, 95)
+  if(kind == 3 && sound_slot == 2)
+    return PlaySound("FILE:WPLA2.RAW", 256, 100)
+  if(kind == 3 && sound_slot == 3)
+    return PlaySound("FILE:WPLA3.RAW", 256, 145)
+  if(kind == 4 && sound_slot == 0)
+    return PlaySound("FILE:WOWL0.RAW", 256, 95)
+  if(kind == 4 && sound_slot == 1)
+    return PlaySound("FILE:WOWL1.RAW", 256, 110)
+  if(kind == 4 && sound_slot == 4)
+    return PlaySound("FILE:WOWL4.RAW", 256, 120)
+  if(kind == 4 && sound_slot == 2)
+    return PlaySound("FILE:WOWL2.RAW", 256, 100)
+  if(kind == 4 && sound_slot == 3)
+    return PlaySound("FILE:WOWL3.RAW", 256, 145)
+  if(kind == 5 && sound_slot == 0)
+    return PlaySound("FILE:WLEC0.RAW", 256, 100)
+  if(kind == 5 && sound_slot == 1)
+    return PlaySound("FILE:WLEC1.RAW", 256, 120)
+  if(kind == 5 && sound_slot == 2)
+    return PlaySound("FILE:WLEC2.RAW", 256, 100)
+  if(kind == 5 && sound_slot == 3)
+    return PlaySound("FILE:WLEC3.RAW", 256, 145)
+  if(kind == 6 && sound_slot == 0)
+    return PlaySound("FILE:WWIS0.RAW", 256, 100)
+  if(kind == 6 && sound_slot == 1)
+    return PlaySound("FILE:WWIS1.RAW", 256, 120)
+  if(kind == 6 && sound_slot == 2)
+    return PlaySound("FILE:WWIS2.RAW", 256, 100)
+  if(kind == 6 && sound_slot == 3)
+    return PlaySound("FILE:WWIS3.RAW", 256, 145)
+  return 0
+
+int Setup(int kind, float size, int height, int hits, int xp, float reward, int common, int rare)
+  int self, players
+  self = FindSelf()
+  self.boxsize = size
+  self.height = height
+  self.theight = height
+  self.timer = 1
+  self.aitimer = 1
+  self.target = 65535
+  self.charge = 0
+  // Third event timer is private patrol/detour lifetime, never attack cooldown.
+  self.tetimer = 0
+  self.flags = CHAR_GRAVITY_ON
+  self.vspin = 1024
+  self.mflags = MORE_FLAG_FAST_TURN
+  players = NumLocalPlayer()
+  if(players < 1)
+    players = 1
+  self.hitsmax = CFOREST.PartyHits(hits,25,players)
+  self.hits = self.hitsmax
+  STANDARD.TreasureSetup(reward, xp, 0.22, common, rare)
+  self.expgive = xp
+  if(kind == WT_FOLIO || kind == WT_OWL || kind == WT_WISP)
+    // Levitation is already in the authored model; don't add a second three-foot offset.
+    self.flags = CHAR_HOVER_ON
+    self.flyfric = 0.995
+    self.z = RoomHeightXY(self.x,self.y) + 0.05
+    self.hoverz = self.z
+    self.sflags = SCRIPT_NO_KNOCK_OUT
+  if(kind == WT_LECT)
+    self.charge = WT_ASLEEP
+    self.action = ACTION_SPECIAL_0
+    self.daction = ACTION_SPECIAL_0
+  if(kind != WT_OWL)
+    self.oflags = OTHER_FLAG_NO_MORPH
+  self.defwoun = 0
+
+int Enemy(int target)
+  int self
+  self = FindSelf()
+  if(!target)
+    return FALSE
+  if(target.hits == 0 || target.team == self.team || target.team == TEAM_NEUTRAL)
+    return FALSE
+  if(target.daction == ACTION_KNOCK_OUT)
+    return FALSE
+  return TRUE
+
+int Hostile()
+  int self
+  self = FindSelf()
+  return (self.team == TEAM_MONSTER || self.team == TEAM_EVIL)
+
+int Prey(float radius)
+  int self,target
+  self = FindSelf()
+  // Owned owls retain the old companion detection behavior.
+  if(!Hostile())
+    return CFOREST.FindPrey(radius)
+  self.target = AcquireTarget(ACQUIRE_SEE_BEHIND | ACQUIRE_SEE_ENEMY | ACQUIRE_STANDING_ONLY | WT_ACQUIRE_TERRAIN_SIGHT,NULL,5.0)
+  target = FindTarget()
+  if(!target)
+    self.target = AcquireTarget(ACQUIRE_SEE_BEHIND | ACQUIRE_SEE_ENEMY | ACQUIRE_STANDING_ONLY | WT_ACQUIRE_TERRAIN_SIGHT,NULL,radius)
+    target = FindTarget()
+  if(Enemy(target))
+    return target
+  self.target = 65535
+  return NULL
+
+// Sample the same height line more closely for contact and ranged release.
+// Acquisition uses a native equivalent; remembered aggro may path around a wall.
+int Sees(int target)
+  int self
+  float dx,dy,dz,distance,step,part
+  self = FindSelf()
+  if(!target)
+    return FALSE
+  if(!Hostile())
+    return CFOREST.Sees(target)
+  dx = target.x-self.x
+  dy = target.y-self.y
+  dz = target.z-self.z
+  distance = sqrt(dx*dx+dy*dy)
+  step = 0.5
+  while(step < distance)
+    part = step/distance
+    if(RoomHeightXY(self.x+dx*part,self.y+dy*part) > self.z+dz*part+1.45)
+      return FALSE
+    step = step+0.5
+  return TRUE
+
+// Idle patrol tests the whole short leg, also checking both sides of the
+// collision box; no off-floor, cliff, water/lava or narrow-wall wandering.
+int PatrolClear()
+  int self
+  float dx,dy,distance,step,last,floor,width,x,y,side1,side2
+  self = FindSelf()
+  dx = self.gotox-self.x
+  dy = self.gotoy-self.y
+  distance = sqrt(dx*dx+dy*dy)
+  if(distance < 1.5 || distance > 7.0)
+    return FALSE
+  dx = dx/distance
+  dy = dy/distance
+  width = self.boxsize*0.82
+  last = RoomHeightXY(self.x,self.y)
+  if(last > 75.0 || last < -60.0)
+    return FALSE
+  step = 0.0
+  while(step < distance)
+    step = step+0.5
+    if(step > distance)
+      step = distance
+    x = self.x+dx*step
+    y = self.y+dy*step
+    floor = RoomHeightXY(x,y)
+    if(floor > last+1.5 || floor < last-1.5 || floor > 75.0 || floor < -60.0)
+      return FALSE
+    if((RoomWaterType() == WATER_TYPE_LAVA || RoomWaterType() == WATER_TYPE_WATER) && floor < RoomWaterLevel())
+      return FALSE
+    side1 = RoomHeightXY(x-dy*width,y+dx*width)
+    side2 = RoomHeightXY(x+dy*width,y-dx*width)
+    if(side1 > floor+1.5 || side1 < floor-1.5 || side2 > floor+1.5 || side2 < floor-1.5)
+      return FALSE
+    last = floor
+  return TRUE
+
+// A patrol never camps an entrance, even if a generated room's apron is
+// walkable. A mob already near a door may move away freely.
+int AwayFromDoor(int door)
+  int self
+  float x,y,old,now
+  self = FindSelf()
+  if(!door)
+    return TRUE
+  x = self.x-door.x
+  y = self.y-door.y
+  old = x*x+y*y
+  x = self.gotox-door.x
+  y = self.gotoy-door.y
+  now = x*x+y*y
+  return (now >= 49.0 || now > old+1.0)
+
+int Wander(float speed)
+  int self,door,i,heading
+  float x,y,angle,length
+  self = FindSelf()
+  x = self.gotox-self.x
+  y = self.gotoy-self.y
+  // Native turning stops below 1.0 squared, but Walk stops below 1.5:
+  // never retain a stale goal in that deadzone or a stalled leg forever.
+  if(self.tetimer > 0 && x*x+y*y > 2.25 && PatrolClear())
+    return TRUE
+  self.tetimer = 0
+  door = FindByIndex(AcquireTarget(ACQUIRE_SEE_BEHIND | ACQUIRE_SEE_NEUTRAL | ACQUIRE_SEE_INVISIBLE | ACQUIRE_IGNORE_COLLISION,"FILE:CDOOR.RUN",14.0))
+  heading = RollDice(1,8)-1
+  i = 0
+  while(i < 16)
+    angle = (heading+i)*45.0
+    length = 5.5
+    if(i >= 8)
+      length = 3.5
+    self.gotox = self.x+sin(angle+90.0)*length
+    self.gotoy = self.y+sin(angle)*length
+    if(AwayFromDoor(door) && PatrolClear())
+      self.tetimer = 62+RollDice(1,24)
+      self.aitimer = 10
+      return TRUE
+    i++
+  // No safe route right now: wait briefly and try a new start angle.
+  // Never keep the last failed goal.
+  CFOREST.Stop()
+  self.aitimer = 18
+  return FALSE
+
+int WakeLectern()
+  int self
+  self = FindSelf()
+  CFOREST.Stop()
+  self.tetimer = 0
+  self.charge = WT_WAKING
+  self.action = ACTION_SPECIAL_1
+  self.daction = ACTION_STAND
+  self.flags = self.flags | CHAR_FINISH_ACTION
+  Cue(WT_LECT,0)
+  return TRUE
+
+int Start(int kind,int action,int cd,int sound_slot)
+  int self
+  self = FindSelf()
+  if(CFOREST.Attack(action,cd))
+    self.tetimer = 0
+    self.flags = self.flags | CHAR_FINISH_ACTION
+    if(sound_slot >= 0)
+      Cue(kind,sound_slot)
+    return TRUE
+  return FALSE
+
+
+int OwlGround()
+  int self
+  self = FindSelf()
+  self.flags = (self.flags & (65535-CHAR_HOVER_ON)) | CHAR_GRAVITY_ON
+  self.z = self.floorz
+  self.vz = 0.0
+
+int OwlFlight()
+  int self
+  self = FindSelf()
+  self.flags = (self.flags & (65535-CHAR_GRAVITY_ON)) | CHAR_HOVER_ON
+  self.hoverz = self.floorz+0.05
+  self.vz = 0.0
+
+int AI(int kind,float radius,float reach,float speed)
+  int self,target,owner,first
+  float x,y,dist
+  self = FindSelf()
+  self.aitimer = 8
+  if(!CFOREST.IsFit())
+    return FALSE
+  if(Hostile())
+    radius = radius*1.75
+    if(radius > 30.0)
+      radius = 30.0
+  if(kind == WT_LECT && self.charge == WT_ASLEEP)
+    // The disguised prop remains dormant until genuine nearby sight.
+    target = Prey(9.5)
+    if(Enemy(target))
+      if(Sees(target))
+        return WakeLectern()
+    CFOREST.Stop()
+    return FALSE
+  // An owned Owl uses the same proximity combat but returns to its Elf when no foe is near.
+  if(kind == WT_OWL && self.team == TEAM_GOOD)
+    owner = FindByIndex(self.owner)
+    if(owner)
+      x = owner.x-self.x
+      y = owner.y-self.y
+      if(x*x+y*y > 144.0)
+        self.target = 65535
+        if(self.charge == WT_GROUNDED)
+          if(Pursue(owner))
+            self.action = ACTION_SPECIAL_1
+            self.daction = ACTION_SPECIAL_1
+        else
+          if(self.action == ACTION_STAND || self.action == ACTION_WALK)
+            Pursue(owner)
+        return FALSE
+  if(kind == WT_OWL && self.charge == WT_GROUNDED)
+    if(self.rltimer > 0)
+      target = Prey(radius)
+      if(Enemy(target))
+        if(CFOREST.InReach(target,2.0,0.4))
+          return Start(kind,ACTION_SLASH_RIGHT,68,-1)
+        if(Pursue(target))
+          self.action = ACTION_SPECIAL_1
+          self.daction = ACTION_SPECIAL_1
+      else
+        CFOREST.Stop()
+        self.action = ACTION_SPECIAL_0
+        self.daction = ACTION_SPECIAL_0
+      return FALSE
+    self.charge = 0
+    OwlFlight()
+    self.action = ACTION_STAND
+    self.daction = ACTION_STAND
+  if(!CFOREST.CanThink())
+    return FALSE
+  first = (self.target == 65535)
+  target = Prey(radius)
+  if(!Enemy(target))
+    if(kind == WT_OWL && self.team == TEAM_GOOD)
+      owner = FindByIndex(self.owner)
+      if(owner)
+        x = owner.x-self.x
+        y = owner.y-self.y
+        if(x*x+y*y > 16.0)
+          Pursue(owner)
+          return FALSE
+      CFOREST.Stop()
+      return FALSE
+    if(!first)
+      self.tetimer = 0
+      CFOREST.Stop()
+    return Wander(speed)
+  if(first)
+    self.tetimer = 0
+    if(kind == WT_FOLIO || kind == WT_PLATE || kind == WT_OWL)
+      Cue(kind,0)
+  // Remembered hostiles can be hidden by obstacles: follow the room graph.
+  // Attack selection still requires sight, and contact checks it again.
+  if(!Sees(target))
+    return Pursue(target)
+  x = target.x-self.x
+  y = target.y-self.y
+  dist = sqrt(x*x+y*y)
+  if(kind == WT_NOVIC || kind == WT_WISP || kind == WT_INK)
+    // Ranged wind-up, one projectile at the authored release point; no homing or per-frame damage.
+    if(dist < reach && CFOREST.IsAhead(target,reach,0.72))
+      if(kind == WT_NOVIC && self.hits*2 < self.hitsmax && self.rrtimer == 0)
+        if(Start(kind,ACTION_SPECIAL_0,102,-1))
+          self.rrtimer = 220
+          return TRUE
+      return Start(kind,ACTION_MAGIC,88,0)
+  else
+    if(CFOREST.InReach(target,reach,0.62))
+      if(kind == WT_PLATE && self.rrtimer == 0 && RollDice(1,4) == 1)
+        if(Start(kind,ACTION_BLOCK,92,-1))
+          self.rrtimer = 175
+          return TRUE
+      if(kind == WT_OWL)
+        if(Start(kind,ACTION_THRUST_RIGHT,115,1))
+          self.rltimer = 205
+          return TRUE
+      if(kind == WT_LECT)
+        return Start(kind,ACTION_BASH_RIGHT,88,-1)
+      return Start(kind,ACTION_SLASH_RIGHT,90,-1)
+  Pursue(target)
+  return FALSE
+
+int Strike(int kind,int sound_slot,int action,float reach,int damage_type,int damage)
+  int self,target
+  self = FindSelf()
+  if(!CFOREST.Contact(action))
+    return FALSE
+  if(sound_slot >= 0)
+    Cue(kind,sound_slot)
+  target = FindTarget()
+  if(!Enemy(target) || !Sees(target))
+    return FALSE
+  return CFOREST.Strike(reach,0.45,damage_type,damage)
+
+// Frame coordinates come directly from the authored local attack track.
+int Shot(int kind,int frame,float lx,float ly,float lz,int damage_type,int damage,int image)
+  int self,target
+  float x,y,z,dx,dy,dz,m
+  self = FindSelf()
+  if(self.action != ACTION_MAGIC || self.frame < frame)
+    return FALSE
+  if(!CFOREST.Contact(ACTION_MAGIC))
+    return FALSE
+  target = FindTarget()
+  if(!Enemy(target))
+    return FALSE
+  if(!Sees(target))
+    return FALSE
+  x = self.x+self.sidex*lx+self.frontx*ly
+  y = self.y+self.sidey*lx+self.fronty*ly
+  z = self.z+lz
+  dx = target.x-x
+  dy = target.y-y
+  dz = target.z+target.height*0.48-z
+  m = sqrt(dx*dx+dy*dy+dz*dz)
+  if(m < 0.1)
+    return FALSE
+  Cue(kind,1)
+  return PWTORB.Shoot(x,y,z,dx*0.34/m,dy*0.34/m,dz*0.34/m,damage_type,damage,image)
+
+int Armor(int kind,int active)
+  int self
+  self = FindSelf()
+  if(kind == WT_NOVIC)
+    self.defedge = 2+active*2
+    self.defbash = 1+active*2
+    self.defvolt = 1+active*2
+  if(kind == WT_PLATE)
+    self.defedge = 4+active*4
+    self.defbash = 3+active*3
+    self.defacid = 0
+  if(kind == WT_FOLIO || kind == WT_WISP)
+    self.defedge = 1
+  if(kind == WT_LECT)
+    self.defedge = 2
+    self.defbash = 1
+
+// Unlike free flight, Tower hover poses are visually floating just above
+// the local ground. They must also stay on the same walkable route.
+int RouteClear()
+  int self
+  float dx,dy,distance,step,last,floor
+  self = FindSelf()
+  dx = self.gotox-self.x
+  dy = self.gotoy-self.y
+  distance = sqrt(dx*dx+dy*dy)
+  if(distance < 0.01)
+    return TRUE
+  dx = dx/distance
+  dy = dy/distance
+  if(distance > 6.0)
+    distance = 6.0
+  last = RoomHeightXY(self.x,self.y)
+  step = 0.0
+  while(step < distance)
+    step = step+0.5
+    if(step > distance)
+      step = distance
+    floor = RoomHeightXY(self.x+dx*step,self.y+dy*step)
+    if(floor > last+1.5 || floor < last-1.5)
+      return FALSE
+    last = floor
+  return TRUE
+
+int Pursue(int target)
+  int self
+  float x,y
+  self = FindSelf()
+  // Let a bounded detour actually execute even when the late-aggression
+  // engine asks for another decision sooner.
+  if(Hostile() && self.tetimer > 0)
+    x = self.gotox-self.x
+    y = self.gotoy-self.y
+    if(x*x+y*y > 2.25 && RouteClear())
+      return TRUE
+    self.tetimer = 0
+  self.gotox = target.x
+  self.gotoy = target.y
+  // A clear short local leg needs no waypoint detour; a hidden remembered
+  // player uses the native room graph, never an across-wall shortcut.
+  if(Hostile() && Sees(target))
+    if(PatrolClear())
+      return TRUE
+  if(FindPath())
+    if(RouteClear())
+      return TRUE
+  return Sidestep()
+
+int Sidestep()
+  int self
+  float direction
+  self = FindSelf()
+  if(self.action != ACTION_WALK && self.action != ACTION_STAND)
+    return FALSE
+  // No stale self.event check here: an earlier bump could prevent all
+  // future detours. Alternate direction and retry only on decisions.
+  direction = 1.0
+  if(RollDice(1,2) == 1)
+    direction = -1.0
+  self.gotox = self.x+self.sidex*3.5*direction
+  self.gotoy = self.y+self.sidey*3.5*direction
+  if(!RouteClear())
+    self.gotox = self.x-self.sidex*3.5*direction
+    self.gotoy = self.y-self.sidey*3.5*direction
+  if(!RouteClear())
+    CFOREST.Stop()
+    self.tetimer = 0
+    self.aitimer = 8
+    return FALSE
+  if(Hostile())
+    self.tetimer = 20+RollDice(1,8)
+  self.aitimer = 18
+  return TRUE
+
+int Event(int kind,int death_frames)
+  int self
+  self = FindSelf()
+  if(CFOREST.IsDying())
+    return TRUE
+  if(CFOREST.IsFatal())
+    Cue(kind,3)
+    MapObjectDefeated()
+    CFOREST.Collapse(NULL,death_frames)
+    return TRUE
+  if(self.event == EVENT_DAMAGED)
+    self.tetimer = 0
+    Cue(kind,2)
+    Armor(kind,0)
+    if(kind == WT_LECT && self.charge == WT_ASLEEP)
+      STANDARD.Event()
+      if(self.hits > 0)
+        return WakeLectern()
+      return TRUE
+    self.charge = 0
+    if(kind == WT_OWL)
+      self.rltimer = 0
+      OwlFlight()
+    STANDARD.Event()
+    if(self.hits > 0 && self.pttimer == 0 && self.daction != ACTION_STUN && self.daction != ACTION_KNOCK_OUT)
+      self.action = ACTION_EXTRA
+      self.daction = ACTION_STAND
+      self.flags = self.flags | CHAR_FINISH_ACTION
+    return TRUE
+  if(Hostile() && (self.event == EVENT_HIT_WALL || self.event == EVENT_HIT_CHARACTER))
+    if(self.action == ACTION_WALK || self.action == ACTION_STAND)
+      if(self.target == 65535)
+        if(self.tetimer > 0)
+          self.tetimer = 0
+          CFOREST.Stop()
+      else
+        if(self.event == EVENT_HIT_WALL)
+          self.tetimer = 0
+      if(self.aitimer > 4)
+        self.aitimer = 4
+  STANDARD.Event()
+  return FALSE
+
+int Refresh(int kind,float speed)
+  int self
+  self = FindSelf()
+  if(CFOREST.IsDying())
+    CFOREST.FinishDeath()
+    return TRUE
+  self.timer = 1
+  if(kind == WT_OWL && self.team != TEAM_MONSTER && self.team != TEAM_EVIL)
+    // Once befriended or released, it will not become an endless source of treasure.
+    self.expgive = 0
+    self.money = 0
+    self.keys = 0
+  if(self.pttimer > 0)
+    Armor(kind,0)
+    return FALSE
+  if(self.action == ACTION_STAND || self.action == ACTION_WALK)
+    self.flags = self.flags & (65535-CHAR_FINISH_ACTION)
+    if(kind == WT_LECT && self.charge == WT_WAKING)
+      self.charge = 0
+    if(kind == WT_OWL && self.rltimer > 0 && self.charge == 2)
+      if(self.rltimer > 100)
+        self.charge = WT_LANDING
+        self.rltimer = 140
+        self.action = ACTION_JUMP_END
+        self.daction = ACTION_STAND
+        self.flags = self.flags | CHAR_FINISH_ACTION
+      else
+        self.charge = WT_GROUNDED
+        OwlGround()
+        self.action = ACTION_SPECIAL_0
+        self.daction = ACTION_SPECIAL_0
+    if(kind == WT_OWL && self.charge == WT_LANDING && self.action == ACTION_STAND)
+      self.charge = WT_GROUNDED
+      OwlGround()
+      self.action = ACTION_SPECIAL_0
+      self.daction = ACTION_SPECIAL_0
+  if(self.flags & CHAR_HOVER_ON)
+    self.hoverz = self.floorz+0.05
+  if(kind == WT_OWL && self.charge == WT_GROUNDED)
+    if(self.rltimer == 0)
+      self.charge = 0
+      OwlFlight()
+      self.action = ACTION_STAND
+      self.daction = ACTION_STAND
+    else
+      if(self.action == ACTION_SPECIAL_1)
+        self.vx = self.frontx*speed*0.72
+        self.vy = self.fronty*speed*0.72
+  if(Hostile() && self.target == 65535)
+    CFOREST.Walk(speed*0.80)
+  else
+    CFOREST.Walk(speed)
+  if(kind == WT_FOLIO && self.action == ACTION_SLASH_RIGHT && self.frame >= 151)
+    Strike(kind,1,ACTION_SLASH_RIGHT,2.8,DAMAGE_EDGE,4)
+  if(kind == WT_PLATE)
+    Armor(kind,(self.action == ACTION_BLOCK && self.frame >= 198 && self.frame < 228))
+    if(self.action == ACTION_BLOCK && self.frame >= 198)
+      if(CFOREST.Contact(ACTION_BLOCK))
+        Cue(kind,4)
+    if(self.action == ACTION_SLASH_RIGHT && self.frame >= 156)
+      Strike(kind,1,ACTION_SLASH_RIGHT,3.25,DAMAGE_EDGE,6)
+  if(kind == WT_NOVIC)
+    Armor(kind,(self.action == ACTION_SPECIAL_0 && self.frame >= 196 && self.frame < 230))
+    if(self.action == ACTION_SPECIAL_0 && self.frame >= 196)
+      if(CFOREST.Contact(ACTION_SPECIAL_0))
+        Cue(kind,4)
+  if(kind == WT_LECT && self.action == ACTION_BASH_RIGHT && self.frame >= 271)
+    Strike(kind,1,ACTION_BASH_RIGHT,2.8,DAMAGE_EDGE,5)
+  if(kind == WT_OWL)
+    if(self.action == ACTION_THRUST_RIGHT && self.frame >= 331)
+      Strike(kind,-1,ACTION_THRUST_RIGHT,3.4,DAMAGE_EDGE,5)
+    if(self.action == ACTION_SLASH_RIGHT && self.frame >= 387)
+      Strike(kind,4,ACTION_SLASH_RIGHT,2.5,DAMAGE_EDGE,4)
+  if(kind == WT_INK)
+    Shot(kind,148,-0.1164,1.1227,0.7915,DAMAGE_ACID,4,"FILE:=WTBLOT.RGB")
+  if(kind == WT_NOVIC)
+    Shot(kind,154,0.0209,3.0290,2.3555,DAMAGE_FIRE,5,"FILE:FIRE2.RGB")
+  if(kind == WT_WISP)
+    Shot(kind,149,-0.0728,1.0277,1.9555,DAMAGE_VOLT,4,"FILE:ICE1.RGB")
+  return FALSE

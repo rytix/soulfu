@@ -1,0 +1,15 @@
+int Spawn()
+  int self
+  self = FindSelf()
+  self.image = "FILE:PORTAL.RGB"
+  self.width = 5.0
+  self.length = 5.0
+  self.flags = PART_SPIN_ON | PART_LIGHT_ON | PART_FLAT_ON
+  self.alpha = 220
+  self.timer = 1
+
+int Refresh()
+  int self
+  self = FindSelf()
+  self.spin = self.spin+192
+  self.timer = 1

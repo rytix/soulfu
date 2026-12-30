@@ -97,6 +97,9 @@ pub struct MenuState {
     held: [Held; SOURCES],
     /// Who had each source in the last frame
     owners: [Option<usize>; SOURCES],
+    // Remember which physical pad confirmed a pre-game global menu.
+    // A sole joystick player follows that pad when starting a new game.
+    start_pad: Option<usize>,
     users: [User; PLAYERS + 1],
     /// A script waits for any button
     is_ignored: bool,
@@ -194,6 +197,11 @@ impl Game {
         self.menu_end_frame();
     }
 
+    /// The first event poll after loading can contain keys or pad buttons
+    /// already held down. Use the existing held-until-release menu guard.
+    pub(crate) fn ignore_startup_menu_input(&mut self) {
+        self.menu.is_ignored = true;
+    }
     // ---- who does what
 
     fn menu_begin_frame(&mut self) {
@@ -218,6 +226,12 @@ impl Game {
                 continue;
             }
             let Some(owner) = owner else { continue };
+            if !self.engine.play_game_active && owner == EVERYBODY && happens.has(Action::Confirm) {
+                self.menu.start_pad = match source {
+                    Source::Pad(pad) => Some(pad),
+                    _ => None,
+                };
+            }
             actions[owner] = actions[owner].and(happens);
             self.menu.users[owner].held = self.menu.users[owner].held.and(self.menu.held[number].held());
             if !happens.is_empty() {
@@ -348,6 +362,11 @@ impl Game {
         self.menu.users[player].focus.item_in(window)
     }
 
+    #[cfg(test)]
+    pub(crate) fn widget_area_for_test(&self, player: usize, window: Ptr, item: u16) -> Option<[f32; 4]> {
+        self.menu.users[player].focus.widget_area_for_test(window, item)
+    }
+
     /// What the buttons of a gamepad mean.  Those that a player uses for something else are left out.
     fn pad_actions(&self, pad: usize) -> Vec<(Action, usize)> {
         let player = self.input.player_device_type.iter().position(|device| *device as usize == pad + 2);
@@ -472,6 +491,17 @@ impl Game {
         let has_moved = (self.input.mouse_x, self.input.mouse_y) != (self.input.mouse_last_x, self.input.mouse_last_y);
         let (window, item) = (self.input.mouse_current_object, self.input.mouse_current_item);
         let is_open = self.menu.is_open();
+        if !self.engine.play_game_active && (has_moved || self.input.mouse_pressed[BUTTON0]) {
+            self.menu.start_pad = None;
+        }
+        // WMAIN's painted atlas buttons already turn red when focused.
+        // Keep the focus brackets for inventory and other widgets that need them.
+        let main_index = self.sdf_find_filetype("WMAIN", SDF_FILE_IS_RUN);
+        let main_script = if main_index != NULL && self.sdf_find_filetype("KUTRIM", SDF_FILE_IS_RGB) != NULL {
+            self.sdf_index_get_data(main_index)
+        } else {
+            NULL
+        };
         for number in 0..=PLAYERS {
             let user = &mut self.menu.users[number];
             if has_moved && user.focus.go_to(window, item) || has_moved && number == EVERYBODY {
@@ -481,32 +511,55 @@ impl Game {
             let is_waiting = is_open && number != EVERYBODY;
             if user.device != Device::Mouse && user.list.is_none() && !is_waiting {
                 if let Some(widget) = user.focus.place() {
-                    self.enter_window_view(widget.view);
-                    self.draw_focus(widget.area);
-                    self.enter_window_view(None);
+                    if main_script == NULL || widget.script != main_script {
+                        self.enter_window_view(widget.view);
+                        self.draw_focus(widget.area);
+                        self.enter_window_view(None);
+                    }
                 }
             }
         }
     }
 
-    /// A frame around the widget with the focus.
-    fn draw_focus(&mut self, [left, top, right, bottom]: [f32; 4]) {
-        const THICK: f32 = 1.5;
-        let [low, high] = [[left - THICK, top - THICK], [right + THICK, bottom + THICK]];
-        let brightness = (150.0 + sin(ticks() as f32 * 0.006) * 100.0) as u8;
-        display_texture_off();
-        for (color, [x, y, right, bottom]) in [
-            ([255, 255, 255, 40], [left, top, right, bottom]),
-            ([255, 255, brightness, 255], [low[X], low[Y], high[X], top]),
-            ([255, 255, brightness, 255], [low[X], bottom, high[X], high[Y]]),
-            ([255, 255, brightness, 255], [low[X], top, left, bottom]),
-            ([255, 255, brightness, 255], [right, top, high[X], bottom]),
-        ] {
-            self.display_rectangle(color, [x, y, right, bottom]);
+    /// A physical controller that confirmed the menu starts the only joystick
+    /// player, rather than an unrelated pad from Windows' enumeration order.
+    /// This never changes keyboard assignments, multiplayer ownership or saves.
+    pub(crate) fn bind_solo_start_pad(&mut self) {
+        let Some(pad) = self.menu.start_pad.take() else { return };
+        if self.input.mouse_pressed[BUTTON0] || pad >= PLAYERS {
+            return;
         }
-        display_texture_on();
-        self.display_color(WHITE);
+        let Some(player) = solo_joystick_player(&self.input.player_device_type) else { return };
+        let device = PLAYER_DEVICE_JOYSTICK_1 as usize + pad;
+        if device as i32 - 1 <= self.input.num_joystick
+            && self.input.player_device_type[player] as usize != device
+            && self.set_player_device(player as i32, PLAYER_DEVICE_TYPE, device as i32)
+        {
+            log!("INFO:   Solo player {} uses the controller that confirmed the menu: Joystick {}", player + 1, pad + 1);
+        }
     }
+
+    /// A frame around the widget with the focus.
+    fn draw_focus(&mut self, area: [f32; 4]) {
+        super::theme::focus(area);
+    }
+}
+
+fn solo_joystick_player(devices: &[u8; PLAYERS]) -> Option<usize> {
+    let mut active = devices.iter().enumerate().filter(|&(_, device)| *device != PLAYER_DEVICE_NONE);
+    let (player, device) = active.next()?;
+    (*device >= PLAYER_DEVICE_JOYSTICK_1 && active.next().is_none()).then_some(player)
+}
+
+#[cfg(test)]
+#[test]
+fn solo_pad_assignment_preserves_keyboard_and_multiplayer() {
+    assert_eq!(solo_joystick_player(&[2, 0, 0, 0]), Some(0));
+    assert_eq!(solo_joystick_player(&[0, 0, 3, 0]), Some(2));
+    assert_eq!(solo_joystick_player(&[1, 0, 0, 0]), None);
+    assert_eq!(solo_joystick_player(&[2, 3, 0, 0]), None);
+    assert_eq!(solo_joystick_player(&[1, 2, 0, 0]), None);
+    assert_eq!(solo_joystick_player(&[0, 0, 0, 0]), None);
 }
 
 /// What happens to a list.
@@ -613,5 +666,53 @@ impl Game {
             MENU_ITEM => user.focus.item_in(window).map_or(-1, i32::from),
             _ => 0,
         }
+    }
+}
+
+#[cfg(test)]
+#[test]
+fn startup_discarded_inputs_need_release_before_menu_actions() {
+    let mut game = Box::<Game>::default();
+    game.input.key_down[SCANCODE_RETURN] = true;
+    game.input.key_pressed[SCANCODE_RETURN] = true;
+    game.input.window_key_pressed[SCANCODE_RETURN] = true;
+    game.input.mouse_down[BUTTON0] = 1;
+    game.input.mouse_pressed[BUTTON0] = true;
+    for pad in 0..PLAYERS {
+        game.input.joystick_button_down[pad][PAD_A] = true;
+        game.input.joystick_button_pressed[pad][PAD_A] = true;
+    }
+    game.discard_startup_input();
+    assert!(game.input.key_down[SCANCODE_RETURN]);
+    assert!(!game.input.key_pressed[SCANCODE_RETURN]);
+    assert!(!game.input.window_key_pressed[SCANCODE_RETURN]);
+    assert_eq!(game.input.mouse_down[BUTTON0], 1);
+    assert!(!game.input.mouse_pressed[BUTTON0]);
+    for pad in 0..PLAYERS {
+        assert!(game.input.joystick_button_down[pad][PAD_A]);
+        assert!(!game.input.joystick_button_pressed[pad][PAD_A]);
+    }
+    game.menu_begin_frame();
+    for held in game.menu.held.iter().take(PLAYERS + 1) {
+        assert!(held.held().is_empty(), "a button held from loading cannot act");
+    }
+    game.menu_begin_frame();
+    for held in game.menu.held.iter().take(PLAYERS + 1) {
+        assert!(held.held().is_empty(), "must remain ignored until release");
+    }
+    game.input.key_down[SCANCODE_RETURN] = false;
+    for pad in 0..PLAYERS {
+        game.input.joystick_button_down[pad][PAD_A] = false;
+    }
+    game.menu_begin_frame();
+    game.input.key_down[SCANCODE_RETURN] = true;
+    game.input.key_pressed[SCANCODE_RETURN] = true;
+    for pad in 0..PLAYERS {
+        game.input.joystick_button_down[pad][PAD_A] = true;
+        game.input.joystick_button_pressed[pad][PAD_A] = true;
+    }
+    game.menu_begin_frame();
+    for held in game.menu.held.iter().take(PLAYERS + 1) {
+        assert!(held.held().has(Action::Confirm), "a new press after release works");
     }
 }

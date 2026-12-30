@@ -14,8 +14,66 @@ int Rotation()
 int Complete()
   return (SystemGet(SYS_DWARFSIEGE, 0, 0) >= DWARF_SIEGE_WAVES)
 
+// This unsaved stage belongs only to the room where wave five was defeated.
+// Re-entry and old saves use the already liberated town.
+int VictoryClock()
+  return SystemGet(SYS_DWARFSIEGE,0,4)
+
 int Closed()
-  return (IsTown() && !Complete())
+  return (IsTown() && (!Complete() || VictoryClock() >= 0))
+
+int IsAttacker(int actor)
+  if(!actor || !IsTown() || Complete() || SystemGet(SYS_DWARFSIEGE,0,3) != 2)
+    return FALSE
+  return (actor.team == TEAM_MONSTER && !actor.expgive && (actor.oflags & OTHER_FLAG_NO_HEARTS))
+
+// While entering through a tunnel, a distant shield user must not camp at
+// the portal. At close contact, or inside the courtyard, normal AI applies.
+int Marching(int actor, int prey)
+  float angle,c,s,ly,dx,dy
+  if(!actor || !prey)
+    return FALSE
+  if(!IsTown() || Complete() || SystemGet(SYS_DWARFSIEGE,0,3) != 2 || actor.team != TEAM_MONSTER)
+    return FALSE
+  if(actor.expgive || !(actor.oflags & OTHER_FLAG_NO_HEARTS))
+    return FALSE
+  angle = Rotation()*360.0/65536.0
+  c = sin(angle+90.0)
+  s = sin(angle)
+  ly = -actor.x*s+actor.y*c
+  dx = prey.x-actor.x
+  dy = prey.y-actor.y
+  return ((ly > 12.0 || ly < -12.0) && dx*dx+dy*dy > 36.0)
+
+int ResidentsReady()
+  int i,resident
+  i = 0
+  while(i < MAX_CHARACTER)
+    resident = FindByIndex(i)
+    if(resident)
+      if(CharacterScriptFile(i) == "FILE:CDWFTOWN.RUN")
+        if(resident.aistate != 24)
+          return FALSE
+    i++
+  return TRUE
+
+VictoryDoors(int clock)
+  if(clock < 2)
+    SystemSet(SYS_ROOMTEXTURE,FALSE,20,"FILE:DWFSIEG.RGB")
+  else
+    if(clock < 4)
+      SystemSet(SYS_ROOMTEXTURE,FALSE,20,"FILE:DWFOPN1.RGB")
+    else
+      if(clock < 6)
+        SystemSet(SYS_ROOMTEXTURE,FALSE,20,"FILE:DWFOPN2.RGB")
+      else
+        if(clock < 8)
+          SystemSet(SYS_ROOMTEXTURE,FALSE,20,"FILE:DWFOPN3.RGB")
+        else
+          if(clock < 10)
+            SystemSet(SYS_ROOMTEXTURE,FALSE,20,"FILE:DWFOPN4.RGB")
+          else
+            SystemSet(SYS_ROOMTEXTURE,FALSE,20,"FILE:DWFBLCK.RGB")
 
 HallDoor(int opened)
   if(opened)
@@ -27,7 +85,10 @@ Doors()
   if(IsTown())
     HallDoor(FALSE)
     if(Complete())
-      SystemSet(SYS_ROOMTEXTURE, FALSE, 20, "FILE:DWFBLCK.RGB")
+      if(VictoryClock() >= 0)
+        VictoryDoors(VictoryClock())
+      else
+        SystemSet(SYS_ROOMTEXTURE, FALSE, 20, "FILE:DWFBLCK.RGB")
     else
       SystemSet(SYS_ROOMTEXTURE, FALSE, 20, "FILE:DWFSIEG.RGB")
 
@@ -47,6 +108,7 @@ SafeTown()
 
 Ensure()
   int i, part
+  SystemSet(SYS_DWARFSIEGE,0,4,-1)
   if(!IsTown())
     return 0
   Doors()

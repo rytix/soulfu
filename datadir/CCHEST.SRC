@@ -176,6 +176,13 @@ int UnlockEffect(int self, int target, int cost_key)
 
 
   subtype = self.eqcol01 >> 6
+  if(subtype == 3 && CELLBOSS.Guarded(MAPGEN.GetCurrentRoom()))
+    return FALSE
+  if(subtype == 3 && GURBOSS.Guarded(MAPGEN.GetCurrentRoom()))
+    return FALSE
+  if(subtype == 3 && WTBOSS.IsGuarded(MAPGEN.GetCurrentRoom()))
+    WTBOSS.Hint(self,FindIndex(target))
+    return FALSE
   if(DWFQUEST.IsTown() && subtype == 3 && (!DWFQUEST.Complete() || self.eqcol23 != 0))
     return FALSE
   if(subtype == 3)

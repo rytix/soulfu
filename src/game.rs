@@ -14,8 +14,10 @@ use std::time::Instant;
 #[derive(Default)]
 pub struct Game {
     pub aim: crate::ui::aim::AimState,
+    pub encounter: crate::ui::encounter::EncounterHud,
     pub arena_training: crate::world::arena_training::ArenaTraining,
     pub blessing: crate::world::blessing::BlessingState,
+    pub mystic: crate::world::mystic::MysticState,
     pub centipede: crate::world::centipede::CentipedeState,
     pub character: crate::world::character::CharacterState,
     pub common: crate::base::common::CommonState,

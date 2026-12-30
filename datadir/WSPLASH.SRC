@@ -163,6 +163,11 @@ Refresh()
 
 
 
+  // The optional historical intro keeps its original title and music.
+  // Add the same native project attribution without a new screen or delay.
+  if(mode < 10)
+    WARC.BookCenterSharp(WHITE,0.0,12.2,1.25,30.0,WMAIN.ProjectCredit(0))
+
   // Reset the scaling to whatever the user wants...
   scaling = FileReadByte("FILE:CONFIG.DAT", 64)<<8
   SystemSet(SYS_WINDOWSCALE, 0, 0, (scaling&768)<<2)

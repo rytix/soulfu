@@ -12,6 +12,16 @@
 
 ---
 
+## SoulFu: Kenzorn 1.0
+
+Kenzorn is a new campaign built on SoulFu's Rust engine. It offers nine playable classes, expanded regions and towns, new bosses, revised combat and progression, and local cooperative play for up to four players.
+
+New campaigns culminate in the Devourer and the Hollow King. Compatible older campaigns retain their original dragon arena. The Test Game remains a non-saving practice mode. Online multiplayer and Brazilian Portuguese localization are not included.
+
+Windows 10 or newer with DirectX 12 is recommended. See the existing graphics, building and testing instructions below. A portable Windows release contains the executable and its matching datafile.sdf; keep them together. Personal saves and settings are not part of the release.
+
+**Aaron Bishop | Kenzo | Rytix**. Thanks to Vulpes Corsac and onlynyuu. See [CREDITS.md](CREDITS.md) for acknowledgments, [license.txt](license.txt) for GPL-3.0-or-later, and [Eczar-OFL.txt](Eczar-OFL.txt) for the font license.
+
 ## Why is the subtitle so gloomy?
 Well, the game seems to be forgotten among developers. I decided to make some effort to change status quo and wanted to show it by adding the unofficial "Back From The Dead" subtitle. I hope my work will be a seed of further development of the game.
 

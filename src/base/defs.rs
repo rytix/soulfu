@@ -5,6 +5,10 @@
 #![allow(dead_code)]
 
 pub const MEG: i32 = 1048576;
+/// Keep the original pointer slots at their original addresses. Extra slots
+/// are appended after the legacy statics, so the script-visible layout remains stable.
+pub const SDF_LEGACY_FILE_CAPACITY: i32 = 6144;
+pub const SDF_FILE_CAPACITY: i32 = 8192;
 pub const X: usize = 0;
 pub const Y: usize = 1;
 pub const Z: usize = 2;

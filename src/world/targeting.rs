@@ -9,18 +9,56 @@ use crate::prelude::*;
 const AUTOAIM_TARGET: i32 = 3;
 const AUTOAIM_CRUNCH: i32 = 4;
 const AUTOAIM_CRUNCH_BALLISTIC: u8 = 5;
+// Opt-in only: WTMOBS passes this bit for fresh hostile detection.
+// All other scripts and remembered/damage aggro keep their former policy.
+const ACQUIRE_TOWER_TERRAIN_SIGHT: i32 = 256;
+// Opt-in Hollow decision: no ordinary proximity fallback when threat is absent.
+const ACQUIRE_COOP_BOSS_THREAT: i32 = 512;
 
 impl Game {
+    fn tower_target_line(&self, from: Character, to: Character) -> bool {
+        let a:[f32;3]=self.mem.get(from.position());
+        let b:[f32;3]=self.mem.get(to.position());
+        let length=(b[X]-a[X]).hypot(b[Y]-a[Y]);
+        let steps=(length*2.0).ceil().clamp(1.0,130.0) as usize;
+        for i in 1..steps {
+            let t=i as f32/steps as f32;
+            let [x,y,z]=std::array::from_fn(|axis|a[axis]+(b[axis]-a[axis])*t);
+            if self.room_heightmap_height(self.common.roombuffer,x,y)>z+1.45{return false;}
+        }
+        true
+    }
+
     /// Finds the best target for the current object, a character or a particle...  `flags` are the ACQUIRE_
     /// things, and with a `script` it's only for the characters of that kind.  Returns `MAX_CHARACTER` if
     /// there's nobody.
-    pub fn acquire_target(&self, flags: i32, script: Ptr, radius: f32) -> u16 {
+    pub fn acquire_target(&mut self, flags: i32, script: Ptr, radius: f32) -> u16 {
         let wants = |flag: i32| flags & flag != 0;
         let object = self.current_object();
         let object_team = self.mem[object.team()];
 
+        if wants(ACQUIRE_COOP_BOSS_THREAT) {
+            return self.current_character().and_then(|ch|self.coop_boss_threat_target(ch,radius))
+                .unwrap_or(MAX_CHARACTER);
+        }
+
+        let sticky = self
+            .current_character()
+            .filter(|_| script == NULL && wants(ACQUIRE_SEE_ENEMY) && wants(ACQUIRE_STANDING_ONLY));
+        if let Some(ch) = sticky {
+            if let Some(target) = self.aggro_target(ch, radius) {
+                return target;
+            }
+        }
+        // Opposite-bank bridge threats are within the same connected room,
+        // but the centipede's 30ft radius might not reach the other bank.
+        // Only the real bridge route can authorize an expanded detection.
+        let bridge=self.current_character().filter(|&ch|radius>=22.0 && script==NULL
+            && wants(ACQUIRE_TOWER_TERRAIN_SIGHT) && wants(ACQUIRE_SEE_ENEMY)
+            && self.forest_bridge_hunter_rotation(ch).is_some());
+        let bridge_radius=if bridge.is_some(){radius.max(46.0)}else{radius};
         let mut best = MAX_CHARACTER;
-        let mut best_distance = radius * radius; // Square'd actually...
+        let mut best_distance = bridge_radius * bridge_radius; // Square'd actually...
         for i in 0..MAX_CHARACTER {
             // Is this character on, and is it the right kind?
             if self.object.main_character_on[i as usize] == 0
@@ -73,13 +111,20 @@ impl Game {
             if !is_seen {
                 continue;
             }
-            let mut farthest = radius * radius;
-            if self.mem[target.alpha()] <= 100 && !wants(ACQUIRE_SEE_INVISIBLE) {
+            let mut farthest = bridge_radius * bridge_radius;
+            if self.shape_visible_alpha(target) <= 100 && !wants(ACQUIRE_SEE_INVISIBLE) {
                 // Our target is invisible, and we can't see 'em...  But we can still smell 'em at close range...
                 farthest = farthest.min(15.0 * 15.0);
             }
             let mut distance = x * x + y * y;
             if distance < farthest {
+                let line_blocked=wants(ACQUIRE_TOWER_TERRAIN_SIGHT)
+                    && self.current_character().is_some_and(|ch|!self.tower_target_line(ch,target));
+                if (distance>=radius*radius || line_blocked)
+                    && !bridge.is_some_and(|ch|self.forest_bridge_route_waypoint(ch,
+                        [self.mem.get(ch.x()),self.mem.get(ch.y())],
+                        [self.mem.get(target.x()),self.mem.get(target.y())]).is_some())
+                {continue;}
                 // Shorten the distance depending on max hits of opponent
                 distance /= (self.mem[target.hits_max()] as i32 + 1) as f32;
                 if distance < best_distance {
@@ -88,6 +133,9 @@ impl Game {
                     best_distance = distance;
                 }
             }
+        }
+        if let Some(ch) = sticky {
+            self.aggro_from_detection(ch, best);
         }
         best
     }

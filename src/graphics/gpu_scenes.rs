@@ -116,7 +116,11 @@ impl Scene {
     }
 
     /// Places that somebody can walk to, with some space between them.
-    fn places_around(&self, [x, y]: [f32; 2]) -> Vec<[f32; 2]> {
+    fn places_around(&self, place: [f32; 2]) -> Vec<[f32; 2]> {
+        self.places_around_n(place, ENEMIES)
+    }
+
+    fn places_around_n(&self, [x, y]: [f32; 2], count: usize) -> Vec<[f32; 2]> {
         let mut places: Vec<[f32; 2]> = vec![];
         for radius in [3.5f32, 6.0, 9.0, 13.0, 17.0, 21.0, 25.0, 30.0] {
             for direction in 0..24 {
@@ -132,7 +136,7 @@ impl Scene {
                 if can_walk && places.iter().all(is_far) {
                     places.push(place);
                 }
-                if places.len() == ENEMIES {
+                if places.len() == count {
                     return places;
                 }
             }
@@ -326,9 +330,467 @@ fn times_of_rooms() {
     std::fs::write(scene.folder.join("times.csv"), table).unwrap();
 }
 
+// Unlike the single-camera campaign timing, this submits all native
+// independent player views in one frame and waits for the same GPU once.
+// No window, swapchain, readback or presentation time is measured.
+#[test]
+#[ignore = "measures real independent 1, 2 and 4 player views at 1080p"]
+fn times_of_independent_player_views() {
+    let home = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("target/wgpu-split-home")
+        .canonicalize()
+        .expect("create isolated target/wgpu-split-home first");
+    for var in ["HOME", "USERPROFILE"] {
+        let actual = PathBuf::from(std::env::var_os(var).expect("set isolated QA home"))
+            .canonicalize()
+            .unwrap();
+        assert_eq!(actual, home, "refuse non-isolated QA home");
+    }
+    let profile = std::env::var_os("SOULFU_BENCH_PROFILE").is_some();
+    let reuse = profile && std::env::var_os("SOULFU_BENCH_REUSE_COLOR").is_some();
+    let pose = std::env::var_os("SOULFU_SPLIT_POSE_CACHE").as_deref() != Some(std::ffi::OsStr::new("0"));
+    let folder = match (profile, reuse, pose) {
+        (true, true, true) => "gpu-split-profile-pose-on-reuse",
+        (true, true, false) => "gpu-split-profile-pose-off-reuse",
+        (true, false, true) => "gpu-split-profile-pose-on-fresh",
+        (true, false, false) => "gpu-split-profile-pose-off-fresh",
+        _ => "gpu-split-views",
+    };
+    // Keep explicit A/B outputs separate from existing published baselines.
+    let folder=match std::env::var_os("SOULFU_BULK_NATIVE_PRIMITIVES").as_deref() {
+        Some(value) if value==std::ffi::OsStr::new("1")=>format!("{folder}-bulk-on"),
+        Some(value) if value==std::ffi::OsStr::new("0")=>format!("{folder}-bulk-off"),
+        _=>folder.to_owned(),
+    };
+    let mut scene = Scene::new(&folder, 0);
+    let target = reuse.then(|| scene.card.profile_color_target((WIDTH, HEIGHT)));
+    let mut profile_table = String::from(
+        "room,players,frame,sim_ms,view_cpu_ms,submit_cpu_ms,wait_ms,total_ms,commands,paints,corners,steps,resident_forest,resident_commands,resident_vertices,pose_cache_hits,pose_cache_calculated,pose_cache_bypassed,pose_cache_peak_bytes\n",
+    );
+    if profile {
+        let adapter = scene.card.profile_adapter();
+        let report = format!(
+            "name={}\nbackend={:?}\ndevice_type={:?}\ndebug_assertions_enabled={}\nreused_color_target={}\nsplit_pose_requested={pose}\n",
+            adapter.name,
+            adapter.backend,
+            adapter.device_type,
+            cfg!(debug_assertions),
+            reuse
+        );
+        println!("{report}");
+        std::fs::write(scene.folder.join("adapter.txt"), report).unwrap();
+    }
+    let player_filter = std::env::var("SOULFU_BENCH_PLAYERS").unwrap_or_default();
+    let mut table = String::from(
+        "room,players,additional_enemies,average_fps,median_ms,p95_ms,max_ms,frames_le_16_67ms,total_frames\n",
+    );
+    for name in ["CELLR003", "JUNGLE09", "MINESTN0", "WIZRUN00"] {
+        let only = std::env::var("SOULFU_BENCH_ONLY").unwrap_or_default();
+        if !only.is_empty() && !only.split(',').any(|start| name.starts_with(start)) {
+            continue;
+        }
+        let number = scene.number(name);
+        let from = scene.neighbors(number)[0];
+        for players in [1usize, 2, 4] {
+            if !player_filter.is_empty()
+                && !player_filter.split(',').any(|part| part.parse::<usize>().ok() == Some(players))
+            {
+                continue;
+            }
+            // Fresh population for each case; the world advances once,
+            // irrespective of how many parts the renderer draws.
+            scene.room.obj_setup();
+            scene.room.input.player_device_type.fill(0);
+            for p in 0..MAX_LOCAL_PLAYER {
+                scene.room.mem.set_u16(LOCAL_PLAYER_CHARACTER + p as u32 * 2, MAX_CHARACTER);
+            }
+            scene.player = scene.room.spawn_player([0.0, 0.0], 0);
+            scene.enter(number, from);
+            let (place, _) = scene.open_place();
+            let positions = scene.places_around_n(place, ENEMIES + 3);
+            assert!(positions.len() >= 3, "{name} lacks walkable local party locations");
+            scene.stand(place);
+            let mut heroes = vec![scene.player];
+            for p in 1..players {
+                let point = positions[p - 1];
+                scene.room.object.global_spawn_class = [0, 2, 5, 7][p];
+                let ch = scene.room.spawn("CPLAYER", point, TEAM_GOOD, 0);
+                let z = scene.height(point);
+                scene.room.mem.set(ch.z(), z);
+                scene.room.mem.set(ch.floor_z(), z);
+                scene.room.mem.set_u16(LOCAL_PLAYER_CHARACTER + p as u32 * 2, ch.number());
+                scene.room.input.player_device_type[p] = PLAYER_DEVICE_KEYBOARD + p as u8;
+                heroes.push(ch);
+            }
+            // Reserve three party positions in every case so the same
+            // additional enemy placements are used even in solo mode.
+            // Maps retain their own native creatures, art and effects.
+            let mut enemies = positions[3..].to_vec();
+            let occupied = scene.room.object.main_character_on.iter().filter(|on| **on != 0).count();
+            enemies.truncate(MAX_CHARACTER as usize - occupied);
+            scene.spawn_enemies(&enemies);
+            scene.room.engine.play_game_active = true;
+            scene.room.split.is_wanted = true;
+            scene.room.split_update();
+            assert_eq!(scene.room.split_players().len(), players);
+            assert_eq!(scene.room.split.is_on(), players > 1);
+            let mut times = Vec::new();
+            for frame in 0..48u16 {
+                let start = Instant::now();
+                scene.room.run(1);
+                let after_sim = profile.then(Instant::now);
+                let turn = frame.wrapping_mul(2730).wrapping_add(30000);
+                if players == 1 {
+                    let [x, y] = scene.room.place(heroes[0]);
+                    let z = scene.room.mem.get(heroes[0].z());
+                    scene.look_at([x, y, z], [turn, 8000], 35.0);
+                } else {
+                    gl::skip(false);
+                    scene.room.mem.slice_mut(COLOR_TEMP, 3).copy_from_slice(&[44, 65, 34]);
+                    display_zbuffer_write_on();
+                    scene.room.display_clear_buffers();
+                    for (p, &hero) in heroes.iter().enumerate() {
+                        let [x, y] = scene.room.place(hero);
+                        let z = scene.room.mem.get(hero.z());
+                        scene.room.change_camera(Some(p), |camera| {
+                            camera.target = [x, y, z + 2.0];
+                            camera.turn = [turn.wrapping_add((p as u16).wrapping_mul(16384)), 8000];
+                            camera.distance = 35.0;
+                            camera.wanted_distance = 35.0;
+                        });
+                    }
+                    scene.room.draw_views();
+                }
+                let after_view = profile.then(Instant::now);
+                gl::frame(|frame| {
+                    if let Some((texture, view)) = &target {
+                        scene.card.profile_draw_reused(frame, texture, view);
+                    } else {
+                        let _ = scene.card.draw_unseen(frame);
+                    }
+                })
+                .unwrap();
+                let after_submit = profile.then(Instant::now);
+                scene.card.wait();
+                let end = Instant::now();
+                if frame >= 8 {
+                    let total = end.duration_since(start).as_secs_f64() * 1000.0;
+                    times.push(total);
+                    if profile {
+                        let milliseconds = |a: Instant, b: Instant| b.duration_since(a).as_secs_f64() * 1000.0;
+                        let sim = after_sim.unwrap();
+                        let view = after_view.unwrap();
+                        let submit = after_submit.unwrap();
+                        let stats = gl::frame(|frame| scene.card.profile_counts(frame)).unwrap();
+                        let resident = scene.room.uses_resident_forest();
+                        let poses = if players > 1 { scene.room.render.split_pose.last_stats() } else { Default::default() };
+                        // Counts and formatting happen outside the measured frame.
+                        writeln!(
+                            profile_table,
+                            "{name},{players},{frame},{:.4},{:.4},{:.4},{:.4},{total:.4},{},{},{},{},{resident},{},{},{},{},{},{}",
+                            milliseconds(start, sim),
+                            milliseconds(sim, view),
+                            milliseconds(view, submit),
+                            milliseconds(submit, end),
+                            stats.commands,
+                            stats.paints,
+                            stats.corners,
+                            stats.steps,
+                            stats.resident_commands,
+                            stats.resident_vertices,
+                            poses.hits,
+                            poses.calculated,
+                            poses.bypassed,
+                            poses.peak_bytes
+                        )
+                        .unwrap();
+                    }
+                }
+            }
+            assert_eq!(times.len(), 40);
+            let sum: f64 = times.iter().sum();
+            times.sort_by(f64::total_cmp);
+            let fps = 1000.0 * times.len() as f64 / sum;
+            let median = times[times.len() / 2];
+            let p95 = times[(times.len() * 95).div_ceil(100) - 1];
+            let max = times[times.len() - 1];
+            let timely = times.iter().filter(|&&time| time <= 1000.0 / 60.0).count();
+            let line = format!(
+                "{name},{players},{},{fps:.3},{median:.3},{p95:.3},{max:.3},{timely},{}",
+                enemies.len(),
+                times.len()
+            );
+            println!("{line}");
+            writeln!(table, "{line}").unwrap();
+            let picture = scene.picture();
+            scene.save(&format!("{name}-{players}p"), &picture);
+        }
+    }
+    std::fs::write(scene.folder.join("split-times.csv"), table).unwrap();
+    if profile {
+        std::fs::write(scene.folder.join("profile-frames.csv"), profile_table).unwrap();
+    }
+}
+
+// Counts populated character model slots, not a guess from nominal enemy
+// spawns. Some bound models may be invisible or used only as skeletons;
+// the submission counters below describe actual rendering.
+fn density_population(room: &TestRoom) -> [usize; 5] {
+    let mut counts = [0; 5];
+    for i in 0..MAX_CHARACTER as u32 {
+        if room.object.main_character_on[i as usize] == 0 {
+            continue;
+        }
+        let ch = Character::nth(i);
+        let hostile = room.mem[ch.team()] == TEAM_MONSTER;
+        counts[0] += usize::from(hostile);
+        counts[1] += usize::from(!hostile);
+        if room.mem[ch.alpha()] == 0 {
+            continue;
+        }
+        counts[2] += 1;
+        let models = (0..15).filter(|&slot| room.model_slot_get_ptr(ch.model(slot).ptr()) != NULL).count();
+        counts[3] += models;
+        if hostile {
+            counts[4] += models;
+        }
+    }
+    counts
+}
+
+fn density_remove_native_hostiles(room: &mut TestRoom) {
+    for i in 0..MAX_CHARACTER as u32 {
+        let ch = Character::nth(i);
+        if room.object.main_character_on[i as usize] != 0 && room.mem[ch.team()] == TEAM_MONSTER {
+            room.obj_destroy(ch.ptr());
+        }
+    }
+    assert_eq!(density_population(room)[0], 0, "zero means no hostile actors, including hidden ones");
+}
+
+fn density_model(name: &str, index: usize) -> (&'static str, u8) {
+    // Four repetitions of three normal creatures. This uses actual current
+    // Kenzorn art for the regions, rather than repeating one cheap actor.
+    let variants = match name {
+        "CELLR003" => [("CRAT", 64), ("CRAT", 128), ("CWUFF", 0)],
+        "JUNGLE09" => [("CJPFROG", 0), ("CJPTATU", 0), ("CJPMONK", 0)],
+        "WIZRUN00" => [("CWTNOVIC", 0), ("CWTPLATE", 0), ("CWTLECT", 0)],
+        _ => [("CPORC", 0), ("CPORC", 64), ("CWUFF", 0)],
+    };
+    variants[index % variants.len()]
+}
+
+/// Fixed native room, decorations, allies, poses and camera path. The only
+/// population change is removing a subset of the same twelve hostile actors.
+/// This is a rendering diagnostic, not a live-AI or gameplay benchmark.
+/// Each frame still generates the real bone frames once, then uses the
+/// original draw_world/draw_views and one synchronized GPU submission.
+#[test]
+#[ignore = "compares exact native scene enemy densities at 1080p"]
+fn times_of_controlled_hostile_density() {
+    let home = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("target/wgpu-split-home")
+        .canonicalize()
+        .expect("create isolated target/wgpu-split-home first");
+    for var in ["HOME", "USERPROFILE"] {
+        let actual = PathBuf::from(std::env::var_os(var).expect("set isolated QA home"))
+            .canonicalize()
+            .unwrap();
+        assert_eq!(actual, home, "refuse non-isolated QA home");
+    }
+    let reuse = std::env::var_os("SOULFU_BENCH_REUSE_COLOR").is_some();
+    let pose = std::env::var_os("SOULFU_SPLIT_POSE_CACHE").as_deref() != Some(std::ffi::OsStr::new("0"));
+    let folder = match (reuse, pose) {
+        (true, true) => "gpu-density-pose-on-reuse",
+        (true, false) => "gpu-density-pose-off-reuse",
+        (false, true) => "gpu-density-pose-on-fresh",
+        (false, false) => "gpu-density-pose-off-fresh",
+    };
+    let mut scene = Scene::new(folder, 0);
+    let target = reuse.then(|| scene.card.profile_color_target((WIDTH, HEIGHT)));
+    let adapter = scene.card.profile_adapter();
+    let info = format!(
+        "name={}\nbackend={:?}\ndevice_type={:?}\ndebug_assertions_enabled={}\nreused_color_target={}\nsplit_pose_requested={pose}\nsimulation=frozen_native_pose_prep_only\n",
+        adapter.name, adapter.backend, adapter.device_type, cfg!(debug_assertions), reuse
+    );
+    println!("{info}");
+    std::fs::write(scene.folder.join("adapter.txt"), info).unwrap();
+    let mut table = String::from(
+        "room,players,hostiles,nonhostile_actors,visible_actors,visible_bound_model_slots,hostile_bound_model_slots,avg_fps,median_ms,p95_ms,median_pose_prep_ms,median_view_ms,median_submit_ms,median_wait_ms,median_commands,median_corners,median_steps,median_pose_hits,median_pose_calculated,median_pose_bypassed,median_pose_peak_bytes,frames_le_16_67ms,total_frames\n",
+    );
+    let mut frame_table = String::from(
+        "room,players,hostiles,frame,pose_prep_ms,view_cpu_ms,submit_cpu_ms,wait_ms,total_ms,commands,paints,corners,steps,resident_forest,resident_commands,resident_vertices,pose_cache_hits,pose_cache_calculated,pose_cache_bypassed,pose_cache_peak_bytes\n",
+    );
+    let only = std::env::var("SOULFU_BENCH_ONLY").unwrap_or_default();
+    let player_filter = std::env::var("SOULFU_BENCH_PLAYERS").unwrap_or_default();
+    for name in ["CELLR003", "JUNGLE09", "MINESTN0", "WIZRUN00"] {
+        if !only.is_empty() && !only.split(',').any(|start| name.starts_with(start)) {
+            continue;
+        }
+        let number = scene.number(name);
+        let from = scene.neighbors(number)[0];
+        for players in [1usize, 2, 4] {
+            if !player_filter.is_empty()
+                && !player_filter.split(',').any(|part| part.parse::<usize>().ok() == Some(players))
+            {
+                continue;
+            }
+            scene.room.obj_setup();
+            scene.room.input.player_device_type.fill(0);
+            for p in 0..MAX_LOCAL_PLAYER {
+                scene.room.mem.set_u16(LOCAL_PLAYER_CHARACTER + p as u32 * 2, MAX_CHARACTER);
+            }
+            scene.player = scene.room.spawn_player([0.0, 0.0], 0);
+            scene.enter(number, from);
+            density_remove_native_hostiles(&mut scene.room);
+            let (place, _) = scene.open_place();
+            let positions = scene.places_around_n(place, ENEMIES + 3);
+            assert_eq!(positions.len(), ENEMIES + 3, "{name} needs the same twelve hostile locations");
+            let mut fixed_targets = vec![scene.stand(place)];
+            for p in 1..players {
+                let point = positions[p - 1];
+                scene.room.object.global_spawn_class = [0, 2, 5, 7][p];
+                let ch = scene.room.spawn("CPLAYER", point, TEAM_GOOD, 0);
+                let z = scene.height(point);
+                scene.room.mem.set(ch.z(), z);
+                scene.room.mem.set(ch.floor_z(), z);
+                scene.room.mem.set_u16(LOCAL_PLAYER_CHARACTER + p as u32 * 2, ch.number());
+                scene.room.input.player_device_type[p] = PLAYER_DEVICE_KEYBOARD + p as u8;
+                fixed_targets.push([point[X], point[Y], z]);
+            }
+            let before = density_population(&scene.room);
+            assert_eq!(before[0], 0);
+            let mut controlled = Vec::new();
+            for (i, &point) in positions[3..].iter().enumerate() {
+                let (script, subtype) = density_model(name, i);
+                let enemy = scene.room.spawn(script, point, TEAM_MONSTER, subtype);
+                let z = scene.height(point);
+                scene.room.mem.set(enemy.z(), z);
+                scene.room.mem.set(enemy.floor_z(), z);
+                controlled.push(enemy);
+            }
+            assert_eq!(density_population(&scene.room)[0], 12, "no hidden/uncontrolled enemy additions");
+            scene.room.engine.play_game_active = true;
+            scene.room.split.is_wanted = true;
+            scene.room.split_update();
+            assert_eq!(scene.room.split_players().len(), players);
+            assert_eq!(scene.room.split.is_on(), players > 1);
+            // Descending nested subsets: no reload, RNG, re-entry or different
+            // allied population between densities. Keep identical camera path.
+            for hostiles in [12usize, 8, 4, 0] {
+                while controlled.len() > hostiles {
+                    scene.room.obj_destroy(controlled.pop().unwrap().ptr());
+                }
+                let [actual, nonhostile, visible, all_models, enemy_models] = density_population(&scene.room);
+                assert_eq!(actual, hostiles, "controlled hostile roster");
+                assert_eq!(nonhostile, before[1], "decorative/allied actor population unchanged");
+                assert_eq!(all_models - enemy_models, before[3], "nonhostile visible model bindings unchanged");
+                let mut times = Vec::<[f64; 5]>::new();
+                let mut counts = Vec::<[usize; 7]>::new();
+                for frame in 0..48u16 {
+                    let start = Instant::now();
+                    scene.room.character_bone_frame_all();
+                    let after_prep = Instant::now();
+                    let turn = frame.wrapping_mul(2730).wrapping_add(30000);
+                    if players == 1 {
+                        scene.look_at(fixed_targets[0], [turn, 8000], 35.0);
+                    } else {
+                        gl::skip(false);
+                        scene.room.mem.slice_mut(COLOR_TEMP, 3).copy_from_slice(&[44, 65, 34]);
+                        display_zbuffer_write_on();
+                        scene.room.display_clear_buffers();
+                        for (p, &[x, y, z]) in fixed_targets.iter().enumerate() {
+                            scene.room.change_camera(Some(p), |camera| {
+                                camera.target = [x, y, z + 2.0];
+                                camera.turn = [turn.wrapping_add((p as u16).wrapping_mul(16384)), 8000];
+                                camera.distance = 35.0;
+                                camera.wanted_distance = 35.0;
+                            });
+                        }
+                        scene.room.draw_views();
+                    }
+                    let after_view = Instant::now();
+                    gl::frame(|frame| {
+                        if let Some((texture, view)) = &target {
+                            scene.card.profile_draw_reused(frame, texture, view);
+                        } else {
+                            let _ = scene.card.draw_unseen(frame);
+                        }
+                    })
+                    .unwrap();
+                    let after_submit = Instant::now();
+                    scene.card.wait();
+                    let end = Instant::now();
+                    if frame >= 8 {
+                        let milliseconds = |a: Instant, b: Instant| b.duration_since(a).as_secs_f64() * 1000.0;
+                        let sample = [
+                            milliseconds(start, after_prep),
+                            milliseconds(after_prep, after_view),
+                            milliseconds(after_view, after_submit),
+                            milliseconds(after_submit, end),
+                            milliseconds(start, end),
+                        ];
+                        let [prep, view, submit, wait, total] = sample;
+                        times.push(sample);
+                        let stats = gl::frame(|frame| scene.card.profile_counts(frame)).unwrap();
+                        let poses = if players > 1 { scene.room.render.split_pose.last_stats() } else { Default::default() };
+                        counts.push([stats.commands, stats.corners, stats.steps, poses.hits, poses.calculated, poses.bypassed, poses.peak_bytes]);
+                        let resident = scene.room.uses_resident_forest();
+                        writeln!(
+                            frame_table,
+                            "{name},{players},{hostiles},{frame},{prep:.4},{view:.4},{submit:.4},{wait:.4},{total:.4},{},{},{},{},{resident},{},{},{},{},{},{}",
+                            stats.commands, stats.paints, stats.corners, stats.steps,
+                            stats.resident_commands, stats.resident_vertices,
+                            poses.hits, poses.calculated, poses.bypassed, poses.peak_bytes
+                        )
+                        .unwrap();
+                    }
+                }
+                assert_eq!(times.len(), 40);
+                assert_eq!(density_population(&scene.room)[0], hostiles, "no roster changes while drawing");
+                let phase = |index: usize| {
+                    let mut values: Vec<_> = times.iter().map(|sample| sample[index]).collect();
+                    values.sort_by(f64::total_cmp);
+                    values[values.len() / 2]
+                };
+                let count_median = |index: usize| {
+                    let mut values: Vec<_> = counts.iter().map(|sample| sample[index]).collect();
+                    values.sort_unstable();
+                    values[values.len() / 2]
+                };
+                let mut totals: Vec<_> = times.iter().map(|sample| sample[4]).collect();
+                let fps = 1000.0 * totals.len() as f64 / totals.iter().sum::<f64>();
+                totals.sort_by(f64::total_cmp);
+                let p95 = totals[(totals.len() * 95).div_ceil(100) - 1];
+                let timely = totals.iter().filter(|&&time| time <= 1000.0 / 60.0).count();
+                let line = format!(
+                    "{name},{players},{hostiles},{nonhostile},{visible},{all_models},{enemy_models},{fps:.3},{:.3},{p95:.3},{:.3},{:.3},{:.3},{:.3},{},{},{},{},{},{},{},{timely},{}",
+                    phase(4), phase(0), phase(1), phase(2), phase(3), count_median(0), count_median(1),
+                    count_median(2), count_median(3), count_median(4), count_median(5), count_median(6), totals.len()
+                );
+                println!("{line}");
+                writeln!(table, "{line}").unwrap();
+                let picture = scene.picture();
+                scene.save(&format!("{name}-{players}p-{hostiles}hostiles"), &picture);
+            }
+        }
+    }
+    std::fs::write(scene.folder.join("density-times.csv"), table).unwrap();
+    std::fs::write(scene.folder.join("density-frames.csv"), frame_table).unwrap();
+}
+
 #[test]
 #[ignore = "measures split screens"]
 fn times_of_split_screens() {
+    let home = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("target/wgpu-split-home")
+        .canonicalize()
+        .expect("create isolated target/wgpu-split-home first");
+    for var in ["HOME", "USERPROFILE"] {
+        let actual = PathBuf::from(std::env::var_os(var).expect("set isolated QA home"))
+            .canonicalize().unwrap();
+        assert_eq!(actual, home, "refuse non-isolated QA home");
+    }
     let mut scene = Scene::new("gpu-split", 0);
     scene.room.engine.play_game_active = true;
     scene.room.split.is_wanted = true;
@@ -356,6 +818,15 @@ fn times_of_split_screens() {
 #[test]
 #[ignore = "compares split screens"]
 fn split_screens_look_the_same_as_in_memory() {
+    let home = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("target/wgpu-split-home")
+        .canonicalize()
+        .expect("create isolated target/wgpu-split-home first");
+    for var in ["HOME", "USERPROFILE"] {
+        let actual = PathBuf::from(std::env::var_os(var).expect("set isolated QA home"))
+            .canonicalize().unwrap();
+        assert_eq!(actual, home, "refuse non-isolated QA home");
+    }
     let mut scene = Scene::new("gpu-split", 0);
     scene.room.engine.play_game_active = true;
     scene.room.split.is_wanted = true;
@@ -440,5 +911,377 @@ impl Scene {
         // The first ones send the textures
         let times = times.split_off(8);
         [0, 1, 2].map(|which| summary(&times, which)[0])
+    }
+}
+
+/// Compare the native water pass to the same frame with only its two
+/// surface layers suppressed. This catches absent river water separately
+/// from all opaque bridge, bank, lighting, and decoration artwork.
+#[test]
+#[ignore = "requires a graphics card and measures visible water in both rasterizers"]
+fn forest_bridge_water_visible_in_native_software_and_gpu() {
+    let mut scene = Scene::new("gpu-forest-bridge-water", 0);
+    let walls = scene.room.file("WALLSET0", SDF_FILE_IS_DDD);
+    for (name, x, y) in [
+        ("JUNGLE02", 0.0f32, 0.0f32),
+        ("JUNGLE04", 0.0, 0.0),
+        ("JUNGLE05", 0.0, 0.0),
+        ("JUNGLE11", 0.0, -8.0),
+        ("JUNGLE11", 12.0, 14.0),
+    ] {
+        let srf = scene.room.file(name, SDF_FILE_IS_SRF);
+        scene.room.obj_setup();
+        scene.room.map_enter_room(srf, walls, -1);
+        scene.room.obj_setup();
+        scene.player = scene.room.spawn_player([x, y], 0);
+        scene.stand([x, y]);
+        assert_eq!(scene.room.room.room_water_type, WATER_TYPE_WATER, "{name}: native water type");
+        assert!((scene.room.room.room_water_level + 1.37255).abs() < 0.02, "{name}: native water plane");
+        scene.room.run(2);
+        for turn in [0u16, 32768] {
+            let mut draw = |hide: bool| {
+                scene.room.input.key_down[SCANCODE_F5] = hide;
+                scene.room.input.key_down[SCANCODE_F6] = hide;
+                scene.look_at([x, y, 0.0], [turn, 10000], 45.0);
+                (scene.picture(), picture_in_memory())
+            };
+            let _ = draw(false);
+            let wet = draw(false);
+            let dry = draw(true);
+            let changed = |a: &[u32], b: &[u32]| a.iter().zip(b).filter(|(a,b)| a!=b).count();
+            let gpu = changed(&wet.0, &dry.0);
+            let cpu = changed(&wet.1, &dry.1);
+            println!("{name} center {x},{y} turn {turn}: water-visible pixels GPU={gpu}, CPU={cpu}");
+            scene.save(&format!("{name}-{y}-{turn}-wet-gpu"), &wet.0);
+            scene.save(&format!("{name}-{y}-{turn}-dry-gpu"), &dry.0);
+            scene.save(&format!("{name}-{y}-{turn}-wet-cpu"), &wet.1);
+            scene.save(&format!("{name}-{y}-{turn}-dry-cpu"), &dry.1);
+            assert!(gpu > 1000 && cpu > 1000, "{name}: missing visible native water GPU={gpu}, CPU={cpu}");
+            scene.room.input.key_down[SCANCODE_F5] = false;
+            scene.room.input.key_down[SCANCODE_F6] = false;
+        }
+    }
+}
+
+/// Localizes detached black silhouettes and mismatched dark bands to
+/// geometry, the room-outline pass or the stencil-shadow pass. Draw the
+/// exact same native room and camera in each mode, in both rasterizers.
+#[test]
+#[ignore = "native GPU visual diagnostics for fortress wall, outline and shadow passes"]
+fn fortress_cutaway_gpu_geometry_outline_shadow_parity() {
+    let mut scene=Scene::new("gpu-fortress-cutaway-artifacts",0);
+    scene.room.engine.play_game_active=true;
+    let srf=scene.room.file("MINESTN0",SDF_FILE_IS_SRF);
+    let walls=scene.room.file("WALLSET0",SDF_FILE_IS_DDD);
+    scene.room.obj_setup();
+    scene.room.map_enter_room(srf,walls,-1);
+    scene.room.obj_setup();
+    scene.player=scene.room.spawn_player([6.0,-28.0],0);
+    let mut cutaways=0;
+    for (index,(point,turn)) in [
+        ([6.0,-28.0],[0u16,4500u16]),
+        ([6.0,-28.0],[32768,4500]),
+        ([-22.0,-20.0],[16384,4500]),
+        ([28.0,23.0],[49152,4500]),
+        ([6.0,28.0],[32768,8000]),
+    ].into_iter().enumerate() {
+        let pos=scene.stand(point);
+        scene.room.run(2);
+        for (mode,lines,shadows) in [("full",3,true),("no-line",0,true),("no-volume",3,false),("plain",0,false)] {
+            scene.room.display.line_mode=lines;
+            scene.room.display.volumetric_shadows_on=shadows;
+            scene.look_at(pos,turn,35.0);
+            cutaways+=usize::from(!scene.room.room.wizard_camera.as_ref().unwrap().hidden().is_empty());
+            let card=scene.picture();
+            let memory=picture_in_memory();
+            scene.save(&format!("{index}-{mode}-gpu"),&card);
+            scene.save(&format!("{index}-{mode}-cpu"),&memory);
+            let [average,percent]=drawing::difference(&card,&memory);
+            println!("fortress view={index} pass={mode} avg={average:.3}, pixels={percent:.2}%");
+            assert!(average<1.0&&percent<1.0,"fortress view {index} pass {mode}: GPU differs from software");
+        }
+    }
+    assert!(cutaways>0,"camera shots must actually exercise native cutaway");
+}
+
+/// Compare the exact recorded corners (positions, UVs, RGBA, view IDs),
+/// actual primitive order/count, GPU pixels and software-reference pixels.
+/// Separate real local heroes and cameras exercise 1/2/4 independently.
+#[test]
+#[ignore = "native GPU A/B parity for bulk character primitives"]
+fn bulk_native_primitives_exact_geometry_and_pixels() {
+    use crate::graphics::raster::{Command,Kind};
+    let home=PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("target/wgpu-split-home").canonicalize().expect("isolated QA home");
+    for var in ["HOME","USERPROFILE"] {
+        assert_eq!(PathBuf::from(std::env::var_os(var).expect("isolated QA home")).canonicalize().unwrap(),home);
+    }
+    let mut scene=Scene::new("gpu-native-bulk-parity",0);
+    for name in ["CELLR003","WIZRUN00"] {
+        let number=scene.number(name);
+        let from=scene.neighbors(number)[0];
+        for players in [1usize,2,4] {
+            scene.room.obj_setup();
+            scene.room.input.player_device_type.fill(0);
+            for p in 0..MAX_LOCAL_PLAYER {
+                scene.room.mem.set_u16(LOCAL_PLAYER_CHARACTER+p as u32*2,MAX_CHARACTER);
+            }
+            scene.player=scene.room.spawn_player([0.0,0.0],0);
+            scene.enter(number,from);
+            let (place,_)=scene.open_place();
+            let spots=scene.places_around_n(place,ENEMIES+3);
+            assert!(spots.len()>=9,"{name} lacks native parity sample positions");
+            scene.stand(place);
+            let mut heroes=vec![scene.player];
+            for p in 1..players {
+                scene.room.object.global_spawn_class=[0,2,5,7][p];
+                let ch=scene.room.spawn("CPLAYER",spots[p-1],TEAM_GOOD,0);
+                let z=scene.height(spots[p-1]);
+                scene.room.mem.set(ch.z(),z);
+                scene.room.mem.set(ch.floor_z(),z);
+                scene.room.mem.set_u16(LOCAL_PLAYER_CHARACTER+p as u32*2,ch.number());
+                scene.room.input.player_device_type[p]=PLAYER_DEVICE_KEYBOARD+p as u8;
+                heroes.push(ch);
+            }
+            // A native hostile Wraithe exercises alpha/eye layers; a flying
+            // Bat exercises moving/camera-dependent corners. Preserve real
+            // map populations and give the other sample actors normal AI.
+            scene.spawn_enemies(&spots[3..7]);
+            for (script,subtype,spot) in [("CWRAITHE",128,spots[7]),("CBAT",0,spots[8])] {
+                let ch=scene.room.spawn(script,spot,TEAM_MONSTER,subtype);
+                let z=scene.height(spot);
+                scene.room.mem.set(ch.z(),z);
+                scene.room.mem.set(ch.floor_z(),z);
+            }
+            scene.room.engine.play_game_active=true;
+            scene.room.split.is_wanted=true;
+            scene.room.split_update();
+            assert_eq!(scene.room.split_players().len(),players);
+            assert_eq!(scene.room.split.is_on(),players>1);
+            scene.room.display.line_mode=3;
+            scene.room.display.volumetric_shadows_on=true;
+            for tick in [3u16,10] {
+                scene.room.run(7);
+                scene.room.character_bone_frame_all();
+                let mut draw=|bulk:bool| {
+                    scene.room.render.bulk_native_primitives=bulk;
+                    scene.room.render.bulk_primitive_calls=0;
+                    let turn=30000u16.wrapping_add(tick*1300);
+                    if players==1 {
+                        let [x,y]=scene.room.place(heroes[0]);
+                        let z=scene.room.mem.get(heroes[0].z());
+                        scene.look_at([x,y,z],[turn,8000],35.0);
+                    } else {
+                        gl::skip(false);
+                        scene.room.mem.slice_mut(COLOR_TEMP,3).copy_from_slice(&[44,65,34]);
+                        display_zbuffer_write_on();
+                        scene.room.display_clear_buffers();
+                        for (p,&hero) in heroes.iter().enumerate() {
+                            let [x,y]=scene.room.place(hero);
+                            let z=scene.room.mem.get(hero.z());
+                            scene.room.change_camera(Some(p),|camera| {
+                                camera.target=[x,y,z+2.0];
+                                camera.turn=[turn.wrapping_add(p as u16*16384),8000];
+                                camera.distance=35.0;
+                                camera.wanted_distance=35.0;
+                            });
+                        }
+                        scene.room.draw_views();
+                    }
+                    let calls=scene.room.render.bulk_primitive_calls;
+                    let geometry=gl::frame(|frame| {
+                        let order:Vec<_>=frame.commands.iter().map(|command|match command {
+                            Command::Clear{..}=>(0,0,0,0,0,0),
+                            Command::SummarizeDepth=>(1,0,0,0,0,0),
+                            Command::Shape{paint,view,kind,points}=>{
+                                let k=match kind {Kind::Lines=>0,Kind::Triangles{visible:None}=>1,
+                                    Kind::Triangles{visible:Some(false)}=>2,Kind::Triangles{visible:Some(true)}=>3};
+                                (2,*paint,*view,k,points.start,points.end)
+                            },
+                            Command::ResidentMesh{paint,vertices,..}=>(3,*paint,0,0,0,vertices.len() as u32),
+                            Command::Triangle{paint,..}=>(4,*paint,0,0,0,0),
+                            Command::Line{paint,..}=>(5,*paint,0,0,0,0),
+                        }).collect();
+                        (frame.points.to_vec(),frame.views.to_vec(),order,frame.paints.len())
+                    }).unwrap();
+                    (geometry,scene.picture(),picture_in_memory(),calls)
+                };
+                let _=draw(false);
+                let old=draw(false);
+                let new=draw(true);
+                assert_eq!(old.3,0);
+                assert!(new.3>0,"{name} {players} {tick}: bulk path did not execute");
+                assert!(old.0==new.0,"{name} {players} {tick}: native ordered geometry changed");
+                assert!(old.1==new.1,"{name} {players} {tick}: GPU pixel changed");
+                assert!(old.2==new.2,"{name} {players} {tick}: reference raster pixel changed");
+                println!("{name} {players} {tick}: exact geometry and both pixel buffers, bulk primitives={}",new.3);
+            }
+        }
+    }
+}
+
+
+/// Use the real graph and portal transition so MAPGEN/CDOOR bind actual
+/// room materials, not the untextured direct map_enter_room(-1) fixture.
+#[test]
+#[ignore = "real textured JUNGLE02 rendering across camera directions"]
+fn jungle02_live_textured_bridge_water_both_renderers() {
+    use crate::world::room::RoomPlace;
+    let mut scene=Scene::new("gpu-jungle02-live-water",0);
+    scene.room.engine.play_game_active=true;
+    let number=scene.number("JUNGLE02");
+    let from=scene.neighbors(number)[0];
+    scene.enter(number,from);
+    let rotation=scene.room.map_get(number,MAP_ROOM_ROTATION).unwrap() as u16;
+    let transform=RoomPlace::new([0.;3],rotation);
+    let base=scene.room.common.roombuffer;
+    let textures=base+scene.room.mem.u32(base+SRF_TEXTURE_OFFSET);
+    for (slot,name) in [(7u32,"MPFGRAS"),(8,"MPFPATH"),(10,"MPFWOOD")] {
+        let image=scene.room.file(name,SDF_FILE_IS_RGB);
+        let texture=scene.room.mem.u32(image+2);
+        assert_ne!(texture,0,"real {name} texture loaded");
+        assert_eq!(scene.room.mem.u32(textures+slot*8),texture,"real graph material {name} on slot{slot}");
+    }
+    assert_eq!(scene.room.room.room_water_type,WATER_TYPE_WATER);
+    assert!((scene.room.room.room_water_level+1.37255).abs()<0.02);
+    for i in 0..32 {
+        let image=scene.room.file(&format!("MPWAWA{i:02}"),SDF_FILE_IS_RGB);
+        assert_ne!(scene.room.mem.u32(image+2),0);
+        assert_eq!(scene.room.water.texture_water[i],scene.room.mem.u32(image+2));
+    }
+    // Same local player view from both bridge entrances and a side view,
+    // shallow gameplay pitch as well as a higher reference camera.
+    for (side,x,yaw) in [(0,-4.,16384u16),(1,4.,49152),(2,0.,0),(3,0.,32768)] {
+        let p=transform.turn([x,0.]);
+        let at=scene.stand(p);
+        scene.room.character_bone_frame_all();
+        for pitch in [5000u16,10000] {
+            let mut draw=|hide:bool| {
+                scene.room.input.key_down[SCANCODE_F5]=hide;
+                scene.room.input.key_down[SCANCODE_F6]=hide;
+                scene.look_at(at,[rotation.wrapping_add(yaw),pitch],45.0);
+                (scene.picture(),picture_in_memory())
+            };
+            let _=draw(false);
+            let wet=draw(false);
+            let dry=draw(true);
+            scene.room.input.key_down[SCANCODE_F5]=false;
+            scene.room.input.key_down[SCANCODE_F6]=false;
+            let colored=|pixels:&[u32]| pixels.iter().enumerate().filter(|(index,c)| {
+                let x=index%WIDTH;let y=index/WIDTH;
+                let [r,g,b,_]=c.to_le_bytes();
+                (WIDTH/4..WIDTH*3/4).contains(&x) && (HEIGHT/4..HEIGHT*3/4).contains(&y)
+                    && r>g.saturating_add(12) && g>b.saturating_add(7)
+            }).count();
+            let water=|a:&[u32],b:&[u32]| a.iter().zip(b).filter(|(a,b)| {
+                let a=a.to_le_bytes();let b=b.to_le_bytes();
+                (0..3).any(|i|a[i].abs_diff(b[i])>=10)
+            }).count();
+            let colors=(colored(&wet.0),colored(&wet.1));
+            let pixels=(water(&wet.0,&dry.0),water(&wet.1,&dry.1));
+            println!("JUNGLE02 real rotation {rotation}, side {side}, pitch {pitch}: textured brown pixels {colors:?}, water change {pixels:?}");
+            scene.save(&format!("{side}-{pitch}-wet-gpu"),&wet.0);
+            scene.save(&format!("{side}-{pitch}-dry-gpu"),&dry.0);
+            scene.save(&format!("{side}-{pitch}-wet-cpu"),&wet.1);
+            scene.save(&format!("{side}-{pitch}-dry-cpu"),&dry.1);
+            assert!(colors.0>1000&&colors.1>1000,"white or untextured native deck/path {colors:?}");
+            assert!(pixels.0>1000&&pixels.1>1000,"missing actual water at side {side}/pitch {pitch}: {pixels:?}");
+        }
+    }
+}
+
+
+/// Software-only counterpart of the textured live bridge diagnostic. No Gpu
+/// instance, graphics window or platform GPU surface is created. Run isolated
+/// from other rendering tests because the software display state is global.
+#[test]
+#[ignore = "software-only live JUNGLE02 render diagnostic; run in isolation"]
+fn jungle02_live_textured_bridge_water_software_only() {
+    use crate::world::room::RoomPlace;
+    const W:usize=1280;
+    const H:usize=720;
+    let output=PathBuf::from("target/gpu-jungle02-live-water-software");
+    std::fs::create_dir_all(&output).unwrap();
+    let inputs=output.join("inputs.txt");let frames=output.join("frames.txt");
+    std::fs::write(&inputs,"seed 5\n999 end\n").unwrap();
+    let mut room=TestRoom::new();
+    playtest::start(inputs.to_str().unwrap(),frames.to_str().unwrap()).unwrap();
+    assert!(playtest::active(),"software setup must not open a window");
+    room.platform.set_test_gpu_renderer(false);
+    assert!(room.display_setup((W as u16,H as u16),false));
+    room.display_load_all_textures();
+    playtest::stop_recording_for_benchmark();
+    assert!(!room.platform.uses_gpu_renderer());
+    room.engine.play_game_active=true;
+    room.display.line_mode=3;
+    room.display.volumetric_shadows_on=true;
+    // Native MAPGEN sets all water textures; deliberately do not patch the
+    // texture handles from the fixture. A missing live binding must fail.
+    room.call("MAPGEN.SETUP",&[]);
+    let player=room.spawn_player([0.,0.],0);
+    let srf=room.file("JUNGLE02",SDF_FILE_IS_SRF) as i32;
+    let number=(0..room.map.num_map_room as i32).find(|&n|room.map_get(n,MAP_ROOM_SRF)==Some(srf)).expect("actual forest map");
+    let from=(0..5).map(|d|room.mem.u16(MAP_ROOM_DATA+number as u32*40+14+d*2) as i32)
+        .find(|&n|n<room.map.num_map_room as i32).expect("native neighbor");
+    room.call("MAPGEN.SETCURRENTROOM",&[from]);
+    room.call("CDOOR.CHANGEROOM",&[number,0]);
+    assert_eq!(room.map_get(0,MAP_ROOM_CURRENT),Some(number));
+    let rotation=room.map_get(number,MAP_ROOM_ROTATION).unwrap() as u16;
+    let transform=RoomPlace::new([0.;3],rotation);
+    let base=room.common.roombuffer;
+    let textures=base+room.mem.u32(base+SRF_TEXTURE_OFFSET);
+    for (slot,name) in [(7u32,"MPFGRAS"),(8,"MPFPATH"),(10,"MPFWOOD")] {
+        let image=room.file(name,SDF_FILE_IS_RGB);
+        let texture=room.mem.u32(image+2);
+        assert_ne!(texture,0,"live material image {name}");
+        assert_eq!(room.mem.u32(textures+slot*8),texture,"actual room material {name}");
+    }
+    assert_eq!(room.room.room_water_type,WATER_TYPE_WATER);
+    assert!((room.room.room_water_level+1.37255).abs()<0.02);
+    for index in 0..32 {
+        let image=room.file(&format!("MPWAWA{index:02}"),SDF_FILE_IS_RGB);
+        let handle=room.mem.u32(image+2);
+        assert_ne!(handle,0,"loaded wave frame {index}");
+        assert_eq!(room.water.texture_water[index],handle,"native MAPGEN wave frame {index}");
+    }
+    for (side,x,yaw) in [(0,-4.,16384u16),(1,4.,49152),(2,0.,0),(3,0.,32768)] {
+        let [x,y]=transform.turn([x,0.]);
+        let z=room.room_heightmap_height(base,x,y);
+        room.mem.set_floats(player.ptr(),&[x,y,z,x,y]);
+        room.mem.set(player.floor_z(),z);
+        room.mem.set(player.velocity(),[0.;3]);
+        room.character_bone_frame_all();
+        for pitch in [5000u16,10000] {
+            let mut draw=|hide:bool| {
+                room.input.key_down[SCANCODE_F5]=hide;
+                room.input.key_down[SCANCODE_F6]=hide;
+                gl::skip(false);
+                room.mem.slice_mut(COLOR_TEMP,3).copy_from_slice(&[44,65,34]);
+                display_zbuffer_write_on();
+                room.display_clear_buffers();
+                let camera=Camera {turn:[rotation.wrapping_add(yaw),pitch],turn_add:[0;2],distance:45.,wanted_distance:45.,target:[x,y,z+2.]};
+                room.display_look_from(&camera);
+                display_texture_off();display_blend_off();display_shade_off();display_zbuffer_on();display_cull_on();
+                room.draw_world();
+                picture_in_memory()
+            };
+            let wet=draw(false);let dry=draw(true);
+            room.input.key_down[SCANCODE_F5]=false;
+            room.input.key_down[SCANCODE_F6]=false;
+            assert_eq!(wet.len(),W*H);assert_eq!(dry.len(),W*H);
+            let colored=wet.iter().enumerate().filter(|(i,c)| {
+                let x=i%W;let y=i/W;let [r,g,b,_]=c.to_le_bytes();
+                (W/4..W*3/4).contains(&x)&&(H/4..H*3/4).contains(&y)
+                    &&r>g.saturating_add(12)&&g>b.saturating_add(7)
+            }).count();
+            let changed=wet.iter().zip(&dry).filter(|(a,b)|{
+                let a=a.to_le_bytes();let b=b.to_le_bytes();(0..3).any(|i|a[i].abs_diff(b[i])>=10)
+            }).count();
+            println!("software live JUNGLE02 rotation {rotation}, side {side}, pitch {pitch}, brown textured pixels {colored}, water delta {changed}");
+            for (kind,picture) in [("wet",&wet),("dry",&dry)] {
+                drawing::write_bmp(output.join(format!("{side}-{pitch}-{kind}-cpu.bmp")).to_str().unwrap(),W,picture).unwrap();
+            }
+            assert!(colored>500,"untextured bridge or path: {colored}");
+            assert!(changed>500,"actual software water invisible at side {side}/pitch {pitch}: {changed}");
+        }
     }
 }

@@ -286,6 +286,7 @@ Refresh()
 
   // Message window
   WindowBorder(FALSE, 0.0, 0.0, sizex,  5, 65534)  // BORDER_FULL without bl corner...
+  WSTATUS.KUR1PanelMask(sizex,5.0,TRUE)
 
 
   // Gemstone toggle...

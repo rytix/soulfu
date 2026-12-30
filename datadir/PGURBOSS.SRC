@@ -1,0 +1,20 @@
+// SoulFu - 3D Rogue-like dungeon crawler
+// Copyright (C) 2007 Aaron Bishop
+// Free software under the GNU General Public License, version 3 or later.  See main.rs.
+int Spawn()
+  int self
+  self = FindSelf()
+  self.image = NULL
+  self.flags = 0
+  self.timer = 15
+
+int Refresh()
+  int self
+  self = FindSelf()
+  self.timer = 15
+  if(!GURBOSS.IsRoom(MAPGEN.GetCurrentRoom()) || GURBOSS.BossDefeated(MAPGEN.GetCurrentRoom()))
+    GoPoof(POOF_SELF)
+    return TRUE
+  if(GURBOSS.BossAlive() || !GURBOSS.EncounterStarted())
+    return TRUE
+  return GURBOSS.SpawnBoss()

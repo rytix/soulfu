@@ -220,11 +220,15 @@ int EnchantUsage()
 //-----------------------------------------------------------------------
 // Called when used with a normal button press...
 int Event()
+  if(TWSPELL.LocalWizard())
+    return TWSPELL.BeginCast()
   ENCHANT.Event(MANA_COST, "FILE:POISON0.RGB", "FILE:POISON0.RGB", 10.0, 0.5)
 
 //-----------------------------------------------------------------------
 // Called when joystick button is released...
 int Unpressed()
+  if(TWSPELL.LocalWizard())
+    return TWSPELL.Confirm()
   ENCHANT.Unpressed(MANA_COST)
 
 //-----------------------------------------------------------------------

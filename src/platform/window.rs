@@ -71,8 +71,8 @@ impl Windows {
     }
 
     /// Draws everything that `gl.rs` has for this frame, and shows it.
-    pub fn show_picture(&mut self) {
-        let Some(window) = &mut self.window else { return };
+    pub fn show_picture(&mut self) -> bool {
+        let Some(window) = &mut self.window else { return false };
         if window.screen.as_ref().is_some_and(Screen::is_lost) {
             // A window can only have one at a time
             window.screen = None;
@@ -80,10 +80,12 @@ impl Windows {
         let screen = window.screen.get_or_insert_with(|| {
             Screen::new(window.system.clone()).unwrap_or_else(|e| panic!("the graphics card is gone: {e}"))
         });
-        if gl::frame(|frame| screen.show(frame)) != Some(true) {
+        let presented = gl::frame(|frame| screen.show(frame)) == Some(true);
+        if !presented {
             std::thread::sleep(PAUSE);
         }
         gl::skip(false);
+        presented
     }
 
     /// Moves the pointer to a pixel of the window.

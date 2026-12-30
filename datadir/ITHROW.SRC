@@ -11,7 +11,7 @@
 
 //-----------------------------------------------------------------------
 int IsAxe(int item)
-  return (item == ITEM_THROWING_AXE || item == ITEM_GREAT_THROWING_AXE || item == ITEM_DESERT_HATCHET)
+  return (item == ITEM_THROWING_AXE || item == ITEM_GREAT_THROWING_AXE || item == ITEM_DESERT_HATCHET || item == ITEM_FOREST_HATCHET)
 
 //-----------------------------------------------------------------------
 int IsGreat(int item)
@@ -19,7 +19,7 @@ int IsGreat(int item)
 
 //-----------------------------------------------------------------------
 int IsThrown(int item)
-  return (item >= ITEM_THROWING_AXE && item <= ITEM_WAR_SPEAR || item == ITEM_DESERT_SPEAR || item == ITEM_DESERT_HATCHET)
+  return (item >= ITEM_THROWING_AXE && item <= ITEM_WAR_SPEAR || item == ITEM_DESERT_SPEAR || item == ITEM_DESERT_HATCHET || item == ITEM_FOREST_SPEAR || item == ITEM_FOREST_HATCHET)
 
 //-----------------------------------------------------------------------
 // Damage of a throw, for somebody with this much strength...
@@ -30,6 +30,8 @@ int ThrowDamage(int item, int strength)
   damage = 2 + (strength/10)
   if(IsGreat(item))
     damage = damage + 2
+  if(item == ITEM_FOREST_SPEAR || item == ITEM_FOREST_HATCHET)
+    damage = 1 + (strength/10)
   return damage
 
 //-----------------------------------------------------------------------
@@ -51,6 +53,10 @@ int GetName()
     name = TEXT_ITEMS_DESERT_SPEAR
   if(item == ITEM_DESERT_HATCHET)
     name = TEXT_ITEMS_DESERT_HATCHET
+  if(item == ITEM_FOREST_HATCHET)
+    name = TEXT_ITEMS_SPLITSEED_HATCHET
+  if(item == ITEM_FOREST_SPEAR)
+    name = TEXT_ITEMS_GLASSLEAF_SPEAR
   STANDARD.ItemName(StringLanguage(name), NULL, DAMAGE_EDGE, damage, damage, 1, 1)
 
 //-----------------------------------------------------------------------
@@ -162,6 +168,8 @@ int Refresh()
 int Thrust(int grip, int item)
   int damage, range
   damage = RollDice(1, 3) + 1
+  if(item == ITEM_FOREST_SPEAR)
+    damage--
   if(IsGreat(item))
     damage = damage + 2
   PATTACK.FrameEvent(DAMAGE_EDGE, damage, 1, grip, WEAPON_RANGE_SPEAR, WEAPON_RADIUS_MEDIUM, 0, 0)
@@ -270,6 +278,16 @@ int ModelSetup()
     ModelAssign(self+grip+8, "FILE:DVALLOY.RGB")
     ModelAssign(self+grip+12, "FILE:DVALLOY.RGB")
     ModelAssign(self+grip+16, "FILE:DVALLOY.RGB")
+  if(item == ITEM_FOREST_HATCHET || item == ITEM_FOREST_SPEAR)
+    file = "FILE:FHHATCH.RDY"
+    texture = "FILE:FHHATCH.RGB"
+    if(item == ITEM_FOREST_SPEAR)
+      file = "FILE:FHSPEAR.RDY"
+      texture = "FILE:FHSPEAR.RGB"
+    ModelAssign(self+grip+4, texture)
+    ModelAssign(self+grip+8, texture)
+    ModelAssign(self+grip+12, texture)
+    ModelAssign(self+grip+16, texture)
   ModelAssign(self+grip, file)
   ModelAssign(self+grip+20, WHITE)
   return TRUE

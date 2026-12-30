@@ -41,6 +41,7 @@
 #define AREA_ABYSS_4 10
 #define AREA_FOREST  11
 #define AREA_DESERT  12
+#define AREA_WIZARD_TOWER 13
 
 
 // For ButtonPress()...
@@ -128,6 +129,7 @@
 // Arrows know what kind of bow they're from...  The low 2 bits are the enchantment
 #define ARROW_LONG_BOW            4
 #define ARROW_WILDWOOD            8
+#define ARROW_FOREST              16
 
 
 // Control input stuff...
@@ -299,6 +301,8 @@
 #define ACTION_DOUBLE            46
 #define ACTION_DOUBLE_END        47
 #define ACTION_STAFF_RIGHT       49 // Dedicated staff strike, uses the ordinary right-hand attack event
+#define ACTION_RUNE_FIRST        50 // Paired left/right clips, five arts and Frost riposte
+#define ACTION_RUNE_LAST         61
 
 
 
@@ -504,6 +508,7 @@
 #define SYS_LOCALPLAYERINPUT        198
 #define SYS_ROOMMONSTERTYPE         199
 #define SYS_SANDTEXTURE             200
+#define SYS_ENCOUNTER               201
 #define SYS_FILESETFLAG             202
 #define SYS_ENCHANTCURSOR           203
 #define SYS_CHARACTERSCRIPTFILE     204
@@ -533,6 +538,7 @@
 #define SYS_LOAD                    228
 #define SYS_SCREENPARAMS            229
 #define SYS_PAUSE                   230
+#define SYS_MYSTIC                  231 // Transient Runic Arts combat state.
 #define SYS_ITEMSLOT                232
 #define SYS_ITEMFAMILY              233
 #define SYS_ITEMVARIANT             234
@@ -579,6 +585,29 @@
 #define   SHAPE_CHANGED               3 // TRUE in the frame when the new shape is there
 #define   SHAPE_REST                  4 // Frames until it can change again
 #define   SHAPE_AIM                   5 // The nearest enemy ahead that a shot can reach, or nobody
+#define   SHAPE_WEB_X                 6 // Floor trap position, in thousandths
+#define   SHAPE_WEB_Y                 7
+#define   SHAPE_WEB_Z                 8
+#define   SHAPE_WEB_PULSE             9 // Native trap visual refresh
+#define   SHAPE_BREATH_CHARGE         10 // Native breath windup effect
+#define   SHAPE_MOUTH_X               11 // Actual current Draco joint 15, world position in thousandths
+#define   SHAPE_MOUTH_Y               12
+#define   SHAPE_MOUTH_Z               13
+#define   SHAPE_WEB_ACTIVE            14
+#define   SHAPE_BREATH_ACTIVE         15
+#define   SHAPE_WEB_SNAG              16
+#define   SHAPE_SNAG_X                17
+#define   SHAPE_SNAG_Y                18
+#define   SHAPE_SNAG_Z                19
+#define   SHAPE_WEB_PLANTED           20
+#define   SHAPE_VFX_HIT               32 // 4 visual-only records: kind, x, y, z
+#define   DRUFX_BILLBOARD              0
+#define   DRUFX_FLOOR                  1
+#define   DRUFX_WEB                    2
+#define   DRUFX_ECHO                   3
+#define   DRUFX_SLAM                   4
+#define   DRUFX_HEAT                   5
+#define   DRUFX_FLAME                  6
 #define   SHAPE_PREY                256 // Plus the number of another character...  TRUE if the Druid can hurt it, and SystemSet does that with a damage type<<8 and an amount
 #define SYS_MENU                    243 // For keyboards and gamepads in menus, see src/ui/menu.rs...  Needs one of these...
 #define   MENU_USER                   0 // SystemSet tells who can pick what the window draws from now on: a local player, or one of the next two...
@@ -722,6 +751,17 @@
 #define MAP_ROOM_DESERT_CLAIM        23
 #define MAP_ROOM_DESERT_CONSUME      24
 #define MAP_ROOM_REMOVE             128
+#define MAP_ROOM_TWIN_MASK          25
+#define MAP_ROOM_WAYSTONE           26
+#define MAP_ROOM_WAYSTONE_SAFE      27
+#define MAP_ROOM_WAYSTONE_X         28
+#define MAP_ROOM_WAYSTONE_Y         29
+#define MAP_ROOM_WAYSTONE_OK        30
+#define MAP_ROOM_WAYSTONE_ENTER     31
+#define MAP_ROOM_WAYSTONE_TURN      32
+#define MAP_ROOM_ENDING_SHOWN       33
+#define MAP_ROOM_ADD_ABYSS_FINAL    250
+#define MAP_ROOM_ADD_WIZARD_TOWER   251
 #define MAP_ROOM_ADD_DESERT         252
 #define MAP_ROOM_ADD_FOREST         253
 #define MAP_ROOM_UPDATE_FLAGS       254
@@ -1574,6 +1614,20 @@
 #define ITEM_AMMO_50                312 // 312..351 are the boxes with 50..11 rounds
 #define ITEM_AMMO_11                351
 #define AMMO_STACK_LIMIT             50
+#define ITEM_FOREST_HELM 1536
+#define ITEM_FOREST_BODY 1540
+#define ITEM_FOREST_LEGS 1544
+#define ITEM_FOREST_SHIELD 1548
+#define ITEM_FOREST_FANG 1552
+#define ITEM_FOREST_SWORD 1560
+#define ITEM_FOREST_AXE 1568
+#define ITEM_FOREST_MACE 1576
+#define ITEM_FOREST_SPEAR 1584
+#define ITEM_FOREST_BOW 1588
+#define ITEM_FOREST_HATCHET 1592
+#define ITEM_FOREST_THORN 352
+#define ITEM_FOREST_BRIAR 353
+#define ITEM_FOREST_SEED 354
 #define ITEM_LAST                   4095
 
 
@@ -1603,3 +1657,17 @@
 #define ITEM_DESERT_SUNSEAL              357
 #define ITEM_QUEST_MIRAGE_SEAL           376
 #define ITEM_QUEST_SUN_SEAL              377
+#define ITEM_RUNIC_ARTS                  378
+#define ITEM_MYSTIC_ENCHANT              379
+#define ITEM_MYSTIC_FLAME                380
+#define ITEM_MYSTIC_ICE                  381
+#define RUNE_LAST                         5
+
+#define ITEM_TW_ROBE 1800
+#define ITEM_TW_VEST 1808
+#define ITEM_TW_MAIL 1816
+#define ITEM_TW_LEGS 1824
+#define ITEM_TW_MACE 1832
+#define ITEM_TW_AEGIS 1840
+#define ITEM_TW_BLADE 1848
+#define ITEM_TW_TOOLS 1856

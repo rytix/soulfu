@@ -367,6 +367,17 @@ pub(crate) fn colored_tex_vertices(corners: impl Iterator<Item = ([f32; 3], [f32
     });
 }
 
+/// Submit one native textured primitive with a single renderer-state borrow.
+/// Preserve its current paint and full RGBA (including translucent actors);
+/// only UV and position change, exactly like tex_coord2f + vertex3f.
+pub(crate) fn texture_vertices(corners: impl Iterator<Item = ([f32; 3], [f32; 2])>) {
+    with(|gl| {
+        for (xyz, uv) in corners {
+            gl.tex = uv;
+            gl.vertex(xyz);
+        }
+    });
+}
 /// Draws things with four corners.
 pub(crate) fn quads<'a>(quads: impl Iterator<Item = &'a [[f32; 3]; 4]>) {
     if playtest::active() {

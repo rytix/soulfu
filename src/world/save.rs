@@ -155,6 +155,7 @@ impl Game {
 
     pub(crate) fn load_campaign_data(&mut self, file: u32, log: u32) {
         self.arena_training = Default::default();
+        self.mystic.forget_all();
         // The characters choose their models as soon as they're loaded, and that depends on their items
         // and on the quest
         if !self.load_item_high_bytes(file) {
@@ -164,6 +165,12 @@ impl Game {
         let (ammo, journals) = self.load_extensions(file);
         self.load_map(file, log);
         self.load_characters(file, log, !ammo, !journals);
+        for player in 0..MAX_LOCAL_PLAYER as usize {
+            let number = self.mem.u16(LOCAL_PLAYER_CHARACTER + player as u32 * 2);
+            if number < MAX_CHARACTER && self.mem[Character::nth(number as u32).class()] == 5 {
+                self.wheel_close(player);
+            }
+        }
         self.desert_claim_seals();
         self.load_particles(file, log);
 
@@ -517,6 +524,36 @@ mod tests {
     use crate::world::item_slot::ItemSlot;
 
     #[test]
+    fn archive_file_at_high_index_keeps_the_same_eight_byte_save_name() {
+        let path = std::env::temp_dir().join(format!("soulfu-sdf-save-name-{}.dat", std::process::id()));
+        let mut game = Box::<Game>::default();
+        assert!(game.sdf_create((SDF_MAX_FILES - 1) as u32));
+        assert!(game.sdf_allocate());
+        game.mem.fill(game.datafile.sdf_index, 0, (SDF_MAX_FILES * 16) as u32);
+        let stack = game.mem.enter();
+        let name = game.mem.alloca(9);
+        game.mem.set_str(name, "HIMAPEND");
+        assert!(game.sdf_add_decoded(name, SDF_FILE_IS_SRF, &[1, 2, 3]));
+        let index = game.sdf_find_filetype("HIMAPEND", SDF_FILE_IS_SRF);
+        assert_eq!(game.sdf_index_to_num(index), SDF_MAX_FILES - 1);
+        let data = game.sdf_index_get_data(index);
+        let slot = game.mem.alloca(4);
+        game.model_slot_set_ptr(slot, data);
+        let file = game.fopen(path.to_str().unwrap(), "wb");
+        assert_ne!(file, NULL);
+        assert_eq!(game.save_file_name(slot, file), Some(SDF_MAX_FILES - 1));
+        game.files.close(file);
+        assert_eq!(std::fs::read(&path).unwrap(), b"HIMAPEND");
+        let file = game.fopen(path.to_str().unwrap(), "rb");
+        game.load_file_name(name, file);
+        game.files.close(file);
+        assert_eq!(game.sdf_find_filetype(name, SDF_FILE_IS_SRF), index);
+        assert_eq!(game.model_slot_get_ptr(slot), data);
+        game.mem.leave(stack);
+        std::fs::remove_file(path).unwrap();
+    }
+
+    #[test]
     fn desert_extensions_accept_arc1_arc2_ammo_and_siege_in_all_known_orders() {
         let path = std::env::temp_dir().join(format!("soulfu-stage2-ext-{}.dat", std::process::id()));
         let mut old = old_file(3);
@@ -663,6 +700,172 @@ mod tests {
             }
         }
         std::fs::remove_file(path).unwrap();
+    }
+
+    #[test]
+    fn native_loader_restores_exact_later_town_positions_party_and_quest() {
+        use crate::script::system::{SYS_CAMERARESET,SYS_LOAD,SYS_STARTGAME,SYS_MESSAGERESET};
+        use crate::world::test_room::TestRoom;
+        use std::path::PathBuf;
+
+        // Never look at or write a real user's SAVE1..SAVE12. The established
+        // QA runner supplies this process-isolated home, just like scenario_tests.
+        let qa = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("target/qa-home").canonicalize().expect("isolated QA home required for native SYS_LOAD");
+        for var in ["HOME","USERPROFILE"] {
+            assert_eq!(PathBuf::from(std::env::var_os(var).expect("isolated QA profile")).canonicalize().unwrap(),qa,"refuse native save/load outside isolated QA profile");
+        }
+        let dir = qa.join(".soulfu");
+        std::fs::create_dir_all(&dir).unwrap();
+        assert_eq!(dir.canonicalize().unwrap().parent(),Some(qa.as_path()),"refuse redirected .soulfu folder");
+        struct ScratchSave(PathBuf);
+        impl Drop for ScratchSave {
+            fn drop(&mut self) { let _ = std::fs::remove_file(&self.0); }
+        }
+
+        // Exact absolute position and floor, plus independent actor identity,
+        // inventory, actual equip slots, XP, gold, health/mana and ownership.
+        let snapshot = |room: &TestRoom,ch: Character| {
+            ([ch.x(),ch.y(),ch.z(),ch.floor_z()].map(|f|room.mem.get(f).to_bits()),
+             room.mem.get(ch.spin()), [room.mem.item(ch.weapon(0)),room.mem.item(ch.weapon(1))],
+             [room.mem.item(ch.item(0)),room.mem.item(ch.item(5))], room.mem.get(ch.money()),
+             room.mem.get(ch.experience()), [room.mem[ch.hits()],room.mem[ch.hits_max()],room.mem[ch.mana()],room.mem[ch.mana_max()]],
+             room.mem.get(ch.owner()),room.mem[ch.team()])
+        };
+        for count in [1usize,2,4] {
+            let mut room = TestRoom::new();
+            room.call("MAPGEN.SETUP",&[]);
+            room.call("MAPGEN.SETCURRENTROOM",&[0]);
+            let city_file=room.file("WIZCITY0",SDF_FILE_IS_SRF) as i32;
+            let town=(1..room.map.num_map_room as i32).find(|&n|room.map_get(n,MAP_ROOM_SRF)==Some(city_file)).expect("actual later Wizard Tower town");
+            room.call("MAPGEN.SETCURRENTROOM",&[town]);
+            assert_eq!(room.call("MAPGEN.GETCURRENTROOM",&[]),town);
+            assert_eq!(room.call("WPAUSE.CANSAVE",&[]),MAP_ROOM_FLAG_TOWN as i32);
+            let regions=room.map.num_map_room;
+            // Native shop markers span three actual walkable elevations (-8,0,+8).
+            // Select interior flat nearby points; no reliance on room rotation.
+            let mut shops=room.particles("PSHOP");
+            shops.sort_by_key(|p|room.mem[p.misc(7)]);
+            assert_eq!(shops.len(),4);
+            let markers:Vec<[f32;3]>=shops.iter().map(|p|[p.x(),p.y(),p.z()].map(|f|room.mem.get(f))).collect();
+            let mut spots:Vec<[f32;3]>=Vec::new();
+            let mut safe_spot=|room:&TestRoom,marker:[f32;3]| {
+                let [mx,my,mz]=marker;
+                let distance=mx.hypot(my);
+                assert!(distance>1.0);
+                let [ix,iy]=[-mx/distance,-my/distance];
+                for inward in [3.0f32,4.0,2.0,5.0,6.0,0.0] {
+                    for across in [0.0f32,3.6,-3.6,5.0,-5.0,1.8,-1.8] {
+                        let x=mx+ix*inward-iy*across;
+                        let y=my+iy*inward+ix*across;
+                        let z=room.room_heightmap_height(room.common.roombuffer,x,y);
+                        if (z-mz).abs()>1.5 || spots.iter().any(|s|(s[0]-x).hypot(s[1]-y)<3.0) { continue; }
+                        let flat=[[-0.8,0.0],[0.8,0.0],[0.0,-0.8],[0.0,0.8]].iter().all(|d|
+                            (room.room_heightmap_height(room.common.roombuffer,x+d[0],y+d[1])-z).abs()<0.45);
+                        if flat { let p=[x,y,z]; spots.push(p); return p; }
+                    }
+                }
+                panic!("no native flat safe saving position near actual shop marker {marker:?}");
+            };
+            let points:Vec<_>=markers.iter().take(count).map(|&p|safe_spot(&room,p)).collect();
+            let pet_point=safe_spot(&room,markers[0]);
+            assert!(points[0][2].abs()>1.0,"test includes a genuine nonzero floor elevation");
+            if count>1 { assert!((points[0][2]-points[1][2]).abs()>2.0,"independent floors"); }
+            let place=|room:&mut TestRoom,ch:Character,[x,y,z]:[f32;3]| {
+                room.mem.set_floats(ch.ptr(),&[x,y,z,x,y]);
+                room.mem.set(ch.floor_z(),z);
+                room.mem.set(ch.velocity(),[0.0;3]);
+                room.mem[ch.action()]=ACTION_STAND;
+                room.mem[ch.default_action()]=ACTION_STAND;
+            };
+            let mut heroes=Vec::new();
+            room.input.player_device_type=[PLAYER_DEVICE_NONE;4];
+            for slot in 0..4 { room.mem.set_u16(LOCAL_PLAYER_CHARACTER+slot*2,65535); }
+            for (i,&p) in points.iter().enumerate() {
+                room.object.global_spawn_class=1; // actual native Wizard equipment
+                let hero=room.spawn("CPLAYER",[p[0],p[1]],TEAM_GOOD,0);
+                room.mem.set_u16(LOCAL_PLAYER_CHARACTER+i as u32*2,hero.number());
+                room.input.player_device_type[i]=PLAYER_DEVICE_JOYSTICK_1+i as u8;
+                room.object.main_character_reserve_on[hero.number() as usize]=1;
+                room.equip(hero,0,369);
+                room.equip(hero,1,364);
+                room.mem.set_item(hero.item(0),375);
+                room.mem.set_item(hero.item(5),152);
+                room.mem.set(hero.money(),120+31*i as u16);
+                room.mem.set(hero.experience(),100+79*i as u16);
+                room.mem[hero.hits_max()]=60;
+                room.mem[hero.hits()]=31+i as u8;
+                room.mem[hero.mana_max()]=48;
+                room.mem[hero.mana()]=20+i as u8;
+                room.mem.set(hero.spin(),1234+i as u16*6000);
+                place(&mut room,hero,p);
+                heroes.push(hero);
+            }
+            let pet=room.spawn("CRAT",[pet_point[0],pet_point[1]],TEAM_GOOD,0);
+            room.mem[pet.team()]=TEAM_GOOD;
+            room.mem.set(pet.owner(),heroes[0].number());
+            room.mem.set(pet.spin(),47000);
+            place(&mut room,pet,pet_point);
+            let actors:Vec<_>=heroes.iter().copied().chain(std::iter::once(pet)).collect();
+            let expected:Vec<_>=actors.iter().map(|&ch|snapshot(&room,ch)).collect();
+            for (part,stage) in [3,3,3,2,2].into_iter().enumerate() { room.map.forest_quest.set_stage(part as i32,stage); assert_eq!(room.map.forest_quest.stage(part as i32),stage); }
+            let quest=room.map.forest_quest;
+            let siege=DwarfSiege::from_saved(5);
+            room.map.dwarf_siege=siege;
+            let flags=[room.map_get(0,MAP_ROOM_FLAGS),room.map_get(town,MAP_ROOM_FLAGS)];
+            assert_eq!(room.map_get(0,MAP_ROOM_LAST_TOWN),Some(town));
+            let slot=-(std::process::id() as i32*10+count as i32);
+            let path=crate::home_path(&format!("SAVE{slot}.DAT")).expect("safe QA save path");
+            assert_eq!(path.parent().unwrap().canonicalize().unwrap(),dir.canonicalize().unwrap());
+            // Fail closed if the unique slot somehow exists; never overwrite it.
+            std::fs::OpenOptions::new().write(true).create_new(true).open(&path).unwrap();
+            let file_guard=ScratchSave(path);
+            let f=room.fopen(file_guard.0.to_str().unwrap(),"wb");
+            assert_ne!(f,NULL);
+            room.save_campaign_data(f,0);
+            room.files.close(f);
+            assert_eq!(room.system_get(SYS_LOAD,slot,0),1);
+
+            // Discard every live actor and move the running world to the opening
+            // town so a false success from still-live objects is impossible.
+            room.obj_setup();
+            room.map.forest_quest=ForestQuest::default();
+            room.map.dwarf_siege=DwarfSiege::default();
+            room.call("MAPGEN.SETCURRENTROOM",&[0]);
+            assert_eq!(room.map.map_current_room,0);
+            // Actual WLOADER sequence: preview SYS_LOAD, read the saved room,
+            // initialize that SRF, then load characters/particles a second time.
+            room.system_set(SYS_LOAD,slot,0,0);
+            let saved=room.call("MAPGEN.GETCURRENTROOM",&[]);
+            assert_eq!(saved,town,"preview reads later town instead of opening map");
+            for (i,&ch) in actors.iter().enumerate() {
+                assert_eq!(snapshot(&room,ch),expected[i],"preview actor {i}, {count} local players");
+            }
+            room.system_set(SYS_CAMERARESET,0,0,0);
+            room.system_set(SYS_STARTGAME,0,0,0);
+            room.system_set(SYS_MESSAGERESET,0,0,0);
+            room.call("MAPGEN.SETCURRENTROOM",&[saved]);
+            room.system_set(SYS_LOAD,slot,0,0);
+            room.call("DWFQUEST.ENSURE",&[]);
+            room.call("CELLBOSS.ENSURE",&[]);
+            room.call("GURBOSS.ENSURE",&[]);
+            assert_eq!(room.map.map_current_room,town as u16);
+            assert_eq!(room.map.num_map_room,regions);
+            assert_eq!(room.map_get(town,MAP_ROOM_SRF),Some(city_file));
+            assert_eq!(room.map_get(0,MAP_ROOM_LAST_TOWN),Some(town));
+            assert_eq!([room.map_get(0,MAP_ROOM_FLAGS),room.map_get(town,MAP_ROOM_FLAGS)],flags);
+            assert_eq!(room.map.forest_quest,quest);
+            assert_eq!(room.map.dwarf_siege,siege);
+            assert_eq!(room.call("WPAUSE.CANSAVE",&[]),MAP_ROOM_FLAG_TOWN as i32);
+            for (i,&ch) in actors.iter().enumerate() {
+                assert!(room.is_alive(ch),"saved actor {i} restored");
+                assert_eq!(snapshot(&room,ch),expected[i],"exact final actor {i}, {count} local players");
+                let [x,y,z]=[ch.x(),ch.y(),ch.z()].map(|f|room.mem.get(f));
+                assert_eq!(room.room_heightmap_height(room.common.roombuffer,x,y).to_bits(),z.to_bits(),"actual loaded town floor at saved XYZ");
+            }
+            for (i,&ch) in heroes.iter().enumerate() { assert_eq!(room.mem.u16(LOCAL_PLAYER_CHARACTER+i as u32*2),ch.number()); }
+            assert_eq!(room.mem.get(pet.owner()),heroes[0].number());
+            drop(file_guard);
+        }
     }
 
     /// A saved game without its last part, but with this many rooms.

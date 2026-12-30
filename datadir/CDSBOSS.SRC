@@ -2,14 +2,25 @@
 // Copyright (C) 2007 Aaron Bishop
 // Free software under the GNU General Public License, version 3 or later.  See main.rs.
 
-// Native 4-attack bosses. Each approved 13-pose attack is held for its telegraph
-// and contact, with a recovery. Time and damage are independent of frame rate.
+// Native 4-attack bosses. Each approved 13-pose clip has 49 interpolated poses.
+// Timelines use 60 Hz ticks; contact and recovery stay synchronized.
 #define BMODE self.aistate
 #define BTIME self.tetimer
+#define WEAVER_TIME 72
+#define WEAVER_CONTACT 36
+#define WEAVER_PAUSE 108
+#define WEAVER_LOCK 60
+#define TOMB_TIME 84
+#define TOMB_CONTACT 42
+#define TOMB_PAUSE 128
+#define BODY_PAUSE 60
 int Setup(int boss)
   int self
   self = FindSelf()
-  CFOREST.Setup(2.2,4,52+boss*8,60,3.0,ITEM_NONE)
+  if(boss == 0)
+    CFOREST.Setup(2.2,7,52,60,3.0,ITEM_NONE)
+  else
+    CFOREST.Setup(3.25,5,60,60,3.0,ITEM_NONE)
   CFOREST.BossHits(52+boss*8,14)
   self.flags = CHAR_GRAVITY_ON | CHAR_FINISH_ACTION
   self.sflags = SCRIPT_NO_KNOCK_OUT | SCRIPT_NO_PETRIFY
@@ -20,6 +31,8 @@ int Setup(int boss)
   self.intimer = 78
   self.setimer = 78
   BMODE = 1
+  self.aimode = 0
+  self.rrtimer = 0
   BTIME = 78
   self.action = ACTION_SPECIAL_0
   if(boss == 0)
@@ -29,10 +42,37 @@ int Setup(int boss)
     CFOREST.ModelSetup("FILE:DTOMB.RDY","FILE:DTOMB.RGB")
     PlaySound("FILE:DTAWAKE.RAW",256,200)
 
+// Keep attacks useful at their actual reach. The last attack is recorded only
+// when it starts, so a chase cannot waste a ranged-to-close sequence.
+int PickAttack(int boss,int target)
+  int self,kind,last
+  self = FindSelf()
+  last = self.aimode
+  if(boss == 0)
+    if(!CFOREST.InReach(target,3.5,0.6))
+      if(last == 3)
+        return 3
+      return 2
+    if(last == 4)
+      return 0
+  else
+    if(!CFOREST.InReach(target,4.3,0.6))
+      if(!CFOREST.BossInReach(target,6.0,0.6))
+        return -1
+      if(last == 3)
+        return 3
+      return 2
+  kind = RollDice(1,4)-1
+  if(last == kind+1)
+    kind = (kind+1)%4
+  return kind
+
 int AIScript(int boss)
-  int self,target,kind,attack
+  int self,target,kind,attack,duration,pause
   self = FindSelf()
   self.aitimer = 8
+  if(boss == 0)
+    self.aitimer = 6
   if(BMODE || !CFOREST.CanThink() || (self.sflags & SCRIPT_BOSS_DEFEAT))
     return FALSE
   target = CFOREST.FindPrey(45.0)
@@ -42,7 +82,14 @@ int AIScript(int boss)
     return CFOREST.GoTo(target,2.0)
   if(!CFOREST.IsAhead(target,12.0,0.6))
     return CFOREST.GoTo(target,2.0)
-  kind = RollDice(1,4)-1
+  kind = PickAttack(boss,target)
+  if(kind < 0)
+    return CFOREST.GoTo(target,2.0)
+  duration = TOMB_TIME
+  pause = TOMB_PAUSE
+  if(boss == 0)
+    duration = WEAVER_TIME
+    pause = WEAVER_PAUSE
   attack = ACTION_BASH_RIGHT
   if(kind == 1)
     attack = 12
@@ -50,29 +97,79 @@ int AIScript(int boss)
     attack = 15
   if(kind == 3)
     attack = 14
-  if(CFOREST.Attack(attack,280))
+  if(CFOREST.Attack(attack,pause))
     BMODE = 2+kind
+    self.aimode = kind+1
     self.gotox = target.x
     self.gotoy = target.y
-    BTIME = 132
+    BTIME = duration
     return TRUE
   return FALSE
 
+// A light body hit discourages hugging the moving hull, even between attacks.
+// One shared one-second pulse may hit each touching local player once. Never
+// overlap the authored attack's contact, hit a ghost, or damage by height alone.
+int BodyTouch(int contact)
+  int self,hero,i,old_target,hit
+  float dx,dy,reach
+  self = FindSelf()
+  if(self.rrtimer > 0 || self.alpha < 255 || self.hits == 0)
+    return FALSE
+  if(BMODE == 1 || (self.sflags & SCRIPT_BOSS_DEFEAT))
+    return FALSE
+  if(BMODE >= 2 && BMODE <= 5)
+    if(BTIME >= contact-14 && BTIME <= contact+14)
+      return FALSE
+  old_target = self.target
+  hit = FALSE
+  i = 0
+  while(i < 4)
+    hero = FindByIndex(SystemGet(SYS_LOCALPLAYER,i,0))
+    if(hero)
+      if(hero.hits > 0 && hero.intimer == 0 && hero.team == TEAM_GOOD)
+        if(!(hero.flags & CHAR_NO_COLLISION))
+          if(hero.z < self.z+self.height-0.2 && hero.z+hero.height > self.z+0.2)
+            dx = hero.x-self.x
+            dy = hero.y-self.y
+            reach = self.boxsize+hero.boxsize+0.2
+            if(dx*dx+dy*dy <= reach*reach)
+              self.target = FindIndex(hero)
+              // Hit returns FALSE for a frontal shield block, but that
+              // contact already played BLOCK.RAW. Consume this pulse too,
+              // without skipping the remaining local heroes.
+              CFOREST.Hit(DAMAGE_BASH,2)
+              hit = TRUE
+    i++
+  self.target = old_target
+  if(hit)
+    self.rrtimer = BODY_PAUSE
+  return hit
+
 int Refresh(int boss)
-  int self, mode, attack, damage, dtype, i
+  int self, mode, attack, damage, dtype, i, duration, contact, shade, warning, target
   float radius, aim, x,y, dx,dy, floor
   self = FindSelf()
   self.timer = 1
   if(self.sflags & SCRIPT_BOSS_DEFEAT)
+    if(self.nctimer < 1 && CDSCHEST.DesertBossRoom(MAPGEN.GetCurrentRoom()) && CDSCHEST.RewardReady())
+      PBOSSMUS.Victory()
     STANDARD.BossDefeatRefresh()
     return TRUE
   mode = BMODE
   if(mode == 1)
-    self.frame = 27+(78-BTIME)/6
+    self.frame = 131+((78-BTIME)*48)/77
     if(BTIME < 2)
       BMODE = 0
       self.action = ACTION_STAND
     return TRUE
+  duration = TOMB_TIME
+  contact = TOMB_CONTACT
+  shade = 64
+  if(boss == 0)
+    duration = WEAVER_TIME
+    contact = WEAVER_CONTACT
+    shade = WEAVER_LOCK
+  BodyTouch(contact)
   if(mode >= 2 && mode <= 5)
     radius = 4.0
     damage = 5
@@ -83,6 +180,8 @@ int Refresh(int boss)
       aim = 0.0
     if(mode == 3)
       radius = 3.2
+      if(boss == 1)
+        radius = 4.35
     if(mode == 4)
       radius = 4.2
       dtype = DAMAGE_EDGE
@@ -90,16 +189,23 @@ int Refresh(int boss)
       radius = 3.6
       dtype = DAMAGE_FIRE
     // The action clips start after idle, walk and entrance.
-    self.frame = 40+(mode-2)*13+(132-BTIME)/11
+    self.frame = 180+(mode-2)*49+((duration-BTIME)*48)/(duration-1)
     x = self.x
     y = self.y
-    // Weaver's Vortex is locked onto the target's position on wind-up.
+    // Vortex tracks only during the early casting pose. After the marked lock,
+    // no amount of player movement moves the ring or its eventual contact.
     if(boss == 0 && mode == 4)
+      if(BTIME > WEAVER_LOCK)
+        target = FindTarget()
+        if(target)
+          if(target.hits > 0 && CFOREST.Sees(target))
+            self.gotox = target.x
+            self.gotoy = target.y
       x = self.gotox
       y = self.gotoy
-      radius = 2.85
+      radius = 3.25
     // Weaver's reappearance bursts around a safe point outside the player's body.
-    if(boss == 0 && mode == 5 && BTIME == 131)
+    if(boss == 0 && mode == 5 && BTIME == WEAVER_TIME-1)
       dx = self.gotox-self.x
       dy = self.gotoy-self.y
       if(dx*dx+dy*dy > 16.0)
@@ -114,25 +220,25 @@ int Refresh(int boss)
             self.y = y
             self.z = floor
       self.alpha = 0
-    if(boss == 0 && mode == 5 && BTIME < 119)
+    if(boss == 0 && mode == 5 && BTIME < 64)
       self.alpha = 255
     // Tomb charge and spectral grasp are front-facing attacks, not radial.
     if(boss == 1 && mode == 2)
       x = self.x+self.frontx*2.0
       y = self.y+self.fronty*2.0
-      radius = 2.24
+      radius = 2.6
     if(boss == 1 && mode == 4)
       x = self.x+self.frontx*4.34
       y = self.y+self.fronty*4.34
-      radius = 2.7
+      radius = 3.0
       aim = 0.3
     if(boss == 1 && mode == 5)
       x = self.x+self.frontx*4.0
       y = self.y+self.fronty*4.0
-      radius = 2.0
+      radius = 2.4
       aim = 0.5
     // Give each telegraph its own approved native model, without adding live enemies.
-    if(BTIME == 96)
+    if(BTIME == shade)
       if(boss == 0 && mode == 2)
         CDSHADE.Effect("FILE:DDUST.RDY","FILE:DDUST.RGB",self.x,self.y,self.z,150,0,54,self.spin)
       if(boss == 0 && mode == 3)
@@ -152,17 +258,29 @@ int Refresh(int boss)
         CDSHADE.Effect("FILE:DRELIC.RDY","FILE:DRELIC.RGB",x+self.fronty*1.4,y-self.frontx*1.4,RoomHeightXY(x,y)+1.4,200,0,55,self.spin)
         CDSHADE.Effect("FILE:DRELIC.RDY","FILE:DRELIC.RGB",x,y,RoomHeightXY(x,y)+1.4,200,0,55,self.spin)
         CDSHADE.Effect("FILE:DRELIC.RDY","FILE:DRELIC.RGB",x-self.fronty*1.4,y+self.frontx*1.4,RoomHeightXY(x,y)+1.4,200,0,55,self.spin)
-    if(BTIME > 68 && BTIME%12 == 0)
-      PJWARN.Ring(x,y,radius,FALSE)
-      PDSFX.Effect("FILE:=DVWAVE.RGB",x,y,RoomHeightXY(x,y)+0.2,radius*2.0,radius*2.0,20,PART_FLAT_ON|PART_SPIN_ON,0.0,200)
-    if(BTIME == 66 && self.charge == 1)
+    warning = TRUE
+    if(boss == 0 && mode == 4 && BTIME > WEAVER_LOCK)
+      warning = FALSE
+    if(boss == 0 && mode == 5 && BTIME >= 64)
+      warning = FALSE
+    if(warning && BTIME > contact)
+      if(BTIME%8 == 0 || BTIME == shade || BTIME == duration)
+        PJWARN.Ring(x,y,radius,FALSE)
+        PDSFX.Effect("FILE:=DVWAVE.RGB",x,y,RoomHeightXY(x,y)+0.2,radius*2.0,radius*2.0,16,PART_FLAT_ON|PART_SPIN_ON,0.0,200)
+    if(BTIME == contact && self.charge == 1)
       self.charge = 2
       if(boss == 1 && mode == 2)
         self.vx = self.frontx*0.35
         self.vy = self.fronty*0.35
-      CFOREST.StrikeArea(x,y,radius,aim,FALSE,dtype,damage)
+      if(mode >= 4)
+        CFOREST.BossStrikeArea(x,y,radius,aim,FALSE,dtype,damage)
+      else
+        CFOREST.StrikeArea(x,y,radius,aim,FALSE,dtype,damage)
       PSPARK.Effect(x,y,RoomHeightXY(x,y)+0.8,16,3)
       ContactSound(boss,mode)
+      // Only the Sarcophagus shoulder/slam and Weaver ground eruptions.
+      if((boss == 1 && (mode == 2 || mode == 3)) || (boss == 0 && (mode == 4 || mode == 5)))
+        SystemSet(SYS_SCREENSHAKE,0,5,16)
     if(BTIME < 2)
       self.alpha = 255
       BMODE = 0
@@ -227,9 +345,14 @@ int Event(int boss)
       PlaySound("FILE:DWHURT.RAW",256,150)
     else
       PlaySound("FILE:DTHURT.RAW",256,150)
-    if(CFOREST.Endure(220))
+    // A normal connected hit gets the same contact protection as STANDARD.DamageAction.
+    // Attached melee particles otherwise hit this large body every frame for their 16-tick life.
+    // Explicit damage ticks and particles using PART_IGNORE_INTIMER retain native behavior.
+    if(SystemGet(SYS_DAMAGEAMOUNT,0,0) > 0)
+      self.intimer = 20
+    if(CFOREST.Endure(120))
       self.alpha = 255
       BMODE = 0
-      self.setimer = 66
+      self.setimer = 55
     return TRUE
   STANDARD.Event()

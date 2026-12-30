@@ -1,0 +1,22 @@
+// Keep the locked final chamber recoverable if a spawn is obstructed or the boss falls.
+// No rewards are marked by this controller.
+int Spawn()
+  int self
+  self = FindSelf()
+  self.image = NULL
+  self.flags = 0
+  self.timer = 60
+
+int Refresh()
+  int self
+  self = FindSelf()
+  self.timer = 60
+  if(!HOLLOW.Guarded(MAPGEN.GetCurrentRoom()))
+    // Completion itself owns the cinematic and music. This polling actor
+    // only restores the optional portal; no replay on re-entry.
+    ENDGAME.Ensure()
+    GoPoof(POOF_SELF)
+    return TRUE
+  if(!HOLLOW.BossAlive())
+    return HOLLOW.SpawnBoss()
+  return TRUE

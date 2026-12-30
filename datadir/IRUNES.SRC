@@ -1,0 +1,590 @@
+// SoulFu - 3D Rogue-like dungeon crawler
+// Copyright (C) 2007 Aaron Bishop
+// Free software under the GNU General Public License, version 3 or later.  See main.rs.
+
+// A tap executes the selected technique. Holding only chooses, never spends mana.
+#define WAIT_RUNE_WHEEL 15
+
+int GetName()
+  StringClear(NAME_STRING)
+  StringAppend(NAME_STRING, StringLanguage(TEXT_MYSTIC_TITLE), 256)
+
+int NeededDex(int art)
+  if(art == 1)
+    return 10
+  if(art == 2)
+    return 15
+  if(art == 3)
+    return 20
+  if(art == 4)
+    return 25
+  return 30
+
+int Cost(int art)
+  if(art == 1)
+    return 1
+  if(art == 5)
+    return 4
+  if(art == 4)
+    return 3
+  return 2
+
+int IsKnown(int hero, int art)
+  return (art >= 1 && art <= RUNE_LAST && hero.dex >= NeededDex(art))
+
+int IsReady(int hero)
+  return (hero.hits > 0 && !hero.pttimer && (hero.action == ACTION_STAND || hero.action == ACTION_WALK) && hero.mount >= MAX_CHARACTER)
+
+// Only registered physical sword families, including their native enchant variants
+// and the Desert/Tower blade aliases. A dagger, spear, axe or hammer is not a sword.
+int SwordItem(int item, int state)
+  int family
+  family = SystemGet(SYS_ITEMFAMILY, item, 0)
+  return (state != 255 && family >= ITEM_SHORT_SWORD && family <= ITEM_DRAGON_SWORD+7)
+
+int SwordHand(int hero)
+  if(SwordItem(hero.eqright,hero.rthrow))
+    return 1
+  if(SwordItem(hero.eqleft,hero.lthrow))
+    return 0
+  return -1
+
+int BladeItem(int hero,int hand)
+  if(hand == 1)
+    return hero.eqright
+  return hero.eqleft
+
+// Native sword damage dice and actual regional sword aliases.
+int BladePower(int hero,int hand)
+  int item,family,value,variant
+  item = BladeItem(hero,hand)
+  family = SystemGet(SYS_ITEMFAMILY,item,0)&248
+  if(item == ITEM_TW_BLADE)
+    return 4
+  if(item == ITEM_DESERT_SWORD)
+    return 3
+  value = ((family-ITEM_SHORT_SWORD)>>3)+2
+  if(value < 2)
+    value = 2
+  if(value > 6)
+    value = 6
+  variant = item&7
+  if(variant == WEAPON_VARIANT_MAGIC)
+    value++
+  if(variant == WEAPON_VARIANT_FIRE || variant == WEAPON_VARIANT_ICE || variant == WEAPON_VARIANT_VOLT)
+    value = value+2
+  if(variant == WEAPON_VARIANT_UNHOLY)
+    value = value+3
+  return value
+
+// Reach from the character's center with a small arcane margin.
+int BladeReach(int hero,int hand)
+  int item,family
+  item = BladeItem(hero,hand)
+  family = SystemGet(SYS_ITEMFAMILY,item,0)&248
+  if(item == ITEM_DESERT_SWORD || item == ITEM_TW_BLADE)
+    return 51
+  if(family == ITEM_GREAT_SWORD || family == ITEM_DRAGON_SWORD)
+    return 56
+  if(family == ITEM_SWORD || family == ITEM_OBSIDIAN_BLADE)
+    return 51
+  return 44
+
+float BladeTargetRange(int foe,float range)
+  float radius
+  radius = foe.boxsize
+  if(radius > 3.0)
+    radius = 3.0
+  if(radius < 0.0)
+    radius = 0.0
+  return (range+radius*0.5)
+int HasBlade(int hero)
+  return (SwordHand(hero) >= 0)
+
+int BladeInHand(int hero,int hand)
+  if(hand == 1)
+    return SwordItem(hero.eqright,hero.rthrow)
+  return SwordItem(hero.eqleft,hero.lthrow)
+
+int ProblemWith(int hero, int art)
+  if(!IsKnown(hero, art))
+    return TEXT_MYSTIC_LOCKED
+  if(!HasBlade(hero))
+    return TEXT_MYSTIC_BLADE
+  if(hero.mana < Cost(art))
+    return TEXT_MYSTIC_NO_MANA
+  if(SystemGet(SYS_MYSTIC, FindIndex(hero), 0))
+    return TEXT_MYSTIC_WAIT
+  if(art == 5 && SystemGet(SYS_MYSTIC, FindIndex(hero), 1) < 3)
+    return TEXT_MYSTIC_COMBO
+  return 0
+
+// Enemies must actually be on the other team, alive and in reach. Doors,
+// neutral breakables, hidden targets, pets and ally summons are never eligible.
+int Enemy(int hero, int foe)
+  if(!foe || foe == hero)
+    return FALSE
+  return (foe.team == TEAM_MONSTER && hero.team == TEAM_GOOD && foe.owner >= MAX_CHARACTER && foe.hits > 0 && foe.alpha >= 64 && foe.hitsmax < 255)
+
+int Friendly(int hero,int foe)
+  int owner
+  if(!foe || foe == hero || !foe.hits || foe.alpha < 64 || foe.hitsmax >= 255)
+    return FALSE
+  if(foe.team == TEAM_GOOD)
+    return TRUE
+  if(foe.owner < MAX_CHARACTER)
+    owner = FindByIndex(foe.owner)
+    if(owner && owner.team == TEAM_GOOD)
+      return TRUE
+  return FALSE
+
+int ContactRange(int hero, int foe, float x, float y, float z, float range, int forward)
+  float dx, dy, dz
+  if(!foe || foe == hero)
+    return FALSE
+  dx = foe.x-x
+  dy = foe.y-y
+  dz = foe.z-z
+  if(dx*dx+dy*dy > range*range || dz*dz > 4.0)
+    return FALSE
+  if(forward && dx*hero.frontx+dy*hero.fronty <= 0.12)
+    return FALSE
+  return AIMING.IsClear(x, y, z, foe.x, foe.y, foe.z)
+
+int Reach(int hero, int foe, float x, float y, float z, float range, int forward)
+  if(!Enemy(hero,foe))
+    return FALSE
+  return ContactRange(hero,foe,x,y,z,range,forward)
+
+int TargetAt(int hero, float x, float y, float z, float range, int forward)
+  int i, foe, nearest
+  float dx,dy,d,best
+  i = 0
+  nearest = NULL
+  best = (range+1.5)*(range+1.5)+0.1
+  while(i < MAX_CHARACTER)
+    foe = FindByIndex(i)
+    if(Reach(hero, foe, x, y, z, BladeTargetRange(foe,range), forward))
+      dx = foe.x-x
+      dy = foe.y-y
+      d = dx*dx+dy*dy
+      if(d < best)
+        nearest = foe
+        best = d
+    i++
+  return nearest
+
+// The two true grip joints are sampled from the same authored native frame.
+// Signed DDD coordinates are scaled exactly as the engine's PLAYER rig.
+float RuneCoord(int offset)
+  int raw
+  raw = FileReadByte("FILE:MYSRTIP.DAT",offset)*256+FileReadByte("FILE:MYSRTIP.DAT",offset+1)
+  if(raw >= 32768)
+    raw = raw-65536
+  return (raw*0.0006)
+
+int BladeTrail(int hero,int art,int hand)
+  int offset,color,image
+  float ax,ay,az,bx,by,bz,x,y,z,reach
+  offset = (hero.frame-690)*12
+  if(offset < 0 || offset >= 3960)
+    return FALSE
+  ax = RuneCoord(offset)
+  ay = RuneCoord(offset+2)
+  az = RuneCoord(offset+4)
+  bx = RuneCoord(offset+6)
+  by = RuneCoord(offset+8)
+  bz = RuneCoord(offset+10)
+  reach = 1.6
+  if(hand == 1)
+    if(SystemGet(SYS_ITEMFAMILY,hero.eqright,0) < ITEM_SWORD)
+      reach = 1.15
+  else
+    if(SystemGet(SYS_ITEMFAMILY,hero.eqleft,0) < ITEM_SWORD)
+      reach = 1.15
+  ax = ax+(bx-ax)*reach
+  ay = ay+(by-ay)*reach
+  az = az+(bz-az)*reach
+  x = hero.x+hero.sidex*ax+hero.frontx*ay+hero.upx*az
+  y = hero.y+hero.sidey*ax+hero.fronty*ay+hero.upy*az
+  z = hero.z+hero.sidez*ax+hero.frontz*ay+hero.upz*az
+  color = 8454143
+  image = "FILE:LITESPRK.RGB"
+  if(art == 2)
+    color = 16749056
+    image = "FILE:=ARCFXF.RGB"
+  if(art == 3 || art == 6)
+    color = 11599871
+    image = "FILE:ICE0.RGB"
+  if(art == 5)
+    color = 13729791
+  IARC.Spark(x,y,z,0.0,0.0,0.015,0.7,230,9,image,color)
+  x = hero.x+hero.sidex*bx+hero.frontx*by+hero.upx*bz
+  y = hero.y+hero.sidey*bx+hero.fronty*by+hero.upy*bz
+  z = hero.z+hero.sidez*bx+hero.frontz*by+hero.upz*bz
+  IARC.Spark(x,y,z,0.0,0.0,0.01,0.35,210,7,image,color)
+  return TRUE
+
+int Hit(int hero, int foe, int kind, int amount)
+  int oldtarget
+  oldtarget = hero.target
+  hero.target = FindIndex(foe)
+  DamageTarget(kind, amount, 0)
+  hero.target = oldtarget
+  PSPARK.Effect(foe.x, foe.y, foe.z+1.2, 6, 0)
+
+int FriendlySpark(int foe)
+  // Contact feedback only: no DamageTarget, combo, stagger, status, or wound.
+  PSPARK.Effect(foe.x,foe.y,foe.z+1.2,4,0)
+
+int ArcContact(int hero, int foe,float range,int forward)
+  if(!foe || foe == hero)
+    return FALSE
+  return ContactRange(hero,foe,hero.x,hero.y,hero.z,BladeTargetRange(foe,range),forward)
+
+int Sweep(int hero, float range, int amount, int kind)
+  int i, foe
+  i = 0
+  while(i < MAX_CHARACTER)
+    foe = FindByIndex(i)
+    if(Enemy(hero,foe) || Friendly(hero,foe))
+      if(ArcContact(hero,foe,range,FALSE))
+        if(Enemy(hero,foe))
+          Hit(hero,foe,kind,amount)
+        else
+          FriendlySpark(foe)
+    i++
+
+// Arcane Slash follows its wide horizontal blade animation. The front half
+// is a sweep, not a single target. Flame Cleave remains a full-circle attack.
+int WideSlash(int hero,float range,int amount)
+  int i,foe
+  i = 0
+  while(i < MAX_CHARACTER)
+    foe = FindByIndex(i)
+    if(Enemy(hero,foe) || Friendly(hero,foe))
+      if(ArcContact(hero,foe,range,TRUE))
+        if(Enemy(hero,foe))
+          Hit(hero,foe,DAMAGE_VOLT,amount)
+        else
+          FriendlySpark(foe)
+    i++
+
+int StepCone(int hero,int foe,float x,float y)
+  float dx,dy,dist,ahead
+  dx=foe.x-x
+  dy=foe.y-y
+  dist=sqrt(dx*dx+dy*dy)
+  ahead=dx*hero.frontx+dy*hero.fronty
+  return (ahead >= dist*0.75 && ahead > 0.12)
+
+// The magic extends beyond the steel tip by the melee particle's native
+// radius. Show that extension on the same contact frame, only along clear
+// floor paths. No collision, damage or persistent light from these sparks.
+int RuneArc(int hero,float range,float span,int count,int color,int sprite,int visual)
+  int i,child,main_child,allclear
+  float angle,sx,sy,x,y
+  i=0
+  main_child=0
+  allclear=TRUE
+  while(i<count)
+    angle=0.0-span+(i*span*2.0)/(count-1)
+    sx=hero.sidex*sin(angle)+hero.frontx*sin(angle+90.0)
+    sy=hero.sidey*sin(angle)+hero.fronty*sin(angle+90.0)
+    x=hero.x+sx*range
+    y=hero.y+sy*range
+    if(AIMING.IsClear(hero.x,hero.y,hero.z,x,y,hero.z))
+      child = IARC.Spark(x,y,hero.z+1.1,sx*0.025,sy*0.025,0.015,0.8,220,8,sprite,color)
+      if(child && visual)
+        KFXVIS.Bind(child,visual+1)
+        if(i == count/2)
+          main_child=child
+    else
+      allclear=FALSE
+    i++
+  // A broad cut would falsely imply collision through a blocked lane.
+  // Preserve the original per-lane sparks when any native line is blocked.
+  if(main_child && allclear)
+    KFXVIS.Bind(main_child,visual)
+    main_child.x = hero.x
+    main_child.y = hero.y
+    main_child.z = hero.z+1.1
+    main_child.vx = 0.0
+    main_child.vy = 0.0
+    main_child.vz = 0.0
+    main_child.flags = main_child.flags | PART_FLAT_ON
+    main_child.width = range*2.0
+    main_child.length = range*2.0
+    main_child.spin = 16384-hero.spin
+    main_child.vspin = 0
+int StepFriendly(int hero,float range)
+  int i,foe
+  i = 0
+  while(i < MAX_CHARACTER)
+    foe = FindByIndex(i)
+    if(Friendly(hero,foe))
+      if(ArcContact(hero,foe,range,TRUE) && StepCone(hero,foe,hero.x,hero.y))
+        FriendlySpark(foe)
+    i++
+
+// Check the entire corridor and the player's footprint, not merely the destination.
+// Stepping into a creature, wall, higher ledge or lower void is refused.
+int StepLimit(int hero)
+  float x,y,z,r,px,py
+  int i,j,foe
+  r = hero.boxsize+0.1
+  i = 1
+  while(i <= 12)
+    x = hero.x+hero.frontx*i*0.25
+    y = hero.y+hero.fronty*i*0.25
+    z = RoomHeightXY(x,y)
+    if(z < hero.z-0.65 || z > hero.z+0.65)
+      return (i-1)
+    j = 0
+    while(j < 8)
+      px = x+sin(j*45.0)*r
+      py = y+sin(j*45.0+90.0)*r
+      if(RoomHeightXY(px,py) > z+0.65 || RoomHeightXY(px,py) < z-0.65)
+        return (i-1)
+      j++
+    j = 0
+    while(j < MAX_CHARACTER)
+      foe = FindByIndex(j)
+      if(foe && foe != hero)
+        if(foe.hits > 0 && foe.z < z+hero.height && foe.z+foe.height > z)
+          px = foe.x-x
+          py = foe.y-y
+          if(px*px+py*py < (r+foe.boxsize)*(r+foe.boxsize))
+            return (i-1)
+      j++
+    i++
+  return 12
+
+int StepClear(int hero)
+  return (StepLimit(hero) == 12)
+
+// A moving step strikes the outer collision footprint, not the center of a
+// large boss. The gap outside that footprint is still a short 1.6 feet.
+int StepTarget(int hero, float x, float y, float z,int hand)
+  int i, foe, nearest
+  float dx,dy,d,best,limit
+  i = 0
+  nearest = NULL
+  best = 100.0
+  while(i < MAX_CHARACTER)
+    foe = FindByIndex(i)
+    if(Enemy(hero,foe))
+      limit = BladeTargetRange(foe,BladeReach(hero,hand)*0.1)
+      if(limit > 8.0)
+        limit = 8.0
+      if(Reach(hero,foe,x,y,z,limit,TRUE) && StepCone(hero,foe,x,y))
+        dx = foe.x-x
+        dy = foe.y-y
+        d = sqrt(dx*dx+dy*dy)-foe.boxsize
+        if(d < best)
+          nearest = foe
+          best = d
+    i++
+  return nearest
+
+// Preflight: no attack, damage, mana or movement occurs just by picking a rune.
+int Cast(int hero, int art)
+  int problem,index,steps,hand
+  index = FindIndex(hero)
+  if(hero.class != CLASS_MYSTIC || !IndexIsLocalPlayer(index) || !IsReady(hero))
+    return FALSE
+  problem = ProblemWith(hero,art)
+  if(problem)
+    return CLASSES.Refuse(hero,TEXT_MYSTIC_TITLE,problem)
+  hand = SwordHand(hero)
+  steps = 0
+  // An art starts in the hero's facing direction; targets are checked at impact.
+  if(art == 4)
+    if(!(hero.flags & CHAR_ON_GROUND))
+      return CLASSES.Refuse(hero,TEXT_MYSTIC_TITLE,TEXT_MYSTIC_BLOCKED)
+    steps = StepLimit(hero)
+    if(steps < 4)
+      return CLASSES.Refuse(hero,TEXT_MYSTIC_TITLE,TEXT_MYSTIC_BLOCKED)
+  hero.action = ACTION_RUNE_FIRST+(art-1)*2+hand
+  hero.daction = ACTION_STAND
+  hero.vx = 0.0
+  hero.vy = 0.0
+  hero.gotox = hero.x
+  hero.gotoy = hero.y
+  SystemSet(SYS_MYSTIC,index,4,hero.action)
+  SystemSet(SYS_MYSTIC,index,7,steps)
+  SystemSet(SYS_MYSTIC,index,0,45)
+  return TRUE
+
+// The Frost stance stores its existing next-hit benefit; a subsequent normal
+// sword press plays a distinct riposte and calls exactly the ordinary item hit.
+int MaybeRiposte(int hero,int grip)
+  int hand,index
+  index = FindIndex(hero)
+  if(hero.class != CLASS_MYSTIC || !IndexIsLocalPlayer(index) || !SystemGet(SYS_MYSTIC,index,6))
+    return FALSE
+  hand = (grip == MODEL_RIGHT_FILE)
+  if(!BladeInHand(hero,hand))
+    return FALSE
+  hero.action = ACTION_RUNE_LAST-1+hand
+  hero.daction = ACTION_STAND
+  SystemSet(SYS_MYSTIC,index,4,hero.action)
+  return TRUE
+
+// One half-foot (at most) of the planned advance per displayed lunge frame.
+// Recheck actual terrain and bodies each time; never relocate to the endpoint.
+int StepMotion(int hero,int index)
+  int remaining,legal,move,travel
+  float x,y,z
+  remaining = SystemGet(SYS_MYSTIC,index,7)
+  if(remaining <= 0)
+    return FALSE
+  legal = StepLimit(hero)
+  if(!SystemGet(SYS_MYSTIC,index,9))
+    if(legal < remaining || hero.mana < Cost(4) || !(hero.flags & CHAR_ON_GROUND))
+      SystemSet(SYS_MYSTIC,index,7,0)
+      return FALSE
+    hero.mana = hero.mana-Cost(4)
+    SystemSet(SYS_MYSTIC,index,9,1)
+    PlaySound("FILE:ARCS07.RAW",256,185)
+  move = 2
+  if(move > remaining)
+    move = remaining
+  if(move > legal)
+    move = legal
+  if(move <= 0)
+    SystemSet(SYS_MYSTIC,index,7,0)
+    return FALSE
+  x = hero.x+hero.frontx*move*0.25
+  y = hero.y+hero.fronty*move*0.25
+  z = RoomHeightXY(x,y)
+  IARC.Spark(hero.x,hero.y,hero.z+0.35,0.0,0.0,0.02,0.5,180,9,"FILE:LITESPRK.RGB",10526719)
+  hero.x = x
+  hero.y = y
+  hero.z = z
+  hero.gotox = x
+  hero.gotoy = y
+  hero.vx = 0.0
+  hero.vy = 0.0
+  travel = SystemGet(SYS_MYSTIC,index,8)
+  SystemSet(SYS_MYSTIC,index,8,travel+move)
+  SystemSet(SYS_MYSTIC,index,7,remaining-move)
+  return TRUE
+
+int Impact(int hero,int index,int art,int hand)
+  int foe,rank,amount,blade
+  float range
+  if(art == 6)
+    if(hand == 1)
+      STANDARD.ItemFrameEvent(MODEL_RIGHT_FILE)
+    else
+      STANDARD.ItemFrameEvent(MODEL_LEFT_FILE)
+    PlaySound("FILE:-BELL1.RAW",310,120)
+    return TRUE
+  if(!IsKnown(hero,art))
+    return FALSE
+  if(art != 4 && hero.mana < Cost(art))
+    return FALSE
+  blade = BladePower(hero,hand)
+  range = BladeReach(hero,hand)*0.1
+  rank = hero.dex/10
+  if(rank > 5)
+    rank = 5
+  if(art == 3)
+    SystemSet(SYS_MYSTIC,index,2,120)
+    TWSPELL.Ring(hero.x,hero.y,hero.z+1.0,1.6,11599871,"FILE:ICE0.RGB")
+    PlaySound("FILE:-BELL1.RAW",310,150)
+  else
+    if(art == 4)
+      if(!SystemGet(SYS_MYSTIC,index,9) || SystemGet(SYS_MYSTIC,index,8) < 4)
+        return FALSE
+      foe = StepTarget(hero,hero.x,hero.y,hero.z,hand)
+      if(foe)
+        Hit(hero,foe,DAMAGE_VOLT,blade+2+rank)
+      StepFriendly(hero,range)
+      RuneArc(hero,range,40.0,5,8454143,"FILE:LITESPRK.RGB",0)
+    else
+      if(art == 1)
+        WideSlash(hero,range+0.35,blade+rank)
+        RuneArc(hero,range+0.35,90.0,11,8454143,"FILE:LITESPRK.RGB",1)
+      if(art == 2)
+        Sweep(hero,range+0.15,blade+rank,DAMAGE_FIRE)
+        RuneArc(hero,range+0.15,168.75,16,16749056,"FILE:=ARCFXF.RGB",3)
+      if(art == 5)
+        if(SystemGet(SYS_MYSTIC,index,1) < 3)
+          return FALSE
+        Sweep(hero,range+0.8,blade+3+rank,DAMAGE_VOLT)
+        RuneArc(hero,range+0.8,168.75,16,13729791,"FILE:LITESPRK.RGB",0)
+        SystemSet(SYS_MYSTIC,index,3,0)
+    PlaySound("FILE:ARCS07.RAW",256,185)
+  if(art != 4)
+    hero.mana = hero.mana-Cost(art)
+  return TRUE
+
+int FrameEvent()
+  int hero,index,art,hand,first
+  hero = FindSelf()
+  index = FindIndex(hero)
+  if(hero.class != CLASS_MYSTIC || !IndexIsLocalPlayer(index) || !hero.hits || hero.pttimer || hero.mount < MAX_CHARACTER)
+    return FALSE
+  if(SystemGet(SYS_MYSTIC,index,4) != hero.action)
+    return FALSE
+  first = SystemGet(SYS_MODELACTIONSTART,NULL,hero.action)
+  if(hero.frame < first || hero.frame >= first+36)
+    return FALSE
+  art = ((hero.action-ACTION_RUNE_FIRST)>>1)+1
+  hand = (hero.action-ACTION_RUNE_FIRST)&1
+  if(!BladeInHand(hero,hand))
+    return FALSE
+  if(hero.event & 2)
+    if(art == 4)
+      StepMotion(hero,index)
+    BladeTrail(hero,art,hand)
+  if(hero.event & 4)
+    if(!SystemGet(SYS_MYSTIC,index,5))
+      SystemSet(SYS_MYSTIC,index,5,1)
+      Impact(hero,index,art,hand)
+  return TRUE
+
+int Event()
+  int hero,index
+  hero = FindSelf()
+  index = FindIndex(hero)
+  if(hero.class != CLASS_MYSTIC || !IndexIsLocalPlayer(index) || !IsReady(hero))
+    return FALSE
+  if(!SystemGet(SYS_WHEEL,index,WHEEL_SECTORS))
+    SystemSet(SYS_WHEEL,index,WHEEL_SECTORS,RUNE_LAST)
+    SystemSet(SYS_WHEEL,index,WHEEL_HIDDEN,WAIT_RUNE_WHEEL)
+  return TRUE
+
+int Refresh()
+  int hero,index
+  hero = FindSelf()
+  index = FindIndex(hero)
+  if(!IsReady(hero) && SystemGet(SYS_WHEEL,index,WHEEL_SECTORS) == RUNE_LAST)
+    SystemSet(SYS_WHEEL,index,WHEEL_SECTORS,0)
+
+int Unpressed()
+  int hero,index,art,tap
+  hero = FindSelf()
+  index = FindIndex(hero)
+  ButtonHandled()
+  if(hero.class != CLASS_MYSTIC || SystemGet(SYS_WHEEL,index,WHEEL_SECTORS) != RUNE_LAST)
+    return FALSE
+  tap = SystemGet(SYS_WHEEL,index,WHEEL_HIDDEN)
+  art = SystemGet(SYS_WHEEL,index,WHEEL_PICKED)
+  SystemSet(SYS_WHEEL,index,WHEEL_SECTORS,0)
+  if(!IsReady(hero))
+    return FALSE
+  if(tap)
+    art = hero.chosen
+    if(art < 1 || art > RUNE_LAST)
+      art = 1
+    return Cast(hero,art)
+  if(!art)
+    return FALSE
+  if(!IsKnown(hero,art))
+    return CLASSES.Refuse(hero,TEXT_MYSTIC_TITLE,TEXT_MYSTIC_LOCKED)
+  hero.chosen = art
+  ButtonSound()
+  return TRUE

@@ -17,16 +17,44 @@
 int GetName()
   int item_index
 
-  item_index = SystemGet(SYS_ITEMINDEX, 0, 0)
+  item_index = OriginalOrb(SystemGet(SYS_ITEMINDEX, 0, 0))
   if(item_index == ITEM_SPELL_ENCHANT)
     STANDARD.ItemName("SPELL ORB", "ENCHANT", 255, 0, 0, 0, 0)
   if(item_index == ITEM_SPELL_FLAME_BRAND)
     STANDARD.ItemName("SPELL ORB", "FLAME BRAND", 255, 0, 0, 0, 0)
   if(item_index == ITEM_SPELL_ICE_BRAND)
     STANDARD.ItemName("SPELL ORB", "ICE BRAND", 255, 0, 0, 0, 0)
+  StringAppend(NAME_STRING, StringLanguage(TEXT_MYSTIC_ONLY), 256)
 
 
 //-----------------------------------------------------------------------
+// Keep the original orb selectors and variants. The three distinct Mystic inventory IDs
+// must never be interpreted as Wizard pages.
+int OriginalOrb(int item)
+  if(item == ITEM_MYSTIC_ENCHANT)
+    return ITEM_SPELL_ENCHANT
+  if(item == ITEM_MYSTIC_FLAME)
+    return ITEM_SPELL_FLAME_BRAND
+  if(item == ITEM_MYSTIC_ICE)
+    return ITEM_SPELL_ICE_BRAND
+  return item
+
+int IsMysticOrb(int item)
+  item = OriginalOrb(item)
+  return (item == ITEM_SPELL_ENCHANT || item == ITEM_SPELL_FLAME_BRAND || item == ITEM_SPELL_ICE_BRAND)
+
+int AllowsCaster(int self)
+  if(CharacterScriptFile(FindIndex(self)) != "FILE:CPLAYER.RUN")
+    return TRUE
+  return (self.class == CLASS_MYSTIC)
+
+// New physical copies belong only to Mystic players. The legacy orb IDs still
+// work for their original AI and companion scripts.
+int CanCast(int caster, int item)
+  if(item >= 256 && IsMysticOrb(item))
+    return (CharacterScriptFile(FindIndex(caster)) == "FILE:CPLAYER.RUN" && caster.class == CLASS_MYSTIC)
+  return AllowsCaster(caster)
+
 // Returns TRUE if this orb can enchant an item...  It has to behave like
 // those from low to high, can't be enchanted yet, and there has to be an
 // enchanted one...
@@ -35,22 +63,86 @@ int Fits(int item, int low, int high)
   family = SystemGet(SYS_ITEMFAMILY, item, 0)
   if(family < low || family > high || SystemGet(SYS_ITEMVARIANT, item, 0) != item)
     return FALSE
-  orb = SystemGet(SYS_ITEMINDEX, 0, 0)
+  orb = OriginalOrb(SystemGet(SYS_ITEMINDEX, 0, 0))
   return (SystemGet(SYS_ITEMVARIANT, item, orb&3) != item)
 
 //-----------------------------------------------------------------------
 // Called when targeting cursor is finally clicked on a target character or item...
 // Returns FALSE if cursor should stay in targeting mode (temporarily unable to cast)...
 // Returns TRUE if cursor should revert to normal mode (spell cast properly or big trouble)...
+// Match the first actual native loot tier. Regional fixed stock keeps its own tier.
+int EnchantTier(int item)
+  int slot,base
+  base = SystemGet(SYS_ITEMVARIANT,item,0)
+  if(base >= ITEM_DESERT_HELM && base <= ITEM_DESERT_SHIELD)
+    return 4
+  if(base >= ITEM_TW_ROBE && base <= ITEM_TW_TOOLS)
+    return 5
+  slot = 0
+  while(slot < 192)
+    if(RANDOM.TableItem(slot) == base)
+      return ((slot>>5)+1)
+    slot++
+  // Some fixed stock has no random drop entry, such as starter items.
+  return 1
+
+// Prevent a buy/enchant/sell loop: fee covers the added resale value,
+// plus a strictly increasing tier fee. Existing item prices are unchanged.
+int EnchantGold(int item,int result)
+  int tier,before,after,added
+  if(item == result || result == ITEM_NONE)
+    return 0
+  tier = EnchantTier(item)
+  before = SystemGet(SYS_ITEMREGISTRYPRICE,item,0)
+  after = SystemGet(SYS_ITEMREGISTRYPRICE,result,0)
+  added = (after>>1)-(before>>1)
+  if(added < 0)
+    added = 0
+  return (added+tier*tier*10)
+
+int MysticManaCost(int orb)
+  orb = OriginalOrb(orb)
+  if(orb == ITEM_SPELL_ENCHANT)
+    return 8
+  if(orb == ITEM_SPELL_FLAME_BRAND)
+    return 12
+  return 16
+
+int CastManaCost(int caster, int orb)
+  orb = OriginalOrb(orb)
+  if(UsesGold(caster))
+    return MysticManaCost(orb)
+  if(orb == ITEM_SPELL_ENCHANT)
+    return ENCHANT_MANA_COST
+  return BRAND_MANA_COST
+
+int UsesGold(int caster)
+  return (caster.class == CLASS_MYSTIC && CharacterScriptFile(FindIndex(caster)) == "FILE:CPLAYER.RUN" && IndexIsLocalPlayer(FindIndex(caster)))
+
+GoldMessage(int amount,int enough)
+  StringClear(String(0))
+  if(enough)
+    StringAppend(String(0),"Enchant cost: ",64)
+  else
+    StringAppend(String(0),"Not enough gold. Required: ",64)
+  StringAppendNumber(String(0),amount,64)
+  StringAppend(String(0)," gold",64)
+  LocalMessage(StringLanguage(TEXT_MYSTIC_TITLE),String(0))
+
 int EnchantUsage()
   int self, min_int, item_type, index, worked
   int target, target_item, target_item_type, new_item_type
-  int mana_cost, mana_tap, old_target
+  int registered_item
+  int mana_cost, mana_tap, old_target, gold_cost
 
 
   self = FindSelf()
+  registered_item = SystemGet(SYS_ITEMINDEX, 0, 0)
+  if(!CanCast(self,registered_item))
+    CLASSES.Refuse(self,TEXT_MYSTIC_TITLE,TEXT_MYSTIC_RESTRICTED)
+    return TRUE
   if(ENCHANT.ActionOkay(self))
-    item_type = SystemGet(SYS_ITEMINDEX, 0, 0)
+    item_type = OriginalOrb(registered_item)
     if(item_type == ITEM_SPELL_ENCHANT)
       mana_cost = ENCHANT_MANA_COST
       mana_tap = ENCHANT_MANA_TAP
@@ -58,17 +150,19 @@ int EnchantUsage()
       mana_cost = BRAND_MANA_COST
       mana_tap = BRAND_MANA_TAP
 
+    mana_cost = CastManaCost(self,registered_item)
     // Figger cost of enchanting a potion...
     target = FindByIndex(SystemGet(SYS_ENCHANTCURSOR, 0, ENCHANT_CURSOR_TARGET))
     target_item = SystemGet(SYS_ENCHANTCURSOR, 0, ENCHANT_CURSOR_TARGET_ITEM)
     if(target && target_item)
       target_item_type = SystemGet(SYS_ITEMSLOT, target, target_item)
       if(target_item_type == ITEM_MANA || target_item_type == ITEM_HEAL)
-        mana_cost = POTION_MANA_COST
+        if(!UsesGold(self))
+          mana_cost = POTION_MANA_COST
         mana_tap = POTION_MANA_TAP
 
 
-    min_int = SystemGet(SYS_ITEMREGISTRYINT, item_type, 0)
+    min_int = CLASSES.RequiredInt(self,registered_item)
     worked = FALSE
     if(self.int >= min_int && MagicWillWork(self.manamax, self.mana, mana_cost))
       target = FindByIndex(SystemGet(SYS_ENCHANTCURSOR, 0, ENCHANT_CURSOR_TARGET))
@@ -127,11 +221,23 @@ int EnchantUsage()
         if(new_item_type != target_item_type)
           worked = TRUE
     if(worked)
+      gold_cost = 0
+      if(UsesGold(self))
+        gold_cost = EnchantGold(target_item_type,new_item_type)
+        if(self.money < gold_cost)
+          BuzzerSound()
+          GoldMessage(gold_cost,FALSE)
+          return TRUE
       SystemSet(SYS_ITEMSLOT, target, target_item, new_item_type)
+      if(UsesGold(self))
+        self.money = self.money-gold_cost
+        if(gold_cost)
+          GoldMessage(gold_cost,TRUE)
       self.mana = self.mana-mana_cost
       if(self.class == CLASS_WIZARD)
         SystemSet(SYS_ARCANE, FindIndex(self), 6, mana_cost)
-      self.manatap = self.manatap+mana_tap
+      if(!UsesGold(self))
+        self.manatap = self.manatap+mana_tap
       if(self.action != ACTION_RIDE && self.daction != ACTION_KNOCK_OUT)
         self.action = ACTION_MAGIC
         self.daction = ACTION_STAND
@@ -167,29 +273,43 @@ int EnchantUsage()
 //-----------------------------------------------------------------------
 // Called when used with a normal button press...
 int Event()
-  if(SystemGet(SYS_ITEMINDEX, 0, 0) == ITEM_SPELL_ENCHANT)
-    ENCHANT.Event(ENCHANT_MANA_COST, "FILE:LITESPRK.RGB", "FILE:LITESPRK.RGB", 10.0, 0.5)
+  if(TWSPELL.LocalWizard() && SystemGet(SYS_ITEMINDEX,0,0) < 256)
+    return TWSPELL.BeginCast()
+  if(!CanCast(FindSelf(),SystemGet(SYS_ITEMINDEX,0,0)))
+    return CLASSES.Refuse(FindSelf(),TEXT_MYSTIC_TITLE,TEXT_MYSTIC_RESTRICTED)
+  if(OriginalOrb(SystemGet(SYS_ITEMINDEX, 0, 0)) == ITEM_SPELL_ENCHANT)
+    ENCHANT.Event(CastManaCost(FindSelf(),SystemGet(SYS_ITEMINDEX,0,0)), "FILE:LITESPRK.RGB", "FILE:LITESPRK.RGB", 10.0, 0.5)
   else
-    if(SystemGet(SYS_ITEMINDEX, 0, 0) == ITEM_SPELL_ICE_BRAND)
-      ENCHANT.Event(BRAND_MANA_COST, "FILE:ICE0.RGB", "FILE:ICE0.RGB", 10.0, 0.5)
+    if(OriginalOrb(SystemGet(SYS_ITEMINDEX, 0, 0)) == ITEM_SPELL_ICE_BRAND)
+      ENCHANT.Event(CastManaCost(FindSelf(),SystemGet(SYS_ITEMINDEX,0,0)), "FILE:ICE0.RGB", "FILE:ICE0.RGB", 10.0, 0.5)
     else
-      ENCHANT.Event(BRAND_MANA_COST, "FILE:FIRE0.RGB", "FILE:FIRE0.RGB", 10.0, 0.5)
+      ENCHANT.Event(CastManaCost(FindSelf(),SystemGet(SYS_ITEMINDEX,0,0)), "FILE:FIRE0.RGB", "FILE:FIRE0.RGB", 10.0, 0.5)
 
 //-----------------------------------------------------------------------
 // Called when joystick button is released...
 int Unpressed()
-  if(SystemGet(SYS_ITEMINDEX, 0, 0) == ITEM_SPELL_ENCHANT)
-    ENCHANT.Unpressed(ENCHANT_MANA_COST)
+  if(TWSPELL.LocalWizard() && SystemGet(SYS_ITEMINDEX,0,0) < 256)
+    return TWSPELL.Confirm()
+  if(!CanCast(FindSelf(),SystemGet(SYS_ITEMINDEX,0,0)))
+    return CLASSES.Refuse(FindSelf(),TEXT_MYSTIC_TITLE,TEXT_MYSTIC_RESTRICTED)
+  if(OriginalOrb(SystemGet(SYS_ITEMINDEX, 0, 0)) == ITEM_SPELL_ENCHANT)
+    ENCHANT.Unpressed(CastManaCost(FindSelf(),SystemGet(SYS_ITEMINDEX,0,0)))
   else
-    ENCHANT.Unpressed(BRAND_MANA_COST)
+    ENCHANT.Unpressed(CastManaCost(FindSelf(),SystemGet(SYS_ITEMINDEX,0,0)))
 
 //-----------------------------------------------------------------------
 // Called when right clicked in inventory...
 int DirectUsage()
-  if(SystemGet(SYS_ITEMINDEX, 0, 0) == ITEM_SPELL_ENCHANT)
-    ENCHANT.DirectUsage(ENCHANT_MANA_COST)
+  int caster
+  caster = FindBinding()
+  if(!caster)
+    return FALSE
+  if(!CanCast(caster,SystemGet(SYS_ITEMINDEX,0,0)))
+    return CLASSES.Refuse(caster,TEXT_MYSTIC_TITLE,TEXT_MYSTIC_RESTRICTED)
+  if(OriginalOrb(SystemGet(SYS_ITEMINDEX, 0, 0)) == ITEM_SPELL_ENCHANT)
+    ENCHANT.DirectUsage(CastManaCost(caster,SystemGet(SYS_ITEMINDEX,0,0)))
   else
-    ENCHANT.DirectUsage(BRAND_MANA_COST)
+    ENCHANT.DirectUsage(CastManaCost(caster,SystemGet(SYS_ITEMINDEX,0,0)))
 
 //-----------------------------------------------------------------------
 

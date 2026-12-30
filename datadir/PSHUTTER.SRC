@@ -48,6 +48,11 @@ int Refresh()
       i++
 
 
+    // A Cellar final encounter is pending even in the short gap after its horde.
+    if(GURBOSS.Guarded(MAPGEN.GetCurrentRoom()))
+      return FALSE
+    if(CELLBOSS.Guarded(MAPGEN.GetCurrentRoom()))
+      return FALSE
     // No enemies were found...  Open all the shutter doors...
     CBUTTON.UnlockAllGates(FALSE)
   else

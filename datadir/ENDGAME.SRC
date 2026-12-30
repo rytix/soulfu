@@ -1,0 +1,134 @@
+// SoulFu - 3D Rogue-like dungeon crawler
+// Copyright (C) 2007 Aaron Bishop
+// Free software under the GNU General Public License, version 3 or later. See main.rs.
+
+// The existing positive Hollow completion flag is the sole victory authority.
+int Eligible(int room)
+  if(!HOLLOW.IsRoom(room) || HOLLOW.Guarded(room))
+    return FALSE
+  if(ABYFINAL.Twins(room) < 0)
+    return FALSE
+  return (ABYFINAL.Ready(room) || WTEST.EndingPreviewState(0) >= 0)
+
+int CanReturn(int from_room,int to_room)
+  if(WTEST.IsOn() && WTEST.EndingPreviewState(0) < 0)
+    return FALSE
+  if(to_room != 0 || SystemGet(SYS_MAPROOM,to_room,MAP_ROOM_SRF) != "FILE:TOWN000.SRF")
+    return FALSE
+  return Eligible(from_room)
+
+int Ensure()
+  int room,i,actor
+  float z
+  room = MAPGEN.GetCurrentRoom()
+  if(!CanReturn(room,0))
+    return FALSE
+  i = 0
+  while(i < MAX_CHARACTER)
+    actor = FindByIndex(i)
+    if(actor && CharacterScriptFile(i) == "FILE:CENDPORT.RUN")
+      return FALSE
+    i++
+  z = RoomHeightXY(0.0,29.5)
+  SetSpawnTeam(TEAM_NEUTRAL)
+  SetSpawnOwner(65535)
+  SetSpawnTarget(65535)
+  actor = Spawn(CHARACTER,0.0,29.5,z,"FILE:CENDPORT.RUN")
+  return (actor != NULL)
+
+// True final lethal damage, never a phase threshold or a physics failure.
+int FinalContext()
+  int room
+  room = MAPGEN.GetCurrentRoom()
+  if(!HOLLOW.IsRoom(room) || ABYFINAL.Twins(room) < 0)
+    return FALSE
+  return (ABYFINAL.Ready(room) || WTEST.EndingPreviewState(0) >= 0)
+
+int Dying()
+  int i,actor
+  if(!FinalContext() || !HOLLOW.Guarded(MAPGEN.GetCurrentRoom()))
+    return FALSE
+  i = 0
+  while(i < MAX_CHARACTER)
+    actor = FindByIndex(i)
+    if(actor && CharacterScriptFile(i) == "FILE:CHOLLOW.RUN")
+      if(actor.chosen == 3 && actor.hits == 0 && (actor.aistate == 6 || actor.aistate == 9))
+        return TRUE
+    i++
+  return FALSE
+
+int VictoryMusic()
+  // Original supplied score has a complete 60s ending, not a loop.
+  PlayMusic("FILE:HKVICTRY.MUS",FileReadByte("FILE:HKVICTRY.MUS",26),MUSIC_ONCE)
+  return TRUE
+
+int FinalBlow()
+  int self
+  self = FindSelf()
+  if(!Dying() || !self || CharacterScriptFile(FindIndex(self)) != "FILE:CHOLLOW.RUN")
+    return FALSE
+  if(self.chosen != 3 || self.hits != 0 || self.aistate != 6)
+    return FALSE
+  VictoryMusic()
+  SystemSet(SYS_SCREENSHAKE,0,2,14)
+  return TRUE
+
+int ThroneVictory()
+  if(!Eligible(MAPGEN.GetCurrentRoom()))
+    return FALSE
+  Ensure()
+  SystemSet(SYS_SCREENSHAKE,0,2,22)
+  LocalMessage(StringLanguage(TEXT_ENDING_TITLE),StringLanguage(TEXT_ENDING_PORTAL))
+  WMESSAGE.Show()
+  // Both campaign and standalone Test Game use the physical portal.
+  return TRUE
+
+int Castle()
+  return (MAPGEN.GetCurrentRoom() == 0 && SystemGet(SYS_MAPROOM,0,MAP_ROOM_SRF) == "FILE:TOWN000.SRF")
+
+// Called only by the physical final portal AFTER native room load and party placement.
+int Arrive(int origin)
+  int self
+  self = FindSelf()
+  if(!self || CharacterScriptFile(FindIndex(self)) != "FILE:CENDPORT.RUN")
+    return FALSE
+  if(!Castle() || !CanReturn(origin,0))
+    return FALSE
+  if(WTEST.IsOn())
+    if(WTEST.EndingPreviewState(0) != 0)
+      return FALSE
+    if(!Open())
+      return FALSE
+    WTEST.EndingPreviewState(1)
+    return TRUE
+  if(SystemGet(SYS_MAPROOM,origin,MAP_ROOM_ENDING_SHOWN) != 0)
+    return FALSE
+  if(!Open())
+    return FALSE
+  SystemSet(SYS_MAPROOM,origin,MAP_ROOM_ENDING_SHOWN,1)
+  return TRUE
+
+int Open()
+  float x
+  if(FindWindow(65535,"FILE:WENDING.RUN"))
+    return TRUE
+  x = SystemGet(SYS_SCREENPARAMS,0,2)*0.5
+  return (Spawn(WINDOW,x,150.0,1.0,"FILE:WENDING.RUN") != NULL)
+
+// Gold and pale stars are purely decorative, never damage/heal particles.
+int Celebrate()
+  int i,hero,child
+  i = 0
+  while(i < 4)
+    hero = FindByIndex(SystemGet(SYS_LOCALPLAYER,i,0))
+    if(hero && hero.hits > 0)
+      child = PSMOKE.Effect(hero.x-0.7,hero.y,hero.z+hero.height*0.7,-0.07,0.0,0.16,0.35,0.025,FALSE,YELLOW,240,28)
+      if(child)
+        child.image = "FILE:STAR0.RGB"
+        child.flags = PART_SPIN_ON | PART_LIGHT_ON
+      child = PSMOKE.Effect(hero.x+0.7,hero.y,hero.z+hero.height*0.7,0.07,0.0,0.16,0.35,0.025,FALSE,WHITE,240,28)
+      if(child)
+        child.image = "FILE:STAR0.RGB"
+        child.flags = PART_SPIN_ON | PART_LIGHT_ON
+    i++
+  return TRUE

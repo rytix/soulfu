@@ -25,6 +25,23 @@ int ModelSetup()
   STANDARD.EyeSetup(self+MODEL_BASE_TEX3, self.team)
   ModelAssign(self+MODEL_BASE_COLOR, YELLOW)
 
+
+  // Approved Cellar R3 art: only the exact original subtype, no changes to its behavior.
+  if(subtype == 0)
+    ModelAssign(self+MODEL_BASE_FILE,"FILE:K3SLIM.RDY")
+    ModelAssign(self+MODEL_BASE_TEX0,"FILE:K3SLIM.RGB")
+    ModelAssign(self+MODEL_BASE_TEX1,"FILE:WHITE.RGB")
+    ModelAssign(self+MODEL_BASE_TEX2,"FILE:K3SLIMD.RGB")
+    ModelAssign(self+MODEL_BASE_TEX3,"FILE:K3SLIME.RGB")
+    ModelAssign(self+MODEL_BASE_COLOR, WHITE)
+  if(subtype == 1)
+    ModelAssign(self+MODEL_BASE_FILE,"FILE:K3OOZE.RDY")
+    ModelAssign(self+MODEL_BASE_TEX0,"FILE:K3OOZE.RGB")
+    ModelAssign(self+MODEL_BASE_TEX1,"FILE:WHITE.RGB")
+    ModelAssign(self+MODEL_BASE_TEX2,"FILE:K3OOZED.RGB")
+    ModelAssign(self+MODEL_BASE_TEX3,"FILE:K3OOZEE.RGB")
+    ModelAssign(self+MODEL_BASE_COLOR, WHITE)
+
 //-----------------------------------------------------------------------
 int GetName()
   int self, subtype

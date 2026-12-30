@@ -4,6 +4,7 @@
 
 //! What's in the dungeon, and its rules.
 
+pub mod aggro;
 pub mod ammo;
 pub mod arcane;
 pub mod arcane_target;
@@ -37,7 +38,11 @@ mod desert_art_tests;
 mod desert_gameplay_tests;
 pub mod desert_map;
 pub mod desert_seals;
+#[cfg(test)]
+mod desert_spell_boss_repair_tests;
+mod druid_transition;
 pub mod dwarf_siege;
+mod fortress_visibility;
 #[cfg(test)]
 mod dwarf_siege_tests;
 /// Enchantments, and picking their targets
@@ -51,12 +56,15 @@ pub mod forest_look;
 /// The map of the Forest
 pub mod forest_map;
 pub mod forest_quest;
+mod gurmmeroff;
+mod hollow_king;
 #[cfg(test)]
 mod forest_quest_tests;
 #[cfg(test)]
 mod forest_tests;
 /// Items
 pub mod item;
+mod equipment_visuals;
 /// Where characters, windows and particles keep the numbers of their items
 pub mod item_slot;
 /// What the game knows about each type of item
@@ -67,6 +75,9 @@ pub mod magnet;
 pub mod map;
 /// The small map that is always there while playing
 pub mod minimap;
+pub mod mystic;
+#[cfg(test)]
+mod mystic_tests;
 /// Creates and removes characters, particles and windows
 pub mod object;
 #[cfg(test)]
@@ -102,6 +113,8 @@ pub mod test_room;
 /// Weapons that fly, and look like what they are
 pub mod thrown;
 #[cfg(test)]
+mod tower_mobs_tests;
+#[cfg(test)]
 mod weapon_tests;
 #[cfg(test)]
 mod workshop_tests;
@@ -118,3 +131,41 @@ mod staff_motion_tests;
 
 #[cfg(test)]
 mod staff_cast_motion_tests;
+
+#[cfg(test)]
+mod tower_boss_tests;
+
+/// The mandatory Wizard Tower ascent.
+pub mod wizard_tower_map;
+pub(crate) mod wizard_visibility;
+
+#[cfg(test)]
+mod tower_city_shop_door_tests;
+
+#[cfg(test)]
+mod startup_tests;
+
+#[cfg(test)]
+mod consolidated_native_tests;
+
+#[cfg(test)]
+mod wuff_native_tests;
+
+#[cfg(test)]
+mod avatar_r1_tests;
+
+#[cfg(test)]
+mod upper_lower_art_tests;
+#[cfg(test)]
+mod waystone_tests;
+#[cfg(test)]
+mod waystone_art_tests;
+
+#[cfg(test)]
+mod combat_balance_probe;
+
+#[cfg(test)]
+mod devourer_native_tests;
+
+#[cfg(test)]
+mod devour_ai_tests;

@@ -28,10 +28,19 @@ int KeepRolling(int target)
   int self
   float x, y, rest
   self = FindSelf()
+  // A queued opening must survive the next AI tick. Its frame event
+  // completes the shell rotation; do not restart the roll while braking.
+  if(self.daction == ACTION_SPECIAL_1)
+    return TRUE
   if(!target)
+    if(CFOREST.RoamingHostile())
+      x = self.gotox-self.x
+      y = self.gotoy-self.y
+      if(self.tetimer > 0 && x*x+y*y > 2.25 && CFOREST.RoamClear(2.5))
+        return TRUE
     StopRolling()
     return FALSE
-  if(!CFOREST.GoTo(target, 2.5))
+  if(!CFOREST.RoamPursue(target, 2.5))
     StopRolling()
     return FALSE
   // How far it still goes until it can stop...
@@ -50,15 +59,25 @@ int AIScript()
   self.aitimer = 4
   if(!CFOREST.CanThink())
     return FALSE
-  target = CFOREST.FindPrey(50.0)
+  if(CFOREST.RoamingHostile())
+    target = CFOREST.RoamPrey(50.0)
+  else
+    target = CFOREST.FindPrey(50.0)
   if(self.action == ACTION_WALK)
     return KeepRolling(target)
   if(!target)
-    CFOREST.Stop()
-    return FALSE
+    if(!CFOREST.RoamIdle(2.5))
+      return FALSE
+    self.action = ACTION_SPECIAL_0
+    self.daction = ACTION_WALK
+    PlaySound("FILE:TATUCURL.RAW", 256, 145)
+    return TRUE
   if(CFOREST.InReach(target, REACH + 0.15, 0.7))
+    if(CFOREST.RoamingHostile())
+      self.tetimer = 0
+      return CFOREST.Attack(ACTION_BASH_LEFT, 84)
     return CFOREST.Attack(ACTION_BASH_LEFT, 94)
-  if(CFOREST.GoTo(target, 2.5))
+  if(CFOREST.RoamPursue(target, 2.5))
     self.action = ACTION_SPECIAL_0
     self.daction = ACTION_WALK
     PlaySound("FILE:TATUCURL.RAW", 256, 145)
@@ -83,6 +102,7 @@ int FrameEvent()
 int Event()
   int self
   self = FindSelf()
+  CFOREST.RoamEvent()
   if(self.action == ACTION_WALK)
     if(self.event == EVENT_HIT_WAYPOINT || self.event == EVENT_HIT_WALL)
       StopRolling()

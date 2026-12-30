@@ -18,12 +18,15 @@ const TARGETED: [(u16, u8); 13] = [
     (252, 6),
     (253, 6),
     (254, 6),
-    (255, 6),
+    (375, 8),
 ];
 
 fn player(room: &mut TestRoom, spell: u16) -> Character {
     let ch = room.spawn_player([0.0, -8.0], 1);
     let n = ch.number() as i32;
+    if spell == 375 {
+        room.equip(ch, 0, 369);
+    }
     room.mem[ch.intelligence()] = 50;
     room.mem[ch.mana_max()] = 60;
     room.mem[ch.mana()] = 60;
@@ -58,15 +61,15 @@ fn all_thirteen_targeted_pages_preview_cancel_and_confirm_without_double_charge(
     for (spell, cost) in TARGETED {
         let mut room = TestRoom::new();
         let ch = player(&mut room, spell);
-        if matches!(spell, 241 | 254 | 255) {
-            // The native item enchantment uses the target's held legacy weapon.
-            room.equip(ch, 1, 136);
-        }
+
         if spell == 236 {
             room.mem[ch.enchant_flags()] |= 64;
         }
-        let foe =
-            if matches!(spell, 247 | 253) { Some(room.spawn("CRAT", [8.0, -8.0], TEAM_MONSTER, 0)) } else { None };
+        let foe = if matches!(spell, 247 | 253 | 375) {
+            Some(room.spawn("CRAT", [8.0, -8.0], TEAM_MONSTER, 0))
+        } else {
+            None
+        };
         if let Some(foe) = foe {
             room.mem.set(foe.invincible_timer(), 0);
             room.mem.set(foe.ai_timer(), 600);
@@ -88,10 +91,10 @@ fn all_thirteen_targeted_pages_preview_cancel_and_confirm_without_double_charge(
         assert_eq!(room.place(ch), place, "spell {spell}: cancellation movement");
 
         // Another physical click starts a fresh target. The native cursor is
-        // centred over self for buffs/brand; move it eight feet for an enemy or XY spell.
+        // centred over self for buffs; move it eight feet for an enemy or XY spell.
         press(&mut room);
         assert!(room.arcane_target_active(ch), "spell {spell}: fresh cursor");
-        if matches!(spell, 240 | 247 | 248 | 250 | 253) {
+        if matches!(spell, 240 | 241 | 247 | 248 | 250 | 253 | 254 | 375) {
             room.mem[ch.last_waypoint()] = 168;
             room.mem[ch.next_waypoint()] = 128;
         }
@@ -115,8 +118,8 @@ fn all_thirteen_targeted_pages_preview_cancel_and_confirm_without_double_charge(
 }
 
 #[test]
-fn invalid_ground_for_three_xy_pages_is_free() {
-    for spell in [240, 248, 250] {
+fn invalid_ground_for_xy_pages_is_free() {
+    for spell in [240, 241, 248, 250, 254] {
         let mut room = TestRoom::new();
         let ch = player(&mut room, spell);
         room.set_floor(-24.0, |x, y| (x - 12.0).abs() < 6.0 && (y + 8.0).abs() < 6.0);

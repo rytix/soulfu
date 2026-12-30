@@ -1,15 +1,30 @@
 //-----------------------------------------------------------------------
 int Effect(float x, float y, float z, float vx, float vy, float vz, int dtype, int damage, int wound, int owner_index, int team, int image, int smoke_color, int charge)
-  int child, i, child_script
+  int child, i, child_script, shake_power, shake_time
   float size, dx, dy, distance, radius, grand
 
 
   // Make sure owner is valid
   child = NULL
 
-  // Screen shake
-  if((charge>>5) > 1)
-    SystemSet(SYS_SCREENSHAKE, 0, (charge>>5)-1, (charge>>4)+4)
+  // The native cannon uses this one environmental impulse. Its actual
+  // shell charge 151..200 gives at most power 5 / 16 ticks; keep all
+  // ordinary explosions exact. Only the Hollow's zero-damage visual
+  // eruption at three authored heavy-contact charges overrides the pair.
+  shake_power = (charge>>5)-1
+  shake_time = (charge>>4)+4
+  if(image == "FILE:=HKFLAR.RGB" && damage == 0 && wound == 0 && owner_index == MAX_CHARACTER && team == TEAM_NEUTRAL)
+    if(charge == 192)
+      shake_power = 8
+      shake_time = 24
+    if(charge == 176)
+      shake_power = 9
+      shake_time = 26
+    if(charge == 160)
+      shake_power = 7
+      shake_time = 22
+  if(shake_power > 0)
+    SystemSet(SYS_SCREENSHAKE, 0, shake_power, shake_time)
 
 
   // Do the sound...

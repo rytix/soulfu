@@ -97,7 +97,7 @@ int Spawn()
   self.flags = PART_SPIN_ON | PART_WALL_COLLISION_ON | PART_SLOW_ON
   self.misc6 = 0  // How long companions tried to reach it, see STANDARD.NearestHeart()
   self.misc7 = 0
-  self.image = "FILE:=HEART.RGB"
+  self.image = "FILE:=GHEART.RGB"
   self.alpha = 254
   Refresh()
 

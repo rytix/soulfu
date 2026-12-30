@@ -202,3 +202,98 @@ fn residents_choose_varied_routes_without_leaving_their_districts() {
         assert_eq!(bad_floor[i], 0, "resident climbed onto decoration or fell");
     }
 }
+
+// A visible-only edit may remove decorative rails, never any source
+// collision face, room objects, passage, route, minimap or track data.
+#[test]
+fn gnome_city_cleanup_keeps_native_collision_and_continuous_roof_uvs() {
+    let data=include_bytes!("../../datadir/CAVESTN0.SRF");
+    let u16_at=|i:usize|usize::from(u16::from_be_bytes([data[i],data[i+1]]));
+    let u32_at=|i:usize|u32::from_be_bytes(data[i..i+4].try_into().unwrap()) as usize;
+    let fnv=|bytes:&[u8]|bytes.iter().fold(0xcbf29ce484222325u64,|h,&v|(h^u64::from(v)).wrapping_mul(0x100000001b3));
+    let vertices=u32_at(40);
+    let texcoords=u32_at(44);
+    let triangles=u32_at(48);
+    let walls=u32_at(52);
+    let materials=u32_at(56);
+    assert_eq!(u16_at(vertices),28480);
+    assert_eq!(u16_at(texcoords),9771);
+    assert_eq!(fnv(&data[vertices..texcoords]),0x12d4bed26a15727f);
+    assert_eq!(fnv(&data[walls..]),0x91b1382628e64bef);
+    let mut read=triangles;
+    let mut collision=Vec::new();
+    let mut count=0;
+    let mut roof=std::collections::BTreeMap::new();
+    let curved=[(5685,5914),(14245,14474),(18089,18318)];
+    let seams=[(149,160,[4694,4695]),(161,232,[4700,4701]),
+        (629,640,[13025,13026]),(929,940,[16954,16955]),
+        (941,1784,[16960,16961]),(1025,1036,[17591,17592])];
+    let mut wall_uv=std::collections::BTreeMap::new();
+    let rails=[(7954,7961),(7978,7985),(8414,8421),(8438,8445),
+        (12089,12096),(12113,12120),(12289,12296),(12313,12320)];
+    for slot in 0..32 {
+        let n=u16_at(read);
+        read+=2;
+        count+=n;
+        let flags=data[materials+slot];
+        for face in 0..n {
+            let xyz=[u16_at(read),u16_at(read+4),u16_at(read+8)];
+            let uv=[u16_at(read+2),u16_at(read+6),u16_at(read+10)];
+            assert!(xyz.iter().all(|&i|i<28480 && !(12537..=12971).contains(&i)));
+            assert!(xyz.iter().all(|&i|!rails.iter().any(|&(lo,hi)|(lo..=hi).contains(&i))));
+            assert!(uv.iter().all(|&i|i<9771));
+            if flags&2==0 {
+                collision.extend([slot as u8,flags]);
+                for i in xyz { collision.extend((i as u16).to_be_bytes()); }
+            }
+            if slot==8 && seams.iter().any(|&(a,b,_)|face==a || face==b) {
+                for (j,id) in xyz.into_iter().enumerate() {
+                    let i=texcoords+2+uv[j]*4;
+                    wall_uv.insert((face,id),[u16_at(i),u16_at(i+2)]);
+                }
+            }
+            if slot==13 {
+                for (id,i) in xyz.into_iter().enumerate() {
+                    if curved.iter().any(|&(lo,hi)|(lo..=hi).contains(&i)) {
+                        if let Some(old)=roof.insert(i,uv[id]) {
+                            assert_eq!(old,uv[id],"one continuous coordinate per curved-roof vertex");
+                        }
+                    }
+                }
+            }
+            read+=12;
+        }
+    }
+    assert_eq!(read,walls);
+    assert_eq!(count,26259);
+    assert_eq!(collision.len(),9879*8);
+    assert_eq!(fnv(&collision),0x38c9a02bc9ede4a8);
+    assert_eq!(roof.len(),66);
+    // On each of the six previously discontinuous coplanar edges, both
+    // ends now agree modulo a complete texture repeat; no outline or
+    // topology changes hide the structural wall silhouette.
+    for (a,b,ids) in seams {
+        for id in ids {
+            let u=wall_uv[&(a,id)];
+            let v=wall_uv[&(b,id)];
+            assert!(u[0].abs_diff(v[0])%256==0 && u[1].abs_diff(v[1])%256==0,"facade UV seam {a}/{b}/{id}");
+        }
+    }
+
+    // Load the real packed city and check native floor at the former door
+    // rails. The art removal must not create gaps, obstacles or fake floor.
+    let mut room=TestRoom::new();
+    room.spawn_player([0.0,0.0],0);
+    room.call("MAPGEN.SETUP",&[]);
+    let file=room.file("CAVESTN0",SDF_FILE_IS_SRF);
+    let city=(0..room.map.num_map_room as i32).find(|n|room.map_get(*n,MAP_ROOM_SRF)==Some(file as i32)).unwrap();
+    room.call("MAPGEN.SETCURRENTROOM",&[city]);
+    let rot=room.mem.u16(MAP_ROOM_DATA+city as u32*40+8);
+    let a=f32::from(rot)*std::f32::consts::TAU/65536.0;
+    let (sin,cos)=a.sin_cos();
+    for [x,y] in [[-7.7,5.5],[-12.0,4.0],[-17.9,1.9],[-22.2,0.3],
+        [-16.9,-14.4],[-12.6,-12.8],[-6.8,-10.7],[-2.4,-9.2]] {
+        let z=room.room_heightmap_height(room.common.roombuffer,x*cos-y*sin,x*sin+y*cos);
+        assert!((2.5..3.3).contains(&z),"solid native threshold floor {x},{y}: {z}");
+    }
+}

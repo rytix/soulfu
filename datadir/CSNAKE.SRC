@@ -88,6 +88,14 @@ int ModelSetup()
   ModelAssign(self+MODEL_BASE_TEX2, "FILE:=RAT.RGB")
   STANDARD.EyeSetup(self+MODEL_BASE_TEX3, self.team)
 
+  // R2: Spit Viper only, preserving ordinary snake and friendly eye variants.
+  if(subtype == 3)
+    ModelAssign(self+MODEL_BASE_FILE,"FILE:KRVIPER.RDY")
+    ModelAssign(self+MODEL_BASE_TEX0,"FILE:KRVSCALE.RGB")
+    ModelAssign(self+MODEL_BASE_COLOR,WHITE)
+    if(self.team == TEAM_MONSTER || self.team == TEAM_EVIL)
+      ModelAssign(self+MODEL_BASE_TEX3,"FILE:=KRVLOOK.RGB")
+
 //-----------------------------------------------------------------------
 int GetName()
   int self, subtype

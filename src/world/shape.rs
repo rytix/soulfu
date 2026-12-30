@@ -18,6 +18,10 @@ const HUMAN: u8 = 0;
 const CHANGE_FRAMES: u32 = 10;
 const REST_FRAMES: u32 = 35;
 const REST_FRAMES_OF_HUMANS: u32 = 180;
+// Script flags defined in DEFINE.TXT.
+const NO_KNOCK_OUT: u8 = 2;
+const NO_PETRIFY: u8 = 4;
+const NO_POISON: u8 = 8;
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 enum Shape {
@@ -85,19 +89,21 @@ impl Shape {
         let attack = |hits, contact, rest| Attack { hits, contact, rest, late: 4, leap: [0.0; 2], bonus: 0 };
         let leap = |leap, bonus, attack| Attack { leap, bonus, ..attack };
         match (self, is_right) {
-            (Self::Wolf, false) => leap([0.79, 0.41], 2, Attack { late: 12, ..attack(bite(4.8, 0.82), 5, 27) }),
-            (Self::Wolf, true) => attack(bite(4.3, 0.08), 6, 19),
+            (Self::Wolf, false) => leap([0.79, 0.41], 2, Attack { late: 12, ..attack(bite(4.8, 0.82), 15, 45) }),
+            (Self::Wolf, true) => attack(bite(4.3, 0.08), 11, 33),
             (Self::Spider, false) => leap([0.63, 0.51], 1, Attack { late: 12, ..attack(bite(4.4, 0.65), 5, 25) }),
-            (Self::Spider, true) => attack(Hits::Shot, 8, 25),
+            (Self::Spider, true) => attack(Hits::Web, 8, 80),
             (Self::Bear, false) => {
                 let swipe = Hits::Everybody(Reach { distance: 5.6, cone: 0.08, behind: -0.35 });
-                leap([0.0; 2], 2, attack(swipe, 14, 34))
+                leap([0.23, 0.0], 2, attack(swipe, 14, 34))
             }
-            (Self::Bear, true) => attack(Hits::Around(4.2), 23, 46),
+            (Self::Bear, true) => attack(Hits::Around(4.2), 23, 85),
             (Self::Bat, false) => leap([0.53, 0.0], 2, attack(bite(3.6, 0.08), 4, 21)),
-            (Self::Bat, true) => attack(Hits::Shot, 5, 21),
-            (Self::Draco, false) => leap([0.0; 2], 2, attack(bite(4.6, 0.08), 13, 40)),
-            (Self::Draco, true) => attack(Hits::Shot, 6, 40),
+            (Self::Bat, true) => attack(Hits::Sonar, 8, 100),
+            (Self::Draco, false) => {
+                leap([0.0; 2], 2, attack(Hits::Everybody(Reach { distance: 4.6, cone: 0.05, behind: -0.25 }), 13, 40))
+            }
+            (Self::Draco, true) => leap([0.0; 2], 4, attack(Hits::Breath, 19, 115)),
         }
     }
 }
@@ -128,8 +134,10 @@ enum Hits {
     Everybody(Reach),
     /// All of them in this distance, with something blunt
     Around(f32),
-    /// The script makes a particle
-    Shot,
+    /// A stationary web, a sonar pulse, or a charged breath.
+    Web,
+    Sonar,
+    Breath,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -161,8 +169,31 @@ struct Strike {
     started: u32,
 }
 
+#[derive(Clone, Copy, Debug)]
+struct Web {
+    place: [f32; 3],
+    armed: u32,
+    end: u32,
+}
+
+#[derive(Clone, Copy, Default)]
+struct Control {
+    owner: Option<u16>,
+    slow_end: u32,
+    reveal_end: u32,
+    immune_end: u32,
+}
+
+#[derive(Clone, Copy, Default)]
+struct VisualHit {
+    kind: u8,
+    place: [f32; 3],
+}
+
 #[derive(Clone, Copy, Default)]
 struct Druid {
+    // The accepted transition has only visual state after the actual commit.
+    arrival: Option<(u8, u8, u32)>,
     /// To see whether somebody hurt it since the last frame
     hits: u8,
     is_defeated: bool,
@@ -176,22 +207,55 @@ struct Druid {
     contact: Option<(u32, bool)>,
     /// The height of the floor where it began to fly
     flight: Option<f32>,
+    last_bite: Option<u32>,
+    web: Option<Web>,
+    // These records are only read by the visual script in the contact frame.
+    visual_hits: [VisualHit; 4],
+    visual_frame: Option<u32>,
+    web_snag: Option<(u32, [f32; 3])>,
 }
 
 #[derive(Clone)]
 pub struct ShapeState {
     druids: [Druid; MAX_CHARACTER as usize],
+    control: [Control; MAX_CHARACTER as usize],
 }
 
 impl Default for ShapeState {
     fn default() -> Self {
-        ShapeState { druids: [Druid::default(); MAX_CHARACTER as usize] }
+        ShapeState {
+            druids: [Druid::default(); MAX_CHARACTER as usize],
+            control: [Control::default(); MAX_CHARACTER as usize],
+        }
     }
 }
 
 impl ShapeState {
     pub(crate) fn delay_for_practice(&mut self, elapsed: u32) {
+        for control in &mut self.control {
+            for time in [&mut control.slow_end, &mut control.reveal_end, &mut control.immune_end] {
+                if *time != 0 {
+                    *time = time.saturating_add(elapsed);
+                }
+            }
+        }
         for d in &mut self.druids {
+            if let Some((_, _, tick)) = d.arrival.as_mut() {
+                *tick = tick.saturating_add(elapsed);
+            }
+            if let Some(web) = d.web.as_mut() {
+                web.armed = web.armed.saturating_add(elapsed);
+                web.end = web.end.saturating_add(elapsed);
+            }
+            if let Some(when) = d.visual_frame.as_mut() {
+                *when = when.saturating_add(elapsed);
+            }
+            if let Some((when, _)) = d.web_snag.as_mut() {
+                *when = when.saturating_add(elapsed);
+            }
+            if let Some(bite) = d.last_bite.as_mut() {
+                *bite = bite.saturating_add(elapsed);
+            }
             for time in [&mut d.rest_end, &mut d.strike_rest_end] {
                 if *time != 0 {
                     *time = time.saturating_add(elapsed);
@@ -215,6 +279,12 @@ impl ShapeState {
     /// The number belongs to another character now.
     pub fn forget(&mut self, character: u16) {
         self.druids[character as usize] = Druid::default();
+        self.control[character as usize] = Control::default();
+        for status in &mut self.control {
+            if status.owner == Some(character) {
+                *status = Control::default();
+            }
+        }
     }
 }
 
@@ -229,8 +299,29 @@ impl Game {
         self.mem[ch.class()] == CLASS_DRUID && name.starts_with(b"CPLAYER")
     }
 
+    fn shape_local_slot(&self, ch: Character) -> Option<usize> {
+        (0..MAX_LOCAL_PLAYER as usize).find(|&slot| {
+            self.input.player_device_type[slot] != 0
+                && self.mem.u16(LOCAL_PLAYER_CHARACTER + slot as u32 * 2) == ch.number()
+        })
+    }
+
     fn shape_of(&self, ch: Character) -> Option<Shape> {
         Shape::from_number(self.mem[ch.chosen()])
+    }
+
+    /// R3's combat contact and wing cadence are authored in gameplay ticks.
+    /// Keep DEX/Haste movement scaling, but do not skip their visible samples.
+    pub(super) fn shape_authored_timing(&self, ch: Character, action: u8) -> bool {
+        if !self.is_druid(ch) {
+            return false;
+        }
+        match (self.shape_of(ch), action) {
+            (Some(Shape::Wolf | Shape::Bear | Shape::Bat | Shape::Draco), action)
+                if action == ACTION_BASH_LEFT || action == ACTION_BASH_RIGHT as u8 => true,
+            (Some(Shape::Bat | Shape::Draco), ACTION_STAND | ACTION_WALK | ACTION_JUMP) => true,
+            _ => false,
+        }
     }
 
     fn is_flying_shape(&self, ch: Character) -> bool {
@@ -252,6 +343,7 @@ impl Game {
         let is_hurt = hits < std::mem::replace(&mut self.druid(ch).hits, hits);
         if hits == 0 {
             self.shape_land(ch);
+            self.shape.forget(ch.number());
             *self.druid(ch) = Druid { is_defeated: true, ..Default::default() };
             return;
         }
@@ -261,8 +353,30 @@ impl Game {
         if self.mem[ch.chosen()] != HUMAN && (was_defeated || !has_item) {
             self.shape_set_shape(ch, HUMAN);
         }
+        let local = self.shape_local_slot(ch);
+        if local.is_none() {
+            self.druid(ch).web = None;
+            self.druid(ch).last_bite = None;
+        }
+        let interrupted = local.is_none_or(|slot| {
+            self.menu.is_busy(slot)
+                || self.input.input_active != 0
+                || self.input.player_device_controls_active[slot] == 0
+        });
+        if interrupted {
+            self.druid(ch).change = None;
+        }
+        let now = self.engine.main_game_frame;
+        let arrival_over = self.druid(ch).arrival.is_some_and(|(_, _, commit)| now.saturating_sub(commit) > 8);
+        if is_hurt || interrupted || arrival_over || !self.shape_arrival_is_free(ch) {
+            self.druid(ch).arrival = None;
+        }
         self.shape_change(ch, is_hurt);
+        if is_hurt || interrupted {
+            self.druid(ch).strike = None;
+        }
         self.shape_strike(ch);
+        self.shape_update_web(ch);
         self.shape_keep_flying(ch);
     }
 
@@ -274,11 +388,60 @@ impl Game {
         if is_hurt || !self.shape_is_steady(ch) {
             self.druid(ch).change = None;
         } else if frame >= started + CHANGE_FRAMES {
+            let origin = self.mem[ch.chosen()];
             self.shape_set_shape(ch, next);
             let rest = if next == HUMAN { REST_FRAMES_OF_HUMANS } else { REST_FRAMES };
             let druid = self.druid(ch);
             (druid.change, druid.changed, druid.rest_end) = (None, Some(frame), frame + rest);
+            druid.arrival = Some((origin, next, frame));
         }
+    }
+
+    // Arrival never blocks an action. The renderer and next update discard it
+    // as soon as the real owner is moving, busy, hurt, airborne or disconnected.
+    fn shape_arrival_is_free(&self, ch: Character) -> bool {
+        self.shape_local_slot(ch).is_some_and(|slot| {
+            self.input.player_device_controls_active[slot] != 0
+                && !self.menu.is_busy(slot)
+                && self.input.input_active == 0
+                && self.input.player_device_xy[slot].iter().all(|v| v.abs() < 0.18)
+        }) && self.shape_is_steady(ch)
+            && self.mem[ch.action()] == ACTION_STAND
+    }
+
+    pub(super) fn shape_transition_visual(&self, ch: Character) -> Option<super::druid_transition::Route> {
+        if !self.is_druid(ch)
+            || self.mem[ch.hits()] == 0
+            || self.shape_local_slot(ch).is_none()
+            || self.mem.get(ch.petrify_timer()) != 0
+        {
+            return None;
+        }
+        let druid = &self.shape.druids[ch.number() as usize];
+        if self.mem[ch.hits()] < druid.hits {
+            return None;
+        }
+        let frame = self.engine.main_game_frame;
+        if let Some((to, started)) = druid.change {
+            let slot = self.shape_local_slot(ch)?;
+            if !self.shape_is_steady(ch)
+                || self.menu.is_busy(slot)
+                || self.input.input_active != 0
+                || self.input.player_device_controls_active[slot] == 0
+            {
+                return None;
+            }
+            let age = frame.saturating_sub(started);
+            if age < CHANGE_FRAMES {
+                return super::druid_transition::Route::new(self.mem[ch.chosen()], to, age);
+            }
+            return None;
+        }
+        let (from, to, commit) = druid.arrival?;
+        if self.mem[ch.chosen()] != to || !self.shape_arrival_is_free(ch) {
+            return None;
+        }
+        super::druid_transition::Route::new(from, to, frame.saturating_sub(commit) + CHANGE_FRAMES)
     }
 
     /// Whether it can do something new.
@@ -288,8 +451,13 @@ impl Game {
     }
 
     fn shape_set_shape(&mut self, ch: Character, shape: u8) {
+        self.druid(ch).arrival = None;
         self.shape_land(ch);
         self.druid(ch).strike = None;
+        self.druid(ch).web = None;
+        self.druid(ch).last_bite = None;
+        self.druid(ch).visual_frame = None;
+        self.druid(ch).web_snag = None;
         self.mem[ch.chosen()] = shape;
         let flags = self.mem.get(ch.flags());
         let can_ride = if shape == HUMAN { CHAR_CAN_RIDE_MOUNT } else { 0 };
@@ -322,6 +490,11 @@ impl Game {
         druid.strike_rest_end = frame + attack.rest;
         self.mem[ch.action()] = if is_right { ACTION_BASH_RIGHT as u8 } else { ACTION_BASH_LEFT };
         self.mem[ch.default_action()] = ACTION_STAND;
+        // The wolf compresses before launching; the original impulse arrives
+        // five ticks before its new contact, preserving the old contact travel.
+        if shape == Shape::Wolf && !is_right {
+            return;
+        }
         let [ahead, up] = attack.leap;
         if ahead > 0.0 {
             self.shape_push(ch, ahead);
@@ -338,6 +511,42 @@ impl Game {
     }
 
     /// Hits somebody if it's time for that.
+    /// Native weapon averages (rounded down); regional aliases have their own
+    /// authored damage values. Only the strongest usable equipped melee item
+    /// matters, never both hands added together.
+    fn shape_weapon_power(&self, ch: Character) -> u16 {
+        (0..2).map(|hand| self.mem.item(ch.weapon(hand)))
+            .filter_map(|id| {
+                let item = self.item.types.get(id as i32)?;
+                if item.script == NULL || item.strength > self.mem[ch.strength()]
+                    || item.dexterity > self.mem[ch.dexterity()]
+                    || item.intelligence > self.mem[ch.intelligence()] {
+                    return None;
+                }
+                let family = self.item.types.family(id as i32);
+                let base = match id {
+                    1680 => 2, 1688 => 3, 1696 => 2, 1704 => 4,
+                    1832 | 1848 => 3,
+                    _ => match family & !7 {
+                        136 | 184 | 192 => 1,
+                        144 | 152 | 200 => 2,
+                        160 | 168 => 3,
+                        176 | 208 | 216 => 4,
+                        224 => 6,
+                        _ => return None,
+                    },
+                };
+                let variant = if id < 256 { match id & 7 { 1 => 1, 2..=4 => 2, 7 => 3, _ => 0 } } else { 0 };
+                Some((base + variant).min(5))
+            }).max().unwrap_or(0)
+    }
+
+    // The starter dagger retains the prior damage curve; being unarmed is
+    // weaker, and upgrades grant a bounded improvement instead of a new
+    // unbounded multiplier on every form's area attack.
+    fn shape_attack_power(&self, ch: Character) -> u16 {
+        (power(self.mem[ch.strength()]) + self.shape_weapon_power(ch)).saturating_sub(1)
+    }
     fn shape_strike(&mut self, ch: Character) {
         let frame = self.engine.main_game_frame;
         let (Some(shape), Some(strike)) = (self.shape_of(ch), self.druid(ch).strike) else { return };
@@ -347,10 +556,20 @@ impl Game {
             self.druid(ch).strike = None;
             return;
         }
+        if shape == Shape::Wolf && !strike.is_right && age == attack.contact - 5 {
+            self.shape_push(ch, attack.leap[0]);
+            self.mem.set(ch.velocity_z(), attack.leap[1]);
+        }
         if age < attack.contact {
             return;
         }
 
+        if attack.hits == Hits::Web {
+            self.shape_place_web(ch, frame);
+            let druid = self.druid(ch);
+            (druid.strike, druid.contact) = (None, Some((frame, true)));
+            return;
+        }
         let targets = self.shape_targets(ch, shape, attack.hits);
         if targets.is_empty() && matches!(attack.hits, Hits::One(_)) {
             // Maybe in the next frame
@@ -358,11 +577,60 @@ impl Game {
         }
         let druid = self.druid(ch);
         (druid.strike, druid.contact) = (None, Some((frame, strike.is_right)));
+        druid.visual_hits = [VisualHit::default(); 4];
+        druid.visual_frame = Some(frame);
+        let mut visuals = 0;
         // Bash or edge
-        let kind = if matches!(attack.hits, Hits::Around(_)) { 1 } else { 0 };
-        let amount = shape.damage() + power(self.mem[ch.strength()]) + attack.bonus;
+        let kind = match attack.hits {
+            Hits::Around(_) | Hits::Sonar => 1,
+            Hits::Breath => DAMAGE_FIRE as usize,
+            _ if shape == Shape::Spider => DAMAGE_ACID,
+            _ => 0,
+        };
+        let mut amount = shape.damage() + self.shape_attack_power(ch) + attack.bonus;
+        if shape == Shape::Wolf && strike.is_right {
+            let previous = self.druid(ch).last_bite.replace(frame);
+            if previous.is_some_and(|start| frame.saturating_sub(start) <= 65) {
+                amount += 1;
+            }
+        }
         for target in targets {
-            self.shape_hit(ch, target, kind, amount);
+            let before = self.mem[target.hits()];
+            let before_alpha = self.mem[target.alpha()];
+            let mut place = self.mem.get(target.position());
+            place[Z] += (self.mem[target.height()] as f32 * 0.65).clamp(0.6, 3.5);
+            // Pounce opens a small wound once, not a sequence of staggering hits.
+            let wound = u16::from(shape == Shape::Wolf && !strike.is_right && self.mem[target.team()] != TEAM_NEUTRAL);
+            self.shape_hit_with_wound(ch, target, kind, amount, wound);
+            if shape == Shape::Spider
+                && self.mem[target.hits()] < before
+                && self.mem[target.hits()] > 0
+                && self.mem[target.team()] != TEAM_NEUTRAL
+                && self.mem[target.script_flags()] & NO_POISON == 0
+                && self.mem.get(target.poison_timer()) == 0
+            {
+                self.mem.set(target.poison_timer(), 300);
+                self.mem.set(target.last_hit_by(), ch.number());
+            }
+            if attack.hits == Hits::Sonar {
+                self.shape_control(ch, target, true);
+            }
+            let kind = if attack.hits == Hits::Sonar {
+                u8::from(before_alpha > 0 && before_alpha <= 100 && self.shape_visible_alpha(target) > 100) * 4
+            } else if self.mem[target.hits()] < before {
+                match shape {
+                    Shape::Wolf => 1,
+                    Shape::Spider => 2,
+                    _ if attack.hits != Hits::Breath => 3,
+                    _ => 0,
+                }
+            } else {
+                0
+            };
+            if kind != 0 && visuals < 4 {
+                self.druid(ch).visual_hits[visuals] = VisualHit { kind, place };
+                visuals += 1;
+            }
         }
     }
 
@@ -384,7 +652,14 @@ impl Game {
         let is_hit = |target: &Character| match hits {
             Hits::One(reach) | Hits::Everybody(reach) => self.shape_reaches(ch, *target, shape, reach),
             Hits::Around(radius) => distance(*target) <= radius && self.shape_way(ch, *target)[Z].abs() <= 3.2,
-            Hits::Shot => false,
+            Hits::Web => false,
+            Hits::Sonar => distance(*target) <= 9.5 && self.shape_way(ch, *target)[Z].abs() <= 7.5,
+            Hits::Breath => {
+                let [x, y, z] = self.shape_way(ch, *target);
+                let front = self.mem.get(ch.front());
+                let reach = Reach { distance: 12.0, cone: 0.77, behind: 0.35 };
+                z.abs() <= 8.0 && reach.has([x, y], [front[X], front[Y]], 0.4)
+            }
         };
         let mut targets: Vec<Character> = (0..MAX_CHARACTER)
             .map(|i| Character::nth(i as u32))
@@ -399,7 +674,7 @@ impl Game {
         targets
     }
 
-    /// Whom a shot should reach, even if it's higher or lower.
+    /// Compatibility with the legacy shape projectile script.
     fn shape_aim(&self, ch: Character) -> Option<Character> {
         let (range, cone) = self.shape_of(ch)?.aim()?;
         let front = self.mem.get(ch.front());
@@ -431,9 +706,13 @@ impl Game {
     }
 
     fn shape_has_clear_way(&self, ch: Character, target: Character) -> bool {
-        let [x, y, z] = self.mem.get(ch.position());
-        let [way_x, way_y, way_z] = self.shape_way(ch, target);
-        [0.2, 0.4, 0.6, 0.8].into_iter().all(|part| {
+        self.shape_clear_between(self.mem.get(ch.position()), self.mem.get(target.position()))
+    }
+
+    fn shape_clear_between(&self, [x, y, z]: [f32; 3], [tx, ty, tz]: [f32; 3]) -> bool {
+        let [way_x, way_y, way_z] = [tx - x, ty - y, tz - z];
+        (1..16).all(|step| {
+            let part = step as f32 / 16.0;
             let floor = self.room_heightmap_height_slow(self.common.roombuffer, x + way_x * part, y + way_y * part);
             floor <= z + way_z * part + 0.8
         })
@@ -460,12 +739,156 @@ impl Game {
     }
 
     fn shape_hit(&mut self, ch: Character, target: Character, kind: usize, amount: u16) {
+        self.shape_hit_with_wound(ch, target, kind, amount, 0);
+    }
+
+    fn shape_hit_with_wound(&mut self, ch: Character, target: Character, kind: usize, amount: u16, wound: u16) {
         let [x, y, _] = self.shape_way(ch, target);
         let pierced = pierced(self.mem[ch.strength()], self.mem[target.defense(kind as u32)] as i8);
         self.damage.global_attacker = ch.number();
         self.damage.global_attack_spin = (atan2(y, x) * (65535.0 / (2.0 * PI))) as i32 as u16;
         let team = self.mem[ch.team()];
-        self.damage_character(target.number(), kind as u8, amount + pierced, 0, team);
+        self.damage_character(target.number(), kind as u8, amount + pierced, wound, team);
+    }
+
+    // A web is floor-bound and can be triggered only once. An unsuccessful
+    // placement never gives the player a free attack or lets it through a wall.
+    fn shape_place_web(&mut self, ch: Character, frame: u32) {
+        let [x, y, z] = self.mem.get(ch.position());
+        let front = self.mem.get(ch.front());
+        // The web can be placed twice as far away. A nearby visible target in
+        // the forward lane keeps the close-range placement useful as before.
+        const WEB_REACH: f32 = 8.0;
+        let reach = self.shape_aim(ch).and_then(|target| {
+            let [dx, dy, dz] = self.shape_way(ch, target);
+            let ahead = dx * front[X] + dy * front[Y];
+            let sideways = (dx * front[Y] - dy * front[X]).abs();
+            ((1.0..=WEB_REACH).contains(&ahead) && sideways <= 1.5 && dz.abs() <= 1.5
+                && self.shape_has_clear_way(ch, target)).then_some(ahead)
+        }).unwrap_or(WEB_REACH);
+        let mut place = [x, y, z];
+        for step in 1..=(reach * 2.0).ceil() as u32 {
+            let distance = (step as f32 * 0.5).min(reach);
+            let [nx, ny] = [x + front[X] * distance, y + front[Y] * distance];
+            let Some(floor) = self.shape_floor(nx, ny) else { break };
+            if (floor - z).abs() > 0.9 {
+                break;
+            }
+            place = [nx, ny, floor];
+        }
+        if (place[X] - x).hypot(place[Y] - y) >= 1.0 {
+            self.druid(ch).web = Some(Web { place, armed: frame + 4, end: frame + 105 });
+        }
+    }
+
+    fn shape_update_web(&mut self, ch: Character) {
+        let Some(web) = self.druid(ch).web else { return };
+        let frame = self.engine.main_game_frame;
+        if frame >= web.end || self.shape_of(ch) != Some(Shape::Spider) {
+            self.druid(ch).web = None;
+            return;
+        }
+        if frame < web.armed {
+            return;
+        }
+        let targets: Vec<_> = (0..MAX_CHARACTER)
+            .map(|n| Character::nth(n as u32))
+            .filter(|target| self.shape_is_prey(ch, *target) && self.mem[target.team()] != TEAM_NEUTRAL)
+            .filter(|target| {
+                let [x, y, z] = self.mem.get(target.position());
+                (x - web.place[X]).hypot(y - web.place[Y]) <= 2.0 && (z - web.place[Z]).abs() <= 1.5
+            })
+            .filter(|target| self.shape_clear_between(web.place, self.mem.get(target.position())))
+            .collect();
+        if targets.is_empty() {
+            return;
+        }
+        self.druid(ch).web = None;
+        self.druid(ch).web_snag = Some((frame, web.place));
+        for target in targets {
+            self.shape_hit(ch, target, 1, 1 + self.shape_attack_power(ch));
+            self.shape_control(ch, target, false);
+        }
+    }
+
+    fn shape_control(&mut self, ch: Character, target: Character, sonar: bool) {
+        if self.mem[target.team()] != TEAM_MONSTER || self.mem[target.hits()] == 0 {
+            return;
+        }
+        let frame = self.engine.main_game_frame;
+        // Bosses and scripted encounters keep their targeting and movement.
+        // Only ordinary creatures without native knockout/petrify protection are slowed.
+        let flags = self.mem[target.script_flags()];
+        let ordinary = flags & (NO_KNOCK_OUT | NO_PETRIFY) == 0 && self.mem[target.hits_max()] < 80;
+        let alpha = self.mem[target.alpha()];
+        let control = &mut self.shape.control[target.number() as usize];
+        if frame < control.immune_end {
+            return;
+        }
+        *control = Control {
+            owner: Some(ch.number()),
+            slow_end: if ordinary { frame + if sonar { 24 } else { 42 } } else { 0 },
+            reveal_end: if sonar && alpha > 0 && alpha <= 100 { frame + 110 } else { 0 },
+            immune_end: frame + 150,
+        };
+    }
+
+    pub(super) fn shape_slow(&self, ch: Character) -> f32 {
+        let status = self.shape.control[ch.number() as usize];
+        if self.mem[ch.team()] == TEAM_MONSTER
+            && self.engine.main_game_frame < status.slow_end
+            && self.shape_control_owner_live(status)
+        {
+            0.60
+        } else {
+            1.0
+        }
+    }
+
+    pub(super) fn shape_visible_alpha(&self, ch: Character) -> u8 {
+        let alpha = self.mem[ch.alpha()];
+        let status = self.shape.control[ch.number() as usize];
+        if alpha > 0
+            && self.mem[ch.team()] == TEAM_MONSTER
+            && self.engine.main_game_frame < status.reveal_end
+            && self.shape_control_owner_live(status)
+        {
+            alpha.max(185)
+        } else {
+            alpha
+        }
+    }
+
+    fn shape_control_owner_live(&self, status: Control) -> bool {
+        status.owner.is_some_and(|number| {
+            let owner = Character::nth(number as u32);
+            self.object.main_character_on[number as usize] != 0
+                && self.is_druid(owner)
+                && self.mem[owner.hits()] > 0
+                && self.shape_local_slot(owner).is_some()
+        })
+    }
+
+    // The current animated Druid model provides the mouth position, not a fixed
+    // offset divorced from the flight or charge pose. This is visual only.
+    fn shape_draco_mouth(&self, ch: Character) -> [f32; 3] {
+        let origin = self.mem.get(ch.position());
+        let axes = [self.mem.get(ch.side()), self.mem.get(ch.front()), self.mem.get(ch.up())];
+        let file = self.model_slot_get_ptr(ch.base_model().ptr());
+        if file == NULL {
+            return origin;
+        }
+        let frame = self.rdy_frame(file, self.mem.get(ch.frame()), 0);
+        if frame.num_joint <= 15 {
+            return origin;
+        }
+        let local: [f32; 3] = self.mem.floats(frame.frame_data + 11 + frame.num_bone as u32 * 24 + 15 * 12);
+        let mut place = [0.0; 3];
+        for axis in 0..3 {
+            place[axis] = origin[axis] + axes[0][axis] * local[0] + axes[1][axis] * local[1] + axes[2][axis] * local[2];
+        }
+        place[Z] += CHARACTER_Z_FLOAT;
+        place
     }
 
     // ---- jumping and flying
@@ -528,6 +951,16 @@ impl Game {
     /// In another room everybody walks again.
     pub fn shape_land_all(&mut self) {
         (0..MAX_CHARACTER).for_each(|i| self.shape_land(Character::nth(i as u32)));
+        for druid in &mut self.shape.druids {
+            druid.strike = None;
+            druid.web = None;
+            druid.last_bite = None;
+            druid.visual_frame = None;
+            druid.web_snag = None;
+            druid.change = None;
+            druid.arrival = None;
+        }
+        self.shape.control.fill(Control::default());
     }
 
     /// It stays at the same height above the floor, but doesn't get over walls or pits with that.
@@ -548,6 +981,9 @@ impl Game {
         if self.mem.get(ch.petrify_timer()) > 0 || self.mem.get(ch.mount()) < MAX_CHARACTER {
             return self.shape_land(ch);
         }
+        let diving =
+            self.shape_of(ch) == Some(Shape::Bat) && self.druid(ch).strike.is_some_and(|strike| !strike.is_right);
+        let height = if diving { height.min(1.7) } else { height };
         self.mem.set(ch.hover_z(), (floor.min(start) + height).min(ROOM_CEILING_BUMP_Z - 1.25));
         let next = self.shape_floor(place[X] + velocity[X] * 2.0, place[Y] + velocity[Y] * 2.0);
         if next.filter(is_good).is_none() {
@@ -594,6 +1030,20 @@ const SHAPE_JUMP: i32 = 2;
 const SHAPE_CHANGED: i32 = 3;
 const SHAPE_REST: i32 = 4;
 const SHAPE_AIM: i32 = 5;
+const SHAPE_WEB_X: i32 = 6;
+const SHAPE_WEB_Z: i32 = 8;
+const SHAPE_WEB_PULSE: i32 = 9;
+const SHAPE_BREATH_CHARGE: i32 = 10;
+const SHAPE_MOUTH_X: i32 = 11;
+const SHAPE_MOUTH_Z: i32 = 13;
+const SHAPE_WEB_ACTIVE: i32 = 14;
+const SHAPE_BREATH_ACTIVE: i32 = 15;
+const SHAPE_WEB_SNAG: i32 = 16;
+const SHAPE_SNAG_X: i32 = 17;
+const SHAPE_SNAG_Z: i32 = 19;
+const SHAPE_WEB_PLANTED: i32 = 20;
+const SHAPE_VFX_HIT: i32 = 32;
+const SHAPE_VFX_END: i32 = SHAPE_VFX_HIT + 16;
 /// Plus the number of another character
 const SHAPE_PREY: i32 = 256;
 const SHAPE_PREY_END: i32 = SHAPE_PREY + MAX_CHARACTER as i32;
@@ -611,6 +1061,7 @@ impl Game {
                 let frame = self.engine.main_game_frame;
                 let is_new = value as u8 != self.mem[ch.chosen()] && self.druid(ch).change.is_none();
                 if is_new && self.shape_is_steady(ch) {
+                    self.druid(ch).arrival = None;
                     self.druid(ch).change = Some((value as u8, frame));
                 }
             }
@@ -618,8 +1069,9 @@ impl Game {
             SHAPE_JUMP => self.shape_jump(ch),
             SHAPE_PREY..SHAPE_PREY_END => {
                 let (kind, amount) = ((value >> 8) as usize, value as u16 & 255);
-                if kind < MAX_DAMAGE_TYPE as usize {
-                    self.shape_hit(ch, Character::nth((what - SHAPE_PREY) as u32), kind, amount);
+                let target = Character::nth((what - SHAPE_PREY) as u32);
+                if kind < MAX_DAMAGE_TYPE as usize && self.is_druid(ch) && self.shape_is_prey(ch, target) {
+                    self.shape_hit(ch, target, kind, amount);
                 }
             }
             _ => log!("ERROR:  A script wanted to change {what} of a shape"),
@@ -644,6 +1096,50 @@ impl Game {
             SHAPE_AIM => {
                 let target = self.shape_aim(Character::nth(character as u32));
                 target.map_or(u16::MAX, |target| target.number()) as i32
+            }
+            SHAPE_WEB_X..=SHAPE_WEB_Z => {
+                druid.web.map_or(0, |web| (web.place[(what - SHAPE_WEB_X) as usize] * 1000.0) as i32)
+            }
+            SHAPE_WEB_PULSE => druid.web.is_some_and(|web| frame < web.end && (web.end - frame) % 12 == 9) as i32,
+            SHAPE_BREATH_CHARGE => {
+                (self.shape_of(Character::nth(character as u32)) == Some(Shape::Draco)
+                    && druid.strike.is_some_and(|strike| {
+                        strike.is_right
+                            && frame.saturating_sub(strike.started) < 19
+                            && frame.saturating_sub(strike.started) % 5 == 0
+                    })) as i32
+            }
+            SHAPE_MOUTH_X..=SHAPE_MOUTH_Z => {
+                let ch = Character::nth(character as u32);
+                if self.shape_of(ch) == Some(Shape::Draco) {
+                    (self.shape_draco_mouth(ch)[(what - SHAPE_MOUTH_X) as usize] * 1000.0) as i32
+                } else {
+                    0
+                }
+            }
+            SHAPE_WEB_ACTIVE => druid.web.is_some_and(|web| frame < web.end) as i32,
+            SHAPE_WEB_PLANTED => druid.web.is_some_and(|web| web.end == frame + 105) as i32,
+            SHAPE_BREATH_ACTIVE => {
+                (self.shape_of(Character::nth(character as u32)) == Some(Shape::Draco)
+                    && druid.strike.is_some_and(|strike| strike.is_right && frame.saturating_sub(strike.started) < 19))
+                    as i32
+            }
+            SHAPE_WEB_SNAG => druid.web_snag.is_some_and(|(when, _)| when == frame) as i32,
+            SHAPE_SNAG_X..=SHAPE_SNAG_Z => druid
+                .web_snag
+                .filter(|(when, _)| *when == frame)
+                .map_or(0, |(_, place)| (place[(what - SHAPE_SNAG_X) as usize] * 1000.0) as i32),
+            SHAPE_VFX_HIT..SHAPE_VFX_END => {
+                if druid.visual_frame != Some(frame) {
+                    0
+                } else {
+                    let offset = (what - SHAPE_VFX_HIT) as usize;
+                    let visual = druid.visual_hits[offset / 4];
+                    match offset % 4 {
+                        0 => i32::from(visual.kind),
+                        axis => (visual.place[axis - 1] * 1000.0) as i32,
+                    }
+                }
             }
             SHAPE_PREY..SHAPE_PREY_END => {
                 let target = Character::nth((what - SHAPE_PREY) as u32);
@@ -676,6 +1172,12 @@ mod tests {
     #[test]
     fn numbers_of_shapes() {
         assert_eq!([0, 1, 5, 6].map(Shape::from_number), [None, Some(Shape::Wolf), Some(Shape::Draco), None]);
+    }
+
+    #[test]
+    fn wolf_attacks_have_deliberate_recovery() {
+        assert_eq!((Shape::Wolf.attack(false).contact, Shape::Wolf.attack(false).rest), (15, 45));
+        assert_eq!((Shape::Wolf.attack(true).contact, Shape::Wolf.attack(true).rest), (11, 33));
     }
 
     #[test]

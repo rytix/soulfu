@@ -115,7 +115,7 @@ Refresh()
 
 
     // Open the menu...
-    if(!FindWindow(65535, "FILE:WPAUSE.RUN") && !FindWindow(65535, "FILE:WSAVE.RUN"))
+    if(!FindWindow(65535, "FILE:WPAUSE.RUN") && !FindWindow(65535, "FILE:WSAVE.RUN") && !FindWindow(65535, "FILE:WENDING.RUN"))
       SystemSet(SYS_MENU, MENU_USER, 0, MENU_EVERYBODY)
       if(SystemGet(SYS_MENU, MENU_TAKE, ACT_MENU))
         ButtonSound()

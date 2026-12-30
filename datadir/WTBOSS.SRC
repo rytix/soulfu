@@ -1,0 +1,203 @@
+// Shared rules for the two Wizard Tower bosses. No campaign map is modified here.
+#define WT_ENTRY 0
+#define WT_READY 1
+#define WT_DYING 2
+#define WT_FINISH 3
+
+int BossRoom(int room)
+  int file
+  file = SystemGet(SYS_MAPROOM, room, MAP_ROOM_SRF)
+  return (file == "FILE:WIZBOSS0.SRF" || file == "FILE:WIZBOSS1.SRF")
+
+// Arena contract: the boss is the first tracked character (room object 0).
+// MAP_ROOM_FLAG_BOSS also prevents the native restock from reviving it.
+int IsGuarded(int room)
+  if(!BossRoom(room))
+    return FALSE
+  return (!SystemGet(SYS_MAPROOM, room, MAP_ROOM_DEFEATED_CHARACTER))
+
+int IsClosed(int room,int next_room)
+  return (next_room > room && IsGuarded(room))
+
+int Hint(int self,int target)
+  if(self.rrtimer == 0 && IndexIsLocalPlayer(target))
+    LocalMessage(NULL,StringLanguage(TEXT_WIZARD_TOWER_SEALED))
+    self.rrtimer = 240
+  return TRUE
+
+int Setup(float size,int height,int hits,int more_hits,int entry)
+  int self
+  self = FindSelf()
+  self.team = TEAM_MONSTER
+  CFOREST.Setup(size,height,hits,0,0.0,ITEM_NONE)
+  CFOREST.BossHits(hits,more_hits)
+  self.money = 0
+  self.keys = 0
+  self.expgive = 0
+  self.eqleft = ITEM_NONE
+  self.eqright = ITEM_NONE
+  self.oflags = OTHER_FLAG_NO_MORPH | OTHER_FLAG_NO_HEARTS
+  self.sflags = SCRIPT_NO_KNOCK_OUT | SCRIPT_NO_PETRIFY | SCRIPT_NO_POISON
+  self.flags = CHAR_GRAVITY_ON | CHAR_NO_BACKSTAB | CHAR_FINISH_ACTION
+  self.aistate = WT_ENTRY
+  self.aimode = 0
+  self.action = ACTION_SPECIAL_0
+  self.daction = ACTION_STAND
+  self.setimer = entry
+  self.intimer = entry
+  self.aitimer = 1
+  self.timer = 1
+  self.alpha = 255
+  self.z = RoomHeightXY(self.x,self.y)
+
+int Arrived()
+  int self
+  self = FindSelf()
+  self.aistate = WT_READY
+  self.intimer = 0
+  self.aitimer = 1
+  self.charge = 0
+
+int CanThink()
+  int self
+  self = FindSelf()
+  return (self.aistate == WT_READY && self.hits > 0 && self.pttimer == 0 && (self.action == ACTION_STAND || self.action == ACTION_WALK))
+
+int MoveFlags()
+  int self
+  self = FindSelf()
+  if(self.action == ACTION_STAND || self.action == ACTION_WALK)
+    self.flags = self.flags & (65535-CHAR_FINISH_ACTION)
+  else
+    self.flags = self.flags | CHAR_FINISH_ACTION
+
+// Both arenas have a clear central combat court. The boss never blocks the exits.
+int GoNear(int target,float court)
+  int self
+  float x,y,distance
+  self = FindSelf()
+  x = target.x
+  y = target.y
+  distance = sqrt(x*x+y*y)
+  if(distance > court)
+    x = x*court/distance
+    y = y*court/distance
+  self.gotox = x
+  self.gotoy = y
+  if(FindPath())
+    if(CFOREST.CanGo(0.8))
+      return TRUE
+  CFOREST.Stop()
+  return FALSE
+
+// Keep teleport/echo origins on the same walkable floor and inside the arena.
+int SafePlace(float x,float y,float z,float size)
+  float floor
+  if(x*x+y*y > 196.0)
+    return FALSE
+  floor = RoomHeightXY(x,y)
+  if(floor < z-0.9 || floor > z+0.9)
+    return FALSE
+  if(RoomHeightXY(x+size,y) < floor-0.9 || RoomHeightXY(x+size,y) > floor+0.9)
+    return FALSE
+  if(RoomHeightXY(x-size,y) < floor-0.9 || RoomHeightXY(x-size,y) > floor+0.9)
+    return FALSE
+  if(RoomHeightXY(x,y+size) < floor-0.9 || RoomHeightXY(x,y+size) > floor+0.9)
+    return FALSE
+  if(RoomHeightXY(x,y-size) < floor-0.9 || RoomHeightXY(x,y-size) > floor+0.9)
+    return FALSE
+  return TRUE
+
+int ClearOfEnemies(float x,float y,float radius)
+  int self,i,target
+  float dx,dy
+  self = FindSelf()
+  i = 0
+  while(i < MAX_CHARACTER)
+    target = FindByIndex(i)
+    if(target && target != self && target.team == TEAM_GOOD && target.hits > 0)
+      dx = target.x-x
+      dy = target.y-y
+      if(dx*dx+dy*dy < radius*radius)
+        return FALSE
+    i++
+  return TRUE
+
+// Returns 1 on fatal damage; 2 on a new stagger; 3 on an idle hurt reaction.
+// No native weapon/XP/loot effects in addition to the written moves.
+int Damage()
+  int self,recent
+  self = FindSelf()
+  if(self.event != EVENT_DAMAGED || self.aistate >= WT_DYING)
+    return FALSE
+  // Direct area effects must respect entry and the hidden portion of a blink too.
+  if(self.aistate == WT_ENTRY)
+    self.hits = self.hitsmax
+    self.hitstap = 0
+    return FALSE
+  if(self.alpha == 0)
+    self.hits = self.hits + SystemGet(SYS_DAMAGEAMOUNT,0,0)
+    if(self.hits > self.hitsmax)
+      self.hits = self.hitsmax
+    if(self.hitstap > self.hitsmax-self.hits)
+      self.hitstap = self.hitsmax-self.hits
+    return FALSE
+  if(self.hits == 0)
+    self.lasthit = SystemGet(SYS_GLOBALATTACKER,0,0)
+    self.aistate = WT_DYING
+    self.charge = 3
+    self.action = ACTION_KNOCK_OUT_BEGIN
+    self.daction = ACTION_KNOCK_OUT_BEGIN
+    self.flags = CHAR_GRAVITY_ON | CHAR_NO_COLLISION | CHAR_NO_BACKSTAB | CHAR_FINISH_ACTION
+    self.intimer = 65535
+    self.nctimer = 65535
+    self.alpha = 255
+    self.aitimer = 0
+    self.timer = 1
+    CFOREST.Stop()
+    return 1
+  if(self.aistate != WT_READY || SystemGet(SYS_DAMAGEAMOUNT,0,0) <= 0)
+    return FALSE
+  recent = self.dmtimer > 0
+  self.lasthit = SystemGet(SYS_GLOBALATTACKER,0,0)
+  self.dmtimer = 20
+  if(self.charge == 1 && self.rltimer == 0)
+    self.rltimer = 220
+    self.charge = 0
+    self.action = ACTION_STUN
+    self.daction = ACTION_STAND
+    self.setimer = 95
+    self.alpha = 255
+    self.nctimer = 0
+    CFOREST.Stop()
+    return 2
+  if(!recent && (self.action == ACTION_STAND || self.action == ACTION_WALK))
+    self.action = ACTION_EXTRA
+    self.daction = ACTION_STAND
+    if(self.setimer < 40)
+      self.setimer = 40
+    CFOREST.Stop()
+    return 3
+  return FALSE
+
+int Pit()
+  int self
+  self = FindSelf()
+  self.x = 0.0
+  self.y = 0.0
+  self.z = RoomHeightXY(0.0,0.0)
+  self.vz = 0.0
+  CFOREST.Stop()
+
+int Defeat()
+  int self, room, guarded
+  self = FindSelf()
+  if(self.aistate != WT_FINISH)
+    return FALSE
+  room = MAPGEN.GetCurrentRoom()
+  guarded = IsGuarded(room)
+  MapObjectDefeated()
+  if(guarded && !IsGuarded(room))
+    PBOSSMUS.Victory()
+  GoPoof(POOF_SELF)
+  return TRUE

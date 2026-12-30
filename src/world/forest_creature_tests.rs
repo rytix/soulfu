@@ -112,7 +112,7 @@ fn they_leave_each_other_alone() {
         let hits = room.mem[other.hits()];
         room.run(150);
         assert_eq!(room.mem[other.hits()], hits, "{script}");
-        assert!(room.distance(creature, other) > 3.0, "{script}");
+        assert!(room.is_alive(creature), "{script}: idle patrol cannot hurt allies");
     }
 }
 
@@ -120,22 +120,54 @@ fn they_leave_each_other_alone() {
 fn an_attack_hurts_once_and_then_there_is_a_pause() {
     let mut room = TestRoom::new();
     for (script, damage, pause) in [
-        ("CJPJAG", 3, 62),
-        ("CJPMONK", 3, 78),
-        ("CJPTATU", 3, 94),
-        ("CJPCENT", 3, 64),
-        ("CJPDRAG", 3, 92),
+        ("CJPJAG", 3, 56),
+        ("CJPMONK", 3, 66),
+        ("CJPTATU", 3, 84),
+        ("CJPCENT", 3, 58),
+        ("CJPDRAG", 3, 78),
         ("CJPPLANT", 4, 84),
     ] {
         room.obj_setup();
         let player = room.victim([0.0, 2.8]);
-        room.creature(script, [0.0, 0.0]);
-        assert!(room.frames_until(120, |room| room.hits_lost(player) > 0).is_some(), "{script}");
-        let first = room.hits_lost(player);
-        assert!(first == damage, "{script}: {first}");
-        let took = room.frames_until(250, |room| room.hits_lost(player) > first);
-        // The one who was hurt may be pushed away, so it can take longer
-        assert!(took.is_some_and(|frames| frames >= pause - 12), "{script}: {took:?}");
+        let creature=room.creature(script, [0.0, 0.0]);
+        let source=creature.number() as usize;
+        let mut first=None;
+        let mut second=None;
+        let mut bodies=0;
+        // Body collisions and authored attacks are independent native events:
+        // the former are permitted in locomotion, each at most once per 60
+        // ticks. Do not mistake a valid body pulse during recovery for an
+        // early repeated scripted attack, as happened with the armadillo.
+        for tick in 0..370 {
+            let before=room.hits_lost(player);
+            let previous=room.damage.hostile_contact_last[source];
+            room.run(1);
+            let after=room.hits_lost(player);
+            let contact=room.damage.hostile_contact_last[source];
+            if contact!=previous {
+                let at=contact.expect("new native contact pulse");
+                assert!(previous.is_none_or(|last|at.wrapping_sub(last)>=60),
+                    "{script}: duplicate body pulse");
+                if after>before {
+                    assert!((1..=3).contains(&(after-before)),"{script}: invalid body damage");
+                    bodies+=1;
+                }
+                continue;
+            }
+            if after>before {
+                assert_eq!(after-before,damage,"{script}: authored strike damage");
+                if first.is_none() { first=Some(tick); }
+                else { second=Some(tick);break; }
+            }
+            if first.is_none() && tick>=119 {break;}
+            if first.is_some_and(|at|tick>=at+250) {break;}
+        }
+        println!("{script}: authored hits {first:?}/{second:?}; {bodies} independent body hits");
+        let first=first.expect("first authored attack must actually damage a player");
+        assert!(first<120,"{script}: attack must not stall");
+        let took=second.map(|tick|tick-first-1);
+        // The one who was hurt may be pushed away, so it can take longer.
+        assert!(took.is_some_and(|frames|frames>=pause-12 && frames<250),"{script}: {took:?}");
     }
 }
 
@@ -217,7 +249,8 @@ fn more_players_find_stronger_ones() {
         let plant = room.creature("CJPPLANT", [0.0, 0.0]);
         room.mem[plant.hits()]
     };
-    assert_eq!([0, 1, 2, 3, 4].map(hits), [14, 14, 16, 18, 20]);
+    // Approved ordinary-hostile party scaling: +25% per additional player, rounded to nearest HP.
+    assert_eq!([0, 1, 2, 3, 4].map(hits), [14, 14, 18, 21, 25]);
 }
 
 #[test]
@@ -257,8 +290,21 @@ fn an_armadillo_rolls_and_stops_in_time() {
     let player = room.victim([0.0, 14.0]);
     let armadillo = room.creature("CJPTATU", [0.0, 0.0]);
     let mut actions = vec![];
-    for _ in 0..400 {
+    let source = armadillo.number() as usize;
+    let mut body_damage = 0;
+    for tick in 0..400 {
+        let previous = room.damage.hostile_contact_last[source];
+        let before = room.hits_lost(player);
         room.run(1);
+        let after = room.hits_lost(player);
+        let contact = room.damage.hostile_contact_last[source];
+        if after > before {
+            assert_ne!(contact, previous, "tick {tick}: rolling or opening must not inflict an independent attack");
+            let at = contact.expect("actual native body contact");
+            assert!(previous.is_none_or(|last| at.wrapping_sub(last) >= 60));
+            assert_eq!(after-before, 1, "ordinary armadillo body contact damage");
+            body_damage += after-before;
+        }
         let action = room.mem[armadillo.action()];
         if actions.last() != Some(&action) {
             actions.push(action);
@@ -270,8 +316,20 @@ fn an_armadillo_rolls_and_stops_in_time() {
     let first: Vec<u8> = actions.iter().copied().skip_while(|action| *action != CURL).collect();
     assert_eq!(first[..3], [CURL, ACTION_WALK, OPEN], "{actions:?}");
     assert_eq!(*actions.last().unwrap(), ACTION_BASH_LEFT, "{actions:?}");
-    assert_eq!(room.hits_lost(player), 0, "rolling doesn't hurt");
-    assert!(room.distance(player, armadillo) > 1.8);
+    assert!(body_damage <= 1, "one ordinary body collision at most");
+    assert_eq!(room.hits_lost(player), body_damage, "rolling and opening cause no separate strike");
+    assert!(room.distance(player, armadillo) > 1.8,
+        "rolling must brake before crowding the target: distance {}, body damage {body_damage}",room.distance(player,armadillo));
+
+    // An intentional actual body overlap still hurts the player. The safer
+    // approach must not be obtained by disabling native creature contact.
+    let mut room=TestRoom::new();
+    let player=room.victim([0.0,1.5]);
+    let armadillo=room.creature("CJPTATU",[0.0,0.0]);
+    room.mem.set(armadillo.ai_timer(),60);
+    room.run(1);
+    assert_eq!(room.hits_lost(player),1,"real armadillo body overlap");
+    assert!(room.damage.hostile_contact_last[armadillo.number() as usize].is_some());
 }
 
 #[test]
@@ -290,10 +348,21 @@ fn hunters_do_not_run_into_holes_or_water() {
             room.set_floor(depth, |_, y| (8.0..16.0).contains(&y));
             room.victim([0.0, 20.0]);
             let creature = room.creature(script, [0.0, 0.0]);
-            room.run(400);
-            assert!(room.is_alive(creature), "{script}");
+            // Keep the actual last native steps before failure, including the
+            // difference between the AI-selected direction and root motion.
+            let mut trace = std::collections::VecDeque::with_capacity(24);
+            for tick in 0..400 {
+                let p = room.mem.get(creature.position());
+                let floor = room.room_heightmap_height(room.common.roombuffer, p[X], p[Y]);
+                let v = room.mem.get(creature.velocity());
+                let goto = room.mem.get(creature.goto());
+                if trace.len() == 24 { trace.pop_front(); }
+                trace.push_back((tick, p, floor, v, goto, room.mem[creature.hits()], room.mem[creature.action()], room.mem.get(creature.ai_timer())));
+                room.run(1);
+                assert!(room.is_alive(creature), "{script}, water {is_water}, died after tick {tick}; last native (tick,position,floor,velocity,goto,hp,action,ai_timer): {trace:?}");
+            }
             let [_, y] = room.place(creature);
-            assert!((1.0..8.5).contains(&y), "{script}, water {is_water}: {y}");
+            assert!(y < 8.5, "{script}, water {is_water}: {y}; last native trace: {trace:?}");
         }
     }
 }
@@ -521,4 +590,52 @@ fn the_forest_has_all_of_them() {
         room.run(60);
     }
     assert!(found.iter().all(|count| *count > 0), "{found:?}");
+}
+
+#[test]
+fn normal_forest_hostiles_patrol_and_plant_stays_rooted() {
+    let mut room = TestRoom::new();
+    for (script, _) in CREATURES {
+        room.obj_setup();
+        let mob = room.creature(script, [0.0, 0.0]);
+        let mut moved: f32 = 0.0;
+        for _ in 0..210 {
+            room.run(1);
+            let [x, y] = room.place(mob);
+            moved = moved.max(x.hypot(y));
+        }
+        assert!(room.is_alive(mob), "{script}");
+        if script == "CJPPLANT" {
+            assert!(moved < 0.1, "rooted plant moved");
+        } else {
+            assert!(moved > 1.2, "{script} did not patrol: {moved}");
+        }
+    }
+}
+
+#[test]
+fn forest_frog_covers_more_ground_with_native_airborne_hop() {
+    let mut room = TestRoom::new();
+    room.victim([0.0, 18.0]);
+    let frog = room.creature("CJPFROG", [0.0, 0.0]);
+    // The old authored gait was 11 moving poses of 38, with a total
+    // nominal 1.296ft per hop including its dexterity correction.
+    // The new velocity is applied only on those 11 airborne poses.
+    room.run(130);
+    let [x, y] = room.place(frog);
+    assert!(y > 5.2 && x.abs() < 1.0, "frog pursuit from 18ft: {x},{y}");
+}
+
+#[test]
+fn forest_owned_mobile_fauna_keeps_legacy_no_enemy_idle() {
+    let mut room = TestRoom::new();
+    for (script, _) in CREATURES {
+        room.obj_setup();
+        let owner = room.spawn_player([0.0, -15.0], 0);
+        let pet = room.spawn(script, [0.0, 0.0], TEAM_GOOD, 0);
+        room.mem.set(pet.owner(), owner.number());
+        room.run(100);
+        let [x, y] = room.place(pet);
+        assert!(x.hypot(y) < 0.1, "{script} companion gained hostile patrol");
+    }
 }

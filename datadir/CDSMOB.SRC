@@ -120,15 +120,46 @@ int Wander()
   CFOREST.Stop()
   return FALSE
 
+int HostileRoam(int kind)
+  // Preserve the antlion's hidden emergence/old behavioral contract,
+  // and all tamed/friendly creature behavior.
+  return (kind != 5 && CFOREST.RoamingHostile())
+
+float HuntRadius(int kind)
+  if(kind == 1 || kind == 6)
+    return 22.0
+  if(kind == 3 || kind == 4)
+    return 30.0
+  return 26.0
+
+int AttackPause(int kind)
+  if(!HostileRoam(kind))
+    return 100
+  if(kind == 0 || kind == 2)
+    return 72
+  if(kind == 1)
+    return 90
+  if(kind == 3)
+    return 60
+  if(kind == 4)
+    return 84
+  if(kind == 6)
+    return 92
+  return 78
+
 int AIScript()
-  int self, target, kind, attack, owner
+  int self, target, kind, attack, owner, roaming
   float reach, dx, dy
   self = FindSelf()
   kind = DSTYPE
   self.aitimer = 10
   if(!CFOREST.CanThink())
     return FALSE
-  target = CFOREST.FindPrey(15.0)
+  roaming = HostileRoam(kind)
+  if(roaming)
+    target = CFOREST.RoamPrey(HuntRadius(kind))
+  else
+    target = CFOREST.FindPrey(15.0)
   if(!target)
     if(self.team == TEAM_GOOD)
       owner = FindByIndex(self.owner)
@@ -141,8 +172,12 @@ int AIScript()
         return FALSE
     if(kind == 5 && DSTATE == 0)
       return FALSE
+    if(roaming)
+      return CFOREST.RoamIdle(2.5)
     return Wander()
   if(!CFOREST.Sees(target))
+    if(roaming)
+      return CFOREST.RoamPursue(target,2.5)
     return Wander()
   if(kind == 5 && DSTATE == 0)
     DSTATE = 1
@@ -155,6 +190,10 @@ int AIScript()
     reach = 6.0
   if(kind == 4 && DSTATE == 0)
     reach = 5.0
+    if(roaming)
+      // Dive only from the horizontal distance at which the existing
+      // 2.8ft contact can really land. Preserve descent/landing animation.
+      reach = 3.0
   if(kind == 1)
     reach = 4.0
   if(CFOREST.IsAhead(target, reach, 0.70))
@@ -166,12 +205,24 @@ int AIScript()
     if(kind < 4 || kind == 6)
       if(RollDice(1,2) == 2)
         attack = ACTION_BASH_RIGHT
+    if(kind == 2 && roaming)
+      // The old random choice started a bite from the spit distance.
+      // Retain both moves, choose the projectile only at longer reach.
+
+      if(CFOREST.IsAhead(target,2.8,0.70))
+        attack = ACTION_BASH_LEFT
+      else
+        attack = ACTION_BASH_RIGHT
     if(kind == 4 && DSTATE == 1)
       attack = ACTION_THRUST_RIGHT
-    if(CFOREST.Attack(attack, 100))
+    if(roaming)
+      self.tetimer = 0
+    if(CFOREST.Attack(attack, AttackPause(kind)))
       if(kind == 4 && DSTATE == 0)
         DSTATE = 2
       return TRUE
+  if(roaming)
+    return CFOREST.RoamPursue(target,2.5)
   return CFOREST.GoTo(target, 2.5)
 
 int Refresh()
@@ -271,6 +322,23 @@ int Refresh()
       CFOREST.Strike(reach, 0.4, dtype, damage)
     PSPARK.Effect(self.x+self.frontx, self.y+self.fronty, self.z+0.7, 6, 3)
     AttackSound(kind, attack)
+  // Ordinary hostile pursuit is paced by archetype; native contact poses,
+  // animation timing and visual damage remain exactly the same.
+  if(HostileRoam(kind))
+    if(kind == 0)
+      speed = 0.15
+    if(kind == 1)
+      speed = 0.10
+    if(kind == 2)
+      speed = 0.18
+    if(kind == 3)
+      speed = 0.24
+    if(kind == 4)
+      speed = 0.20
+    if(kind == 6)
+      speed = 0.10
+    if(kind == 7)
+      speed = 0.16
   // Desert locomotion is quiet. Combat, emergence and damage cues remain.
   CFOREST.Walk(speed)
   return TRUE
@@ -320,6 +388,8 @@ int AttackSound(int kind, int attack)
 int Event()
   int self
   self = FindSelf()
+  if(HostileRoam(DSTYPE))
+    CFOREST.RoamEvent()
   if(DSTYPE == 0)
     return CFOREST.EventInPlace("FILE:DS0HURT.RAW","FILE:DS0DEAD.RAW",65)
   if(DSTYPE == 1)

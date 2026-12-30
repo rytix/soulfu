@@ -1,9 +1,44 @@
 #define ZOOM_LEVEL 50
 
 //-----------------------------------------------------------------------
+// Share the original cue with new scripted encounters.
+int Victory()
+  PlayMusic("FILE:VICTORY.MUS", FileReadByte("FILE:VICTORY.MUS", 26), MUSIC_PLAY)
+  return TRUE
+
+// Test Game 36 intentionally previews the original Sewer horde without
+// the new boss. Campaign and Test Game 59 both use the mixed encounter.
+int GurmmeroffRoom(int room)
+  int test
+  if(!GURBOSS.IsRoom(room))
+    return FALSE
+  test = FindWindow(65535,"FILE:WTEST.RUN")
+  if(test && test.stat00l == 36)
+    return FALSE
+  return TRUE
+
+int CustomRoom(int room)
+  return (CELLBOSS.RoomKind(room) || GurmmeroffRoom(room) || PTWINS.Devourer())
+
+int CustomGuarded(int room)
+  if(CELLBOSS.Guarded(room))
+    return TRUE
+  if(GurmmeroffRoom(room) && GURBOSS.Guarded(room))
+    return TRUE
+  if(PTWINS.Devourer())
+    return (PTWINS.NumberDefeated() < 2)
+  return FALSE
+
+//-----------------------------------------------------------------------
 int Refresh()
-  int self, i, target, found
+  int self, i, target, found, room
   self = FindSelf()
+  room = MAPGEN.GetCurrentRoom()
+  // An already completed custom encounter cannot replay victory.
+  if(self.misc6 == 0 && CustomRoom(room) && !CustomGuarded(room))
+    self.misc6 = 3
+    self.timer = 10
+    return TRUE
 
 
   found = FALSE
@@ -20,8 +55,8 @@ int Refresh()
 
   if(self.misc6 == 2)
     // Playing boss, look for no enemies to play victory
-    if(!found)
-      PlayMusic("FILE:VICTORY.MUS", FileReadByte("FILE:VICTORY.MUS", 26), MUSIC_PLAY)
+    if(!found && !CustomGuarded(room))
+      Victory()
       self.misc6++
   if(self.misc6 == 1)
     // Playing spooky, look for enemies to play boss

@@ -135,6 +135,7 @@ Refresh()
     SystemSet(SYS_CURRENTITEM, 0, 0, 200)
     if(gem0)
       WindowBorder(FALSE, -8.5, 2.0, 17, 14, BORDER_LOW_TITLE)
+      WSTATUS.KUR1Panel(17.0,14.0)
 
 
       // Limited 6 item inventory...

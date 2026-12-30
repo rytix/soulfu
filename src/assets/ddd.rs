@@ -8,6 +8,72 @@ pub const NO_LINE_FLAG: u8 = 64;
 pub const USED_TEMPORARY: u8 = 2;
 pub const USED_PERMANENT: u8 = 1;
 
+// get_mainbuffer reserves its first four MiB for output, followed immediately
+// by the simplifier's subbuffer. Modern models can exceed that first partition,
+// especially DEVTOOL's one-strip-per-triangle representation.
+const DDD_SHARED_OUTPUT_BYTES: u32 = 4 * MEG as u32;
+
+// A conservative upper bound for the decoded RDY including every original
+// triangle as a separate strip and up to three 8-byte cartoon edges/triangle,
+// at every detail level. The simplifier can only reduce those counts.
+// Read the compressed source without changing it or relying on decoded pointers.
+fn ddd_decode_workspace_bound(source: &[u8]) -> Option<u32> {
+    let read_u16 = |at: usize| -> Option<usize> {
+        Some(u16::from_be_bytes(source.get(at..at.checked_add(2)?)?.try_into().ok()?) as usize)
+    };
+    let external = read_u16(2)? & DDD_EXTERNAL_BONE_FRAMES as usize != 0;
+    let bases = *source.get(5)? as usize;
+    let frames = read_u16(6)?;
+    let mut cursor = 12usize + if external { 8 } else { 0 };
+    let mut sizes = Vec::with_capacity(bases);
+    // External linking can replace the compressed frame count; reserve the
+    // complete u16 frame-pointer table in that case.
+    let mut bound = 266usize
+        .checked_add(bases.checked_mul(20 * DETAIL_LEVEL_MAX as usize)?)?
+        .checked_add(4 * if external { u16::MAX as usize } else { frames })?;
+    for _ in 0..bases {
+        let vertices = read_u16(cursor)?;
+        let uv = read_u16(cursor + 2)?;
+        let joints = read_u16(cursor + 4)?;
+        let bones = read_u16(cursor + 6)?;
+        cursor = cursor.checked_add(8 + 9 * vertices + 4 * uv)?;
+        let mut triangles = 0usize;
+        for _ in 0..MAX_DDD_TEXTURE {
+            let mode = *source.get(cursor)?;
+            cursor += 1;
+            if mode != 0 {
+                let count = read_u16(cursor + 2)?;
+                triangles = triangles.checked_add(count)?;
+                cursor = cursor.checked_add(4 + 12 * count)?;
+            }
+        }
+        cursor = cursor.checked_add(joints + 5 * bones)?;
+        if cursor > source.len() { return None; }
+        sizes.push((joints, bones));
+        // Base header, vertices, UVs, texture headers/counts, strips,
+        // joints/bones and cartoon lines. 7 bytes/texture is the active maximum.
+        let geometry = 8 + 64 * vertices + 8 * uv + 7 * MAX_DDD_TEXTURE as usize
+            + 14 * triangles + 4 * joints + 9 * bones + 2 + 24 * triangles;
+        bound = bound.checked_add(geometry.checked_mul(DETAIL_LEVEL_MAX as usize)?)?;
+    }
+    if !external {
+        for _ in 0..frames {
+            let base = *source.get(cursor + 2)? as usize;
+            let &(joints, bones) = sizes.get(base)?;
+            cursor = cursor.checked_add(7 + 6 * (joints + bones))?;
+            let mut decoded = 11 + 24 * bones + 12 * joints;
+            for _ in 0..MAX_DDD_SHADOW_TEXTURE {
+                let alpha = *source.get(cursor)?;
+                cursor = cursor.checked_add(if alpha == 0 { 1 } else { 17 })?;
+                decoded += if alpha == 0 { 1 } else { 33 };
+            }
+            bound = bound.checked_add(decoded)?;
+        }
+    }
+    if cursor != source.len() { return None; }
+    u32::try_from(bound).ok()
+}
+
 pub struct DddState {
     pub global_base_old_vertex_start: Ptr,
     pub global_base_old_tex_vertex_start: Ptr,
@@ -965,10 +1031,23 @@ impl Game {
         &mut self,
         num_vertex: u16,
         num_tex_vertex: u16,
+        old_data: Ptr,
+        helper_data: Ptr,
+        new_data: Ptr,
+        num_texture: u8,
+    ) {
+        self.ddd_strip_fan_geometry_impl(num_vertex, num_tex_vertex, old_data, helper_data, new_data, num_texture, true);
+    }
+
+    fn ddd_strip_fan_geometry_impl(
+        &mut self,
+        num_vertex: u16,
+        num_tex_vertex: u16,
         mut old_data: Ptr,
         helper_data: Ptr,
         mut new_data: Ptr,
         num_texture: u8,
+        indexed: bool,
     ) {
         // Skip over useless stuff...
         old_data += ((num_vertex as u32) << 5) + ((num_tex_vertex as u32) << 3);
@@ -1031,6 +1110,11 @@ impl Game {
         data = old_data;
         let mut triangle: u16 = 0;
         let mut vertex: [u16; 3] = [0; 3];
+        // The native predicate counts prior vertex occurrences, including
+        // duplicate/degenerate vertices. An incidence index only excludes
+        // triangles with no shared vertex; the original predicate is retained.
+        let mut incident = std::collections::HashMap::<u16, Vec<u16>>::new();
+        let mut candidates = Vec::<u16>::new();
         for i in 0..num_texture as u16 {
             let mode = self.mem[data];
             data += 1;
@@ -1038,6 +1122,10 @@ impl Game {
                 let num_primitive = self.mem.u16(data);
                 data += 2;
                 let first_triangle = triangle;
+                // Tiny material groups already finish faster by scanning;
+                // avoid hash-map allocations on their legacy fast path.
+                let use_index = indexed && num_primitive >= 64;
+                incident.clear();
                 for _j in 0..num_primitive {
                     data += 2; // Skip number of vertices (should be 3)
                     for k in 0..3u16 {
@@ -1055,9 +1143,21 @@ impl Game {
                     }
                     // Remember which texture it falls under...
                     self.mem[helper_data + ((triangle as u32) << 5) + 30] = i as u8;
-                    // Look for any triangle that shares 2 vertices...  Count as a neighbor...
-                    let mut k = first_triangle;
-                    while k < triangle {
+                    // Only already-seen triangles in this texture which share
+                    // a vertex can pass the old matching predicate. Sort by
+                    // original triangle index to preserve byte-exact neighbor
+                    // order and the existing eight-neighbor limit.
+                    if use_index {
+                        candidates.clear();
+                        for v in vertex {
+                            if let Some(prior) = incident.get(&v) {
+                                candidates.extend_from_slice(prior);
+                            }
+                        }
+                        candidates.sort_unstable();
+                        candidates.dedup();
+                    }
+                    let mut check_neighbor = |k: u16| {
                         let mut match_: u8 = 0;
                         for m in 0..3u16 {
                             if self.mem.u16(helper_data + ((k as u32) << 5) + 18 + ((m as u32) << 1)) == vertex[0]
@@ -1088,7 +1188,22 @@ impl Game {
                                 );
                             }
                         }
-                        k += 1;
+                    };
+                    if use_index {
+                        for &k in &candidates { check_neighbor(k); }
+                    } else {
+                        // Identical legacy scan for tiny groups and native A/B.
+                        for k in first_triangle..triangle { check_neighbor(k); }
+                    }
+                    if use_index {
+                        // Duplicate vertices must not insert duplicate incidence
+                        // entries. The original predicate still sees both
+                        // occurrences when checking the triangle itself.
+                        for (j, v) in vertex.into_iter().enumerate() {
+                            if !vertex[..j].contains(&v) {
+                                incident.entry(v).or_default().push(triangle);
+                            }
+                        }
                     }
                     triangle += 1;
                 }
@@ -1124,6 +1239,9 @@ impl Game {
             self.ddd_start_strips(helper_data, num_triangle);
             data = helper_data;
             for i in 0..num_triangle {
+                if i & 63 == 0 {
+                    self.startup_refresh();
+                }
                 while self.mem[data + 31] & USED_PERMANENT == 0 {
                     new_data = self.ddd_create_strip(helper_data, new_data, i, num_triangle);
                 }
@@ -1767,14 +1885,36 @@ impl Game {
         // Find the location of the file data, and its size...
         self.mem.set_u32(data, self.sdf_index_get_data(index));
         // Make sure we have room in the index for a new file
-        if self.datafile.sdf_extra_files <= 0 {
+        if !self.sdf_has_index_room() {
             log!("ERROR:  No room left to add file, program must be restarted");
             self.mem.leave(stack);
             return false;
         }
 
-        // Read the DDD header...  Write the RDY header to the mainbuffer...
-        self.mem.set_u32(newdata, self.common.mainbuffer);
+        let source = self.mem.u32(data);
+        let source_size = self.sdf_read_unsigned_int(index + 4) & 0x00FFFFFF;
+        let Some(workspace_size) = ddd_decode_workspace_bound(self.mem.slice(source, source_size)) else {
+            log!("ERROR: Invalid DDD model layout: {}", self.mem.str(filename));
+            self.mem.leave(stack);
+            return false;
+        };
+        // Keep the original four-MiB workspace for small models. For larger
+        // models allocate separate output so later detail/base/strip operations
+        // cannot overwrite it through the shared simplifier scratch buffers.
+        let separate_workspace = workspace_size > DDD_SHARED_OUTPUT_BYTES;
+        let output_start = if separate_workspace {
+            self.mem.malloc(workspace_size)
+        } else {
+            self.common.mainbuffer
+        };
+        if output_start == NULL {
+            log!("ERROR: No DDD decode workspace for {}", self.mem.str(filename));
+            self.mem.leave(stack);
+            return false;
+        }
+
+        // Read the DDD header...  Write the RDY header to its output workspace.
+        self.mem.set_u32(newdata, output_start);
         let scale = self.sdf_read_unsigned_short(self.mem.u32(data)) as f32 / DDD_SCALE_WEIGHT;
         self.mem.set_u32(data, self.mem.u32(data) + 2);
         // RDY doesn't need scale info...
@@ -1859,11 +1999,12 @@ impl Game {
         // Done with header, now decode base models...  For each detail level...
         for i in 0..num_base_model as i32 {
             for j in 0..DETAIL_LEVEL_MAX as i32 {
+                self.startup_refresh();
                 self.ddd_decode_base_model(
                     data,
                     newdata,
                     new_base_model_offset_start + (5 * i as u32 + 5 * num_base_model as u32 * j as u32) * 4,
-                    self.common.mainbuffer,
+                    output_start,
                     j as u8,
                     scale,
                 );
@@ -1873,13 +2014,22 @@ impl Game {
         // Decode bone frames...  Fills in pointer block...  Filled in later for external linking...
         if !external_bone_frame {
             for _i in 0..num_bone_frame as i32 {
-                self.ddd_decode_bone_frame(data, newdata, new_bone_frame_offset_start, self.common.mainbuffer, scale);
+                if _i & 31 == 0 {
+                    self.startup_refresh();
+                }
+                self.ddd_decode_bone_frame(data, newdata, new_bone_frame_offset_start, output_start, scale);
                 new_bone_frame_offset_start += 4;
             }
         }
 
         // Allocate memory for the new file...
-        let newsize = self.mem.u32(newdata) - self.common.mainbuffer;
+        let newsize = self.mem.u32(newdata) - output_start;
+        if newsize > workspace_size || newsize > 0x00FF_FFFF {
+            log!("ERROR: DDD decoded size exceeds workspace/archive limit: {}", self.mem.str(filename));
+            if separate_workspace { self.mem.free(output_start); }
+            self.mem.leave(stack);
+            return false;
+        }
         let mut actualsize = newsize;
         if DEVTOOL {
             // Allocate extra memory for the modeler...
@@ -1895,6 +2045,12 @@ impl Game {
         if self.mem.u32(newdata) != NULL {
             // Do we create a new index?
             index = self.sdf_get_new_index();
+            if index == NULL {
+                self.mem.free(self.mem.u32(newdata));
+                if separate_workspace { self.mem.free(output_start); }
+                self.mem.leave(stack);
+                return false;
+            }
 
             // Write the index...
             self.sdf_index_set_data(index, self.mem.u32(newdata));
@@ -1906,12 +2062,14 @@ impl Game {
             self.mem.copy(index + 8, filename, self.mem.strlen(filename) as u32);
         } else {
             log!("ERROR:  Not enough memory to decompress");
+            if separate_workspace { self.mem.free(output_start); }
             self.mem.leave(stack);
             return false;
         }
 
-        // Copy the mainbuffer data into the new file...
-        self.mem.copy(self.mem.u32(newdata), self.common.mainbuffer, newsize);
+        // Copy the complete RDY output into its archive allocation.
+        self.mem.copy(self.mem.u32(newdata), output_start, newsize);
+        if separate_workspace { self.mem.free(output_start); }
 
         // Go back through and turn bone frame offsets into absolute pointers...
         // Base model offsets stay as offsets (converted at read time via rdy_read_ptr)
@@ -1943,6 +2101,7 @@ impl Game {
 
         // For each file in index...
         for i in 0..self.datafile.sdf_num_files {
+            self.startup_refresh();
             let index = self.datafile.sdf_index + ((i as u32) << 4);
 
             // Let me choose if I want all files or just updated ones...
@@ -1997,6 +2156,7 @@ impl Game {
                     for detail_level in 0..DETAIL_LEVEL_MAX as u8 {
                         // Assume that the first several frames are used for boning models...
                         for frame in 0..num_base_model {
+                            self.startup_refresh();
                             self.render_pregenerate_normals(start_data, frame, detail_level);
                         }
                     }
@@ -2004,5 +2164,152 @@ impl Game {
             }
         }
         self.mem.leave(stack);
+    }
+}
+
+
+#[cfg(test)]
+mod decode_workspace_tests {
+    use super::*;
+    use crate::world::test_room::TestRoom;
+
+    #[test]
+    fn modern_ddd_workspace_is_bounded_and_separate_when_required() {
+        let folder = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("datadir");
+        let mut large = 0;
+        for entry in std::fs::read_dir(folder).unwrap() {
+            let path = entry.unwrap().path();
+            if path.extension().is_some_and(|ext| ext == "DDD") {
+                let source = std::fs::read(&path).unwrap();
+                let bound = ddd_decode_workspace_bound(&source).unwrap_or_else(|| panic!("invalid DDD {:?}", path));
+                assert!(bound > 0);
+                if bound > DDD_SHARED_OUTPUT_BYTES { large += 1; }
+            }
+        }
+        assert!(large > 0, "modern models really exceed the legacy shared output partition");
+        assert!(ddd_decode_workspace_bound(&[0; 5]).is_none());
+    }
+
+    #[test]
+    fn large_native_models_keep_every_local_frame_pointer_inside_their_rdy() {
+        let room = TestRoom::new();
+        // These high-detail models are self-contained rather than externally linked.
+        for name in ["RECONTOP", "JROOTBOS", "SIEGETOP", "HKTHRONE", "GURFORE"] {
+            let model = room.file(name, SDF_FILE_IS_RDY);
+            let size = room.sdf_size_by_data(model) as u32;
+            assert_eq!(room.mem.u16(model) & DDD_EXTERNAL_BONE_FRAMES, 0, "{name}");
+            let bases = room.mem[model + 3] as u32;
+            let frames = room.mem.u16(model + 4) as u32;
+            assert!(frames > 0);
+            let table = model + 266 + bases * 20 * DETAIL_LEVEL_MAX;
+            for f in 0..frames {
+                let ptr = room.mem.u32(table + f * 4);
+                assert!(ptr >= model && ptr < model + size, "{name} frame {f}: {ptr:#x}");
+            }
+        }
+    }
+}
+
+
+#[cfg(test)]
+mod strip_neighbor_index_tests {
+    use super::*;
+
+    fn native_triangle_fixture(game: &mut Game, vertices: u16, uvs: u16, materials: &[Vec<[u16; 6]>]) {
+        let mut write = game.common.subbuffer + u32::from(vertices) * 32 + u32::from(uvs) * 8;
+        for faces in materials {
+            game.mem[write] = u8::from(!faces.is_empty());
+            write += 1;
+            if faces.is_empty() { continue; }
+            game.mem.set_u16(write, faces.len() as u16);
+            write += 2;
+            for face in faces {
+                game.mem.set_u16(write, 3);
+                write += 2;
+                for &value in face {
+                    game.mem.set_u16(write, value);
+                    write += 2;
+                }
+            }
+            game.mem.set_u16(write, 0);
+            write += 2;
+        }
+    }
+
+    fn native_strip_snapshot(game: &mut Game, vertices: u16, uvs: u16, materials: u8, indexed: bool) -> (Vec<u8>, Vec<u8>) {
+        game.ddd_strip_fan_geometry_impl(vertices, uvs, game.common.subbuffer, game.common.thirdbuffer,
+            game.common.fourthbuffer, materials, indexed);
+        let helper = game.mem.slice(game.common.thirdbuffer, u32::from(game.ddd.global_base_num_triangle) * 32).to_vec();
+        let start = game.common.fourthbuffer;
+        let mut end = start;
+        while game.mem[end] != 0 {
+            let vertices = game.mem.u16(end + 2);
+            assert!(vertices >= 3);
+            end += 4 + u32::from(vertices) * 4;
+        }
+        let strips = game.mem.slice(start, end - start + 1).to_vec();
+        (helper, strips)
+    }
+
+    fn compare(game: &mut Game, verts: u16, uv: u16, materials: &[Vec<[u16; 6]>]) -> (f64, f64) {
+        native_triangle_fixture(game, verts, uv, materials);
+        let t = std::time::Instant::now();
+        let before = native_strip_snapshot(game, verts, uv, materials.len() as u8, false);
+        let legacy = t.elapsed().as_secs_f64() * 1000.;
+        let t = std::time::Instant::now();
+        let after = native_strip_snapshot(game, verts, uv, materials.len() as u8, true);
+        let indexed = t.elapsed().as_secs_f64() * 1000.;
+        assert_eq!(before.0, after.0, "every neighbor, count, texture and helper flag must match");
+        assert_eq!(before.1, after.1, "native triangle strip bytes must match exactly");
+        (legacy, indexed)
+    }
+
+    #[test]
+    fn strip_neighbor_index_preserves_degenerate_caps_and_material_boundaries() {
+        let mut game = Box::<Game>::default();
+        game.get_mainbuffer();
+        let mut first = vec![[0, 0, 0, 1, 1, 2], [0, 0, 2, 1, 3, 2]];
+        for i in 4..78 { first.push([0, 0, 1, 1, i, 2]); }
+        first.push([4, 0, 5, 1, 6, 2]);
+        first.push([4, 0, 5, 1, 7, 2]);
+        let second = (4..75).map(|i| [0, 0, 1, 1, i, 2]).collect();
+        compare(&mut game, 80, 3, &[first, second, vec![], vec![[7, 0, 8, 1, 9, 2]]]);
+    }
+
+    #[test]
+    fn strip_neighbor_index_matches_native_model_bytes() {
+        let folder = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("datadir");
+        let mut game = Box::<Game>::default();
+        game.get_mainbuffer();
+        // High-poly, multi-material and multi-base examples from the actual
+        // R39 archive. Compare the exact native helper/strip bytes, not images.
+        for file in ["AVDWHOLE.DDD", "HKTHRONE.DDD", "RECONTOP.DDD"] {
+            let bytes = std::fs::read(folder.join(file)).unwrap();
+            let u16_at = |p: usize| u16::from_be_bytes(bytes[p..p+2].try_into().unwrap());
+            let mut cursor = if u16_at(2) & DDD_EXTERNAL_BONE_FRAMES != 0 { 20 } else { 12 };
+            for base in 0..bytes[5] {
+                let verts = u16_at(cursor);
+                let uv = u16_at(cursor + 2);
+                let joints = u16_at(cursor + 4) as usize;
+                let bones = u16_at(cursor + 6) as usize;
+                cursor += 8 + 9 * verts as usize + 4 * uv as usize;
+                let mut materials = vec![Vec::<[u16; 6]>::new(); MAX_DDD_TEXTURE as usize];
+                for material in &mut materials {
+                    let mode = bytes[cursor];
+                    cursor += 1;
+                    if mode != 0 {
+                        let count = u16_at(cursor + 2);
+                        cursor += 4;
+                        for _ in 0..count {
+                            material.push(std::array::from_fn(|i| u16_at(cursor + i * 2)));
+                            cursor += 12;
+                        }
+                    }
+                }
+                cursor += joints + 5 * bones;
+                let (old, new) = compare(&mut game, verts, uv, &materials);
+                println!("{file} base {base}: reference {old:.1}ms, indexed {new:.1}ms (native strip bytes identical)");
+            }
+        }
     }
 }

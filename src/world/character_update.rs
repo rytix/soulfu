@@ -13,7 +13,7 @@ use crate::base::mem::Mem;
 use crate::prelude::*;
 
 /// How high a step can be without being a wall
-const CLIMB_HEIGHT: f32 = 1.75;
+pub(super) const CLIMB_HEIGHT: f32 = 1.75;
 const WALL_COLLISION_DELAY: u8 = 20;
 const BOUNCE_SCALE: f32 = -0.35;
 const NUMBER_OF_COLLISION_ITERATIONS: u16 = 8;
@@ -93,17 +93,46 @@ impl Game {
     pub fn character_update_all(&mut self) {
         self.tame_update();
         self.shape_update();
+        let hollow_index=self.sdf_find_filetype("CHOLLOW",SDF_FILE_IS_RUN);
+        let hollow_script=if hollow_index==NULL{NULL}else{self.sdf_index_get_data(hollow_index)};
+        let mut devourer_pending=None;
         for i in 0..MAX_CHARACTER {
             if self.object.main_character_on[i as usize] != 0 {
-                self.character_update(Character::nth(i as u32));
+                let ch=Character::nth(i as u32);
+                let hollow=hollow_script!=NULL && self.object.main_character_script_start[i as usize]==hollow_script;
+                let airborne=hollow && self.mem[ch.ai_state()]==3
+                    && self.mem.get(ch.flags())&CHAR_ON_GROUND==0
+                    && self.mem.get(ch.velocity_z())< -0.02
+                    && self.mem.get(ch.z())>self.mem.get(ch.floor_z())+0.015;
+                if hollow {
+                    self.hollow_reaction_tick(ch);
+                }
+                self.character_update(ch);
+                if self.mem[ch.chosen()]==1 && self.mem[ch.ai_state()]==2
+                    && self.object.main_character_on[i as usize]!=0 && self.devourer_phase(ch)==Some(0) {
+                    devourer_pending=Some(ch);
+                }
+                // The reactive hop can land after its 18-tick decision timer.
+                // Observe the real native floor transition, never set FALL_ON
+                // or manufacture an event/extra collision.
+                if airborne && self.object.main_character_on[i as usize]!=0
+                    && self.object.main_character_script_start[i as usize]==hollow_script
+                    && self.mem[ch.ai_state()]==3
+                    && self.mem.get(ch.flags())&CHAR_ON_GROUND!=0 {
+                    self.hollow_audio_effect(ch,"HKSLAND",195);
+                }
             } else {
                 self.character.grimoire_lift[i as usize] = 0;
             }
         }
+        if let Some(parent)=devourer_pending{self.devourer_split_tick(parent);}
+        self.abyss_spawn_rewards();
+        self.encounter_sync();
     }
 
     fn character_update(&mut self, ch: Character) {
         self.arcane_tick(ch);
+        self.mystic_tick(ch);
         self.grimoire_pose_update(ch);
         self.character_update_eyes(ch);
         self.character_update_mouth(ch);
@@ -122,6 +151,7 @@ impl Game {
         }
         self.character_next_frame(&now);
         self.character_update_timers(ch);
+        self.arcane_field_movement(ch);
     }
 
     fn character_run(&mut self, ch: Character, function: u32) {
@@ -266,7 +296,12 @@ impl Game {
             // Twice as fast
             _ => true,
         };
-        if is_skipping && self.mem[ch.action()] != ACTION_BONING && !is_petrified {
+        if is_skipping
+            && self.mem[ch.action()] != ACTION_BONING
+            && !is_petrified
+            && !self.mystic_rune_action(ch)
+            && !self.shape_authored_timing(ch, now.action)
+        {
             let frame = self.mem.get(ch.frame());
             if model.has_next(frame) && now.next_action == now.action {
                 self.mem.set(ch.frame(), frame + 1);
@@ -434,7 +469,20 @@ impl Game {
         let mut on_ground = self.character_has_flag(ch, CHAR_ON_PLATFORM);
         self.character_set_flag(ch, CHAR_ON_PLATFORM, false);
 
-        let has_hit_wall = self.character_collide_with_room(ch);
+        let mut has_hit_wall = self.character_collide_with_room(ch);
+        // A route can be safe while the model's old facing still walks toward
+        // the precipice during its turn. Validate the actual resolved next
+        // displacement, not the AI destination, before advancing its center.
+        if self.forest_bridge_turn_before_step(ch) {
+            self.character_collide_with_room(ch);
+        }
+        if self.forest_hunter_stop_unsafe_step(ch) {
+            self.character_collide_with_room(ch);
+            has_hit_wall = true;
+        }
+        if self.forest_armadillo_brake_at_prey(ch) {
+            self.character_collide_with_room(ch);
+        }
         let [position, velocity] = [ch.position(), ch.velocity()].map(|field| self.mem.get(field));
         self.mem.set(ch.position(), [X, Y, Z].map(|i| position[i] + velocity[i]));
         on_ground |= self.character_stay_in_room(ch);
@@ -467,6 +515,104 @@ impl Game {
         } else {
             self.character_fly(now);
         }
+    }
+
+    /// CJPTATU's native root motion continues while its shell completes
+    /// the final rotation, even after its AI queues OPEN. Brake the actual
+    /// approach at the living prey's hull; do not push either character or
+    /// change the existing rolling/opening frames, cadence or contact damage.
+    fn forest_armadillo_brake_at_prey(&mut self, ch: Character) -> bool {
+        if self.mem[ch.action()] != ACTION_WALK || self.mem[ch.hits()] == 0
+            || !matches!(self.mem[ch.team()], TEAM_MONSTER | TEAM_EVIL)
+            || self.mem.get(ch.owner()) < MAX_CHARACTER || self.mem.get(ch.mount()) < MAX_CHARACTER
+            || self.mem.get(ch.rider()) < MAX_CHARACTER || self.tame_holding(ch)
+            || self.mem.slice(MAIN_CHARACTER_SCRIPT_NAME + ch.number() as u32*8,8) != b"CJPTATU\0"
+        { return false; }
+        let source = self.mem.get(ch.target());
+        if source >= MAX_CHARACTER || source == ch.number() || self.object.main_character_on[source as usize] == 0 {
+            return false;
+        }
+        let prey = Character::nth(source as u32);
+        if self.mem[prey.hits()] == 0 || self.mem[prey.team()] == self.mem[ch.team()]
+            || self.mem[prey.team()] == TEAM_NEUTRAL || self.character_has_flag(prey,CHAR_NO_COLLISION)
+        { return false; }
+        let [x,y,z] = self.mem.get(ch.position());
+        let [px,py,pz] = self.mem.get(prey.position());
+        if (z-pz).abs() > 1.5 { return false; }
+        let [vx,vy,_] = self.mem.get(ch.velocity());
+        let current = (x-px).hypot(y-py);
+        let next = (x+vx-px).hypot(y+vy-py);
+        let stop = self.mem.get(ch.box_size()) + self.mem.get(prey.box_size()) + 0.20;
+        // No barrier is imposed on an actual contact already made by prey,
+        // knockback or another actor. It remains an ordinary native bump.
+        if next >= current || next >= stop { return false; }
+        self.mem.set(ch.velocity_x(),0.0);
+        self.mem.set(ch.velocity_y(),0.0);
+        self.mem[ch.default_action()] = ACTION_SPECIAL_1 as u8;
+        true
+    }
+
+    /// The centipede's model moves along its actual old facing while turning.
+    /// At the bridge, turn in place rather than walk sideways off the chosen
+    /// safe route. No synthetic wall event, attack change or position jump.
+    fn forest_bridge_turn_before_step(&mut self,ch:Character)->bool {
+        if self.mem[ch.action()]!=ACTION_WALK {return false;}
+        let target=self.mem.get(ch.target());
+        if target>=MAX_CHARACTER || self.object.main_character_on[target as usize]==0 {return false;}
+        let target=Character::nth(target as u32);
+        let [x,y,_]=self.mem.get(ch.position());
+        let [tx,ty,_]=self.mem.get(target.position());
+        if self.forest_bridge_crossing(ch,[x,y],[tx,ty]).is_none(){return false;}
+        let [gx,gy]=self.mem.get(ch.goto());let [vx,vy,_]=self.mem.get(ch.velocity());
+        let d=(gx-x).hypot(gy-y);let speed=vx.hypot(vy);
+        if d<0.8 || speed<0.001 || ((gx-x)*vx+(gy-y)*vy)>=0.85*d*speed {return false;}
+        self.mem.set(ch.velocity_x(),0.0);self.mem.set(ch.velocity_y(),0.0);true
+    }
+
+    /// Only ordinary hostile ground hunters opt into CFOREST's no-drop
+    /// policy. Authored jumps, attacks, hit reactions, swimming, tamed fauna,
+    /// heroes/mounts and bosses keep their original native physics.
+    fn forest_hunter_stop_unsafe_step(&mut self, ch: Character) -> bool {
+        let script = self.mem.slice(MAIN_CHARACTER_SCRIPT_NAME + ch.number() as u32 * 8, 8);
+        if !matches!(script, b"CJPFROG\0" | b"CJPJAG\0\0" | b"CJPMONK\0" | b"CJPTATU\0" | b"CJPCENT\0")
+            || !matches!(self.mem[ch.team()], TEAM_MONSTER | TEAM_EVIL)
+            || self.mem[ch.hits()] == 0 || self.mem.get(ch.owner()) < MAX_CHARACTER
+            || self.mem.get(ch.mount()) < MAX_CHARACTER || self.mem.get(ch.rider()) < MAX_CHARACTER
+            || self.tame_holding(ch) || !matches!(self.mem[ch.action()], ACTION_STAND | ACTION_WALK)
+            || self.character_has_flag(ch, CHAR_HOVER_ON) || self.character_is_petrified(ch)
+        { return false; }
+        let [x,y,z] = self.mem.get(ch.position());
+        let [vx,vy,_] = self.mem.get(ch.velocity());
+        let distance = vx.hypot(vy);
+        if distance <= 0.001 { return false; }
+        let floor = |x,y| self.room_heightmap_height(self.common.roombuffer,x,y);
+        let current = floor(x,y);
+        let water = self.room.room_water_level;
+        let half_height = self.mem[ch.height()] as f32 * 0.4;
+        let bridge_bank=self.forest_bridge_hunter_rotation(ch).is_some_and(|rotation| {
+            let p=crate::world::room::RoomPlace::new([0.;3],rotation.wrapping_neg()).turn([x,y]);
+            p[0].abs()<18.0 && p[1].abs()<12.0
+        });
+        let flooded = |ground| ground + half_height < water
+            || (bridge_bank && ground<=water)
+            || (self.room.room_water_type == WATER_TYPE_LAVA && ground < water);
+        // Do not freeze an actor already knocked airborne, or prevent escape
+        // from a flooded square. Normal small ground-bounces still qualify.
+        if current > 75.0 || current < -60.0 || (z-current).abs() > 1.5 || flooded(current) {
+            return false;
+        }
+        let drop = if script == b"CJPTATU\0" { 2.5 } else { 3.0 };
+        let margin = (self.mem.get(ch.box_size())*0.35).min(0.5);
+        let unsafe_floor = |ground| ground < current-drop || ground > current+CLIMB_HEIGHT
+            || ground > 75.0 || ground < -60.0 || flooded(ground);
+        let next = floor(x+vx,y+vy);
+        let leading = floor(x+vx+vx/distance*margin,y+vy+vy/distance*margin);
+        if !unsafe_floor(next) && !unsafe_floor(leading) { return false; }
+        self.mem.set(ch.velocity_x(),0.0);
+        self.mem.set(ch.velocity_y(),0.0);
+        self.mem.set(ch.ai_timer(),1);
+        self.mem.set(ch.third_event_timer(),0);
+        true
     }
 
     /// Tells the script which buttons were pressed and released.
@@ -507,7 +653,8 @@ impl Game {
     /// still has to turn more.
     fn character_turn(&mut self, ch: Character) -> bool {
         let action = self.mem[ch.action()];
-        if !self.character.action_can_turn[(action & (ACTION_MAX as u8 - 1)) as usize]
+        if self.mystic_rune_action(ch)
+            || !self.character.action_can_turn[(action & (ACTION_MAX as u8 - 1)) as usize]
             || self.character_is_petrified(ch)
         {
             return false;
@@ -516,7 +663,19 @@ impl Game {
         let can_change = !self.character_has_flag(ch, CHAR_FINISH_ACTION);
 
         let [x, y] = self.character_way_to_goto(ch);
-        if x * x + y * y > 1.00 {
+        // The giant in the real sewer has a very narrow region where the
+        // entire native hull fits on the lower wooden deck. The ordinary
+        // one-foot arrival buffer stops him on the higher bank instead.
+        // Retain standard turning for everyone else and for armed attacks.
+        let precise_gurm = matches!(action, ACTION_STAND | ACTION_WALK)
+            && self.mem.slice(MAIN_CHARACTER_SCRIPT_NAME + ch.number() as u32 * 8, 8) == b"CGURMFR\0"
+            && {
+                let index = self.sdf_find_filetype("SEWERBS0", SDF_FILE_IS_SRF);
+                index != NULL && self.map_get(self.map.map_current_room as i32, crate::world::map::MAP_ROOM_SRF)
+                    == Some(self.sdf_index_get_data(index) as i32)
+            };
+        let arrival = if precise_gurm { 0.0025 } else { 1.0 };
+        if x * x + y * y > arrival {
             if action == ACTION_STAND {
                 if can_change {
                     self.mem[ch.action()] = ACTION_WALK;
@@ -611,25 +770,79 @@ impl Game {
         has_hit_wall
     }
 
+    /// CELLRBS1 is a 16-sided, shallow stepped basin centered at
+    /// (-0.30,14.59) in authored SRF space. Its 1.75ft Gravekeeper hull
+    /// can sample the upper deck while the center is still on the lower
+    /// floor. Allow only the actual low rim treads, never the central
+    /// pillar, chests, outside wall, a different boss or a different room.
+    fn cellar_grave_basin_rim(&self, ch: Character, p: [f32;2]) -> bool {
+        // Reject every other actor before any archive lookup, keeping the
+        // ordinary per-character collision path at its original cost.
+        if self.mem.slice(MAIN_CHARACTER_SCRIPT_NAME+u32::from(ch.number())*8,8)!=b"CKGRAVE\0" {
+            return false;
+        }
+        let n=self.map.map_current_room;
+        if n>=self.map.num_map_room { return false; }
+        let court=self.sdf_find_filetype("CELLRBS1",SDF_FILE_IS_SRF);
+        if court==NULL { return false; }
+        let data=MAP_ROOM_DATA+u32::from(n)*40;
+        if self.model_slot_get_ptr(data)!=self.sdf_index_get_data(court) { return false; }
+        let angle=self.mem.u16(data+8) as f32 * (2.0*PI/65536.0);
+        let (sin,cos)=angle.sin_cos();
+        let local=[p[0]*cos+p[1]*sin,-p[0]*sin+p[1]*cos];
+        let radius=(local[0]+0.30).hypot(local[1]-14.59);
+        (16.5..=22.5).contains(&radius)
+    }
+
+    fn cellar_grave_basin_step(&self,ch:Character,next:[f32;2],probe:[f32;2],z:f32,probe_floor:f32)->bool {
+        if !self.cellar_grave_basin_rim(ch,next) || !self.cellar_grave_basin_rim(ch,probe) { return false; }
+        let center=self.room_heightmap_height(self.common.roombuffer,next[0],next[1]);
+        // Every permitted center and rim probe is on the original basin
+        // surfaces, and the center still climbs no more than normal.
+        (-2.72..=0.15).contains(&center) && (-2.72..=0.15).contains(&probe_floor)
+            && (-2.72..=0.15).contains(&z) && (center-z).abs()<=CLIMB_HEIGHT
+    }
+
     /// Checks some points around the character, there where its velocity takes it.  Returns the highest
     /// floor, and the way out if there's a wall.
     fn character_check_walls(&mut self, ch: Character, box_size: f32) -> (f32, Option<[f32; 2]>) {
         let [x, y, z] = self.mem.get(ch.position());
         let [velocity_x, velocity_y, _] = self.mem.get(ch.velocity());
         let mut highest = -9999.0;
-        let mut push =
-            self.room.forest.as_ref().and_then(|forest| forest.pillar_push([x + velocity_x, y + velocity_y], box_size));
+        let mut push=self.room.forest.as_ref().and_then(|forest|{
+            let next=[x+velocity_x,y+velocity_y];
+            forest.border_push([x,y],next,box_size).or_else(||forest.pillar_push(next,box_size))
+        });
         for i in (0..NUM_SINE_ENTRIES as usize).step_by(COLLISION_POINT_STEP) {
             let offset_x = self.common.sine_table[i] * box_size;
             let offset_y = self.common.cosine_table[i] * box_size;
             let [point_x, point_y] = [x + offset_x + velocity_x, y + offset_y + velocity_y];
             let floor_z = self
                 .dwarf_sentinel_hall_floor(ch, point_x, point_y)
+                .or_else(|| self.dwarf_resident_shop_floor(ch, point_x, point_y))
                 .unwrap_or_else(|| self.room_heightmap_height(self.common.roombuffer, point_x, point_y));
             if floor_z > highest {
                 highest = floor_z;
             }
             if z < floor_z - CLIMB_HEIGHT {
+                if self.cellar_grave_basin_step(ch,[x+velocity_x,y+velocity_y],[point_x,point_y],z,floor_z) {
+                    continue;
+                }
+                // Preserve the entire body hull, normal walls, and all other
+                // creatures. Only a proved legal tread ahead of this Guardian
+                // can be ignored as a wall; the center still must move one
+                // ordinary climbable step at a time, never up a solid ledge.
+                let stair = box_size >= 3.0 && self.room.forest.as_ref().is_some_and(|forest| {
+                    let next = [x+velocity_x,y+velocity_y];
+                    let center_floor = self.room_heightmap_height(self.common.roombuffer,next[0],next[1]);
+                    (center_floor-z).abs() <= CLIMB_HEIGHT
+                        && forest.guardian_stair_probe(next,[point_x,point_y],center_floor,floor_z)
+                }) && {
+                    let index = self.sdf_find_filetype("CJROOTBS", SDF_FILE_IS_RUN);
+                    index != NULL && self.object.main_character_script_start[ch.number() as usize]
+                        == self.sdf_index_get_data(index)
+                };
+                if stair { continue; }
                 let [push_x, push_y] = push.unwrap_or([0.0; 2]);
                 push = Some([push_x - offset_x, push_y - offset_y]);
             }
@@ -642,10 +855,16 @@ impl Game {
         let [x, y, _] = self.mem.get(ch.position());
         let middle_z = self
             .dwarf_sentinel_hall_floor(ch, x, y)
+            .or_else(|| self.dwarf_resident_shop_floor(ch, x, y))
             .unwrap_or_else(|| self.room_heightmap_height(self.common.roombuffer, x, y));
+        // The Gravekeeper's center must traverse the actual low rim, not
+        // rise instantly to the highest floor under its leading hull.
+        if self.cellar_grave_basin_rim(ch,[x,y]) && (-2.72..=0.15).contains(&middle_z) {
+            return middle_z;
+        }
         // In the forest, a sloping surface at the edge of a collision box
         // must not make the feet or an object float above its actual center.
-        if self.room.forest.as_ref().is_some_and(|f| f.is_city()) && middle_z < ROOM_HEIGHTMAP_Z {
+        if self.room.forest.as_ref().is_some_and(|f| f.is_city() || f.has_border()) && middle_z < ROOM_HEIGHTMAP_Z {
             return middle_z;
         }
         if middle_z > floor_z {
@@ -722,7 +941,10 @@ impl Game {
         }
 
         let steps = now.steps(&self.mem, 1.0);
-        let mut velocity = self.character_direction(ch, steps);
+        let mut velocity = self.character_direction(ch, steps).map(|v| v * self.shape_slow(ch));
+        if self.mystic_chilled(ch.number()) {
+            velocity = velocity.map(|speed| speed * 0.65);
+        }
         if (is_turning && self.mem[ch.more_flags()] & MORE_FLAG_FAST_TURN == 0) || in_water {
             velocity = velocity.map(|i| i * 0.5);
             if in_water && self.room.room_water_type != WATER_TYPE_WATER {
@@ -956,6 +1178,7 @@ impl Game {
         self.character_count_down(ch.reload_right_timer());
         if self.character_count_down(ch.ai_timer()) {
             self.character_run(ch, FAST_FUNCTION_AISCRIPT);
+            self.late_hostile_decision(ch);
         }
     }
 
@@ -1032,6 +1255,7 @@ impl Game {
 
     fn character_killed_by(&mut self, ch: Character, attacker: u16) {
         self.blessing.forget(ch.number());
+        self.mystic.forget(ch.number());
         self.damage.global_attacker = attacker;
         self.damage.global_attack_spin = self.mem.get(ch.spin()).wrapping_add(32768);
         self.character_event(ch, EVENT_DAMAGED);

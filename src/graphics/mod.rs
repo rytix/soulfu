@@ -6,6 +6,8 @@
 
 /// A camera that follows somebody
 pub mod camera;
+mod character_appearance_data;
+mod character_palette;
 /// Cuts off what can't be seen, for drawing in memory
 pub mod clip;
 /// The screen: drawing settings, fading and the camera
@@ -24,6 +26,7 @@ pub mod render;
 pub mod skybox;
 /// A part of the screen for each player
 pub mod split;
+mod split_pose_cache;
 /// Loads the pictures of the datafile as textures
 pub mod texture;
 /// Volumetric shadows

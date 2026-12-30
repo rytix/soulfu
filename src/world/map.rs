@@ -41,7 +41,23 @@ pub const MAP_ROOM_LAST_TOWN: i32 = 21;
 pub const MAP_ROOM_DESERT_SEALS: i32 = 22;
 pub const MAP_ROOM_DESERT_CLAIM: i32 = 23;
 pub const MAP_ROOM_DESERT_CONSUME: i32 = 24;
+pub const MAP_ROOM_TWIN_MASK: i32 = 25;
+pub const MAP_ROOM_WAYSTONE: i32 = 26;
+pub const MAP_ROOM_WAYSTONE_SAFE: i32 = 27;
+pub const MAP_ROOM_WAYSTONE_X: i32 = 28;
+pub const MAP_ROOM_WAYSTONE_Y: i32 = 29;
+pub const MAP_ROOM_WAYSTONE_OK: i32 = 30;
+pub const MAP_ROOM_WAYSTONE_ENTER: i32 = 31;
+pub const MAP_ROOM_WAYSTONE_TURN: i32 = 32;
+pub const MAP_ROOM_ENDING_SHOWN: i32 = 33;
+// Saved room door-state byte, bits 0..4 are doors, bit 7 is waystone.
+const MAP_DOOR_ENDING_SHOWN: u8 = 0x40;
+// Existing save room byte: low five bits are doors; this reserved bit
+// records explicit awakening. Never derive from FOUND or legacy VISITED.
+const MAP_DOOR_WAYSTONE: u8 = 0x80;
 pub const MAP_ROOM_REMOVE: i32 = 128;
+pub const MAP_ROOM_ADD_ABYSS_FINAL: i32 = 250;
+pub const MAP_ROOM_ADD_WIZARD_TOWER: i32 = 251;
 pub const MAP_ROOM_ADD_DESERT: i32 = 252;
 pub const MAP_ROOM_ADD_FOREST: i32 = 253;
 pub const MAP_ROOM_UPDATE_FLAGS: i32 = 254;
@@ -51,6 +67,55 @@ pub const MAX_AUTOMAP_ROOM: u16 = 200;
 pub const OVERLAP_DISTANCE: f32 = 200.0;
 pub const OVERLAP_DISTANCE_SQUARED: f32 = OVERLAP_DISTANCE * OVERLAP_DISTANCE;
 pub const MAX_MULTICONNECT: u16 = 64;
+
+// A tiny map glyph, not a scaled screenshot of a 3D altar. The same
+// native world-space extent is retained, with a crisp 110-unit silhouette.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum ShrineMarker {
+    DormantWaystone,
+    ActiveWaystone,
+    QuestShrine,
+}
+type GlyphLayer = ([u8; 4], &'static [[f32; 2]]);
+const SHRINE_OUTLINE: [u8; 4] = [34, 24, 23, 255];
+const SHRINE_GOLD: [u8; 4] = [221, 179, 111, 255];
+const SHRINE_TEAL: [u8; 4] = [67, 184, 176, 255];
+const SHRINE_MUTED: [u8; 4] = [160, 143, 126, 255];
+const SHRINE_AMBER: [u8; 4] = [240, 173, 57, 255];
+const SHRINE_BASE: &[GlyphLayer] = &[
+    (SHRINE_OUTLINE, &[[-55., 28.],[55., 28.],[55.,53.],[-55.,53.]]),
+    (SHRINE_OUTLINE, &[[-35.,14.],[35.,14.],[35.,36.],[-35.,36.]]),
+    (SHRINE_GOLD, &[[-48., 36.],[48.,36.],[48.,46.],[-48.,46.]]),
+    (SHRINE_GOLD, &[[-28.,21.],[28.,21.],[28.,32.],[-28.,32.]]),
+    (SHRINE_OUTLINE, &[[0.,-55.],[34.,-17.],[0.,19.],[-34.,-17.]]),
+];
+const SHRINE_ACTIVE: &[GlyphLayer] = &[
+    (SHRINE_TEAL, &[[0.,-45.],[24.,-17.],[0.,9.],[-24.,-17.]]),
+    ([215,249,226,255], &[[0.,-40.],[0.,-19.],[-18.,-17.]]),
+];
+const SHRINE_DORMANT: &[GlyphLayer] = &[
+    (SHRINE_MUTED, &[[0.,-45.],[24.,-17.],[0.,9.],[-24.,-17.]]),
+    (SHRINE_OUTLINE, &[[0.,-31.],[12.,-17.],[0.,-3.],[-12.,-17.]]),
+];
+const SHRINE_QUEST: &[GlyphLayer] = &[
+    (SHRINE_AMBER, &[[0.,-45.],[21.,-10.],[13.,5.],[-13.,5.],[-21.,-10.]]),
+    ([255,232,159,255], &[[0.,-24.],[8.,-5.],[0.,1.],[-8.,-5.]]),
+];
+
+fn shrine_marker_layers(kind: ShrineMarker) -> impl Iterator<Item = &'static GlyphLayer> {
+    SHRINE_BASE.iter().chain(match kind {
+        ShrineMarker::DormantWaystone => SHRINE_DORMANT,
+        ShrineMarker::ActiveWaystone => SHRINE_ACTIVE,
+        ShrineMarker::QuestShrine => SHRINE_QUEST,
+    }.iter())
+}
+
+// Same right/up basis as the legacy textured quad: local x follows side,
+// local y follows its perpendicular. Keep the original automap center.
+fn shrine_marker_point(center: [f32; 2], side: [f32; 2], p: [f32; 2]) -> [f32; 2] {
+    [center[0] + side[0] * p[0] - side[1] * p[1],
+     center[1] + side[1] * p[0] + side[0] * p[1]]
+}
 
 #[derive(Clone)]
 pub struct MapState {
@@ -80,6 +145,12 @@ pub struct MapState {
     pub map_room_door_spin: u16,
     pub forest_quest: ForestQuest,
     pub dwarf_siege: DwarfSiege,
+    // Runtime only. The save continues to use the single existing room bit.
+    waystone_template_valid: [Option<bool>; 5],
+    waystone_landing_cache: Option<(u16, u16, Option<([f32; 2], u8)>)>,
+    waystone_arrival: Option<u16>,
+    #[cfg(test)]
+    pub(super) devourer_test_enabled: bool,
 }
 
 impl Default for MapState {
@@ -109,6 +180,11 @@ impl Default for MapState {
             map_room_door_spin: 0,
             forest_quest: ForestQuest::default(),
             dwarf_siege: DwarfSiege::default(),
+            waystone_template_valid: [None; 5],
+            waystone_landing_cache: None,
+            waystone_arrival: None,
+            #[cfg(test)]
+            devourer_test_enabled: false,
         }
     }
 }
@@ -116,10 +192,14 @@ impl Default for MapState {
 impl Game {
     /// This function clears the map...
     pub fn map_clear(&mut self) {
+        self.encounter.reset();
         self.arena_training = Default::default();
         self.map.num_map_room = 0;
         self.map.forest_quest = ForestQuest::default();
         self.map.dwarf_siege = DwarfSiege::default();
+        self.map.waystone_template_valid = [None; 5];
+        self.map.waystone_landing_cache = None;
+        self.map.waystone_arrival = None;
     }
 
     /// This function returns TRUE if the hallway between room_a and room_b intersects
@@ -670,8 +750,54 @@ impl Game {
         }
     }
 
+    /// The Desert generation uses generous world-map spacing. Close those gaps only
+    /// in the small map, around its current room, without changing room silhouettes.
+    pub(super) fn automap_room_center(&self, room: u16, small: bool) -> [f32; 2] {
+        let place = |room: u16| {
+            let data = MAP_ROOM_DATA + room as u32 * 40;
+            [4, 6].map(|field| (self.mem.u16(data + field) as f32 - 32768.0) * 10.0)
+        };
+        let current = self.map.map_current_room;
+        let position = place(room);
+        if small && current < self.map.num_map_room && self.mem[MAP_ROOM_DATA + current as u32 * 40 + 31] == 12 {
+            let origin = place(current);
+            std::array::from_fn(|i| origin[i] + (position[i] - origin[i]) * 0.75)
+        } else {
+            position
+        }
+    }
+
     /// This function draws all of the map rooms that were found by the prime function...  `side` is where the right
     /// side of the screen is, and one of the rooms can be without its icon.
+    fn shrine_marker_kind(&mut self, room: u16) -> ShrineMarker {
+        if !self.waystone_template_valid(room) {
+            return ShrineMarker::QuestShrine;
+        }
+        let data = map_room(u32::from(room));
+        if self.mem[data + 13] & MAP_ROOM_FLAG_VISITED != 0
+            && self.mem[data + 29] & MAP_DOOR_WAYSTONE != 0 {
+            ShrineMarker::ActiveWaystone
+        } else {
+            ShrineMarker::DormantWaystone
+        }
+    }
+
+    fn draw_shrine_marker(&mut self, center: [f32; 2], side: [f32; 2], kind: ShrineMarker) {
+        display_texture_off();
+        for &(color, points) in shrine_marker_layers(kind) {
+            self.mem.slice_mut(COLOR_TEMP, 4).copy_from_slice(&color);
+            self.display_color(COLOR_TEMP);
+            display_start_fan();
+            for &p in points {
+                let [x,y] = shrine_marker_point(center, side, p);
+                display_vertex_xy(x,y);
+            }
+            display_end();
+        }
+        display_texture_on();
+        self.display_color(WHITE);
+    }
+
     pub fn map_automap_draw(&mut self, side: [f32; 2], room_without_icon: Option<u16>) {
         let stack = self.mem.enter();
         let room_a_xyz = self.mem.alloca(12); // [f32; 3]
@@ -688,12 +814,8 @@ impl Game {
         for i in 0..self.map.num_automap_room {
             let room_a = self.map.automap_room_list[i as usize];
             let room_a_srf_file = self.model_slot_get_ptr(MAP_ROOM_DATA + room_a as u32 * 40);
-            self.mem
-                .set_f32(room_a_xyz, (self.mem.u16(MAP_ROOM_DATA + room_a as u32 * 40 + 4) as f32 - 32768.0) * 10.0);
-            self.mem.set_f32(
-                room_a_xyz + 4,
-                (self.mem.u16(MAP_ROOM_DATA + room_a as u32 * 40 + 6) as f32 - 32768.0) * 10.0,
-            );
+            let center = self.automap_room_center(room_a, room_without_icon.is_some());
+            self.mem.set_floats(room_a_xyz, &center);
             self.mem.set_f32(room_a_xyz + 8, 0.0);
             let room_a_rotation = self.mem.u16(MAP_ROOM_DATA + room_a as u32 * 40 + 8);
             for j in 0..5u16 {
@@ -705,27 +827,27 @@ impl Game {
                         || self.mem[MAP_ROOM_DATA + room_b as u32 * 40 + 13] & MAP_ROOM_FLAG_FOUND == 0)
                 {
                     let room_b_srf_file = self.model_slot_get_ptr(MAP_ROOM_DATA + room_b as u32 * 40);
-                    self.mem.set_f32(
-                        room_b_xyz,
-                        (self.mem.u16(MAP_ROOM_DATA + room_b as u32 * 40 + 4) as f32 - 32768.0) * 10.0,
-                    );
-                    self.mem.set_f32(
-                        room_b_xyz + 4,
-                        (self.mem.u16(MAP_ROOM_DATA + room_b as u32 * 40 + 6) as f32 - 32768.0) * 10.0,
-                    );
+                    let center = self.automap_room_center(room_b, room_without_icon.is_some());
+                    self.mem.set_floats(room_b_xyz, &center);
                     self.mem.set_f32(room_b_xyz + 8, 0.0);
                     let room_b_rotation = self.mem.u16(MAP_ROOM_DATA + room_b as u32 * 40 + 8);
 
                     // Find the center of the door wall for room_a...
                     let room_a_wall = self.mem[MAP_ROOM_DATA + room_a as u32 * 40 + (24 + j as u32)] as u16;
-                    self.room_find_wall_center(
-                        room_a_srf_file,
-                        room_a_rotation,
-                        room_a_wall,
-                        room_a_door_xyz,
-                        room_a_xyz,
-                        0.0,
-                    );
+                    if room_a_wall==255 {
+                        if let Some(p)=self.abyss_virtual_xy(room_a) {
+                            self.mem.set_floats(room_a_door_xyz,&[self.mem.f32(room_a_xyz)+p[X],self.mem.f32(room_a_xyz+4)+p[Y],0.0]);
+                        } else {self.mem.copy(room_a_door_xyz,room_a_xyz,12);}
+                    } else {
+                        self.room_find_wall_center(
+                            room_a_srf_file,
+                            room_a_rotation,
+                            room_a_wall,
+                            room_a_door_xyz,
+                            room_a_xyz,
+                            0.0,
+                        );
+                        }
                     self.mem.set_f32(room_a_door_xyz + 8, 0.0);
 
                     // Now find which wall is used for this door in room_b (which one connects to room_a?)
@@ -740,14 +862,20 @@ impl Game {
                     }
 
                     // And find the center of the door wall for room_b...
-                    self.room_find_wall_center(
-                        room_b_srf_file,
-                        room_b_rotation,
-                        room_b_wall,
-                        room_b_door_xyz,
-                        room_b_xyz,
-                        0.0,
-                    );
+                    if room_b_wall==255 {
+                        if let Some(p)=self.abyss_virtual_xy(room_b) {
+                            self.mem.set_floats(room_b_door_xyz,&[self.mem.f32(room_b_xyz)+p[X],self.mem.f32(room_b_xyz+4)+p[Y],0.0]);
+                        } else {self.mem.copy(room_b_door_xyz,room_b_xyz,12);}
+                    } else {
+                        self.room_find_wall_center(
+                            room_b_srf_file,
+                            room_b_rotation,
+                            room_b_wall,
+                            room_b_door_xyz,
+                            room_b_xyz,
+                            0.0,
+                        );
+                        }
                     self.mem.set_f32(room_b_door_xyz + 8, 0.0);
 
                     // We want to draw the door line as a fat line, and we want to use triangles
@@ -771,12 +899,14 @@ impl Game {
                     self.mem.set_f32(vertex_xy + 24, self.mem.f32(room_a_door_xyz) + side_xy[X] - side_xy[Y]);
                     self.mem.set_f32(vertex_xy + 24 + 4, self.mem.f32(room_a_door_xyz + 4) + side_xy[Y] + side_xy[X]);
 
-                    // Use yellow lines for doors from current room...
-                    if room_a == self.map.map_current_room || room_b == self.map.map_current_room {
-                        self.display_color(MED_YELLOW);
+                    // The map uses warm, muted paths from the approved UI palette.
+                    let color = if room_a == self.map.map_current_room || room_b == self.map.map_current_room {
+                        [221, 179, 111, 255]
                     } else {
-                        self.display_color(DARK_YELLOW);
-                    }
+                        [135, 100, 78, 255]
+                    };
+                    self.mem.slice_mut(COLOR_TEMP, 4).copy_from_slice(&color);
+                    self.display_color(COLOR_TEMP);
 
                     display_start_fan();
                     self.display_point(vertex_xy);
@@ -792,36 +922,22 @@ impl Game {
         for i in 0..self.map.num_automap_room {
             let room_a = self.map.automap_room_list[i as usize];
             let room_a_srf_file = self.model_slot_get_ptr(MAP_ROOM_DATA + room_a as u32 * 40);
-            self.mem
-                .set_f32(room_a_xyz, (self.mem.u16(MAP_ROOM_DATA + room_a as u32 * 40 + 4) as f32 - 32768.0) * 10.0);
-            self.mem.set_f32(
-                room_a_xyz + 4,
-                (self.mem.u16(MAP_ROOM_DATA + room_a as u32 * 40 + 6) as f32 - 32768.0) * 10.0,
-            );
+            let center = self.automap_room_center(room_a, room_without_icon.is_some());
+            self.mem.set_floats(room_a_xyz, &center);
             let room_a_rotation = self.mem.u16(MAP_ROOM_DATA + room_a as u32 * 40 + 8);
 
-            // Current room is drawn as bright yellow...
-            if room_a == self.map.map_current_room {
-                self.room_draw_srf(
-                    self.mem.f32(room_a_xyz),
-                    self.mem.f32(room_a_xyz + 4),
-                    0.0,
-                    room_a_srf_file,
-                    YELLOW,
-                    room_a_rotation,
-                    ROOM_MODE_MINIMAP,
-                );
-            } else {
-                self.room_draw_srf(
-                    self.mem.f32(room_a_xyz),
-                    self.mem.f32(room_a_xyz + 4),
-                    0.0,
-                    room_a_srf_file,
-                    DARK_YELLOW,
-                    room_a_rotation,
-                    ROOM_MODE_MINIMAP,
-                );
-            }
+            // Teal current room and muted sandstone/brown discovered rooms. Keep the actual outlines.
+            let color = if room_a == self.map.map_current_room { [67, 184, 176, 255] } else { [119, 83, 66, 255] };
+            self.mem.slice_mut(COLOR_TEMP, 4).copy_from_slice(&color);
+            self.room_draw_srf(
+                self.mem.f32(room_a_xyz),
+                self.mem.f32(room_a_xyz + 4),
+                0.0,
+                room_a_srf_file,
+                COLOR_TEMP,
+                room_a_rotation,
+                ROOM_MODE_MINIMAP,
+            );
         }
 
         // Draw the room overlays...
@@ -835,14 +951,13 @@ impl Game {
                     & (MAP_ROOM_FLAG_DUAL_LEVEL | MAP_ROOM_FLAG_TOWN | MAP_ROOM_FLAG_BOSS | MAP_ROOM_FLAG_VIRTUE)
                     != 0
             {
-                self.mem.set_f32(
-                    room_a_xyz,
-                    (self.mem.u16(MAP_ROOM_DATA + room_a as u32 * 40 + 4) as f32 - 32768.0) * 10.0,
-                );
-                self.mem.set_f32(
-                    room_a_xyz + 4,
-                    (self.mem.u16(MAP_ROOM_DATA + room_a as u32 * 40 + 6) as f32 - 32768.0) * 10.0,
-                );
+                let center = self.automap_room_center(room_a, room_without_icon.is_some());
+                if self.mem[map_room(u32::from(room_a)) + 13] & MAP_ROOM_FLAG_VIRTUE != 0 {
+                    let kind = self.shrine_marker_kind(room_a);
+                    self.draw_shrine_marker(center, side, kind);
+                    continue;
+                }
+                self.mem.set_floats(room_a_xyz, &center);
                 side_xy[X] = -side[Y] * 50.0;
                 side_xy[Y] = side[X] * 50.0;
 
@@ -866,9 +981,6 @@ impl Game {
                 }
                 if self.mem[MAP_ROOM_DATA + room_a as u32 * 40 + 13] & MAP_ROOM_FLAG_BOSS != 0 {
                     display_pick_texture(self.display.texture_automap_boss);
-                }
-                if self.mem[MAP_ROOM_DATA + room_a as u32 * 40 + 13] & MAP_ROOM_FLAG_VIRTUE != 0 {
-                    display_pick_texture(self.display.texture_automap_virtue);
                 }
                 if self.mem[MAP_ROOM_DATA + room_a as u32 * 40 + 13] & MAP_ROOM_FLAG_DUAL_LEVEL != 0
                     && self.mem[MAP_ROOM_DATA + room_a as u32 * 40 + 12] < self.map.automap_prime_level
@@ -938,8 +1050,23 @@ impl Game {
             MAP_ROOM_CURRENT => self.map.map_current_room = value as u16,
             MAP_ROOM_DOOR_PUSHBACK => self.map.map_room_door_pushback = value as f32 * 0.01,
             MAP_ROOM_LAST_TOWN => self.map.map_last_town_room = value as u16,
+            MAP_ROOM_WAYSTONE => self.waystone_awaken(room, value),
+            MAP_ROOM_WAYSTONE_ENTER => self.waystone_prepare_arrival(room, value),
+            MAP_ROOM_ENDING_SHOWN => {
+                if value==1 && self.map.map_current_room==0 && self.abyss_is_srf(0,"TOWN000")
+                    && room>=2 && room<self.map.num_map_room as i32
+                    && self.abyss_is_srf(room as u16,"ABYSSF0")
+                    && self.abyss_twin_mask(room as u16-2)==Some(3)
+                    && self.mem[map_room(room as u32)+13]&1!=0 {
+                    self.mem[map_room(room as u32)+29]|=MAP_DOOR_ENDING_SHOWN;
+                }
+            }
             // Remove the last room added...
             MAP_ROOM_REMOVE => self.map_remove_room(),
+            MAP_ROOM_ADD_ABYSS_FINAL => { self.map_add_abyss_final(); }
+            MAP_ROOM_ADD_WIZARD_TOWER => {
+                self.wizard_tower_add(self.map.map_add_from_room);
+            }
             MAP_ROOM_ADD_DESERT => {
                 self.desert_add(self.map.map_add_from_room);
             }
@@ -980,7 +1107,7 @@ impl Game {
             MAP_ROOM_CURRENT => return Some(self.map.map_current_room as i32),
             // This is set on a call to room_find_wall_center() with pushback set...
             MAP_ROOM_DOOR_SPIN => return Some(self.map.map_room_door_spin as i32),
-            MAP_ROOM_LAST_TOWN => return Some(self.map.map_last_town_room as i32),
+            MAP_ROOM_LAST_TOWN => return Some(self.abyss_checkpoint().unwrap_or(self.map.map_last_town_room) as i32),
             MAP_ROOM_DESERT_SEALS => return Some(self.desert_seals_held() as i32),
             MAP_ROOM_DESERT_CLAIM => return Some(self.desert_claim_seals() as i32),
             MAP_ROOM_DESERT_CONSUME => return Some(self.desert_consume_seals() as i32),
@@ -1006,14 +1133,330 @@ impl Game {
             MAP_ROOM_FLAGS | MAP_ROOM_UPDATE_FLAGS => self.mem[data + 13] as i32,
             MAP_ROOM_DIFFICULTY => self.mem[data + 30] as i32,
             MAP_ROOM_AREA => self.mem[data + 31] as i32,
+            MAP_ROOM_TWIN_MASK => self.abyss_twin_mask(room as u16).map_or(-1,i32::from),
+            MAP_ROOM_ENDING_SHOWN => if room>=2 && self.abyss_is_srf(room as u16,"ABYSSF0")
+                && self.abyss_twin_mask(room as u16-2).is_some() {
+                i32::from(self.mem[data+29]&MAP_DOOR_ENDING_SHOWN!=0)
+            } else {-1},
+            MAP_ROOM_WAYSTONE => i32::from(self.mem[data + 13] & MAP_ROOM_FLAG_VISITED != 0
+                && self.mem[data + 29] & MAP_DOOR_WAYSTONE != 0
+                && self.waystone_template_valid(room as u16)),
+            MAP_ROOM_WAYSTONE_SAFE => i32::from(self.waystone_safe(room as u16)),
+            MAP_ROOM_WAYSTONE_OK => i32::from(self.waystone_landing_center(room as u16).is_some()),
+            MAP_ROOM_WAYSTONE_X | MAP_ROOM_WAYSTONE_Y => self.waystone_landing_center(room as u16)
+                .map_or(0, |p| (p[usize::from(parameter == MAP_ROOM_WAYSTONE_Y)]*1000.0).round() as i32),
+            MAP_ROOM_WAYSTONE_ENTER => i32::from(self.map.waystone_arrival == Some(room as u16)),
+            MAP_ROOM_WAYSTONE_TURN => self.waystone_landing_plan(room as u16)
+                .map_or(0, |(_, turn)| i32::from(turn)),
             MAP_ROOM_DEFEATED_CHARACTER => self.map_object_is_defeated(room as u16, door) as i32,
             MAP_ROOM_NEXT_ROOM => self.mem.u16(data + 14 + (((door % 5) as u32) << 1)) as i32,
             _ => return None,
         })
     }
 
+    /// Exact approved native shrine geometry and pedestal approach in SRF
+    /// units (1/256 ft). The final landing is resolved on the loaded
+    /// heightmap, which also includes generated walls and other native mesh.
+    const WAYSTONE_SITES: [(&'static str, [i16; 2], i16, u32); 5] = [
+        ("TOWNVR0", [164, -2858], 974, 0xB29EFDDE),
+        ("CAVESVR0", [1149, -12043], 0, 0xEC1A42E5),
+        ("UPPERVR0", [27, -7990], 0, 0xDB13B397),
+        ("LOWERVR0", [516, -4161], 343, 0x7FBAAF23),
+        ("MINESVR0", [-4853, -16343], 84, 0xFCBC0005),
+    ];
+
+    fn waystone_site(&self, room: u16) -> Option<usize> {
+        if room >= self.map.num_map_room {
+            return None;
+        }
+        let data = map_room(u32::from(room));
+        if self.mem[data + 13] & MAP_ROOM_FLAG_VIRTUE == 0 || self.mem[data + 11] != 0 {
+            return None;
+        }
+        let srf = self.model_slot_get_ptr(data);
+        Self::WAYSTONE_SITES.iter().position(|&(name, _, _, _)| {
+            let index = self.sdf_find_filetype(name, SDF_FILE_IS_SRF);
+            index != NULL && self.sdf_index_get_data(index) == srf
+        })
+    }
+
+    fn waystone_center(&self, room: u16) -> Option<[f32; 2]> {
+        let site = self.waystone_site(room)?;
+        let [x, y] = Self::WAYSTONE_SITES[site].1.map(|v| f32::from(v) / 256.0);
+        let angle = self.waystone_angle(room);
+        let (s, c) = angle.sin_cos();
+        Some([c*x-s*y, s*x+c*y])
+    }
+
+    fn waystone_angle(&self, room: u16) -> f32 {
+        f32::from(self.mem.u16(map_room(u32::from(room)) + 8)) * std::f32::consts::TAU / 65536.0
+    }
+
+    /// Discovery proves the native room/rotation was safe when awakened.
+    /// Require the same approved geometry, wall flags and object records on
+    /// future travel, including after save/load. Texture names can change.
+    /// Cache the fingerprint per loaded asset set, not as a saved game field.
+    fn waystone_template_valid(&mut self, room: u16) -> bool {
+        let Some(site) = self.waystone_site(room) else { return false; };
+        if let Some(valid) = self.map.waystone_template_valid[site] {
+            return valid;
+        }
+        let (name, _, _, expected) = Self::WAYSTONE_SITES[site];
+        let index = self.sdf_find_filetype(name, SDF_FILE_IS_SRF);
+        let valid = (|| {
+            let bytes = self.sdf_file(index);
+            let offset = |at: usize| -> Option<usize> {
+                Some(u32::from_be_bytes(bytes.get(at..at+4)?.try_into().ok()?) as usize)
+            };
+            let vertices = offset(40)?;
+            let texture = offset(56)?;
+            let objects = offset(76)?;
+            let groups = u16::from_be_bytes(bytes.get(objects..objects+2)?.try_into().ok()?);
+            let mut end = objects + 2;
+            for _ in 0..groups {
+                let n = u16::from_be_bytes(bytes.get(end..end+2)?.try_into().ok()?);
+                end = end.checked_add(2 + usize::from(n)*22)?;
+            }
+            let mut hash = 2166136261u32;
+            for &byte in bytes.get(vertices..texture+32)?.iter().chain(bytes.get(objects..end)?) {
+                hash = (hash ^ u32::from(byte)).wrapping_mul(16777619);
+            }
+            Some(hash == expected)
+        })().unwrap_or(false);
+        self.map.waystone_template_valid[site] = Some(valid);
+        valid
+    }
+
+    /// Resolve once from the actual loaded native terrain, not a preview or
+    /// raw SRF triangle approximation. All four heroes and both helper
+    /// parity lanes must fit, with clearance around their feet.
+    fn waystone_landing_center(&mut self, room: u16) -> Option<[f32; 2]> {
+        self.waystone_landing_plan(room).map(|(center, _)| center)
+    }
+
+    fn waystone_landing_plan(&mut self, room: u16) -> Option<([f32; 2], u8)> {
+        if room != self.map.map_current_room || !self.waystone_template_valid(room) {
+            return None;
+        }
+        let rotation = self.mem.u16(map_room(u32::from(room)) + 8);
+        if let Some((cached_room, cached_rotation, center)) = self.map.waystone_landing_cache {
+            if cached_room == room && cached_rotation == rotation {
+                return center;
+            }
+        }
+        let center = self.waystone_search_landing(room);
+        self.map.waystone_landing_cache = Some((room, rotation, center));
+        center
+    }
+
+    fn waystone_search_landing(&self, room: u16) -> Option<([f32; 2], u8)> {
+        let site = self.waystone_site(room)?;
+        let [x, y] = Self::WAYSTONE_SITES[site].1.map(|v| f32::from(v) / 256.0);
+        let base = f32::from(Self::WAYSTONE_SITES[site].2) / 256.0;
+        let (s, c) = self.waystone_angle(room).sin_cos();
+        let rotate = |x: f32, y: f32| [c*x-s*y, s*x+c*y];
+        let terrain = |x: f32, y: f32| self.room_heightmap_height(self.common.roombuffer, x, y);
+        // Upper's authored spawn and arrow traps. Never put any arriving
+        // character in their trigger radius, even when they respawn later.
+        const UPPER_TRAPS: [[f32; 2]; 5] = [
+            [-0.168,28.688], [7.117,20.727], [7.594,-16.086],
+            [-8.121,-15.543], [-6.844,21.348],
+        ];
+        let clear = |lx: f32, ly: f32, floor: f32| {
+            if site == 2 && UPPER_TRAPS.iter().any(|&[tx,ty]| (lx-tx).hypot(ly-ty) <= 11.1) {
+                return false;
+            }
+            let [wx,wy] = rotate(lx,ly);
+            let z = terrain(wx,wy);
+            if !(-14.0..16.0).contains(&z) || (z-floor).abs() >= 1.2 {
+                return false;
+            }
+            // Include the exact regression probes at 0.8 ft, a further
+            // circular footprint and diagonals. Reject cliff/roof edges.
+            [[-0.8,0.0],[0.8,0.0],[0.0,-0.8],[0.0,0.8],
+             [-1.15,0.0],[1.15,0.0],[0.0,-1.15],[0.0,1.15],
+             [-0.8,-0.8],[-0.8,0.8],[0.8,-0.8],[0.8,0.8]]
+                .into_iter().all(|[dx,dy]| {
+                    let q = terrain(wx+dx,wy+dy);
+                    (q-z).abs() < 1.2 && (q-floor).abs() < 1.2
+                })
+        };
+        // VIRTUE00.DDD is itself part of the native terrain: its front
+        // stair is ~15.2 feet from the pedestal and its columns are high.
+        // Do not place the party on its raised top or stairs. Search nearby
+        // adjacent ground, capped at 19 feet from the *actual pedestal*.
+        // A quarter-turn frees the same four-player formation in the
+        // narrow safe side approach of the Upper/Castle altars.
+        for radius in 0i32..=12 {
+            for dy in -radius..=radius {
+                for dx in -radius..=radius {
+                    if dx.abs().max(dy.abs()) != radius { continue; }
+                    let cx=x+dx as f32*1.5;
+                    let cy=y+dy as f32*1.5;
+                    if (cx-x).hypot(cy-y+8.0)>19.0 { continue; }
+                    let [wx,wy]=rotate(cx,cy);
+                    let floor=terrain(wx,wy);
+                    // Allow a neighboring native ground terrace, never a
+                    // raised altar roof, and still require every probe to
+                    // be flat relative to this same level.
+                    if !(base-3.0..=base+0.4).contains(&floor) || !clear(cx,cy,floor) {
+                        continue;
+                    }
+                    for turn in 0u8..4 {
+                        if (0..4).all(|slot| {
+                            let sx=-4.5+slot as f32*3.0;
+                            [0.0,2.0,2.5].into_iter().all(|oy| {
+                                let [ox,oy]=Self::waystone_quarter_turn(sx,oy,turn);
+                                clear(cx+ox,cy+oy,floor)
+                            })
+                        }) {
+                            return Some((rotate(cx,cy),turn));
+                        }
+                    }
+                }
+            }
+        }
+        None
+    }
+
+    fn waystone_quarter_turn(x: f32, y: f32, turn: u8) -> [f32; 2] {
+        match turn {
+            1 => [-y,x],
+            2 => [-x,-y],
+            3 => [y,-x],
+            _ => [x,y],
+        }
+    }
+
+    /// Arm a single native room entry only after script confirmation, source
+    /// terrain validation and persisted destination geometry verification.
+    fn waystone_prepare_arrival(&mut self, source: i32, destination: i32) {
+        self.map.waystone_arrival = None;
+        if source != i32::from(self.map.map_current_room) || destination == source
+            || !(0..i32::from(self.map.num_map_room)).contains(&destination) {
+            return;
+        }
+        let source_data = map_room(source as u32);
+        let dest_data = map_room(destination as u32);
+        if self.mem[source_data+29] & MAP_DOOR_WAYSTONE == 0
+            || self.mem[dest_data+29] & MAP_DOOR_WAYSTONE == 0
+            || self.mem[dest_data+13] & MAP_ROOM_FLAG_VISITED == 0
+            || !self.waystone_safe(source as u16)
+            || self.waystone_landing_center(source as u16).is_none()
+            || !self.waystone_template_valid(destination as u16) {
+            return;
+        }
+        let Some(actor) = Character::from_ptr(self.script.current_object_data) else { return; };
+        let index = self.sdf_find_filetype("CWAYSTN", SDF_FILE_IS_RUN);
+        if index == NULL || self.object.main_character_on[actor.number() as usize] == 0
+            || self.object.main_character_script_start[actor.number() as usize] != self.sdf_index_get_data(index) {
+            return;
+        }
+        self.map.waystone_arrival = Some(destination as u16);
+    }
+
+    /// Native placement before the destination's first character update.
+    /// Preserve exact local heroes and the same direct/one-level helper
+    /// ownership contract as CDOOR, never relocate a resident or monster.
+    fn waystone_land_party(&mut self, room: u16) {
+        let Some(([cx,cy],turn)) = self.waystone_landing_plan(room) else {
+            log!("ERROR: previously validated Waystone landing cannot be reconstructed");
+            return;
+        };
+        let (s,c) = self.waystone_angle(room).sin_cos();
+        let slot_of = |game: &Self, actor: u16| {
+            (0..MAX_LOCAL_PLAYER as u32).find(|&slot| {
+                game.is_local_player(i32::from(actor))
+                    && game.mem.u16(LOCAL_PLAYER_CHARACTER+slot*2) == actor
+            })
+        };
+        for ch in (0..MAX_CHARACTER as u32).map(Character::nth) {
+            if self.object.main_character_on[ch.number() as usize] == 0 || self.mem[ch.team()] != TEAM_GOOD {
+                continue;
+            }
+            let slot = slot_of(self,ch.number());
+            let helper = slot.is_none();
+            let owner = self.mem.get(ch.owner());
+            let slot = slot.or_else(|| slot_of(self,owner)).or_else(|| {
+                if owner >= MAX_CHARACTER || self.object.main_character_on[owner as usize] == 0 {
+                    return None;
+                }
+                slot_of(self,self.mem.get(Character::nth(u32::from(owner)).owner()))
+            });
+            let Some(slot) = slot else { continue; };
+            let dx = -4.5 + slot as f32*3.0;
+            let dy = if helper { 2.0 + f32::from(ch.number() & 1)*0.5 } else { 0.0 };
+            let [dx,dy] = Self::waystone_quarter_turn(dx,dy,turn);
+            let [x,y] = [cx+c*dx-s*dy, cy+s*dx+c*dy];
+            let z = self.room_heightmap_height(self.common.roombuffer,x,y);
+            self.mem.set_floats(ch.ptr(),&[x,y,z,x,y]);
+            self.mem.set(ch.floor_z(),z);
+            self.mem.set(ch.hover_z(),z+1.0);
+            self.mem.set_floats(ch.velocity_x().ptr(),&[0.0;3]);
+            if !helper {
+                self.mem[ch.action()] = ACTION_STAND;
+                self.mem[ch.default_action()] = ACTION_STAND;
+                let flags = self.mem.get(ch.flags());
+                self.mem.set(ch.flags(),flags | CHAR_ON_GROUND);
+            }
+        }
+    }
+    /// No hostile actor, reserved spawn wave or firing native trap. The
+    /// scan is native and allocation-free, rather than 4096 script lookups
+    /// on every menu-refresh frame.
+    fn waystone_safe(&self, room: u16) -> bool {
+        if room != self.map.map_current_room || self.waystone_center(room).is_none()
+            || self.arena_training.active() { return false; }
+        if (0..MAX_CHARACTER as u32).map(Character::nth).any(|ch| {
+            let n = ch.number() as usize;
+            self.object.main_character_reserve_on[n] == RESERVED_BY_TRAP
+                || (self.object.main_character_on[n] != 0 && self.mem[ch.hits()] > 0
+                    && matches!(self.mem[ch.team()], TEAM_MONSTER | TEAM_EVIL))
+        }) { return false; }
+        let upper = self.sdf_find_filetype("UPPERVR0", SDF_FILE_IS_SRF);
+        if upper == NULL { return false; }
+        let data = map_room(u32::from(room));
+        if self.model_slot_get_ptr(data) == self.sdf_index_get_data(upper)
+            && !(2..=7).all(|id| self.map_object_is_defeated(room,id)) { return false; }
+        let index = self.sdf_find_filetype("PTRAP", SDF_FILE_IS_RUN);
+        if index == NULL { return false; }
+        let script = self.sdf_index_get_data(index);
+        !(0..MAX_PARTICLE as u32).map(Particle::nth).any(|p| {
+            let n = p.number() as usize;
+            self.object.main_particle_on[n] != 0 && self.object.main_particle_script_start[n] == script
+                && self.mem[p.misc(5)] != 0 && self.mem[p.misc(4)] == 0
+        })
+    }
+
+    /// Only a living local hero actually praying at an eligible native altar
+    /// can set the persisted bit. Legacy visit migration never sets this bit.
+    fn waystone_awaken(&mut self, room: i32, hero: i32) {
+        if room != i32::from(self.map.map_current_room) || !(0..MAX_CHARACTER as i32).contains(&hero)
+            || !self.is_local_player(hero) || !self.waystone_safe(room as u16) { return; }
+        let Some(landing) = self.waystone_landing_center(room as u16) else { return; };
+        let data = map_room(room as u32);
+        if self.mem[data + 13] & MAP_ROOM_FLAG_VISITED == 0 { return; }
+        let ch = Character::nth(hero as u32);
+        if self.script.current_object_data != ch.ptr() || self.object.main_character_on[hero as usize] == 0
+            || self.mem[ch.hits()] == 0 || self.mem[ch.team()] != TEAM_GOOD { return; }
+        // The visible original altar remains a valid prayer point; the
+        // verified adjacent ground is also usable to depart immediately.
+        let near=|[x,y]:[f32;2]| {
+            let dx=self.mem.get(ch.x())-x;
+            let dy=self.mem.get(ch.y())-y;
+            let z=self.room_heightmap_height(self.common.roombuffer,x,y);
+            dx*dx+dy*dy<100.0 && (self.mem.get(ch.z())-z).abs()<3.0
+        };
+        if !near(landing) && !self.waystone_center(room as u16).is_some_and(near) { return; }
+        self.mem[data + 29] |= MAP_DOOR_WAYSTONE;
+    }
+
     /// The center of a door of a room, multiplied by 100 to fit to int...
     fn map_door_center(&mut self, room_data: Ptr, door: i32) -> [i32; 3] {
+        if (0..5).contains(&door) && self.mem[room_data+24+door as u32]==255 {
+            let number=((room_data-MAP_ROOM_DATA)/40) as u16;
+            if let Some([x,y])=self.abyss_virtual_xy(number){return [(x*100.0) as i32,(y*100.0) as i32,0];}
+        }
         self.mem.set_floats(SCRIPT_MATRIX, &[0.0; 6]);
         if door < 5 {
             self.room_find_wall_center(
@@ -1031,7 +1474,11 @@ impl Game {
     /// Loads a room into the roombuffer, with its walls and pillars.  Without a room of the map (-1) it's
     /// a test room, and all of its doors spawn...
     pub fn map_enter_room(&mut self, srf_file: Ptr, wall_file: Ptr, room: i32) {
+        self.map.waystone_landing_cache = None;
+        let waystone_arrival = self.map.waystone_arrival.take();
+        self.damage.hostile_aggro.fill(None);
         self.blessing.forget_all();
+        self.mystic.forget_all();
         self.shape_land_all();
         if (0..self.map.num_map_room as i32).contains(&room) {
             // Actual room...
@@ -1058,6 +1505,10 @@ impl Game {
                 object_group: self.room.global_room_active_group,
             });
         }
+        if waystone_arrival.is_some_and(|destination| i32::from(destination) == room) {
+            self.waystone_land_party(room as u16);
+        }
+        self.encounter_enter(srf_file);
         let backup_object_data = self.script.current_object_data;
         let backup_object_item = self.script.current_object_item;
         self.character_update_all();
@@ -1080,6 +1531,341 @@ impl Game {
         }
     }
 
+    // The original 16-object Twins record leaves bits 62/63 unused.
+    // These two bits are positive native deaths only, enabled by its room
+    // flag and exact appended route. Old saves have neither marker nor route.
+    fn abyss_is_srf(&self,room:u16,name:&str)->bool {
+        if room>=self.map.num_map_room{return false;}
+        let f=self.sdf_find_filetype(name,SDF_FILE_IS_SRF);
+        f!=NULL && self.model_slot_get_ptr(map_room(u32::from(room)))==self.sdf_index_get_data(f)
+    }
+
+    fn abyss_linked(&self,a:u16,b:u16)->bool {
+        (0..5).any(|i|self.mem.u16(map_room(u32::from(a))+14+i*2)==b)
+    }
+
+    // New campaigns opt in atomically only when the full native art exists.
+    // Old BOSS000 saves keep their actual dragons and existing death bits.
+    fn devourer_ready_file(&self)->Option<Ptr> {
+        #[cfg(test)]
+        if !self.map.devourer_test_enabled { return None; }
+        for (name,kind) in [("CDEVOUR",SDF_FILE_IS_RUN),("AVDWHOLE",SDF_FILE_IS_RDY),
+            ("AVDRED",SDF_FILE_IS_RDY),("AVDVEIL",SDF_FILE_IS_RDY),("AVDVEIN",SDF_FILE_IS_RGB)] {
+            if self.sdf_find_filetype(name,kind)==NULL {return None;}
+        }
+        // Verify native frame counts and the authored split/death contacts,
+        // not merely an identically named but incompatible art package.
+        for (name,count,frame,event) in [("AVDWHOLE",454u16,430u16,2u8),
+            ("AVDRED",429,119,4),("AVDVEIL",442,137,4)] {
+            let file=self.sdf_index_get_data(self.sdf_find_filetype(name,SDF_FILE_IS_RDY));
+            if self.mem.u16(file+4)!=count || self.mem[self.rdy_frame(file,frame,0).frame_data+1]!=event{return None;}
+        }
+        let index=self.sdf_find_filetype("ABYDEV0",SDF_FILE_IS_SRF);
+        if index==NULL{return None;}
+        let file=self.sdf_index_get_data(index);
+        let offset=self.sdf_read_unsigned_int(file+SRF_OBJECT_GROUP_OFFSET);
+        let classic=self.sdf_find_filetype("BOSS000",SDF_FILE_IS_SRF);
+        if classic==NULL{return None;}
+        let classic=self.sdf_index_get_data(classic);
+        if self.sdf_read_unsigned_int(classic+SRF_OBJECT_GROUP_OFFSET)!=offset
+            || self.mem.slice(file+32,offset-32)!=self.mem.slice(classic+32,offset-32){return None;}
+        let group=file+offset;
+        if self.sdf_read_unsigned_short(group)!=1||self.sdf_read_unsigned_short(group+2)!=16{return None;}
+        for id in 0..16u32 {
+            if !matches!(id,7|8) && self.mem.slice(group+4+22*id,22)!=self.mem.slice(classic+offset+4+22*id,22){return None;}
+        }
+        for id in [7u32,8] {
+            let rec=group+4+22*id;
+            if self.mem.slice(rec,12)!=b"CDEVOUR.RUN\0" || self.mem[rec+13]!=if id==7{244}else{246} {return None;}
+        }
+        Some(file)
+    }
+
+    pub(super) fn abyss_is_devourer(&self)->bool {
+        let room=self.map.map_current_room;
+        self.abyss_is_srf(room,"ABYDEV0") && self.abyss_twin_mask(room).is_some()
+    }
+
+    /// Only a native actor in the exact new final arena can participate.
+    pub(super) fn devourer_phase(&self,ch:Character)->Option<u8> {
+        if self.mem.slice(MAIN_CHARACTER_SCRIPT_NAME+u32::from(ch.number())*8,8)!=b"CDEVOUR\0"
+            || self.mem[ch.team()]!=TEAM_MONSTER || self.mem.get(ch.owner())<MAX_CHARACTER
+            || !self.abyss_is_devourer() {return None;}
+        let phase=self.mem[ch.equip_colors(0)]>>6;
+        matches!((self.mem[ch.room_object()],phase),(7,0|1)|(8,2)).then_some(phase)
+    }
+
+    /// If Violet was killed before a retreat, id7 resumes Verdant, not whole.
+    pub(super) fn abyss_devourer_subtype(&self,id:u8,original:u8)->u8 {
+        if id==7 && self.abyss_is_devourer() && self.abyss_twin_mask(self.map.map_current_room)==Some(2) {64}
+        else {original}
+    }
+    pub(super) fn abyss_twin_mask(&self,room:u16)->Option<u8>{
+        if room>=self.map.num_map_room || self.mem[map_room(u32::from(room))+13]&1==0 || !(self.abyss_is_srf(room,"BOSS000") || self.abyss_is_srf(room,"ABYDEV0"))
+            || !self.abyss_is_srf(room+1,"ABYSSH0") || !self.abyss_is_srf(room+2,"ABYSSF0")
+            || !self.abyss_linked(room,room+1)||!self.abyss_linked(room+1,room)
+            || !self.abyss_linked(room+1,room+2)||!self.abyss_linked(room+2,room+1){return None;}
+        Some(self.mem[map_room(u32::from(room))+39]>>6)
+    }
+
+    fn abyss_virtual_xy(&self,room:u16)->Option<[f32;2]>{
+        if self.abyss_twin_mask(room).is_some(){
+            let angle=f32::from(self.mem.u16(map_room(u32::from(room))+8))*std::f32::consts::TAU/65536.0;
+            let (s,c)=angle.sin_cos();
+            return Some([68.33594*c+1.76953125*s,68.33594*s-1.76953125*c]);
+        }
+        if room>0 && self.abyss_twin_mask(room-1).is_some(){return Some([0.0,-18.0]);}
+        None
+    }
+
+    fn abyss_checkpoint(&self)->Option<u16>{
+        let current=self.map.map_current_room;
+        for back in 0..=2 {
+            let Some(twins)=current.checked_sub(back) else {continue;};
+            if self.abyss_twin_mask(twins)==Some(3) &&
+                self.mem[map_room(u32::from(twins+1))+13]&MAP_ROOM_FLAG_VISITED!=0 {
+                return Some(twins+1);
+            }
+        }
+        None
+    }
+
+    /// Two new map records, appended after Twins without renumbering old rooms.
+    /// One virtual portal link and one real native wall link. The native save
+    /// stores these exact records, including the positive death bits.
+    pub(super) fn map_add_abyss_final(&mut self)->bool {
+        let first=self.map.num_map_room;
+        if first==0 || first>253 || !self.abyss_is_srf(first-1,"BOSS000"){return false;}
+        let twins=first-1;
+        let data=map_room(u32::from(twins));
+        let Some(slot)=(0..5u32).find(|&i|self.mem.u16(data+14+i*2)==65535) else{return false;};
+        let shrine=self.sdf_find_filetype("ABYSSH0",SDF_FILE_IS_SRF);
+        let throne=self.sdf_find_filetype("ABYSSF0",SDF_FILE_IS_SRF);
+        if shrine==NULL || throne==NULL{return false;}
+        let shrine=self.sdf_index_get_data(shrine);
+        let throne=self.sdf_index_get_data(throne);
+        let level=self.mem[data+12];
+        let difficulty=self.mem[data+30];
+        let area=self.mem[data+31];
+        let origin=[(self.mem.u16(data+4) as f32-32768.0)*10.0,
+            (self.mem.u16(data+6) as f32-32768.0)*10.0];
+        let before=self.map.clone();
+        let old=self.mem.slice(MAP_ROOM_DATA,u32::from(first)*40).to_vec();
+        // Portal entrances may be virtual, but place both minimap rooms in
+        // free map space, as close as feasible, and orient physical doors.
+        for radius in [170.0f32,240.0,330.0,440.0,600.0,850.0,1200.0] {
+            for step in 0..16 {
+                let angle=step as f32*std::f32::consts::TAU/16.0;
+                let x=origin[X]+radius*angle.cos();
+                let y=origin[Y]+radius*angle.sin();
+                if self.map_add_room(shrine,x,y,0,0,0,level,MAP_ROOM_FLAG_TOWN,difficulty,area,65535,0)
+                    && self.map_add_room(throne,x,y+100.0,0,0,0,level,MAP_ROOM_FLAG_BOSS,difficulty,area,65535,0) {
+                    let a=map_room(u32::from(first));
+                    let b=map_room(u32::from(first+1));
+                    self.mem.set_u16(data+14+slot*2,first);
+                    self.mem[data+24+slot]=255; // virtual portal: no false wall door
+                    self.mem.set_u16(a+14,twins);
+                    self.mem[a+24]=255;
+                    self.mem.set_u16(a+16,first+1);
+                    self.mem[a+25]=7;
+                    self.mem.set_u16(b+14,first);
+                    self.mem[b+24]=1;
+                    self.mem[data+13]|=1;
+                    self.mem[data+39]&=63; // no inherited absence masquerading as death
+                    if let Some(devourer)=self.devourer_ready_file(){self.model_slot_set_ptr(data,devourer);}
+                    return true;
+                }
+                self.map=before.clone();
+                self.mem.slice_mut(MAP_ROOM_DATA,u32::from(first)*40).copy_from_slice(&old);
+            }
+        }
+        false
+    }
+
+    const ABYSS_CHESTS:[u8;8]=[3,4,5,6,9,10,11,12];
+
+    fn abyss_record_native_object(&mut self,ch:Character){
+        let room=self.map.map_current_room;
+        let Some(mask)=self.abyss_twin_mask(room) else{return;};
+        let id=self.mem[ch.room_object()];
+        let name=self.mem.slice(MAIN_CHARACTER_SCRIPT_NAME+u32::from(ch.number())*8,8);
+        let data=map_room(u32::from(room));
+        let valid_boss=if self.abyss_is_devourer(){matches!(self.devourer_phase(ch),Some(1|2))}
+            else {matches!(id,7|8)&&name==b"CDRAGON\0"};
+        if valid_boss && self.mem[ch.hits()]==0 && self.mem[ch.team()]==TEAM_MONSTER {
+            self.mem[data+39]|=1<<(id-7+6);
+            self.mem[data+32+u32::from(id>>3)]|=1<<(id&7);
+        } else if mask==3 && Self::ABYSS_CHESTS.contains(&id) && name==b"CCHEST\0\0" {
+            // CCHEST calls MapObjectDefeated exactly at claim/break, before
+            // its native room-object ID becomes 255.
+            self.mem[data+32+u32::from(id>>3)]|=1<<(id&7);
+        }
+    }
+
+    pub(super) fn abyss_gate_spawn(&self,object:u8,normal:u8)->u8 {
+        match self.abyss_twin_mask(self.map.map_current_room) {
+            Some(mask) if Self::ABYSS_CHESTS.contains(&object) && mask!=3=>0,
+            Some(0) if object==8 && self.abyss_is_devourer()=>0,
+            Some(mask) if matches!(object,7|8)=>u8::from(mask&(1<<(object-7))==0),
+            _=>normal,
+        }
+    }
+
+    /// A split point must be supported by the actual arena terrain and
+    /// cannot overlap an existing living actor. Reject the original lava pit.
+    fn devourer_site(&self, parent:Character, point:[f32;2], radius:f32)->Option<[f32;3]> {
+        let [x,y]=point;
+        let floor=|x,y|self.room_heightmap_height(self.common.roombuffer,x,y);
+        let z=floor(x,y);
+        if !(-2.0..=2.0).contains(&z){return None;}
+        for i in 0..16 {
+            let (s,c)=(i as f32*std::f32::consts::TAU/16.0).sin_cos();
+            if (floor(x+c*radius,y+s*radius)-z).abs()>0.65{return None;}
+        }
+        if (0..MAX_CHARACTER as u32).map(Character::nth).any(|c|{
+            c!=parent && self.object.main_character_on[c.number() as usize]!=0
+                && self.mem[c.hits()]>0 && {
+                    let [cx,cy,_]=self.mem.get(c.position());
+                    (cx-x).hypot(cy-y)<radius+self.mem.get(c.box_size())+0.6
+                }
+        }){return None;}
+        Some([x,y,z])
+    }
+
+    /// Native phase transition: only the exact final arena actor at the
+    /// authored split event. Never poof or kill the unified logical actor.
+    pub(super) fn devourer_split_tick(&mut self,parent:Character) {
+        if self.devourer_phase(parent)!=Some(0) || self.mem[parent.chosen()]!=1
+            || self.mem[parent.ai_state()]!=2 || self.mem[parent.hits()]==0
+            || self.mem[parent.hits()]!=self.mem[parent.hits_max()].div_ceil(2) {return;}
+        if (0..MAX_CHARACTER as u32).map(Character::nth).any(|c|{
+            (self.object.main_character_on[c.number() as usize]!=0 || self.object.main_character_reserve_on[c.number() as usize]!=0)
+                && self.devourer_phase(c)==Some(2)
+        }){return;}
+        if self.object.main_unused_character_count==0{return;}
+        let [x,y,_]=self.mem.get(parent.position());
+        let spin=f32::from(self.mem.get(parent.spin()))*std::f32::consts::TAU/65536.0;
+        let (s,c)=spin.sin_cos();
+        let local=|side:f32,forward:f32|[x-s*side+c*forward,y+c*side+s*forward];
+        let mut sites=vec![local(4.5,1.45),local(-4.5,-1.45)];
+        for radius in [4.5f32,6.5,8.5] {
+            for i in 0..16 {
+                let (s,c)=(i as f32*std::f32::consts::TAU/16.0).sin_cos();
+                sites.push([x+c*radius,y+s*radius]);
+            }
+        }
+        // If the fight moved to a thin part of the bridge, search the actual
+        // broad approved platform under the same native room rotation.
+        let rotation=f32::from(self.mem.u16(map_room(u32::from(self.map.map_current_room))+8))*std::f32::consts::TAU/65536.0;
+        let (s,c)=rotation.sin_cos();
+        for a in [52.0,56.0,60.0,64.0] {
+            for b in [-12.0,-8.0,-4.0,0.0,4.0,8.0,12.0] {
+                sites.push([a*c-b*s,a*s+b*c]);
+            }
+        }
+        let Some((red_site,violet_site))=sites.iter().filter_map(|&p|self.devourer_site(parent,p,2.0)).find_map(|red|{
+            sites.iter().filter_map(|&p|self.devourer_site(parent,p,1.5)).find(|violet|{
+                (red[X]-violet[X]).hypot(red[Y]-violet[Y])>5.0
+            }).map(|violet|(red,violet))
+        }) else{return;};
+        let file=self.sdf_find_filetype("CDEVOUR",SDF_FILE_IS_RUN);
+        if file==NULL{return;}
+        let script=self.sdf_index_get_data(file);
+        let backup=(self.script.current_object_data,self.script.current_object_item,
+            self.object.global_spawn_owner,self.object.global_spawn_target,self.object.global_spawn_team,
+            self.object.global_spawn_subtype,self.object.global_spawn_class);
+        self.object.global_spawn_owner=MAX_CHARACTER;
+        self.object.global_spawn_target=MAX_CHARACTER;
+        self.object.global_spawn_team=TEAM_MONSTER;
+        self.object.global_spawn_subtype=128;
+        let spawn=self.obj_spawn(CHARACTER,violet_site[X],violet_site[Y],violet_site[Z],script,65535);
+        self.object.global_spawn_owner=backup.2;
+        self.object.global_spawn_target=backup.3;
+        self.object.global_spawn_team=backup.4;
+        self.object.global_spawn_subtype=backup.5;
+        self.object.global_spawn_class=backup.6;
+        if let Some(violet)=Character::from_ptr(spawn) {
+            // Only after successful native allocation commit the phase.
+            let remaining=self.mem[parent.hits()];
+            let red_hp=remaining.div_ceil(2);
+            let violet_hp=remaining/2;
+            self.mem[parent.equip_colors(0)]=(self.mem[parent.equip_colors(0)]&63)|64;
+            self.mem[violet.room_object()]=8;
+            for (child,position,hp) in [(parent,red_site,red_hp),(violet,violet_site,violet_hp)] {
+                self.mem.set(child.position(),position);
+                self.mem.set(child.goto(),[position[X],position[Y]]);
+                self.mem.set(child.floor_z(),position[Z]);
+                self.mem.set(child.velocity(),[0.0;3]);
+                self.mem[child.hits_max()]=hp;
+                self.mem[child.hits()]=hp;
+                self.mem[child.hits_tapped()]=0;
+                self.mem.set(child.experience_given(),117);
+                self.mem[child.chosen()]=0;
+                // Script-local event: bind transformed model/child arrival,
+                // reset hull, movement and animation without any HP/XP event.
+                self.mem[child.event()]=250;
+                self.fast_run_script(script,FAST_FUNCTION_EVENT,child.ptr());
+            }
+            self.encounter_devourer_split(parent,violet);
+        }
+        self.script.current_object_data=backup.0;
+        self.script.current_object_item=backup.1;
+    }
+    /// Deferred native spawning, outside damage/character script dispatch.
+    /// Exact original record, original object ID and subtype, no synthesized
+    /// treasure roll. Pending failures can retry but claimed rewards cannot.
+    pub(super) fn abyss_spawn_rewards(&mut self) {
+        let room=self.map.map_current_room;
+        if self.abyss_twin_mask(room)!=Some(3){return;}
+        let data=map_room(u32::from(room));
+        let file=self.model_slot_get_ptr(data);
+        let group=file+self.sdf_read_unsigned_int(file+SRF_OBJECT_GROUP_OFFSET);
+        if self.sdf_read_unsigned_short(group)!=1 || self.sdf_read_unsigned_short(group+2)!=16{return;}
+        let index=self.sdf_find_filetype("CCHEST",SDF_FILE_IS_RUN);
+        if index==NULL{return;}
+        let script=self.sdf_index_get_data(index);
+        let rotation=self.mem.u16(data+8);
+        let angle=f32::from(rotation)*std::f32::consts::TAU/65536.0;
+        let (sine,cosine)=angle.sin_cos();
+        let backup=(self.random.next_random,self.script.current_object_item,self.script.current_object_data,
+            self.object.global_spawn_owner,self.object.global_spawn_target,self.object.global_spawn_team,
+            self.object.global_spawn_subtype,self.object.global_spawn_class);
+        for id in Self::ABYSS_CHESTS {
+            if self.mem[data+32+u32::from(id>>3)]&(1<<(id&7))!=0 {continue;}
+            if (0..MAX_CHARACTER as u32).map(Character::nth).any(|ch|{
+                let n=ch.number() as usize;
+                (self.object.main_character_on[n]!=0||self.object.main_character_reserve_on[n]!=0)
+                    && self.mem[ch.room_object()]==id
+            }){continue;}
+            let rec=group+4+u32::from(id)*22;
+            if self.mem.slice(rec,11)!=b"CCHEST.RUN\0" || self.mem[rec+13]>>4!=15 {continue;}
+            let subtype=match self.mem[rec+13]&15 {4=>0,7=>192,_=>continue};
+            let [x,y,z]=self.srf_xyz(rec+16);
+            self.random.next_random=u16::from(self.mem[data+10])+u16::from(id);
+            let _=self.random_number(); // original native guaranteed chance draw
+            self.object.global_spawn_team=self.mem[rec+14];
+            self.object.global_spawn_subtype=subtype;
+            self.object.global_spawn_owner=MAX_CHARACTER;
+            self.object.global_spawn_target=MAX_CHARACTER;
+            let spawn=self.obj_spawn(CHARACTER,cosine*x-sine*y,sine*x+cosine*y,z,script,65535);
+            if let Some(ch)=Character::from_ptr(spawn){
+                let model=self.model_slot_get_ptr(ch.base_model().ptr());
+                if model!=NULL {self.mem.set(ch.frame(),self.mem.u16(model+8));}
+                self.mem.set(ch.ai_timer(),1);
+                self.mem[ch.room_object()]=id;
+                self.mem.set(ch.spin(),(u16::from(self.mem[rec+15])<<8).wrapping_add(rotation).wrapping_add(16384));
+            }
+        }
+        self.random.next_random=backup.0;
+        self.script.current_object_item=backup.1;
+        self.script.current_object_data=backup.2;
+        self.object.global_spawn_owner=backup.3;
+        self.object.global_spawn_target=backup.4;
+        self.object.global_spawn_team=backup.5;
+        self.object.global_spawn_subtype=backup.6;
+        self.object.global_spawn_class=backup.7;
+    }
+
     /// Records which room objects have been poof'd
     pub fn map_record_objects(&mut self) {
         if self.map.map_current_room >= self.map.num_map_room {
@@ -1087,12 +1873,24 @@ impl Game {
         }
         // One bit for each object.  Whoever is still here wasn't...
         let defeated = map_room(self.map.map_current_room as u32) + 32;
+        let twins=self.abyss_twin_mask(self.map.map_current_room);
+        let previous:[u8;8]=std::array::from_fn(|i|self.mem[defeated+i as u32]);
         self.mem.fill(defeated, 255, 8);
         for ch in (0..MAX_CHARACTER as u32).map(Character::nth) {
             let object = self.mem[ch.room_object()];
             if self.object.main_character_on[ch.number() as usize] != 0 && object < 64 && !self.is_players_helper(ch) {
                 self.mem[defeated + (object >> 3) as u32] &= !(1 << (object & 7));
                 self.mem[ch.room_object()] = 255;
+            }
+        }
+        if let Some(mask)=twins {
+            self.mem[defeated+7]=(self.mem[defeated+7]&63)|(mask<<6);
+            for id in Self::ABYSS_CHESTS.into_iter().chain([7,8]) {
+                let bit=1<<(id&7);
+                let at=defeated+u32::from(id>>3);
+                let claimed=if matches!(id,7|8){mask&(1<<(id-7))!=0}
+                    else {previous[usize::from(id>>3)]&bit!=0};
+                self.mem[at]=(self.mem[at]&!bit)|if claimed{bit}else{0};
             }
         }
     }
@@ -1114,6 +1912,7 @@ impl Game {
     /// The ordinary defeated-object query also says "defeated" for an absent object,
     /// which is not enough when a boss is waiting for its encounter to start.
     pub fn map_record_desert_boss_defeat(&mut self, ch: Character) {
+        self.abyss_record_native_object(ch);
         let room = self.map.map_current_room;
         if room >= self.map.num_map_room || self.mem[ch.hits()] != 0 || self.mem[ch.team()] != TEAM_MONSTER {
             return;
@@ -1141,6 +1940,9 @@ impl Game {
     /// Whether one of the 64 objects of a room is gone.  The map only knows it after the players leave, so
     /// in the current room it's about who is there, or waits for a trap.
     fn map_object_is_defeated(&self, room: u16, object: i32) -> bool {
+        if matches!(object,7|8) {
+            if let Some(mask)=self.abyss_twin_mask(room){return mask&(1<<(object-7))!=0;}
+        }
         if !(0..64).contains(&object) {
             return false;
         }
@@ -1184,6 +1986,53 @@ impl Game {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn native_automap_shrine_glyph_uses_actual_room_center_and_activation() {
+        use crate::world::test_room::TestRoom;
+        let mut room=TestRoom::new();
+        room.call("MAPGEN.SETUP",&[]);
+        for name in ["TOWNVR0","CAVESVR0","UPPERVR0","LOWERVR0","MINESVR0","JUNGSHRN","DESSHRN0"] {
+            let file=room.file(name,SDF_FILE_IS_SRF) as i32;
+            let n=(0..room.map.num_map_room).find(|&i|room.map_get(i as i32,MAP_ROOM_SRF)==Some(file)).unwrap();
+            let data=map_room(u32::from(n));
+            let quest=matches!(name,"JUNGSHRN"|"DESSHRN0");
+            assert_ne!(room.mem[data+13]&MAP_ROOM_FLAG_VIRTUE,0);
+            room.mem[data+13]&=!MAP_ROOM_FLAG_VISITED;
+            room.mem[data+29]|=MAP_DOOR_WAYSTONE;
+            let expected=if quest { ShrineMarker::QuestShrine } else { ShrineMarker::DormantWaystone };
+            assert_eq!(room.shrine_marker_kind(n),expected,"{name}: awakening without visit is not active");
+            room.mem[data+13]|=MAP_ROOM_FLAG_VISITED;
+            room.mem[data+29]&=!MAP_DOOR_WAYSTONE;
+            assert_eq!(room.shrine_marker_kind(n),expected,"{name}: visit alone");
+            room.mem[data+29]|=MAP_DOOR_WAYSTONE;
+            let active=if quest { ShrineMarker::QuestShrine } else { ShrineMarker::ActiveWaystone };
+            assert_eq!(room.shrine_marker_kind(n),active);
+            let colors:Vec<_>=shrine_marker_layers(active).map(|&(c,_)|c).collect();
+            assert!(colors.contains(&SHRINE_GOLD));
+            assert_eq!(colors.contains(&SHRINE_TEAL),!quest);
+            assert_eq!(colors.contains(&SHRINE_AMBER),quest);
+            let dormant:Vec<_>=shrine_marker_layers(expected).map(|&(c,_)|c).collect();
+            assert!(!dormant.contains(&SHRINE_TEAL));
+            assert_eq!(dormant.contains(&SHRINE_MUTED),!quest);
+            // Both automap projections retain their established center and
+            // rotation. Solid glyphs have no sampling, alpha or UV artifacts.
+            for small in [false,true] {
+                let center=room.automap_room_center(n,small);
+                for side in [[1.0,0.0],[0.0,1.0],[-1.0,0.0],[0.70710677,0.70710677]] {
+                    assert_eq!(shrine_marker_point(center,side,[0.0,0.0]),center);
+                    for &(_,points) in shrine_marker_layers(active) {
+                        for &p in points {
+                            let xy=shrine_marker_point(center,side,p);
+                            let radius=(xy[0]-center[0]).hypot(xy[1]-center[1]);
+                            assert!((radius-p[0].hypot(p[1])).abs()<0.01);
+                            assert!(radius<78.0);
+                        }
+                    }
+                }
+            }
+        }
+    }
 
     #[test]
     fn a_door_opens_on_both_sides() {

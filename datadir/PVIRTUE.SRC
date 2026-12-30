@@ -30,6 +30,13 @@ int Refresh()
   int self, child
 
   self = FindSelf()
+  if(!self.misc6)
+    if(WAYSTONE.Kind(MAPGEN.GetCurrentRoom()))
+      self.misc6 = WAYSTONE.Ensure(self)
+    else
+      self.misc6 = TRUE
+  if(WAYART.Marker(self))
+    return TRUE
   SetImage(self, self.misc7)
   if(MAPGEN.GetCurrentArea() == AREA_DESERT && self.misc7 == 4)
     self.width = 4.0

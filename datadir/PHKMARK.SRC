@@ -1,0 +1,91 @@
+// Native visual-only warnings and impacts, using approved Hollow King sprites.
+int Ring(float x,float y,float radius,int impact)
+  int self,child
+  float z
+  self = FindSelf()
+  z = RoomHeightXY(x,y)
+  if(z > 78.0 || z < -78.0)
+    return FALSE
+  child = Spawn(PARTICLE,x,y,z+0.08,"FILE:PHKMARK.RUN")
+  if(child)
+    child.owner = FindIndex(self)
+    child.image = "FILE:=HKRIFT.RGB"
+    child.flags = PART_SPIN_ON | PART_FLAT_ON | PART_LIGHT_ON
+    child.width = radius*2.0
+    child.length = child.width
+    child.misc1 = impact
+    child.red = 255
+    child.green = 155
+    child.blue = 75
+    child.alpha = 220
+    if(impact)
+      child.red = 255
+      child.green = 218
+      child.blue = 125
+  return child
+
+int Flash(float x,float y,float z,float size,int image)
+  int child
+  child = Spawn(PARTICLE,x,y,z,"FILE:PHKMARK.RUN")
+  if(child)
+    child.image = image
+    child.flags = PART_SPIN_ON | PART_LIGHT_ON
+    child.misc1 = 1
+    child.width = size
+    child.length = size
+    child.red = 230
+    child.green = 175
+    child.blue = 255
+    child.alpha = 240
+  return child
+
+int Spawn()
+  int self
+  self = FindSelf()
+  self.timer = 1
+  self.misc2 = 0
+  self.image = "FILE:=HKRIFT.RGB"
+  self.flags = PART_SPIN_ON | PART_LIGHT_ON
+
+int Refresh()
+  int self,actor
+  self = FindSelf()
+  self.timer = 1
+  self.misc2++
+  if(self.misc1)
+    if(self.misc2 >= 20)
+      GoPoof(POOF_SELF)
+      return TRUE
+    self.alpha = 240-self.misc2*11
+    return TRUE
+  actor = FindOwner()
+  if(!actor || SystemGet(SYS_CHARACTERSCRIPTFILE,0,self.owner) != "FILE:CHOLLOW.RUN")
+    GoPoof(POOF_SELF)
+    return TRUE
+  if(actor.hits == 0 || actor.aistate != 3 || actor.charge != 1 || self.misc2 > 155)
+    GoPoof(POOF_SELF)
+    return TRUE
+  self.alpha = 155+(sin(self.misc2*10.0)+1.0)*45.0
+
+// Cosmetic native explosion: no hit flags or item displacement. The actual
+// native Strike/Landing calls remain the only gameplay damage source.
+int Burst(float x,float y,float z,float radius,int charge)
+  int i
+  float a,u,v
+  if(z < -78.0 || z > 78.0)
+    return FALSE
+  Flash(x,y,z+0.8,radius*1.35,"FILE:=HKFLAR.RGB")
+  i = 0
+  while(i < 8)
+    a = i*45.0
+    u = sin(a)
+    v = sin(a+90.0)
+    IARC.Spark(x+u*radius*0.72,y+v*radius*0.72,z+0.5,u*0.09,v*0.09,0.19,radius*0.36,255,15,"FILE:=HKFANG.RGB",14398719)
+    i++
+  if(charge >= 128)
+    // Reuse tank's real expansion/smoke/shake path, with zero damage and
+    // zero wounds. It cannot knock items about or hit any character.
+    PEXPLODE.Effect(x,y,z+0.6,0.0,0.0,0.0,DAMAGE_VOLT,0,0,MAX_CHARACTER,TEAM_NEUTRAL,"FILE:=HKFLAR.RGB",7489696,charge)
+  else
+    SystemSet(SYS_SCREENSHAKE,0,2,8)
+  return TRUE

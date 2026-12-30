@@ -25,6 +25,10 @@ int Refresh()
 
 
   self.misc6--
+  if(self.misc4 == 173)
+    self.image = KFXVIS.Image(7,KFXVIS.Phase(7,self.misc5))
+    self.misc5++
+    self.alpha = (self.misc6*234)/26
   angle = (RollDice(1, 256)*360)>>8
   x = self.x+self.colsize*sin(angle)
   y = self.y+self.colsize*sin(angle+90.0)

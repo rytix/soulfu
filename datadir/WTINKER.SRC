@@ -208,7 +208,10 @@ int Draw(int panel, int gnome, int player)
   while(i <= INVENTION_LAST)
     Sector(gnome, i, picked)
     i++
-  WindowMegaImage(-10.0, -16.2, 10.0, -16.2, 10.0, -13.7, -10.0, -13.7, 0.0, 0.0, 1.0, 1.0, WHITE, ALPHA_NONE, "FILE:=WHLBAND.RGB")
+  if("FILE:=KUFIELD.RGB")
+    WSTATUS.KUR1Region(-10.0,-16.2,20.0,2.5,289,427,218,74,"FILE:=KUFIELD.RGB")
+  else
+    WindowMegaImage(-10.0, -16.2, 10.0, -16.2, 10.0, -13.7, -10.0, -13.7, 0.0, 0.0, 1.0, 1.0, WHITE, ALPHA_NONE, "FILE:=WHLBAND.RGB")
   WindowMegaImage(-12.2, 13.35, 12.2, 13.35, 12.2, 16.4, -12.2, 16.4, 0.0, 0.0, 1.0, 1.0, WHITE, ALPHA_NONE, "FILE:=WHLBAND.RGB")
 
 

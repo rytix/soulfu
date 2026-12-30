@@ -34,20 +34,26 @@ int CanSpit(int target)
 
 //-----------------------------------------------------------------------
 int AIScript()
-  int self, target
+  int self, target, pause
   self = FindSelf()
   self.aitimer = 10
   if(!CFOREST.CanThink())
     return FALSE
-  target = CFOREST.FindPrey(40.0)
+  pause = 90
+  if(CFOREST.RoamingHostile())
+    target = CFOREST.RoamPrey(40.0)
+    pause = 78
+  else
+    target = CFOREST.FindPrey(40.0)
   if(!target)
-    CFOREST.Stop()
-    return FALSE
+    return CFOREST.RoamIdle(3.0)
   if(CanSpit(target))
-    if(CFOREST.Attack(ACTION_MAGIC, 90))
+    if(CFOREST.RoamingHostile())
+      self.tetimer = 0
+    if(CFOREST.Attack(ACTION_MAGIC, pause))
       PlaySound("FILE:FROGCROK.RAW", 256, 160)
     return TRUE
-  return CFOREST.GoTo(target, 3.0)
+  return CFOREST.RoamPursue(target, 3.0)
 
 //-----------------------------------------------------------------------
 int FrameEvent()
@@ -60,6 +66,7 @@ int FrameEvent()
 
 //-----------------------------------------------------------------------
 int Event()
+  CFOREST.RoamEvent()
   CFOREST.Event(NULL, NULL)
 
 //-----------------------------------------------------------------------
@@ -67,6 +74,14 @@ int Refresh()
   int self
   self = FindSelf()
   self.timer = 1
+  // Native hop only moves at poses 56..66. Extend airborne motion,
+  // preserving stationary crouch, takeoff, planted feet and landing.
+  if(CFOREST.RoamingHostile() && self.action == ACTION_WALK)
+    if(self.frame >= 56 && self.frame <= 66)
+      if(self.frame <= 63)
+        CFOREST.Walk(0.265)
+      else
+        CFOREST.Walk(0.180)
   if(CFOREST.IsAttacking(ACTION_MAGIC))
     // Something green grows in its mouth...
     PCHARGE.BallAlphaEffect(self.x + self.frontx*1.25, self.y + self.fronty*1.25, self.z + 1.05, 0.52, "FILE:POISON0.RGB", 170)

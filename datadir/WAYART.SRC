@@ -1,0 +1,201 @@
+// Kat Waystone R1, visual-only. Uses actual discovery and destination
+// queries, never mutates map state or invents travel points.
+int RegionIndex(int region_id)
+  if(region_id == 1)
+    return 0
+  if(region_id == 2)
+    return 4
+  if(region_id == 3)
+    return 6
+  if(region_id == 4)
+    return 7
+  if(region_id == 5)
+    return 8
+  return -1
+
+int ShortLabel(int region_id)
+  if(region_id == 1)
+    return "Castle"
+  if(region_id == 2)
+    return "Caves"
+  if(region_id == 3)
+    return "Upper Dungeon"
+  if(region_id == 4)
+    return "Lower Dungeon"
+  if(region_id == 5)
+    return "Mines"
+  return "Waystone"
+
+int Traveling()
+  int win,marker
+  win = FindWindow(65535,"FILE:WWAYSTN.RUN")
+  if(win && win.stat06w)
+    marker = FindByIndex(win.stat00w)
+    if(WAYSTONE.IsActor(marker) && marker.aistate)
+      return TRUE
+  return FALSE
+
+int Marker(int part)
+  int room,region_id,awakened,opening,child
+  room = MAPGEN.GetCurrentRoom()
+  region_id = WAYSTONE.Kind(room)
+  if(!region_id || WTEST.IsOn())
+    return FALSE
+  if(!SystemGet(SYS_MAPROOM,room,MAP_ROOM_WAYSTONE_OK))
+    return FALSE
+  if("FILE:=KWSTONE.RGB" == NULL || "FILE:=KWPOINT.RGB" == NULL || "FILE:LITEKWRN.RGB" == NULL)
+    return FALSE
+  awakened = SystemGet(SYS_MAPROOM,room,MAP_ROOM_WAYSTONE)
+  opening = Traveling()
+  part.image = "FILE:=KWSTONE.RGB"
+  part.flags = PART_SPIN_ON | PART_FLAT_ON
+  part.alpha = 230
+  part.width = 5.5
+  part.misc5 = 240
+  if(awakened)
+    part.misc5 = 241
+    part.width = 6.2
+  if(opening)
+    part.misc5 = 242
+    part.flags = PART_SPIN_ON
+    part.width = 7.5
+  part.length = part.width
+  part.spin = 0
+  part.vspin = 0
+  // At most two persistent auxiliary particles; no spawned spark stream.
+  if(!(part.misc4 & 1))
+    child = Spawn(PARTICLE,part.x,part.y,part.z+0.06,"FILE:PWSTNFX.RUN")
+    if(child)
+      child.misc7 = 1
+      part.misc4 = part.misc4 | 1
+  if(!(part.misc4 & 2))
+    child = Spawn(PARTICLE,part.x,part.y,part.z+0.12,"FILE:PWSTNFX.RUN")
+    if(child)
+      child.misc7 = 2
+      part.misc4 = part.misc4 | 2
+  part.timer = 1
+  return TRUE
+
+int Layer(int part)
+  int room,region_id,opening,frame
+  room = MAPGEN.GetCurrentRoom()
+  region_id = RegionIndex(WAYSTONE.Kind(room))
+  part.timer = 1
+  part.alpha = 0
+  if(region_id < 0 || WTEST.IsOn() || !SystemGet(SYS_MAPROOM,room,MAP_ROOM_WAYSTONE))
+    return FALSE
+  opening = Traveling()
+  part.spin = 0
+  part.vspin = 0
+  part.flags = PART_SPIN_ON | PART_FLAT_ON
+  if(part.misc7 == 1)
+    part.image = "FILE:=KWPOINT.RGB"
+    part.misc5 = 240+region_id
+    part.width = 2.75
+    part.alpha = 255
+    if(opening)
+      part.flags = PART_SPIN_ON
+      part.width = 3.4
+  else
+    part.image = "FILE:LITEKWRN.RGB"
+    frame = (SystemGet(SYS_MAINGAMEFRAME,0,0)%120)/10
+    part.misc5 = 240+frame
+    part.flags = PART_LIGHT_ON | PART_SPIN_ON | PART_FLAT_ON
+    part.width = 7.0
+    if(NumLocalPlayer() < 4)
+      part.alpha = 92
+    if(opening)
+      part.flags = PART_LIGHT_ON | PART_SPIN_ON
+      part.alpha = 150
+      part.width = 9.0
+  part.length = part.width
+  return TRUE
+
+// Common native rectangle layout, for both actual drawing and regression
+// tests. Units are existing window text units; map always retains 3:2.
+float BoxValue(float ratio,int field_id)
+  if(ratio < 1.198)
+    if(field_id == 0)
+      return 26.0
+    if(field_id == 1)
+      return 34.0
+    if(field_id == 2)
+      return 0.8
+    if(field_id == 3)
+      return 1.0
+    if(field_id == 4)
+      return 24.4
+    if(field_id == 5)
+      return 0.8
+    if(field_id == 6)
+      return 18.7
+    return 24.4
+  if(field_id == 0)
+    return 38.0
+  if(field_id == 1)
+    return 18.0
+  if(field_id == 2)
+    return 0.65
+  if(field_id == 3)
+    return 1.15
+  if(field_id == 4)
+    return 23.4
+  if(field_id == 5)
+    return 24.6
+  if(field_id == 6)
+    return 1.5
+  return 12.8
+
+MapPin(float x,float y,float w,int region_id,int chosen_id,int visible_mask)
+  int index,cur,atlas,px,py
+  float u,v,h,size,xx,yy
+  cur = WAYSTONE.Kind(MAPGEN.GetCurrentRoom())
+  if(!(visible_mask & (1<<(region_id-1))) && region_id != cur)
+    return FALSE
+  index = RegionIndex(region_id)
+  if(index < 0)
+    return FALSE
+  atlas = "FILE:=KWPOINT.RGB"
+  h = w*0.6666667
+  u = 0.1484375
+  v = 0.8310547
+  if(region_id == 2)
+    u = 0.8216146
+    v = 0.5058594
+  if(region_id == 3)
+    u = 0.2760417
+    v = 0.4570313
+  if(region_id == 4)
+    u = 0.108724
+    v = 0.3867188
+  if(region_id == 5)
+    u = 0.2428385
+    v = 0.2138672
+  xx = x+w*u
+  yy = y+h*v
+  size = 2.4
+  // Only real awakened/current points. No clickable decorative quads.
+  WSTATUS.KUR1Region(xx-size*0.5,yy-size*0.5,size,size,324,452,56,56,atlas)
+  px = 4+(index&3)*128
+  py = 4+(index>>2)*128
+  size = 1.65
+  WSTATUS.KUR1Region(xx-size*0.5,yy-size*0.5,size,size,px,py,120,120,atlas)
+  if(region_id == chosen_id || region_id == cur)
+    size = 2.85
+    WSTATUS.KUR1Region(xx-size*0.5,yy-size*0.5,size,size,388,452,56,56,atlas)
+  return TRUE
+
+DrawMap(float x,float y,float w,int chosen_id,int visible_mask)
+  float halfw,halfh
+  int region_id
+  halfw = w*0.5
+  halfh = w*0.3333333
+  WSTATUS.KUR1Region(x,y,halfw,halfh,4,4,504,504,"FILE:KWWORLD0.RGB")
+  WSTATUS.KUR1Region(x+halfw,y,halfw,halfh,4,4,504,504,"FILE:KWWORLD1.RGB")
+  WSTATUS.KUR1Region(x,y+halfh,halfw,halfh,4,4,504,504,"FILE:KWWORLD2.RGB")
+  WSTATUS.KUR1Region(x+halfw,y+halfh,halfw,halfh,4,4,504,504,"FILE:KWWORLD3.RGB")
+  region_id = 1
+  while(region_id <= 5)
+    MapPin(x,y,w,region_id,chosen_id,visible_mask)
+    region_id++
+  return TRUE
