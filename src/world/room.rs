@@ -1046,14 +1046,13 @@ impl Game {
     }
 
     /// The optimized path is limited to dense forest rooms on a working GPU.
-    /// Shared-screen play is supported; split-screen and recorded tests keep the original path.
+    /// Recorded tests keep the original path.
     pub(crate) fn uses_resident_forest(&self) -> bool {
         #[cfg(test)]
         if std::env::var_os("FOREST_PRODUCTION_BASELINE").is_some() {
             return false;
         }
         self.platform.uses_gpu_renderer()
-            && !self.split.is_on()
             && !crate::playtest::active()
             && self.room.forest.as_ref().is_some_and(ForestLook::uses_resident_mesh)
     }
@@ -1314,7 +1313,6 @@ impl Game {
         flags: u8,
         strips: &[ForestStripCache],
         view: &ForestView,
-        projection: &mut Option<gl::MeshProjection>,
     ) {
         let mut visible = Vec::new();
         for strip in strips {
@@ -1337,30 +1335,6 @@ impl Game {
             return;
         }
         let color = |corner: &DenseCorner| view.material_tint(texture, corner.color(layer, flags, drawing.light));
-        if let Some(projection) = projection {
-            gl::projected_triangles(
-                projection,
-                visible.as_chunks::<3>().0.iter().map(|tri| {
-                    tri.map(|(id, corner)| {
-                        let outline = layer == RoomLayer::Outline;
-                        gl::MeshCorner {
-                            id: *id,
-                            xyz: if outline {
-                                std::array::from_fn(|i| corner.xyz[i] + corner.normal[i] * drawing.line_size)
-                            } else {
-                                corner.xyz
-                            },
-                            uv: view.material_uv(texture, corner.uv),
-                            rgb: (!outline).then(|| color(corner)),
-                        }
-                    })
-                }),
-            );
-            if layer != RoomLayer::Outline {
-                self.mem.slice_mut(COLOR_TEMP, 3).copy_from_slice(&color(&visible.last().unwrap().1));
-            }
-            return;
-        }
         gl::begin(gl::TRIANGLES);
         if layer == RoomLayer::Outline {
             gl::vertex_positions(
@@ -1379,8 +1353,6 @@ impl Game {
 
     /// Draws the triangle strips of all textures that belong to a layer.
     fn room_draw_layer(&mut self, drawing: &RoomDrawing<'_>, layer: RoomLayer, strips: &[(u8, Ptr)]) {
-        let mut projection =
-            drawing.forest_mesh.is_some().then(|| gl::MeshProjection::new(self.mem.u16(drawing.vertices - 2) as usize));
         for &(texture, mut read) in strips {
             let num_strip = self.mem.u16(read);
             read += 2;
@@ -1425,15 +1397,7 @@ impl Game {
                 if resident {
                     self.draw_resident_forest(drawing, layer, texture, flags, mesh, view);
                 } else {
-                    self.draw_cached_forest_layer(
-                        drawing,
-                        layer,
-                        texture,
-                        flags,
-                        &mesh.strips[texture as usize],
-                        view,
-                        &mut projection,
-                    );
+                    self.draw_cached_forest_layer(drawing, layer, texture, flags, &mesh.strips[texture as usize], view);
                 }
             } else if let Some(mesh) = drawing.dense_mesh.filter(|_| !crate::playtest::active()) {
                 // Cache preserves the exact strip winding, including the provoking last corner.

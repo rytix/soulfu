@@ -352,9 +352,12 @@ impl Game {
             display_shade_off();
             display_zbuffer_on();
             display_cull_on();
+            // Nothing moves until all of them have seen it
+            self.volume.is_same_moment = number > 0;
             self.draw_world();
             self.leave_view();
         }
+        self.volume.is_same_moment = false;
         self.see_through_from(self.display.map_side_xy);
         self.display_look_from(&shared);
         self.draw_split_lines();
@@ -507,16 +510,14 @@ mod tests {
     }
 
     #[test]
-    fn dense_forest_only_stays_on_the_card_without_split_screen() {
+    fn dense_forest_stays_on_the_card_for_everybody() {
         for number in [1, 2, 4] {
             let (mut room, _) = split_room(number);
             let [forest, walls] = [room.file("JUNGLE09", SDF_FILE_IS_SRF), room.file("WALLSET0", SDF_FILE_IS_DDD)];
             room.map_enter_room(forest, walls, -1);
             room.platform.set_test_gpu_renderer(true);
             room.split_update();
-            assert_eq!(room.uses_resident_forest(), number == 1);
-            room.view_set(VIEW_WANTED, 0);
-            room.split_update();
+            assert_eq!(room.split.is_on(), number > 1);
             assert!(room.uses_resident_forest());
             room.platform.set_test_gpu_renderer(false);
             assert!(!room.uses_resident_forest());

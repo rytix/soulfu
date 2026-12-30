@@ -12,6 +12,8 @@
 //! one band after the other, and draw what is in there, in the right order.  No two threads ever
 //! need the same pixel, and the picture is the same no matter how many threads there are.
 
+use crate::graphics::clip::Clipper;
+use std::ops::Range;
 use std::panic::{catch_unwind, AssertUnwindSafe};
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::mpsc::{channel, Receiver, Sender};
@@ -149,41 +151,6 @@ pub struct Corner {
     pub color: [f32; 4],
 }
 
-/// A raw, fully projectable mesh batch. Drawing in memory can make the original corners from it.
-#[derive(Clone, Copy, Debug, PartialEq)]
-pub(super) struct RawMeshState {
-    pub(super) viewport: [f32; 4],
-    pub(super) depth_range: [f32; 2],
-    pub(super) window_height: f32,
-    pub(super) cull_on: bool,
-    pub(super) clockwise: bool,
-}
-
-#[derive(Clone, Copy)]
-pub(super) struct RawMeshVertex {
-    pub(super) clip: [f32; 4],
-    pub(super) uv: [f32; 2],
-    pub(super) color: [f32; 4],
-}
-
-impl RawMeshState {
-    pub(super) fn corner(self, vertex: RawMeshVertex) -> Corner {
-        let [x, y, z, w] = vertex.clip;
-        let over_w = 1.0 / w;
-        let [left, bottom, width, height] = self.viewport;
-        let grid = |pixels: f32| (pixels * GRID as f32 + 0.5).floor() as i32;
-        let [near, far] = self.depth_range;
-        Corner {
-            x: grid(left + (x * over_w + 1.0) * 0.5 * width),
-            y: grid(self.window_height - bottom - (y * over_w + 1.0) * 0.5 * height),
-            depth: near + (z * over_w + 1.0) * 0.5 * (far - near),
-            over_w,
-            tex: vertex.uv.map(|v| v * over_w),
-            color: vertex.color.map(|v| v * over_w),
-        }
-    }
-}
-
 /// Immutable vertices of a room material; the GPU keeps a resident vertex buffer.
 #[derive(Clone, Copy)]
 pub(crate) struct ResidentVertex {
@@ -194,23 +161,91 @@ pub(crate) struct ResidentVertex {
     pub(crate) owner: u32,
 }
 
-#[derive(Clone, Copy, Debug)]
-pub(super) struct ResidentState {
-    pub(super) raster: RawMeshState,
-    pub(super) matrix: [f32; 16],
-    pub(super) hidden: [u32; 8],
-    pub(super) line_size: f32,
-    pub(super) outline: bool,
+/// How to draw a mesh that stays on the card.
+#[derive(Clone, Copy)]
+pub struct ResidentState {
+    pub view: View,
+    /// If only one side is visible: TRUE for the clockwise one
+    pub visible: Option<bool>,
+    /// One bit for each owner that isn't drawn
+    pub hidden: [u32; 8],
+    pub line_size: f32,
+    pub outline: bool,
+}
+
+/// A corner where the game put it, in the coordinates of the room: its place, its place on the
+/// texture, its color, and the number of its [`View`].  These are the bytes that the graphics card
+/// gets, and that's why the `f32` are there as bits.
+pub type Point = [u32; 7];
+pub const POINT_COLOR: usize = 5;
+const POINT_VIEW: usize = 6;
+
+pub fn point([x, y, z]: [f32; 3], [s, t]: [f32; 2], color: [u8; 4], view: u32) -> Point {
+    [x.to_bits(), y.to_bits(), z.to_bits(), s.to_bits(), t.to_bits(), u32::from_le_bytes(color), view]
+}
+
+/// Gives the place, the place on the texture, and the color.
+pub fn unpacked(point: &Point) -> ([f32; 3], [f32; 2], [u8; 4]) {
+    let [x, y, z, s, t] = [0, 1, 2, 3, 4].map(|i| f32::from_bits(point[i]));
+    ([x, y, z], [s, t], point[POINT_COLOR].to_le_bytes())
+}
+
+/// How to look at the corners of the room.
+#[derive(Clone, Copy, PartialEq)]
+pub struct View {
+    /// From the room to what's visible, which is between -w and w
+    pub matrix: [f32; 16],
+    /// The part of the picture that shows it: left, bottom, width, height
+    pub viewport: [i32; 4],
+    /// The nearest and the farthest value for the depth buffer
+    pub depth_range: [f32; 2],
+    /// The one of the [`Paint`]
+    pub alpha_above: Option<f32>,
+}
+
+/// The game goes back to a view from before, but not farther than this.
+const MANY_VIEWS: usize = 32;
+
+/// What to do with the corners of a [`Command::Shape`].
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum Kind {
+    /// If only one side is visible: TRUE for the clockwise one
+    Triangles {
+        visible: Option<bool>,
+    },
+    Lines,
 }
 
 /// Something to draw.  The paints are numbers in the list of the [`Frame`].
 #[derive(Clone)]
 pub(super) enum Command {
-    Clear { color: Option<u32>, depth: bool, stencil: Option<u8> },
-    Triangle { paint: u32, corners: [Corner; 3] },
+    Clear {
+        color: Option<u32>,
+        depth: bool,
+        stencil: Option<u8>,
+    },
     SummarizeDepth,
-    Line { paint: u32, ends: [Corner; 2] },
-    ResidentMesh { paint: u32, state: ResidentState, vertices: Arc<Vec<ResidentVertex>> },
+    /// The points from the first to the last number.  All of them have this view
+    Shape {
+        paint: u32,
+        view: u32,
+        kind: Kind,
+        points: Range<u32>,
+    },
+    ResidentMesh {
+        paint: u32,
+        state: ResidentState,
+        vertices: Arc<Vec<ResidentVertex>>,
+    },
+    /// Only for drawing in memory, which makes these two of the shapes and meshes
+    Triangle {
+        paint: u32,
+        corners: [Corner; 3],
+    },
+    Line {
+        paint: u32,
+        ends: [Corner; 2],
+    },
 }
 
 // ---- the picture
@@ -221,6 +256,8 @@ pub struct Frame<'a> {
     pub size: (usize, usize),
     pub(super) commands: &'a [Command],
     pub(super) paints: &'a [Paint],
+    pub(super) views: &'a [View],
+    pub(super) points: &'a [Point],
 }
 
 impl Frame<'_> {
@@ -247,6 +284,8 @@ struct Picture {
     bands: Vec<Mutex<Band>>,
     commands: Vec<Command>,
     paints: Vec<Paint>,
+    views: Vec<View>,
+    points: Vec<Point>,
     /// The commands for each band
     lists: Vec<Vec<u32>>,
     /// The next band that nobody works on yet
@@ -296,20 +335,42 @@ impl Canvas {
         }
     }
 
-    /// Draws a triangle.  Both sides are visible.
-    pub fn triangle(&mut self, mut corners: [Corner; 3]) {
-        let size = double_size(&corners);
-        if size == 0 {
-            return;
+    /// Gives the number of a view, for the next points.
+    pub fn view(&mut self, view: View) -> u32 {
+        let views = &mut self.picture().views;
+        if let Some(number) = views.iter().rposition(|old| *old == view).filter(|i| i + MANY_VIEWS >= views.len()) {
+            return number as u32;
         }
-        if size < 0 {
-            corners.swap(1, 2);
-        }
+        views.push(view);
+        views.len() as u32 - 1
+    }
+
+    /// Draws triangles whose corners all have the same view.
+    pub fn triangles(&mut self, visible: Option<bool>, triangles: impl Iterator<Item = [Point; 3]>) {
+        self.shape(Kind::Triangles { visible }, triangles);
+    }
+
+    pub fn lines(&mut self, lines: impl Iterator<Item = [Point; 2]>) {
+        self.shape(Kind::Lines, lines);
+    }
+
+    fn shape<const N: usize>(&mut self, kind: Kind, parts: impl Iterator<Item = [Point; N]>) {
         let picture = self.picture();
-        let paint = picture.paints.len() as u32 - 1;
-        let [a, b, c] = corners.map(|corner| corner.y);
-        let rows = first_center(a.min(b).min(c))..first_center(a.max(b).max(c));
-        picture.add(Command::Triangle { paint, corners }, rows);
+        let first = picture.points.len();
+        picture.points.extend(parts.flatten());
+        let last = picture.points.len() as u32;
+        let Some(point) = picture.points.get(first) else { return };
+        let (paint, view) = (picture.paints.len() as u32 - 1, point[POINT_VIEW]);
+        // Shapes that only have other corners are drawn together
+        if let Some(Command::Shape { paint: old_paint, view: old_view, kind: old_kind, points }) =
+            picture.commands.last_mut()
+        {
+            if (*old_paint, *old_view, *old_kind) == (paint, view, kind) {
+                points.end = last;
+                return;
+            }
+        }
+        picture.commands.push(Command::Shape { paint, view, kind, points: first as u32..last });
     }
 
     pub(super) fn resident_mesh(&mut self, state: ResidentState, vertices: Arc<Vec<ResidentVertex>>) {
@@ -322,24 +383,17 @@ impl Canvas {
         picture.add(Command::ResidentMesh { paint, state, vertices }, 0..height);
     }
 
-    pub fn line(&mut self, ends: [Corner; 2]) {
-        let picture = self.picture();
-        let paint = picture.paints.len() as u32 - 1;
-        let [a, b] = ends.map(|end| end.y.div_euclid(GRID));
-        picture.add(Command::Line { paint, ends }, a.min(b)..a.max(b) + 1);
-    }
-
     /// Everything that was asked for.
     pub fn frame(&self) -> Frame<'_> {
-        let Picture { w, h, commands, paints, .. } = &*self.picture;
-        Frame { size: (*w, *h), commands, paints }
+        let Picture { w, h, commands, paints, views, points, .. } = &*self.picture;
+        Frame { size: (*w, *h), commands, paints, views, points }
     }
 
     /// Draws everything that was asked for.
     pub fn finish(&mut self) {
         let picture = self.picture();
         picture.make_bands();
-        picture.expand_resident_meshes();
+        picture.make_triangles();
         picture.index_commands();
         self.crew.get_or_insert_with(Crew::new).work(&self.picture);
         self.picture().next = AtomicUsize::new(0);
@@ -351,6 +405,8 @@ impl Canvas {
         let picture = self.picture();
         picture.commands.clear();
         picture.paints.clear();
+        picture.views.clear();
+        picture.points.clear();
         picture.lists.iter_mut().for_each(Vec::clear);
     }
 
@@ -441,39 +497,59 @@ impl Picture {
     }
 
     /// Writes down a command, unless its rows aren't on the picture.
-    fn add(&mut self, command: Command, rows: std::ops::Range<i32>) {
+    fn add(&mut self, command: Command, rows: Range<i32>) {
         if rows.start.max(0) < rows.end.min(self.h as i32) {
             self.commands.push(command);
         }
     }
 
-    /// Turns meshes that would stay on the graphics card into triangles.
-    fn expand_resident_meshes(&mut self) {
-        if !self.commands.iter().any(|command| matches!(command, Command::ResidentMesh { .. })) {
-            return;
-        }
-        let original = std::mem::take(&mut self.commands);
-        for command in original {
+    /// Finds out where on the picture everything is that the graphics card would have to find.
+    fn make_triangles(&mut self) {
+        let (views, points) = (std::mem::take(&mut self.views), std::mem::take(&mut self.points));
+        let height = self.h as f32;
+        for command in std::mem::take(&mut self.commands) {
             match command {
-                Command::ResidentMesh { paint, state, vertices } => {
-                    for mut corners in super::gl::resident_fallback(state, &vertices) {
-                        let size = double_size(&corners);
-                        if size == 0 || state.raster.cull_on && (size > 0) != state.raster.clockwise {
-                            continue;
-                        }
-                        if size < 0 {
-                            corners.swap(1, 2);
-                        }
-                        let [a, b, c] = corners.map(|v| v.y);
-                        let rows = first_center(a.min(b).min(c))..first_center(a.max(b).max(c));
-                        if rows.start.max(0) < rows.end.clamp(0, self.h as i32) {
-                            self.commands.push(Command::Triangle { paint, corners });
+                Command::Shape { paint, view, kind: Kind::Triangles { visible }, points: range } => {
+                    let clipper = Clipper { view: &views[view as usize], height, visible };
+                    for triangle in points[range.start as usize..range.end as usize].as_chunks::<3>().0 {
+                        clipper.triangle(triangle, |corners| self.add_triangle(paint, corners));
+                    }
+                }
+                Command::Shape { paint, view, kind: Kind::Lines, points: range } => {
+                    let clipper = Clipper { view: &views[view as usize], height, visible: None };
+                    for line in points[range.start as usize..range.end as usize].as_chunks::<2>().0 {
+                        if let Some(ends) = clipper.line(line) {
+                            self.add_line(paint, ends);
                         }
                     }
+                }
+                Command::ResidentMesh { paint, state, vertices } => {
+                    let clipper = Clipper { view: &state.view, height, visible: state.visible };
+                    clipper.mesh(&state, &vertices, |corners| self.add_triangle(paint, corners));
                 }
                 other => self.commands.push(other),
             }
         }
+        // Keeps the memory for the next one
+        (self.views, self.points) = (views, points);
+    }
+
+    fn add_triangle(&mut self, paint: u32, mut corners: [Corner; 3]) {
+        let size = double_size(&corners);
+        if size == 0 {
+            return;
+        }
+        if size < 0 {
+            corners.swap(1, 2);
+        }
+        let [a, b, c] = corners.map(|corner| corner.y);
+        let rows = first_center(a.min(b).min(c))..first_center(a.max(b).max(c));
+        self.add(Command::Triangle { paint, corners }, rows);
+    }
+
+    fn add_line(&mut self, paint: u32, ends: [Corner; 2]) {
+        let [a, b] = ends.map(|end| end.y.div_euclid(GRID));
+        self.add(Command::Line { paint, ends }, a.min(b)..a.max(b) + 1);
     }
 
     /// Finds out which bands each command touches.
@@ -543,7 +619,7 @@ impl Picture {
             Command::Line { paint, ends } => {
                 Brush::new(self.w, band, &self.paints[*paint as usize]).line(ends);
             }
-            Command::ResidentMesh { .. } => unreachable!("mesh expanded before CPU drawing"),
+            Command::Shape { .. } | Command::ResidentMesh { .. } => unreachable!("they are triangles by now"),
         }
     }
 }
@@ -1066,6 +1142,10 @@ mod tests {
     }
     #[test]
     fn depth_summary_preserves_equal_and_intersecting_pixels() {
+        fn triangle(canvas: &mut Canvas, corners: [Corner; 3]) {
+            let picture = canvas.picture();
+            picture.add_triangle(picture.paints.len() as u32 - 1, corners);
+        }
         fn picture(summary: bool) -> Vec<u32> {
             let mut canvas = Canvas::default();
             canvas.resize(64, 48);
@@ -1090,31 +1170,40 @@ mod tests {
             let b = corner(64, 0, 0.2, [1., 0., 0., 1.]);
             let c = corner(64, 48, 0.2, [1., 0., 0., 1.]);
             let d = corner(0, 48, 0.2, [1., 0., 0., 1.]);
-            canvas.triangle([a, b, c]);
-            canvas.triangle([a, c, d]);
+            triangle(&mut canvas, [a, b, c]);
+            triangle(&mut canvas, [a, c, d]);
             if summary {
                 canvas.summarize_depth();
             }
             paint.color_write = true;
             canvas.set_paint(paint.clone());
-            canvas.triangle([a, b, c]);
-            canvas.triangle([a, c, d]);
-            canvas.triangle([
-                corner(1, 1, 0.9, [0., 1., 0., 1.]),
-                corner(63, 5, 0.8, [0., 1., 0., 1.]),
-                corner(29, 47, 0.7, [0., 1., 0., 1.]),
-            ]);
-            canvas.triangle([
-                corner(5, 7, 0.1, [0., 0., 1., 1.]),
-                corner(59, 9, 0.5, [0., 0., 1., 1.]),
-                corner(31, 42, 0.1, [0., 0., 1., 1.]),
-            ]);
+            triangle(&mut canvas, [a, b, c]);
+            triangle(&mut canvas, [a, c, d]);
+            triangle(
+                &mut canvas,
+                [
+                    corner(1, 1, 0.9, [0., 1., 0., 1.]),
+                    corner(63, 5, 0.8, [0., 1., 0., 1.]),
+                    corner(29, 47, 0.7, [0., 1., 0., 1.]),
+                ],
+            );
+            triangle(
+                &mut canvas,
+                [
+                    corner(5, 7, 0.1, [0., 0., 1., 1.]),
+                    corner(59, 9, 0.5, [0., 0., 1., 1.]),
+                    corner(31, 42, 0.1, [0., 0., 1., 1.]),
+                ],
+            );
             canvas.clear(None, true, None);
-            canvas.triangle([
-                corner(0, 0, 0.8, [1., 1., 0., 1.]),
-                corner(7, 2, 0.8, [1., 1., 0., 1.]),
-                corner(2, 14, 0.8, [1., 1., 0., 1.]),
-            ]);
+            triangle(
+                &mut canvas,
+                [
+                    corner(0, 0, 0.8, [1., 1., 0., 1.]),
+                    corner(7, 2, 0.8, [1., 1., 0., 1.]),
+                    corner(2, 14, 0.8, [1., 1., 0., 1.]),
+                ],
+            );
             canvas.finish();
             let mut result = Vec::new();
             let show: Result<(), ()> = canvas.show(|_, pixels| {

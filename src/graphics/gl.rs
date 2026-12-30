@@ -4,12 +4,15 @@
 
 //! The drawing functions that the renderer uses.  They have the names and the behavior of OpenGL
 //! 1.x, which the original game was made for, but there's no OpenGL behind them: this keeps the
-//! state and moves the corners of the triangles to where they belong.  `gpu.rs` draws them in the
+//! state, and writes down the corners of the triangles together with it.  `gpu.rs` draws them in the
 //! window, and `raster.rs` in memory.
 //!
 //! Only what the game needs is here.
 
-use crate::graphics::raster::{double_size, Blend, Canvas, Corner, Far, Frame, Level, Paint, Stencil, Texture, GRID};
+use crate::graphics::raster::{
+    point, Blend, Canvas, Far, Frame, Level, Paint, Point, ResidentState, ResidentVertex, Stencil, Texture, View,
+    POINT_COLOR,
+};
 use crate::playtest::{self, drawing};
 use std::cell::RefCell;
 use std::sync::Arc;
@@ -35,15 +38,6 @@ constants! {
 
 type Matrix = [f32; 16];
 const IDENTITY: Matrix = [1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 1.0];
-
-/// A corner that's in front of the camera, but not on the picture yet.
-#[derive(Clone, Copy, Default)]
-struct Vertex {
-    /// What's visible is between -w and w
-    place: [f32; 4],
-    tex: [f32; 2],
-    color: [f32; 4],
-}
 
 struct Gl {
     canvas: Option<Canvas>,
@@ -82,9 +76,12 @@ struct Gl {
 
     /// The shape that's being made
     shape: u32,
-    vertices: Vec<Vertex>,
+    points: Vec<Point>,
     tex: [f32; 2],
-    color: [f32; 4],
+    /// Red, green, blue, alpha
+    color: [u8; 4],
+    /// The number of the current [`View`], unless something in it changed
+    view: Option<u32>,
 }
 
 thread_local! {
@@ -114,9 +111,10 @@ thread_local! {
         textures: vec![],
         texture: 0,
         shape: LINES,
-        vertices: vec![],
+        points: vec![],
         tex: [0.0; 2],
-        color: [1.0; 4],
+        color: [255; 4],
+        view: None,
     });
 }
 
@@ -128,7 +126,10 @@ fn with<T>(f: impl FnOnce(&mut Gl) -> T) -> T {
 
 /// Starts with a new picture, for a window of this size.
 pub fn resize(w: u32, h: u32) {
-    with(|gl| gl.canvas.get_or_insert_default().resize(w as usize, h as usize));
+    with(|gl| {
+        gl.canvas.get_or_insert_default().resize(w as usize, h as usize);
+        gl.view = None;
+    });
 }
 
 /// Gives the width and height of the picture.
@@ -145,6 +146,7 @@ pub(crate) fn frame<T>(function: impl FnOnce(&Frame) -> T) -> Option<T> {
 /// first row, and the colors of a few rows, with red in the lowest byte.
 pub fn show<E>(function: impl FnMut(usize, &[u32]) -> Result<(), E>) -> Result<(), E> {
     with(|gl| {
+        gl.view = None;
         let Some(canvas) = &mut gl.canvas else { return Ok(()) };
         canvas.finish();
         canvas.show(function)
@@ -156,6 +158,7 @@ pub fn show<E>(function: impl FnMut(usize, &[u32]) -> Result<(), E>) -> Result<(
 pub fn skip(next_too: bool) {
     with(|gl| {
         gl.visible = !next_too;
+        gl.view = None;
         if let Some(canvas) = &mut gl.canvas {
             canvas.forget();
         }
@@ -183,7 +186,7 @@ functions! {
         gl.stacks[gl.mode].push(matrix);
     };
     pop_matrix glPopMatrix() |gl| {
-        gl.combined = None;
+        gl.matrix();
         if gl.stacks[gl.mode].len() > 1 {
             gl.stacks[gl.mode].pop();
         }
@@ -220,21 +223,27 @@ functions! {
         by[14] = (-2.0 * far * near / (far - near)) as f32;
         gl.multiply(by);
     };
-    viewport glViewport(x: i32, y: i32, w: i32, h: i32) |gl| gl.viewport = [x, y, w, h];
-    depth_range glDepthRange(near: f64, far: f64) |gl| gl.depth_range = [near as f32, far as f32];
+    viewport glViewport(x: i32, y: i32, w: i32, h: i32) |gl| {
+        gl.viewport = [x, y, w, h];
+        gl.view = None;
+    };
+    depth_range glDepthRange(near: f64, far: f64) |gl| {
+        gl.depth_range = [near as f32, far as f32];
+        gl.view = None;
+    };
 
     enable glEnable(what: u32) |gl| gl.turn(what, true);
     disable glDisable(what: u32) |gl| gl.turn(what, false);
     begin glBegin(shape: u32) |gl| {
         gl.shape = shape;
-        gl.vertices.clear();
+        gl.points.clear();
     };
     end glEnd() |gl| gl.draw_shape();
     vertex2f glVertex2f(x: f32, y: f32) |gl| gl.vertex([x, y, 0.0]);
     vertex3f glVertex3f(x: f32, y: f32, z: f32) |gl| gl.vertex([x, y, z]);
     tex_coord2f glTexCoord2f(s: f32, t: f32) |gl| gl.tex = [s, t];
-    color3ub glColor3ub(r: u8, g: u8, b: u8) |gl| gl.color = [r, g, b, 255].map(|part| part as f32 / 255.0);
-    color4ub glColor4ub(r: u8, g: u8, b: u8, a: u8) |gl| gl.color = [r, g, b, a].map(|part| part as f32 / 255.0);
+    color3ub glColor3ub(r: u8, g: u8, b: u8) |gl| gl.color = [r, g, b, 255];
+    color4ub glColor4ub(r: u8, g: u8, b: u8, a: u8) |gl| gl.color = [r, g, b, a];
 
     clear glClear(what: u32) |gl| gl.clear(what);
     clear_color glClearColor(r: f32, g: f32, b: f32, a: f32) |gl| {
@@ -255,6 +264,7 @@ functions! {
     alpha_func glAlphaFunc(func: u32, limit: f32) |gl| {
         assert_eq!(func, GREATER);
         gl.alpha_above = limit;
+        gl.view = None;
     };
     stencil_op glStencilOp(fail: u32, zfail: u32, zpass: u32) |gl| {
         assert_eq!((fail, zfail), (KEEP, KEEP));
@@ -310,98 +320,17 @@ pub(crate) fn colored_tex_vertex(xyz: [f32; 3], uv: [f32; 2], rgb: [u8; 3]) {
         vertex3f(xyz[0], xyz[1], xyz[2]);
         return;
     }
-    with(|gl| {
-        gl.color = [rgb[0], rgb[1], rgb[2], 255].map(|part| part as f32 / 255.0);
-        gl.tex = uv;
-        gl.vertex(xyz);
-    });
-}
-
-/// Cached screen positions are only shared within one camera, layer and viewport.
-/// Clipped triangles keep the existing polygon path, including its positive w guard.
-pub(crate) struct MeshProjection(Vec<Option<([f32; 4], Option<Corner>)>>);
-
-impl MeshProjection {
-    pub(crate) fn new(vertices: usize) -> Self {
-        Self(vec![None; vertices])
-    }
-}
-
-#[derive(Clone, Copy)]
-pub(crate) struct MeshCorner {
-    pub(crate) id: u16,
-    pub(crate) xyz: [f32; 3],
-    pub(crate) uv: [f32; 2],
-    /// None for outlines, whose current state is left untouched.
-    pub(crate) rgb: Option<[u8; 3]>,
-}
-
-pub(crate) fn projected_triangles(cache: &mut MeshProjection, triangles: impl Iterator<Item = [MeshCorner; 3]>) {
-    with(|gl| {
-        if !gl.visible {
-            return;
-        }
-        let Some(canvas) = gl.canvas.as_ref() else { return };
-        let paint = gl.paint(canvas.size().1 as i32);
-        gl.canvas.as_mut().unwrap().set_paint(paint);
-        let matrix = *gl.combined.get_or_insert_with(|| {
-            let [model_view, projection, _] = &gl.stacks;
-            multiplied(projection.last().unwrap(), model_view.last().unwrap())
-        });
-        for triangle in triangles {
-            let mut vertices = [Vertex::default(); 3];
-            let mut mapped = [None; 3];
-            for (i, corner) in triangle.into_iter().enumerate() {
-                if let Some(rgb) = corner.rgb {
-                    gl.color = [rgb[0], rgb[1], rgb[2], 255].map(|v| v as f32 / 255.0);
-                    gl.tex = corner.uv;
-                }
-                let (place, screen) = if let Some(entry) = cache.0[corner.id as usize] {
-                    entry
-                } else {
-                    let [x, y, z] = corner.xyz;
-                    let place =
-                        std::array::from_fn(|i| matrix[i] * x + matrix[i + 4] * y + matrix[i + 8] * z + matrix[i + 12]);
-                    let vertex = Vertex { place, tex: [0.0; 2], color: [0.0; 4] };
-                    let mapped = (vertex.projectable() && vertex.is_near()).then(|| gl.corner(&vertex));
-                    let entry = (place, mapped);
-                    cache.0[corner.id as usize] = Some(entry);
-                    entry
-                };
-                vertices[i] = Vertex { place, tex: gl.tex, color: gl.color };
-                mapped[i] = screen;
-            }
-            if let [Some(a), Some(b), Some(c)] = mapped {
-                let color = vertices[2].color;
-                let screens = [a, b, c];
-                let corners = std::array::from_fn(|i| {
-                    let mut corner = screens[i];
-                    let vertex = vertices[i];
-                    corner.tex = vertex.tex.map(|v| v * corner.over_w);
-                    let rgb = if gl.smooth { vertex.color } else { color };
-                    corner.color = rgb.map(|v| v * corner.over_w);
-                    corner
-                });
-                let size = double_size(&corners);
-                if size != 0 && (!gl.cull_on || (size > 0) == gl.clockwise) {
-                    gl.canvas.as_mut().unwrap().triangle(corners);
-                }
-            } else {
-                gl.triangle(vertices, vertices[2].color);
-            }
-        }
-    });
+    colored_tex_vertices(std::iter::once((xyz, uv, rgb)));
 }
 
 /// Queue the static resident room geometry; only camera and visibility change per frame.
 pub(crate) fn resident_triangles(
-    vertices: Arc<Vec<super::raster::ResidentVertex>>,
+    vertices: Arc<Vec<ResidentVertex>>,
     hidden: [u32; 8],
     line_size: f32,
     outline: bool,
     preserve_state: bool,
 ) {
-    use super::raster::{RawMeshState, ResidentState};
     with(|gl| {
         if !gl.visible || vertices.is_empty() {
             return;
@@ -410,100 +339,20 @@ pub(crate) fn resident_triangles(
         let height = canvas.size().1 as i32;
         let paint = gl.paint(height);
         gl.canvas.as_mut().unwrap().set_paint(paint);
-        let matrix = *gl.combined.get_or_insert_with(|| {
-            let [model_view, projection, _] = &gl.stacks;
-            multiplied(projection.last().unwrap(), model_view.last().unwrap())
-        });
-        let raster = RawMeshState {
-            viewport: gl.viewport.map(|v| v as f32),
-            depth_range: gl.depth_range,
-            window_height: height as f32,
-            cull_on: gl.cull_on,
-            clockwise: gl.clockwise,
-        };
+        let (view, visible) = (gl.current_view(), gl.cull_on.then_some(gl.clockwise));
         if let Some(last) = vertices
             .iter()
             .rev()
             .find(|v| !outline && !preserve_state && hidden[v.owner as usize / 32] & (1 << (v.owner % 32)) == 0)
         {
-            gl.color = last.color;
+            gl.color = last.color.map(|part| (part * 255.0).round() as u8);
             gl.tex = last.uv;
         }
         gl.canvas
             .as_mut()
             .unwrap()
-            .resident_mesh(ResidentState { raster, matrix, hidden, line_size, outline }, vertices);
+            .resident_mesh(ResidentState { view, visible, hidden, line_size, outline }, vertices);
     });
-}
-
-/// Gives the corners of a mesh for drawing it in memory, cut like everything else.
-pub(super) fn resident_fallback(
-    state: super::raster::ResidentState,
-    vertices: &[super::raster::ResidentVertex],
-) -> Vec<[Corner; 3]> {
-    use super::raster::RawMeshVertex;
-    let mut output = Vec::new();
-    let mut polygon = Vec::with_capacity(12);
-    let mut inside = Vec::with_capacity(12);
-    for triangle in vertices.as_chunks::<3>().0 {
-        let owner = triangle[0].owner as usize;
-        if state.hidden[owner / 32] & (1u32 << (owner % 32)) != 0 {
-            continue;
-        }
-        let m = state.matrix;
-        let corners = triangle.map(|p| {
-            let [x, y, z] =
-                if state.outline { std::array::from_fn(|i| p.xyz[i] + p.normal[i] * state.line_size) } else { p.xyz };
-            Vertex {
-                place: std::array::from_fn(|i| m[i] * x + m[i + 4] * y + m[i + 8] * z + m[i + 12]),
-                tex: p.uv,
-                color: if state.outline { [0., 0., 0., 1.] } else { p.color },
-            }
-        });
-        if corners.iter().any(|v| !v.place.iter().all(|x| x.is_finite())) {
-            continue;
-        }
-        if (0..SIDES).any(|side| corners.iter().all(|v| v.distance(side) < 0.0)) {
-            continue;
-        }
-        polygon.clear();
-        polygon.extend(corners);
-        for side in 0..SIDES {
-            if polygon.iter().all(|v| v.distance(side) >= 0.0) {
-                continue;
-            }
-            inside.clear();
-            let mut previous = polygon.last().unwrap();
-            let mut outside = previous.distance(side) < 0.0;
-            for v in &polygon {
-                let distance = v.distance(side);
-                if outside != (distance < 0.0) {
-                    inside.push(previous.cut(v, side));
-                }
-                if distance >= 0.0 {
-                    inside.push(*v);
-                }
-                previous = v;
-                outside = distance < 0.0;
-            }
-            std::mem::swap(&mut polygon, &mut inside);
-            if polygon.len() < 3 {
-                break;
-            }
-        }
-        if polygon.len() < 3 || polygon.iter().any(|v| !v.projectable()) {
-            continue;
-        }
-        let corner = |v: &Vertex| state.raster.corner(RawMeshVertex { clip: v.place, uv: v.tex, color: v.color });
-        let first = corner(&polygon[0]);
-        let mut before = corner(&polygon[1]);
-        for v in &polygon[2..] {
-            let next = corner(v);
-            output.push([first, before, next]);
-            before = next;
-        }
-    }
-    output
 }
 
 /// Submit already cached native room corners without reborrowing renderer state for each corner.
@@ -511,11 +360,26 @@ pub(super) fn resident_fallback(
 pub(crate) fn colored_tex_vertices(corners: impl Iterator<Item = ([f32; 3], [f32; 2], [u8; 3])>) {
     with(|gl| {
         for (xyz, uv, rgb) in corners {
-            gl.color = [rgb[0], rgb[1], rgb[2], 255].map(|part| part as f32 / 255.0);
+            gl.color = [rgb[0], rgb[1], rgb[2], 255];
             gl.tex = uv;
             gl.vertex(xyz);
         }
     });
+}
+
+/// Draws things with four corners.
+pub(crate) fn quads<'a>(quads: impl Iterator<Item = &'a [[f32; 3]; 4]>) {
+    if playtest::active() {
+        for quad in quads {
+            begin(TRIANGLE_FAN);
+            quad.iter().for_each(|&[x, y, z]| vertex3f(x, y, z));
+            end();
+        }
+        return;
+    }
+    begin(QUADS);
+    vertex_positions(quads.flatten().copied());
+    end();
 }
 
 pub(crate) fn vertex_positions(corners: impl Iterator<Item = [f32; 3]>) {
@@ -628,7 +492,7 @@ fn multiplied(last: &Matrix, first: &Matrix) -> Matrix {
 impl Gl {
     /// The one that changes now.
     fn matrix(&mut self) -> &mut Matrix {
-        self.combined = None;
+        (self.combined, self.view) = (None, None);
         self.stacks[self.mode].last_mut().unwrap()
     }
 
@@ -643,7 +507,7 @@ impl Gl {
             BLEND => self.blend_on = on,
             DEPTH_TEST => self.depth_on = on,
             STENCIL_TEST => self.stencil_on = on,
-            ALPHA_TEST => self.alpha_on = on,
+            ALPHA_TEST => (self.alpha_on, self.view) = (on, None),
             CULL_FACE => self.cull_on = on,
             LIGHTING if !on => {}
             _ => unimplemented!("glEnable({what})"),
@@ -665,6 +529,14 @@ impl Gl {
         }
     }
 
+    /// From the room to the picture.
+    fn combined(&mut self) -> Matrix {
+        *self.combined.get_or_insert_with(|| {
+            let [model_view, projection, _] = &self.stacks;
+            multiplied(projection.last().unwrap(), model_view.last().unwrap())
+        })
+    }
+
     /// Everything that was turned on.
     fn paint(&self, height: i32) -> Paint {
         let texture = self.textures.get(self.texture.wrapping_sub(1)).cloned().flatten();
@@ -682,228 +554,96 @@ impl Gl {
         }
     }
 
-    fn vertex(&mut self, [x, y, z]: [f32; 3]) {
-        if !self.visible {
-            return;
+    fn current_view(&mut self) -> View {
+        View {
+            matrix: self.combined(),
+            viewport: self.viewport,
+            depth_range: self.depth_range,
+            alpha_above: self.alpha_on.then_some(self.alpha_above),
         }
-        let m = self.combined.get_or_insert_with(|| {
-            let [model_view, projection, _] = &self.stacks;
-            multiplied(projection.last().unwrap(), model_view.last().unwrap())
-        });
-        let place = std::array::from_fn(|i| m[i] * x + m[i + 4] * y + m[i + 8] * z + m[i + 12]);
-        self.vertices.push(Vertex { place, tex: self.tex, color: self.color });
     }
 
+    /// The number of the current view.  Whoever asks makes sure that there's a canvas.
+    fn view(&mut self) -> u32 {
+        if let Some(view) = self.view {
+            return view;
+        }
+        let view = self.current_view();
+        let number = self.canvas.as_mut().map_or(0, |canvas| canvas.view(view));
+        self.view = Some(number);
+        number
+    }
+
+    fn vertex(&mut self, xyz: [f32; 3]) {
+        if self.visible {
+            let view = self.view();
+            self.points.push(point(xyz, self.tex, self.color, view));
+        }
+    }
+
+    /// Writes down the triangles or lines of the shape that was made.
     fn draw_shape(&mut self) {
         let Some(canvas) = self.canvas.as_ref().filter(|_| self.visible) else { return };
         let paint = self.paint(canvas.size().1 as i32);
-        self.canvas.as_mut().unwrap().set_paint(paint);
-        let vertices = std::mem::take(&mut self.vertices);
-        let count = vertices.len();
+        let visible = self.cull_on.then_some(self.clockwise);
+        let canvas = self.canvas.as_mut().unwrap();
+        canvas.set_paint(paint);
+        let (points, count) = (&self.points, self.points.len());
+        // If it's flat, then the last corner of each triangle decides about the color
+        let is_flat = !self.smooth;
         match self.shape {
-            // If it's flat, then the last corner of each triangle decides about the color
-            TRIANGLES => {
-                for triangle in vertices.as_chunks::<3>().0 {
-                    self.triangle(*triangle, triangle[2].color);
-                }
-            }
+            TRIANGLES if !is_flat => canvas.triangles(visible, points.as_chunks::<3>().0.iter().copied()),
+            TRIANGLES => canvas.triangles(visible, points.as_chunks::<3>().0.iter().map(|triangle| flat(*triangle, 2))),
             TRIANGLE_STRIP => {
-                for i in 2..count {
+                let triangle = |i: usize| {
                     // Every other one is the other way around
-                    let (a, b) = (i - 2 + i % 2, i - 1 - i % 2);
-                    self.triangle([vertices[a], vertices[b], vertices[i]], vertices[i].color);
-                }
+                    let triangle = [points[i - 2 + i % 2], points[i - 1 - i % 2], points[i]];
+                    if is_flat {
+                        flat(triangle, 2)
+                    } else {
+                        triangle
+                    }
+                };
+                canvas.triangles(visible, (2..count).map(triangle));
             }
             TRIANGLE_FAN => {
-                for i in 2..count {
-                    self.triangle([vertices[0], vertices[i - 1], vertices[i]], vertices[i].color);
-                }
+                let triangle = |i: usize| {
+                    let triangle = [points[0], points[i - 1], points[i]];
+                    if is_flat {
+                        flat(triangle, 2)
+                    } else {
+                        triangle
+                    }
+                };
+                canvas.triangles(visible, (2..count).map(triangle));
             }
             QUADS => {
-                for quad in vertices.as_chunks::<4>().0 {
-                    self.triangle([quad[0], quad[1], quad[2]], quad[3].color);
-                    self.triangle([quad[0], quad[2], quad[3]], quad[3].color);
-                }
+                let halves = |quad: &[Point; 4]| {
+                    let quad = if is_flat { flat(*quad, 3) } else { *quad };
+                    [[quad[0], quad[1], quad[2]], [quad[0], quad[2], quad[3]]]
+                };
+                canvas.triangles(visible, points.as_chunks::<4>().0.iter().flat_map(halves));
             }
-            LINES => {
-                for ends in vertices.as_chunks::<2>().0 {
-                    self.line(*ends);
-                }
-            }
-            LINE_LOOP => {
-                for i in 0..count {
-                    self.line([vertices[i], vertices[(i + 1) % count]]);
+            LINES | LINE_LOOP => {
+                let line =
+                    |[a, b]: [usize; 2]| if is_flat { flat([points[a], points[b]], 1) } else { [points[a], points[b]] };
+                if self.shape == LINES {
+                    canvas.lines((0..count / 2).map(|i| line([i * 2, i * 2 + 1])));
+                } else {
+                    canvas.lines((0..count).map(|i| line([i, (i + 1) % count])));
                 }
             }
             shape => unimplemented!("glBegin({shape})"),
         }
-        // Keeps the memory for the next one
-        self.vertices = vertices;
-        self.vertices.clear();
-    }
-
-    fn triangle(&mut self, mut corners: [Vertex; 3], color: [f32; 4]) {
-        if corners.iter().any(|vertex| !vertex.place.iter().all(|part| part.is_finite())) {
-            return;
-        }
-        if !self.smooth {
-            corners.iter_mut().for_each(|corner| corner.color = color);
-        }
-        if corners.iter().all(Vertex::is_near) {
-            return self.fan(&corners);
-        }
-        // A shared outside plane proves that the whole triangle is invisible.
-        // Avoid allocating and clipping the polygon when no part can be drawn.
-        if (0..SIDES).any(|side| corners.iter().all(|corner| corner.distance(side) < 0.0)) {
-            return;
-        }
-        self.clip_reusing_buffers(corners);
-    }
-
-    fn clip_reusing_buffers(&mut self, corners: [Vertex; 3]) {
-        let mut polygon = Vec::with_capacity(12);
-        polygon.extend(corners);
-        let mut inside = Vec::with_capacity(12);
-        for side in 0..SIDES {
-            if polygon.iter().all(|corner| corner.distance(side) >= 0.0) {
-                continue;
-            }
-            inside.clear();
-            let mut before = polygon.last().unwrap();
-            let mut before_outside = before.distance(side) < 0.0;
-            for corner in &polygon {
-                let distance = corner.distance(side);
-                let outside = distance < 0.0;
-                if before_outside != outside {
-                    inside.push(before.cut(corner, side));
-                }
-                if distance >= 0.0 {
-                    inside.push(*corner);
-                }
-                before = corner;
-                before_outside = outside;
-            }
-            std::mem::swap(&mut polygon, &mut inside);
-            if polygon.len() < 3 {
-                return;
-            }
-        }
-        self.fan(&polygon);
-    }
-
-    /// Draws a polygon that can be seen, if it's turned the right way.
-    fn fan(&mut self, polygon: &[Vertex]) {
-        // Clipped polygons must have a finite, positive projective divisor.
-        if polygon.iter().any(|vertex| !vertex.projectable()) {
-            return;
-        }
-        let first = self.corner(&polygon[0]);
-        let mut before = self.corner(&polygon[1]);
-        for vertex in &polygon[2..] {
-            let next = self.corner(vertex);
-            let corners = [first, before, next];
-            before = next;
-            let size = double_size(&corners);
-            // Only the front is visible
-            if size == 0 || self.cull_on && (size > 0) != self.clockwise {
-                continue;
-            }
-            self.canvas.as_mut().unwrap().triangle(corners);
-        }
-    }
-
-    fn line(&mut self, mut ends: [Vertex; 2]) {
-        if ends.iter().any(|vertex| !vertex.place.iter().all(|part| part.is_finite())) {
-            return;
-        }
-        if !self.smooth {
-            ends[0].color = ends[1].color;
-        }
-        for side in 0..SIDES {
-            match ends.map(|end| end.distance(side) < 0.0) {
-                [true, true] => return,
-                [true, false] => ends[0] = ends[0].cut(&ends[1], side),
-                [false, true] => ends[1] = ends[0].cut(&ends[1], side),
-                [false, false] => {}
-            }
-        }
-        if ends.iter().any(|vertex| !vertex.projectable()) {
-            return;
-        }
-        let ends = ends.map(|end| self.corner(&end));
-        self.canvas.as_mut().unwrap().line(ends);
-    }
-
-    /// Finds out where on the picture a corner is.
-    fn corner(&self, vertex: &Vertex) -> Corner {
-        let [x, y, z, w] = vertex.place;
-        let over_w = 1.0 / w;
-        let [left, bottom, width, height] = self.viewport.map(|value| value as f32);
-        let window_height = self.canvas.as_ref().map_or(0, |canvas| canvas.size().1) as f32;
-        let grid = |pixels: f32| (pixels * GRID as f32 + 0.5).floor() as i32;
-        let [near, far] = self.depth_range;
-        Corner {
-            x: grid(left + (x * over_w + 1.0) * 0.5 * width),
-            y: grid(window_height - bottom - (y * over_w + 1.0) * 0.5 * height),
-            depth: near + (z * over_w + 1.0) * 0.5 * (far - near),
-            over_w,
-            tex: vertex.tex.map(|value| value * over_w),
-            color: vertex.color.map(|value| value * over_w),
-        }
+        self.points.clear();
     }
 }
 
-/// Things are cut off at the near and far ends of what's visible.  On the other sides there's some
-/// room, because everything outside of the picture is left out anyway.
-const SIDES: usize = 7;
-const ROOM: f32 = 4.0;
-const MIN_PROJECTIVE_W: f32 = 1.0e-6;
-
-impl Vertex {
-    /// The projected coordinates must have a finite positive divisor.
-    fn projectable(&self) -> bool {
-        let w = self.place[3];
-        w > 0.0 && w.recip().is_finite() && self.place.iter().all(|part| part.is_finite())
-    }
-    /// How far inside of a side it is.  Negative if it's outside.
-    fn distance(&self, side: usize) -> f32 {
-        let [x, y, z, w] = self.place;
-        match side {
-            // Nothing can be divided by zero
-            0 => w - MIN_PROJECTIVE_W,
-            1 => w + z,
-            2 => w - z,
-            3 => w * ROOM + x,
-            4 => w * ROOM - x,
-            5 => w * ROOM + y,
-            _ => w * ROOM - y,
-        }
-    }
-
-    /// TRUE if nothing has to be cut off.
-    fn is_near(&self) -> bool {
-        (0..SIDES).all(|side| self.distance(side) >= 0.0)
-    }
-
-    /// The place between two corners where a side is.
-    fn cut(&self, other: &Vertex, side: usize) -> Vertex {
-        // Always from the inside to the outside, so that triangles next to each other fit together
-        let (inside, outside) = if self.distance(side) < 0.0 { (other, self) } else { (self, other) };
-        let (a, b) = (inside.distance(side), outside.distance(side));
-        let part = a / (a - b);
-        let between = |a: f32, b: f32| a + (b - a) * part;
-        let mut place = std::array::from_fn(|i| between(inside.place[i], outside.place[i]));
-        // Interpolating large, opposite-sign distances can round the positive
-        // camera-plane boundary down to zero. The intersection is on that plane.
-        if side == 0 {
-            place[3] = MIN_PROJECTIVE_W;
-        }
-        Vertex {
-            place,
-            tex: std::array::from_fn(|i| between(inside.tex[i], outside.tex[i])),
-            color: std::array::from_fn(|i| between(inside.color[i], outside.color[i])),
-        }
-    }
+/// Gives all corners the color of one of them.
+fn flat<const N: usize>(mut points: [Point; N], from: usize) -> [Point; N] {
+    let color = points[from][POINT_COLOR];
+    points.iter_mut().for_each(|point| point[POINT_COLOR] = color);
+    points
 }
 
 #[cfg(test)]
@@ -927,12 +667,7 @@ mod tests {
             (0..800)
                 .flat_map(|_| ids)
                 .map(|face| {
-                    face.map(|id| MeshCorner {
-                        id: id as u16,
-                        xyz: points[id],
-                        uv: [id as f32 / 6.0, 0.0],
-                        rgb: Some([40 + id as u8 * 25, id as u8 * 20, 200]),
-                    })
+                    face.map(|id| (points[id], [id as f32 / 6.0, 0.0], [40 + id as u8 * 25, id as u8 * 20, 200]))
                 })
                 .collect::<Vec<_>>()
         };
@@ -953,22 +688,19 @@ mod tests {
                     let vertices = triangles
                         .into_iter()
                         .flatten()
-                        .map(|corner| {
-                            let rgb = corner.rgb.unwrap();
-                            super::super::raster::ResidentVertex {
-                                xyz: corner.xyz,
-                                normal: [0.; 3],
-                                uv: corner.uv,
-                                color: [rgb[0], rgb[1], rgb[2], 255].map(|v| v as f32 / 255.0),
-                                owner: 0,
-                            }
+                        .map(|(xyz, uv, [r, g, b])| ResidentVertex {
+                            xyz,
+                            normal: [0.; 3],
+                            uv,
+                            color: [r, g, b, 255].map(|v| v as f32 / 255.0),
+                            owner: 0,
                         })
                         .collect::<Vec<_>>();
                     resident_triangles(Arc::new(vertices), [0; 8], 0., false, false);
                 } else {
                     begin(TRIANGLES);
-                    for corner in triangles.into_iter().flatten() {
-                        colored_tex_vertex(corner.xyz, corner.uv, corner.rgb.unwrap());
+                    for (xyz, uv, rgb) in triangles.into_iter().flatten() {
+                        colored_tex_vertex(xyz, uv, rgb);
                     }
                     end();
                 }
@@ -985,16 +717,6 @@ mod tests {
                 assert_eq!(baseline, draw(1));
             }
         }
-    }
-
-    #[test]
-    fn camera_plane_keeps_a_positive_projective_divisor() {
-        let a = Vertex { place: [0.0, 0.0, 0.0, 32768.0], tex: [0.0; 2], color: [1.0; 4] };
-        let b = Vertex { place: [0.0, 0.0, 0.0, -32768.0], tex: [0.0; 2], color: [1.0; 4] };
-        let cut = a.cut(&b, 0);
-        assert_eq!(cut.place[3], MIN_PROJECTIVE_W);
-        assert!(cut.place[3].recip().is_finite());
-        assert_eq!(b.cut(&a, 0).place, cut.place);
     }
 
     /// Starts with a black picture that goes from 0 to 100, with y up.

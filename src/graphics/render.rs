@@ -28,6 +28,9 @@ pub struct RenderState {
     pub global_bump_char: u16,
     pub global_bump_abort: bool,
     pub global_billboard_active: u8,
+    /// TRUE if [`Game::render_bone_frame`] found something that always turns to the camera.  Who wants to
+    /// know has to set it to FALSE before.
+    pub turned_to_camera: bool,
     pub shadow_texture: [u32; 256],
     pub do_anchor_swap: bool,
     pub triangle_lines: u8,
@@ -95,6 +98,7 @@ impl Default for RenderState {
             global_bump_char: 0,
             global_bump_abort: false,
             global_billboard_active: 1,
+            turned_to_camera: false,
             shadow_texture: [0; 256],
             do_anchor_swap: false,
             triangle_lines: 0,
@@ -639,6 +643,7 @@ impl Game {
 
             if bone_weight & 128 != 0 && (!DEVTOOL || self.render.global_billboard_active != 0) {
                 // Anchor flag is set...  Do billboard style vertex coordinates...  !!!ANCHOR!!!
+                self.render.turned_to_camera = true;
                 bone_weight <<= 1; // Get rid of anchor flag...  !!!ANCHOR!!!
 
                 self.mem.set_f32(normal_xyz, 1.0);

@@ -6,6 +6,8 @@
 
 /// A camera that follows somebody
 pub mod camera;
+/// Cuts off what can't be seen, for drawing in memory
+pub mod clip;
 /// The screen: drawing settings, fading and the camera
 pub mod display;
 /// The functions of OpenGL that the original game used

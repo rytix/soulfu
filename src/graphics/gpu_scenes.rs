@@ -206,7 +206,7 @@ fn picture_in_memory() -> Vec<u32> {
 }
 
 /// Gives the middle one, and one that only 5% are slower than.
-fn summary(times: &[[f64; 2]], which: usize) -> [f64; 2] {
+fn summary<const N: usize>(times: &[[f64; N]], which: usize) -> [f64; 2] {
     let mut times: Vec<_> = times.iter().map(|time| time[which]).collect();
     times.sort_by(f64::total_cmp);
     [times[times.len() / 2], times[times.len() * 95 / 100]]
@@ -324,4 +324,121 @@ fn times_of_rooms() {
         scene.save(name, &picture);
     }
     std::fs::write(scene.folder.join("times.csv"), table).unwrap();
+}
+
+#[test]
+#[ignore = "measures split screens"]
+fn times_of_split_screens() {
+    let mut scene = Scene::new("gpu-split", 0);
+    scene.room.engine.play_game_active = true;
+    scene.room.split.is_wanted = true;
+    for name in ["CELLR003", "TOWN000", "JUNGLE09", "DESERT14"] {
+        for enemies in [0, 10] {
+            scene.start(name, enemies);
+            for players in [1, 2, 4] {
+                let [processor, both, logic] = scene.measure_split(players);
+                println!("{name}, {enemies} enemies, {players} views: processor {processor:.2} ms, with the card {both:.2} ms, and {logic:.2} ms for the game itself");
+                if enemies == 0 {
+                    continue;
+                }
+                scene.room.display.volumetric_shadows_on = false;
+                let flat = scene.measure_split(players)[1];
+                scene.room.display.volumetric_shadows_on = true;
+                scene.room.display.line_mode = 0;
+                let no_lines = scene.measure_split(players)[1];
+                scene.room.display.line_mode = 3;
+                println!("      flat shadows {flat:.2} ms, no lines {no_lines:.2} ms");
+            }
+        }
+    }
+}
+
+#[test]
+#[ignore = "compares split screens"]
+fn split_screens_look_the_same_as_in_memory() {
+    let mut scene = Scene::new("gpu-split", 0);
+    scene.room.engine.play_game_active = true;
+    scene.room.split.is_wanted = true;
+    for name in ["CELLR003", "JUNGLE09", "DESERT14"] {
+        scene.start(name, 10);
+        scene.room.character_bone_frame_all();
+        for players in [2, 4] {
+            scene.split(players);
+            scene.look_from_all_sides(6000);
+            let (card, memory) = (scene.picture(), picture_in_memory());
+            scene.save(&format!("{name}-{players}-card"), &card);
+            scene.save(&format!("{name}-{players}-memory"), &memory);
+            let [average, percent] = drawing::difference(&card, &memory);
+            println!("{name}, {players} views: off by {average:.3} of 255, {percent:.2}% of the pixels by a lot");
+            assert!(average < 1.0 && percent < 1.0, "{name} looks different");
+        }
+    }
+}
+
+impl Scene {
+    fn start(&mut self, name: &str, enemies: usize) {
+        self.room.obj_setup();
+        self.player = self.room.spawn_player([0.0, 0.0], 0);
+        let number = self.number(name);
+        let from = self.neighbors(number)[0];
+        self.enter(number, from);
+        let (place, mut places) = self.open_place();
+        self.stand(place);
+        self.room.run(2);
+        places.truncate(enemies);
+        self.spawn_enemies(&places);
+    }
+
+    /// Gives each player a part of the screen.
+    fn split(&mut self, players: usize) {
+        for player in 0..4 {
+            let is_there = player < players;
+            let ch = if is_there { self.player.number() } else { u16::MAX };
+            self.room.mem.set_u16(LOCAL_PLAYER_CHARACTER + player as u32 * 2, ch);
+            self.room.input.player_device_type[player] =
+                if is_there { PLAYER_DEVICE_KEYBOARD + player as u8 } else { 0 };
+        }
+        (self.room.display.screen_x, self.room.display.screen_y) = (WIDTH as i32, HEIGHT as i32);
+        self.room.split_update();
+        assert_eq!(self.room.split.is_on(), players > 1);
+    }
+
+    /// Everybody looks at the first player, but not from the same side.
+    fn look_from_all_sides(&mut self, turn: u16) {
+        let [x, y] = self.room.place(self.player);
+        let z = self.room.mem.get(self.player.z());
+        if !self.room.split.is_on() {
+            return self.look_at([x, y, z], [turn, 8000], 35.0);
+        }
+        for (i, camera) in self.room.split.cameras().enumerate() {
+            let (turn, target) = ([turn.wrapping_add(i as u16 * 16384), 8000], [x, y, z + 2.0]);
+            *camera = Camera { turn, turn_add: [0; 2], distance: 35.0, wanted_distance: 35.0, target };
+        }
+        gl::skip(false);
+        display_zbuffer_write_on();
+        self.room.display_clear_buffers();
+        self.room.draw_views();
+    }
+
+    /// Gives the milliseconds until the card can start with a frame, until it has drawn it, and those of
+    /// everything else in the game.
+    fn measure_split(&mut self, players: usize) -> [f64; 3] {
+        self.split(players);
+        let mut times = vec![];
+        for frame in 0..40u16 {
+            let start = Instant::now();
+            self.room.run(1);
+            self.room.character_bone_frame_all();
+            let logic = start.elapsed();
+            let start = Instant::now();
+            self.look_from_all_sides(frame.wrapping_mul(1638));
+            gl::frame(|frame| self.card.draw_unseen(frame));
+            let sent = start.elapsed();
+            self.card.wait();
+            times.push([sent, start.elapsed(), logic].map(|time| time.as_secs_f64() * 1000.0));
+        }
+        // The first ones send the textures
+        let times = times.split_off(8);
+        [0, 1, 2].map(|which| summary(&times, which)[0])
+    }
 }

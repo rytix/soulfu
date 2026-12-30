@@ -45,6 +45,7 @@ pub struct Game {
     pub tame: crate::world::tame::TameState,
     pub thrown: crate::world::thrown::ThrownState,
     pub tool: crate::editor::tool::ToolState,
+    pub volume: crate::graphics::volume::VolumeState,
     pub water: crate::graphics::water::WaterState,
     pub skybox: crate::graphics::skybox::SkyboxState,
     pub wheel: crate::ui::wheel::WheelState,

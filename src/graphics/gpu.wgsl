@@ -19,11 +19,22 @@ struct Settings {
     line_size: f32,
     alpha_above: f32,
     outline: u32,
+    depth: vec2<f32>,
+}
+
+// How to look at the shapes of this frame.
+struct View {
+    matrix: mat4x4<f32>,
+    viewport: vec4<f32>,
+    // The nearest and the farthest depth, as a part of what the card has for all of them
+    depth: vec2<f32>,
+    alpha_above: f32,
 }
 
 @group(0) @binding(0) var image: texture_2d<f32>;
 @group(0) @binding(1) var image_sampler: sampler;
 @group(1) @binding(0) var<uniform> settings: Settings;
+@group(1) @binding(1) var<storage, read> views: array<View>;
 
 struct Pixel {
     @builtin(position) place: vec4<f32>,
@@ -38,22 +49,34 @@ fn on_card(place: vec2<f32>) -> vec2<f32> {
     return vec2(part.x * 2.0 - 1.0, 1.0 - part.y * 2.0);
 }
 
-// A corner that gl.rs has already put on the picture.  Everything is divided by the distance.
+// From what's visible, between -w and w, to the part of the picture that shows it.
+fn on_picture(place: vec4<f32>, viewport: vec4<f32>, depth: vec2<f32>) -> vec4<f32> {
+    let w = place.w;
+    // Pixels times w, because w can be zero or less.  Rows are counted from the top
+    let x = viewport.x * w + (place.x + w) * 0.5 * viewport.z;
+    let y = (settings.size.y - viewport.y) * w - (place.y + w) * 0.5 * viewport.w;
+    var on_picture = vec2(x / settings.size.x * 2.0 - w, w - y / settings.size.y * 2.0);
+    if w > 0.000001 && abs(place.z) <= w {
+        // The same steps as in clip.rs
+        on_picture = on_card(floor(vec2(x, y) / w * GRID + 0.5)) * w;
+    }
+    return vec4(on_picture, depth.x * w + (place.z + w) * 0.5 * (depth.y - depth.x), w);
+}
+
+// A corner of something that's only in this frame.
 @vertex
-fn corner(
-    @location(0) place: vec2<f32>,
-    @location(1) depth: f32,
-    @location(2) over_w: f32,
-    @location(3) tex: vec2<f32>,
-    @location(4) color: vec4<f32>,
-    @location(5) alpha_above: f32,
+fn shape(
+    @location(0) xyz: vec3<f32>,
+    @location(1) tex: vec2<f32>,
+    @location(2) color: vec4<f32>,
+    @location(3) number: u32,
 ) -> Pixel {
-    let w = 1.0 / over_w;
+    let view = views[number];
     var pixel: Pixel;
-    pixel.place = vec4(on_card(place) * w, clamp(depth, 0.0, 1.0) * w, w);
-    pixel.tex = tex * w;
-    pixel.color = color * w;
-    pixel.alpha_above = alpha_above;
+    pixel.place = on_picture(view.matrix * vec4(xyz, 1.0), view.viewport, view.depth);
+    pixel.tex = tex;
+    pixel.color = color;
+    pixel.alpha_above = view.alpha_above;
     return pixel;
 }
 
@@ -76,18 +99,7 @@ fn mesh(
         return pixel;
     }
     let thicker = select(vec3(0.0), normal * settings.line_size, settings.outline != 0u);
-    let place = settings.matrix * vec4(xyz + thicker, 1.0);
-    let w = place.w;
-    let view = settings.viewport;
-    // Pixels times w, because w can be zero or less.  Rows are counted from the top
-    let x = view.x * w + (place.x + w) * 0.5 * view.z;
-    let y = (settings.size.y - view.y) * w - (place.y + w) * 0.5 * view.w;
-    var on_picture = vec2(x / settings.size.x * 2.0 - w, w - y / settings.size.y * 2.0);
-    if w > 0.000001 && abs(place.z) <= w {
-        // The same steps as everything else, so that both fit together
-        on_picture = on_card(floor(vec2(x, y) / w * GRID + 0.5)) * w;
-    }
-    pixel.place = vec4(on_picture, (place.z + w) * 0.5, w);
+    pixel.place = on_picture(settings.matrix * vec4(xyz + thicker, 1.0), settings.viewport, settings.depth);
     return pixel;
 }
 

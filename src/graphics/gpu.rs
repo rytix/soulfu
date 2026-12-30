@@ -9,7 +9,7 @@
 //! same thing without a card, which is what the recorded games compare.
 
 use crate::graphics::raster::{
-    Blend, Command, Corner, Far, Frame, Level, Paint, ResidentState, ResidentVertex, Texture,
+    Blend, Command, Far, Frame, Kind, Level, Paint, Point, ResidentState, ResidentVertex, Texture, View,
 };
 use std::collections::HashMap;
 use std::future::Future;
@@ -123,16 +123,17 @@ pub struct Gpu {
     /// By the address of the original, which can't be used for anything else while it's here
     textures: HashMap<*const Texture, (Arc<Texture>, wgpu::BindGroup)>,
     meshes: HashMap<*const Vec<ResidentVertex>, (Arc<Vec<ResidentVertex>>, wgpu::Buffer)>,
-    corners: wgpu::Buffer,
+    points: wgpu::Buffer,
     settings: Settings,
     depth: Option<((usize, usize), wgpu::TextureView)>,
     list: List,
 }
 
-/// What `gpu.wgsl` knows about each mesh.  The first one is for everything else, which only needs the
-/// size of the picture.
+/// What `gpu.wgsl` knows about each mesh, and about each [`View`].  The first settings are for
+/// everything that isn't a mesh, and only have the size of the picture.
 struct Settings {
-    buffer: wgpu::Buffer,
+    meshes: wgpu::Buffer,
+    views: wgpu::Buffer,
     group: wgpu::BindGroup,
 }
 
@@ -151,9 +152,12 @@ struct Look {
 
 #[derive(Clone, Copy, PartialEq, Eq, Hash)]
 enum Shape {
-    Triangles,
+    /// If only one side is visible: TRUE for the clockwise one
+    Triangles {
+        visible: Option<bool>,
+    },
     Lines,
-    /// Something that stays on the card.  If only one side is visible: TRUE for the clockwise one
+    /// Something that stays on the card
     Mesh {
         visible: Option<bool>,
     },
@@ -209,15 +213,15 @@ impl Gpu {
         });
         let settings_layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
             label: Some("settings"),
-            entries: &[layout_entry(
-                0,
-                wgpu::ShaderStages::VERTEX,
-                wgpu::BindingType::Buffer {
-                    ty: wgpu::BufferBindingType::Uniform,
-                    has_dynamic_offset: true,
-                    min_binding_size: None,
-                },
-            )],
+            entries: &[
+                (wgpu::BufferBindingType::Uniform, true),
+                (wgpu::BufferBindingType::Storage { read_only: true }, false),
+            ]
+            .map(|(ty, has_dynamic_offset)| {
+                let binding = !has_dynamic_offset as u32;
+                let ty = wgpu::BindingType::Buffer { ty, has_dynamic_offset, min_binding_size: None };
+                layout_entry(binding, wgpu::ShaderStages::VERTEX, ty)
+            }),
         });
         let pipeline_layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
             label: None,
@@ -227,8 +231,8 @@ impl Gpu {
         let mut samplers = HashMap::new();
         let nothing = Texture { levels: vec![Level::new(1, 1, 3, &[255; 3])], ..Texture::default() };
         let white = upload_texture(&device, &queue, &image_layout, &mut samplers, &nothing);
-        let corners = vertex_buffer(&device, 1 << 20);
-        let settings = Settings::new(&device, &settings_layout, 16);
+        let points = vertex_buffer(&device, 1 << 20);
+        let settings = Settings::new(&device, &settings_layout, 16, 16);
         Ok(Gpu {
             device,
             queue,
@@ -242,7 +246,7 @@ impl Gpu {
             white,
             textures: HashMap::new(),
             meshes: HashMap::new(),
-            corners,
+            points,
             settings,
             depth: None,
             list: List::default(),
@@ -278,7 +282,7 @@ fn layout_entry(binding: u32, visibility: wgpu::ShaderStages, ty: wgpu::BindingT
 
 fn vertex_buffer(device: &wgpu::Device, size: u64) -> wgpu::Buffer {
     device.create_buffer(&wgpu::BufferDescriptor {
-        label: Some("corners"),
+        label: Some("points"),
         size,
         usage: wgpu::BufferUsages::VERTEX | wgpu::BufferUsages::COPY_DST,
         mapped_at_creation: false,
@@ -382,10 +386,9 @@ fn new_sampler(device: &wgpu::Device, texture: &Texture) -> wgpu::Sampler {
 
 // ---- the order of a frame
 
-/// The numbers of a corner: place, depth, 1 / distance, texture, color, and the alpha it needs.
-type CornerNumbers = [f32; 11];
-const CORNER_ATTRIBUTES: [wgpu::VertexAttribute; 6] =
-    wgpu::vertex_attr_array![0 => Float32x2, 1 => Float32, 2 => Float32, 3 => Float32x2, 4 => Float32x4, 5 => Float32];
+/// The numbers of a [`Point`].
+const POINT_ATTRIBUTES: [wgpu::VertexAttribute; 4] =
+    wgpu::vertex_attr_array![0 => Float32x3, 1 => Float32x2, 2 => Unorm8x4, 3 => Uint32];
 /// The numbers of a [`ResidentVertex`]: place, normal, texture, color and owner.  Only the last one
 /// isn't an `f32`.
 type MeshNumbers = [u32; 13];
@@ -394,11 +397,8 @@ const MESH_ATTRIBUTES: [wgpu::VertexAttribute; 5] =
 /// The card wants each of the settings to start at a multiple of 256 bytes.
 type SettingsNumbers = [u32; 64];
 const SETTINGS_SIZE: u32 = 256;
-
-fn corner_numbers(corner: &Corner, alpha_above: f32) -> CornerNumbers {
-    let Corner { x, y, depth, over_w, tex: [s, t], color: [r, g, b, a] } = *corner;
-    [x as f32, y as f32, depth, over_w, s, t, r, g, b, a, alpha_above]
-}
+/// The numbers of a [`View`]: matrix, viewport, depth range, and the alpha it needs.
+type ViewNumbers = [f32; 24];
 
 fn mesh_vertex(vertex: &ResidentVertex) -> MeshNumbers {
     let ResidentVertex { xyz: [x, y, z], normal: [i, j, k], uv: [s, t], color: [r, g, b, a], owner } = *vertex;
@@ -407,8 +407,30 @@ fn mesh_vertex(vertex: &ResidentVertex) -> MeshNumbers {
     numbers
 }
 
+/// In the order of the `View` in `gpu.wgsl`.
+fn view_numbers(view: &View) -> ViewNumbers {
+    let mut numbers = [0.0; 24];
+    numbers[..16].copy_from_slice(&view.matrix);
+    numbers[16..20].copy_from_slice(&view.viewport.map(|side| side as f32));
+    numbers[20..22].copy_from_slice(&split_depth(view.depth_range).1);
+    numbers[22] = view.alpha_above.unwrap_or(-1.0);
+    numbers
+}
+
+/// Only the card can cut things off exactly at the near end, but changing its depth range between
+/// thousands of small things is slow.  So the range of everything in the room is the same for it, and
+/// the small differences between the layers are for `gpu.wgsl`.  Gives both ranges.
+fn split_depth(range: [f32; 2]) -> ([f32; 2], [f32; 2]) {
+    let [near, far] = range.map(|depth| depth.clamp(0.0, 1.0));
+    if near >= 0.5 && far == 1.0 {
+        ([0.5, 1.0], [(near - 0.5) * 2.0, 1.0])
+    } else {
+        ([near, far.max(near)], [0.0, 1.0])
+    }
+}
+
 /// In the order of the `Settings` in `gpu.wgsl`.
-fn settings_numbers(size: (usize, usize), mesh: Option<(&ResidentState, &Paint)>) -> SettingsNumbers {
+fn settings_numbers(size: (usize, usize), mesh: Option<&ResidentState>) -> SettingsNumbers {
     let mut numbers = [0; 64];
     let mut set = |at: usize, values: &[f32]| {
         for (number, value) in numbers[at..].iter_mut().zip(values) {
@@ -416,10 +438,11 @@ fn settings_numbers(size: (usize, usize), mesh: Option<(&ResidentState, &Paint)>
         }
     };
     set(28, &[size.0 as f32, size.1 as f32]);
-    if let Some((state, paint)) = mesh {
-        set(0, &state.matrix);
-        set(16, &state.raster.viewport);
-        set(30, &[state.line_size, paint.alpha_above.unwrap_or(-1.0)]);
+    if let Some(state) = mesh {
+        let view = view_numbers(&state.view);
+        set(0, &view[..20]);
+        set(30, &[state.line_size, view[22]]);
+        set(34, &view[20..22]);
         numbers[20..28].copy_from_slice(&state.hidden);
         numbers[32] = state.outline as u32;
     }
@@ -429,21 +452,22 @@ fn settings_numbers(size: (usize, usize), mesh: Option<(&ResidentState, &Paint)>
 /// Something that the card does with one call.
 enum Step {
     Clear { color: Option<u32>, depth: bool, stencil: Option<u8> },
-    Corners { paint: usize, line: bool, range: Range<u32> },
+    Points { paint: usize, kind: Kind, depth_range: [f32; 2], range: Range<u32> },
     Mesh { paint: usize, visible: Option<bool>, depth_range: [f32; 2], key: *const Vec<ResidentVertex>, settings: u32 },
 }
 
 /// Everything that a frame needs.  It keeps its memory for the next one.
 #[derive(Default)]
 struct List {
-    corners: Vec<CornerNumbers>,
+    views: Vec<ViewNumbers>,
     settings: Vec<SettingsNumbers>,
     steps: Vec<Step>,
 }
 
 impl List {
     fn fill(&mut self, frame: &Frame) {
-        self.corners.clear();
+        self.views.clear();
+        self.views.extend(frame.views.iter().map(view_numbers));
         self.steps.clear();
         self.settings.clear();
         self.settings.push(settings_numbers(frame.size, None));
@@ -453,50 +477,59 @@ impl List {
                 Command::Clear { color, depth, stencil } => {
                     self.steps.push(Step::Clear { color: *color, depth: *depth, stencil: *stencil });
                 }
-                Command::Triangle { paint, corners } => self.add_corners(frame, *paint as usize, false, corners),
-                Command::Line { paint, ends } => self.add_corners(frame, *paint as usize, true, ends),
+                Command::Shape { paint, view, kind, points } => {
+                    let depth_range = split_depth(frame.views[*view as usize].depth_range).0;
+                    self.add_points(*paint as usize, *kind, depth_range, points.clone());
+                }
+                Command::Triangle { .. } | Command::Line { .. } => unreachable!("those are only for drawing in memory"),
                 Command::ResidentMesh { paint, state, vertices } => {
                     let paint = *paint as usize;
                     self.steps.push(Step::Mesh {
                         paint,
-                        visible: state.raster.cull_on.then_some(state.raster.clockwise),
-                        depth_range: state.raster.depth_range.map(|depth| depth.clamp(0.0, 1.0)),
+                        visible: state.visible,
+                        depth_range: split_depth(state.view.depth_range).0,
                         key: Arc::as_ptr(vertices),
                         settings: self.settings.len() as u32,
                     });
-                    self.settings.push(settings_numbers(frame.size, Some((state, &frame.paints[paint]))));
+                    self.settings.push(settings_numbers(frame.size, Some(state)));
                 }
             }
         }
     }
 
-    /// Shapes with the same paint are drawn together.
-    fn add_corners(&mut self, frame: &Frame, paint: usize, line: bool, corners: &[Corner]) {
-        let alpha_above = frame.paints[paint].alpha_above.unwrap_or(-1.0);
-        let first = self.corners.len() as u32;
-        self.corners.extend(corners.iter().map(|corner| corner_numbers(corner, alpha_above)));
-        let last = self.corners.len() as u32;
+    /// Shapes that look the same are drawn together, even if their views are different.
+    fn add_points(&mut self, paint: usize, kind: Kind, depth_range: [f32; 2], points: Range<u32>) {
         match self.steps.last_mut() {
-            Some(Step::Corners { paint: old, line: was_line, range }) if *old == paint && *was_line == line => {
-                range.end = last;
+            Some(Step::Points { paint: old_paint, kind: old_kind, depth_range: old_depth, range })
+                if (*old_paint, *old_kind, *old_depth) == (paint, kind, depth_range) && range.end == points.start =>
+            {
+                range.end = points.end;
             }
-            _ => self.steps.push(Step::Corners { paint, line, range: first..last }),
+            _ => self.steps.push(Step::Points { paint, kind, depth_range, range: points }),
         }
     }
 }
 
 impl Settings {
-    fn new(device: &wgpu::Device, layout: &wgpu::BindGroupLayout, count: u64) -> Settings {
-        let buffer = device.create_buffer(&wgpu::BufferDescriptor {
-            label: Some("settings"),
-            size: count * SETTINGS_SIZE as u64,
-            usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
-            mapped_at_creation: false,
-        });
-        let one = wgpu::BufferBinding { buffer: &buffer, offset: 0, size: wgpu::BufferSize::new(SETTINGS_SIZE as u64) };
-        let entries = [wgpu::BindGroupEntry { binding: 0, resource: wgpu::BindingResource::Buffer(one) }];
+    /// Has space for this many meshes and views.
+    fn new(device: &wgpu::Device, layout: &wgpu::BindGroupLayout, meshes: u64, views: u64) -> Settings {
+        let new_buffer = |label, size, usage| {
+            device.create_buffer(&wgpu::BufferDescriptor {
+                label: Some(label),
+                size,
+                usage: usage | wgpu::BufferUsages::COPY_DST,
+                mapped_at_creation: false,
+            })
+        };
+        let meshes = new_buffer("meshes", meshes * SETTINGS_SIZE as u64, wgpu::BufferUsages::UNIFORM);
+        let views = new_buffer("views", views * size_of::<ViewNumbers>() as u64, wgpu::BufferUsages::STORAGE);
+        let one = wgpu::BufferBinding { buffer: &meshes, offset: 0, size: wgpu::BufferSize::new(SETTINGS_SIZE as u64) };
+        let entries = [
+            wgpu::BindGroupEntry { binding: 0, resource: wgpu::BindingResource::Buffer(one) },
+            wgpu::BindGroupEntry { binding: 1, resource: views.as_entire_binding() },
+        ];
         let group = device.create_bind_group(&wgpu::BindGroupDescriptor { label: None, layout, entries: &entries });
-        Settings { buffer, group }
+        Settings { meshes, views, group }
     }
 }
 
@@ -508,7 +541,7 @@ impl Gpu {
         self.send_new_things(frame);
         let mut list = std::mem::take(&mut self.list);
         list.fill(frame);
-        self.send_list(&list);
+        self.send_list(frame.points, &list);
         self.make_pipelines(frame, &list);
         self.make_depth(frame.size);
         let mut encoder = self.device.create_command_encoder(&Default::default());
@@ -517,18 +550,19 @@ impl Gpu {
         self.list = list;
     }
 
-    fn send_list(&mut self, list: &List) {
-        let corners: &[u8] = bytemuck::cast_slice(&list.corners);
-        if self.corners.size() < corners.len() as u64 {
-            self.corners = vertex_buffer(&self.device, corners.len().next_power_of_two() as u64);
+    fn send_list(&mut self, points: &[Point], list: &List) {
+        let points: &[u8] = bytemuck::cast_slice(points);
+        if self.points.size() < points.len() as u64 {
+            self.points = vertex_buffer(&self.device, points.len().next_power_of_two() as u64);
         }
-        self.queue.write_buffer(&self.corners, 0, corners);
-        let settings: &[u8] = bytemuck::cast_slice(&list.settings);
-        if self.settings.buffer.size() < settings.len() as u64 {
-            let count = list.settings.len().next_power_of_two() as u64;
-            self.settings = Settings::new(&self.device, &self.settings_layout, count);
+        self.queue.write_buffer(&self.points, 0, points);
+        let (meshes, views): (&[u8], &[u8]) = (bytemuck::cast_slice(&list.settings), bytemuck::cast_slice(&list.views));
+        if self.settings.meshes.size() < meshes.len() as u64 || self.settings.views.size() < views.len() as u64 {
+            let [meshes, views] = [list.settings.len(), list.views.len()].map(|count| count.next_power_of_two() as u64);
+            self.settings = Settings::new(&self.device, &self.settings_layout, meshes, views);
         }
-        self.queue.write_buffer(&self.settings.buffer, 0, settings);
+        self.queue.write_buffer(&self.settings.meshes, 0, meshes);
+        self.queue.write_buffer(&self.settings.views, 0, views);
     }
 
     fn make_depth(&mut self, size: (usize, usize)) {
@@ -618,8 +652,10 @@ impl Step {
     fn look(&self, frame: &Frame) -> Option<Look> {
         match self {
             Step::Clear { .. } => None,
-            Step::Corners { paint, line: false, .. } => Some(Look::new(Shape::Triangles, &frame.paints[*paint])),
-            Step::Corners { paint, line: true, .. } => Some(Look::new(Shape::Lines, &frame.paints[*paint])),
+            Step::Points { paint, kind: Kind::Triangles { visible }, .. } => {
+                Some(Look::new(Shape::Triangles { visible: *visible }, &frame.paints[*paint]))
+            }
+            Step::Points { paint, kind: Kind::Lines, .. } => Some(Look::new(Shape::Lines, &frame.paints[*paint])),
             Step::Mesh { paint, visible, .. } => {
                 Some(Look::new(Shape::Mesh { visible: *visible }, &frame.paints[*paint]))
             }
@@ -636,13 +672,13 @@ struct Pass<'a> {
     look: Option<Look>,
     paint: Option<usize>,
     depth_range: [f32; 2],
-    /// Something else than the corners of this frame
+    /// Something else than the points of this frame
     mesh: Option<(*const Vec<ResidentVertex>, u32)>,
 }
 
 impl<'a> Pass<'a> {
     fn new(gpu: &'a Gpu, frame: &'a Frame<'a>, mut pass: wgpu::RenderPass<'a>) -> Pass<'a> {
-        pass.set_vertex_buffer(0, gpu.corners.slice(..));
+        pass.set_vertex_buffer(0, gpu.points.slice(..));
         pass.set_bind_group(1, &gpu.settings.group, &[0]);
         Pass { gpu, frame, pass, look: None, paint: None, depth_range: [0.0, 1.0], mesh: None }
     }
@@ -650,7 +686,7 @@ impl<'a> Pass<'a> {
     fn draw(&mut self, step: &Step) {
         let Some(look) = step.look(self.frame) else { return };
         let (number, depth_range, mesh) = match step {
-            Step::Corners { paint, .. } => (*paint, [0.0, 1.0], None),
+            Step::Points { paint, depth_range, .. } => (*paint, *depth_range, None),
             Step::Mesh { paint, depth_range, key, settings, .. } => (*paint, *depth_range, Some((*key, *settings))),
             Step::Clear { .. } => return,
         };
@@ -671,20 +707,20 @@ impl<'a> Pass<'a> {
         if self.depth_range != depth_range {
             let (w, h) = self.frame.size;
             let [near, far] = depth_range;
-            self.pass.set_viewport(0.0, 0.0, w as f32, h as f32, near, far.max(near));
+            self.pass.set_viewport(0.0, 0.0, w as f32, h as f32, near, far);
             self.depth_range = depth_range;
         }
         if self.mesh != mesh {
             let (buffer, settings) = match mesh {
                 Some((key, settings)) => (&self.gpu.meshes[&key].1, settings),
-                None => (&self.gpu.corners, 0),
+                None => (&self.gpu.points, 0),
             };
             self.pass.set_vertex_buffer(0, buffer.slice(..));
             self.pass.set_bind_group(1, &self.gpu.settings.group, &[settings * SETTINGS_SIZE]);
             self.mesh = mesh;
         }
         let range = match step {
-            Step::Corners { range, .. } => range.clone(),
+            Step::Points { range, .. } => range.clone(),
             _ => mesh.map_or(0..0, |(key, _)| 0..self.gpu.meshes[&key].0.len() as u32),
         };
         self.pass.draw(range, 0..1);
@@ -706,15 +742,18 @@ impl Gpu {
         let is_mesh = matches!(look.shape, Shape::Mesh { .. });
         let (size, attributes): (usize, &[_]) = match is_mesh {
             true => (size_of::<MeshNumbers>(), &MESH_ATTRIBUTES),
-            false => (size_of::<CornerNumbers>(), &CORNER_ATTRIBUTES),
+            false => (size_of::<Point>(), &POINT_ATTRIBUTES),
         };
-        let visible = if let Shape::Mesh { visible } = look.shape { visible } else { None };
+        let visible = match look.shape {
+            Shape::Triangles { visible } | Shape::Mesh { visible } => visible,
+            Shape::Lines => None,
+        };
         self.device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
             label: None,
             layout: Some(&self.pipeline_layout),
             vertex: wgpu::VertexState {
                 module: &self.shader,
-                entry_point: Some(if is_mesh { "mesh" } else { "corner" }),
+                entry_point: Some(if is_mesh { "mesh" } else { "shape" }),
                 compilation_options: Default::default(),
                 buffers: &[Some(wgpu::VertexBufferLayout {
                     array_stride: size as u64,
