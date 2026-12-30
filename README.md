@@ -29,9 +29,9 @@ Having said that, I need to say that any help is really appreciated. Programmers
 > [!CAUTION]
 > **Non-compliance** to the rule above may lead to **REJECTION of the pull request**!
 
-## Hardware renderer
+## Graphics
+The graphics card draws the game, directly in its window, through DirectX 12. That needs Windows 10 or newer. If there is more than one card, the game takes the fastest one, and `LOGFILE.TXT` has its name (`Graphics == ...`). Windows itself can draw if there is none, but slowly.
 
-The Windows build uses Glium's safe OpenGL API to draw the native scene on a separate thread. The existing window, input and audio remain unchanged. The GPU path has a one-frame queue, with CPU rendering as a fallback on initialization or drawing errors. Set `SOULFU_CPU=1` before launching the game, or build with `--no-default-features`, to use the original software renderer. Glium and its transitive build dependencies are the explicitly approved graphics exception to the general dependency rule; no explicit unsafe code or new build script is used in this project. The original Nadir dependencies do not change.
 ## Building the game
 The game is written in Rust and runs on Windows. The original C version, with the ports to Linux and Android, is in the history of this repository, up to commit `ac68403`.
 
@@ -57,8 +57,9 @@ cargo run --release -- --pack
 ### How it's made
 + [AGENTS.md](AGENTS.md) has the rules for changing the code, for AI agents and for people.
 + The game doesn't have any `unsafe` code, and the compiler doesn't accept it (`unsafe_code = "forbid"` in `Cargo.toml`). Please keep it that way.
-+ Because of that, it doesn't call Windows or OpenGL by itself. It makes its pictures on the processor, with all of its cores: `src/graphics/raster.rs` draws triangles, and `src/graphics/gl.rs` has the functions of OpenGL that the original game used. Windows with more than 5 million pixels, like 4K, get a picture with half of the width and height.
-+ The libraries [nadir-platform](https://crates.io/crates/nadir-platform) (window, input and sound), [nadir-gfx](https://crates.io/crates/nadir-gfx) (puts the picture in the window) and [winsafe](https://crates.io/crates/winsafe) (the pointer) talk to Windows, in `src/platform/windows.rs`. They do have `unsafe` code inside.
++ Because of that, it doesn't call Windows or the graphics card by itself. `src/graphics/gl.rs` has the functions of OpenGL that the original game used, but it only writes down what has to be drawn. `src/graphics/gpu.rs` gives that to the card once per frame. `src/graphics/raster.rs` can draw the same thing on the processor. That is slow, but it's the same on every computer, and the tests need that.
++ Libraries talk to Windows: [wgpu](https://crates.io/crates/wgpu) (the graphics card), [winit](https://crates.io/crates/winit) (window, keyboard and mouse), [gilrs](https://crates.io/crates/gilrs) (gamepads), [nadir-platform](https://crates.io/crates/nadir-platform) (sound) and [winsafe](https://crates.io/crates/winsafe) (small questions). They are only used in `src/graphics/gpu.rs` and `src/platform/`. They do have `unsafe` code inside.
++ While compiling, some of these libraries make small programs and run them. Antivirus programs may take those for something bad and delete them, and then `cargo` stops with "Access is denied". An exception for the folder `target` helps.
 
 ### Where things are
 | In `src` | What's there |
@@ -85,6 +86,7 @@ This checks the parts of the engine and what some of the creatures do, how playe
 + `cargo test -- --include-ignored` also opens the real game for a moment, to see if the window, the sound card and closing it work.
 + `cargo test --features devtool` tests the development tools instead.
 + `cargo test --test playtest -- four_players` only plays the games with that in their name.
++ `cargo test --release gpu_scenes -- --ignored --nocapture --test-threads=1` draws towns and other rooms with the graphics card. It compares some of them with the processor, measures the time of a frame, and leaves pictures in `target/gpu-*`.
 + If you change how the game works on purpose, or something in `datadir`, the recorded games won't match anymore. Check that the differences are what you wanted, and then `cargo test --test playtest -- --record` makes them the right ones (do it with `--features devtool` too).
 + To add a game, put its keys and clicks in a new `.txt` file in `tests/playtest`, and use `--record`. The format is explained in `src/playtest/mod.rs`.
 + To try things yourself, click five times on the title of the settings. That shows a button for a test game, where F3 goes on to the next place and F2 goes back, each time with a new character of the last level. Nothing of it is saved.

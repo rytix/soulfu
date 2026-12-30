@@ -143,7 +143,7 @@ impl DenseCorner {
 
 impl DenseCityLook {
     /// GPU drawing in the Gnome town is faster without submitting the opaque mesh twice.
-    /// The software renderer still benefits from the depth summary, including GPU fallback.
+    /// Only drawing in memory is faster with a separate step for the depth.
     fn uses_depth_prepass(&self, gpu_active: bool) -> bool {
         self.depth_prepass && !(self.is_gnome_town && gpu_active)
     }
@@ -1766,17 +1766,10 @@ fn dense_city_depth_policy() {
     assert!(!castle.uses_depth_prepass(true));
     assert!(dwarf.uses_depth_prepass(false));
     assert!(dwarf.uses_depth_prepass(true));
-    // On GPU failure the platform reports software again, restoring the pass.
-    let platform = crate::platform::Platform::default();
+    let mut platform = crate::platform::Platform::default();
     assert!(gnome.uses_depth_prepass(platform.uses_gpu_renderer()));
-    #[cfg(feature = "gpu-renderer")]
-    {
-        let mut platform = platform;
-        platform.set_test_gpu_renderer(true);
-        assert!(!gnome.uses_depth_prepass(platform.uses_gpu_renderer()));
-        platform.set_test_gpu_renderer(false);
-        assert!(gnome.uses_depth_prepass(platform.uses_gpu_renderer()));
-    }
+    platform.set_test_gpu_renderer(true);
+    assert!(!gnome.uses_depth_prepass(platform.uses_gpu_renderer()));
     assert!(!gnome.uses_depth_prepass(true));
 }
 

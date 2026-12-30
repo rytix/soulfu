@@ -5,7 +5,7 @@
 //! Writes down which drawing functions were called.
 
 use super::{hash, with, HASH};
-use crate::graphics::gl;
+use crate::graphics::{gl, gpu::Gpu};
 use std::fs::File;
 use std::io::{BufWriter, Write};
 
@@ -51,28 +51,37 @@ pub fn tex_image(level: i32, channels: u32, w: i32, h: i32, pixels: &[u8]) {
     call("glTexImage2D", &[level.into(), w.into(), h.into(), channels.into(), picture.into()]);
 }
 
-#[cfg(feature = "gpu-renderer")]
-fn gpu_comparison() -> std::io::Result<Option<Vec<u8>>> {
+/// Draws the same picture with the graphics card, if `SOULFU_GPU_COMPARE` is set.
+fn gpu_picture() -> std::io::Result<Option<Vec<u32>>> {
     if std::env::var_os("SOULFU_GPU_COMPARE").is_none() {
         return Ok(None);
     }
-    use crate::graphics::raster::gpu_glium::GpuWorker;
-    use std::cell::RefCell;
-    thread_local! { static WORKER: RefCell<Option<GpuWorker>> = const { RefCell::new(None) }; }
-    WORKER.with_borrow_mut(|worker| {
-        if worker.is_none() {
-            *worker = Some(GpuWorker::new().map_err(std::io::Error::other)?);
-        }
-        let worker = worker.as_mut().expect("GPU comparison initialized");
-        let frame = gl::gpu_frame().ok_or_else(|| std::io::Error::other("GPU comparison without canvas"))?;
-        worker.submit(frame).map_err(std::io::Error::other)?;
-        worker.receive().map(|image| Some(image.pixels)).map_err(std::io::Error::other)
-    })
+    // Not the same one each time, because nobody would close it before the end of the program
+    let mut card = Gpu::without_window().map_err(std::io::Error::other)?;
+    Ok(gl::frame(|frame| card.picture(frame)))
 }
 
 /// Saves the picture as a .bmp file, and gives its hash.
 pub fn save_picture(path: &str) -> std::io::Result<u64> {
-    let (w, h) = gl::size();
+    let card = gpu_picture()?;
+    let (w, _) = gl::size();
+    let mut picture = vec![];
+    gl::show(|_, colors| {
+        picture.extend_from_slice(colors);
+        std::io::Result::Ok(())
+    })?;
+    write_bmp(path, w, &picture)?;
+    if let Some(card) = card {
+        write_bmp(&path.replace(".bmp", ".gpu.bmp"), w, &card)?;
+        let [average, percent] = difference(&picture, &card);
+        crate::log!("INFO:   {path}: the card is off by {average:.4} of 255, and {percent:.3}% of the pixels by a lot");
+    }
+    Ok(picture.iter().fold(HASH, |sum, color| hash(sum, &color.to_le_bytes()[..3])))
+}
+
+/// Writes a picture with red in the lowest byte of each color.
+pub fn write_bmp(path: &str, w: usize, picture: &[u32]) -> std::io::Result<()> {
+    let h = picture.len() / w.max(1);
     let mut file = BufWriter::new(File::create(path)?);
     let size = (w * h * 4) as u32;
     file.write_all(b"BM")?;
@@ -81,32 +90,23 @@ pub fn save_picture(path: &str) -> std::io::Result<u64> {
     {
         file.write_all(&number.to_le_bytes())?;
     }
-    let mut picture = HASH;
-    #[cfg(feature = "gpu-renderer")]
-    let gpu = gpu_comparison()?;
-    #[cfg(feature = "gpu-renderer")]
-    let mut difference = (0u64, 0usize, 0usize);
-    gl::show(|_, colors| {
-        colors.iter().try_for_each(|color| {
-            let [r, g, b, a] = color.to_le_bytes();
-            picture = hash(picture, &[r, g, b]);
-            #[cfg(feature = "gpu-renderer")]
-            if let Some(gpu) = &gpu {
-                let offset = difference.2 * 4;
-                let errors = [r.abs_diff(gpu[offset]), g.abs_diff(gpu[offset + 1]), b.abs_diff(gpu[offset + 2])];
-                difference.0 += errors.iter().map(|&x| u64::from(x)).sum::<u64>();
-                difference.1 += usize::from(errors.iter().any(|&x| x > 16));
-                difference.2 += 1;
-            }
-            file.write_all(&[b, g, r, a])
-        })
-    })?;
-    file.flush()?;
-    #[cfg(feature = "gpu-renderer")]
-    if gpu.is_some() {
-        let mae = difference.0 as f64 / (difference.2 * 3) as f64;
-        let percent = difference.1 as f64 * 100.0 / difference.2 as f64;
-        crate::log!("GPU_COMPARE {path}: MAE {mae:.4}/255, >16 difference {percent:.3}%");
+    for color in picture {
+        let [r, g, b, a] = color.to_le_bytes();
+        file.write_all(&[b, g, r, a])?;
     }
-    Ok(picture)
+    file.flush()
+}
+
+/// How different two pictures are: the average for red, green and blue, from 0 to 255, and how many
+/// percent of the pixels anybody would notice.
+pub fn difference(a: &[u32], b: &[u32]) -> [f64; 2] {
+    let (mut sum, mut different) = (0, 0);
+    for (a, b) in a.iter().zip(b) {
+        let (a, b) = (a.to_le_bytes(), b.to_le_bytes());
+        let parts: [u8; 3] = std::array::from_fn(|i| a[i].abs_diff(b[i]));
+        sum += parts.iter().map(|part| *part as u64).sum::<u64>();
+        different += parts.iter().any(|part| *part > 16) as usize;
+    }
+    let pixels = a.len().max(1) as f64;
+    [sum as f64 / (pixels * 3.0), different as f64 * 100.0 / pixels]
 }

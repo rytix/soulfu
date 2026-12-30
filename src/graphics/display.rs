@@ -961,7 +961,7 @@ impl Game {
                 return false;
             }
         };
-        let threads = gl::resize(w, h);
+        gl::resize(w, h);
 
         // Remember how big our display is...
         self.display.screen_x = w as i32;
@@ -971,7 +971,6 @@ impl Game {
         display_viewport(0, 0, self.display.screen_x, self.display.screen_y);
 
         // Log some information
-        log!("INFO:     Threads       == {threads}");
         log!("INFO:     Resolution    == {w}x{h}");
         self.display_setup_state();
         true

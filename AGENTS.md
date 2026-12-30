@@ -15,9 +15,9 @@ This is an independent fork. It won't be merged into the repository that it came
 
 ## Rules
 + **No `unsafe`** in this repository, not even in tests or macros. Dependencies can have it, but one without it is better.
-+ **No dependencies with a build script or a proc-macro**, including the ones that they bring, except for Glium and its transitive dependencies when the `gpu-renderer` feature is enabled. The owner approved this specific graphics exception so that GPU rendering can use a popular safe OpenGL API without any unsafe code in SoulFu. Antivirus programs delete the executables that some dependencies make while compiling. That's why there's no `serde` in our own code, and why `src/base/json.rs` exists. For the software-only build, this must not print anything:
++ **No dependencies with a build script or a proc-macro**, including the ones that they bring. Antivirus programs delete the executables that those make while compiling. That's why there's no `serde` in our own code, and why `src/base/json.rs` exists. The owner approved three exceptions: `wgpu`, `winit` and `gilrs`, with everything that they bring, and has an exception in the antivirus program for the folder `target`. So compile only there. This list must not get longer without asking:
   ```
-  cargo metadata --no-default-features --format-version 1 | grep -oE '"kind":\["(custom-build|proc-macro)"\]'
+  cargo tree --depth 1 --edges normal
   ```
   If an antivirus program complains anyway, stop and tell the user. Don't work around it.
 + **The network stays off.** `network_setup()` opens a UDP port, and turning it on is a decision of the owner.

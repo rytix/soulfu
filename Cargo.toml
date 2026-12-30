@@ -7,25 +7,27 @@ license = "GPL-3.0-or-later"
 default-run = "soulfu"
 
 [features]
-default = ["gpu-renderer"]
+default = []
 # In-game development tools (script editor, modeler, room editor, profiling keys).
 devtool = []
-# Optional OpenGL renderer using an explicitly approved safe graphics library.
-gpu-renderer = ["dep:glium"]
 
 [[test]]
 name = "playtest"
 harness = false
 
 [dependencies]
-glium = { version = "=0.36.0", optional = true }
 lewton = "0.10.2"
 zune-jpeg = "0.5.19"
-# Window, input, sound and showing the picture.  None of them has a build script.
-nadir-core = "=0.5.0"
-nadir-gfx = "=0.5.0"
+# Sound, the window with an error, and small questions to Windows.  None of them has a build script.
 nadir-platform = "=0.5.0"
 winsafe = { version = "=0.0.29", features = ["user"] }
+# The graphics card, the window with its keyboard and mouse, and the game controllers.  They bring
+# build scripts and proc-macros, which only these three may (see AGENTS.md).
+wgpu = { version = "=31.0.1", default-features = false, features = ["std", "dx12", "wgsl"] }
+winit = { version = "=0.30.13", default-features = false, features = ["rwh_06"] }
+gilrs = "=0.11.2"
+# Gives lists of numbers to the graphics card as bytes.  wgpu needs it too.
+bytemuck = { version = "1.25.2", default-features = false }
 
 # The game relies on wrapping arithmetic for counters, angles and addresses, just like the
 # original did, so overflow checks stay off in every profile.

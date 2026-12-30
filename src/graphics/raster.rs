@@ -2,7 +2,10 @@
 // Copyright (C) 2007 Aaron Bishop
 // Free software under the GNU General Public License, version 3 or later.  See main.rs.
 
-//! Draws triangles and lines in memory, with all of the processor's cores.
+//! What there is to draw, and how to draw it in memory with all of the processor's cores.
+//!
+//! In the game, the graphics card draws (see `gpu.rs`).  The recorded games and the tests need a
+//! picture that's the same on every computer, and that one comes from here.
 //!
 //! The picture is cut into bands of a few rows.  Everything that's drawn is only written down at
 //! first, together with the bands that it touches.  Then [`Canvas::finish`] lets a few threads take
@@ -27,10 +30,6 @@ const MAX_THREADS: usize = 16;
 /// Width of a post-depth-pass summary tile, in pixels.
 const DEPTH_TILE: usize = 16;
 
-#[cfg(feature = "gpu-renderer")]
-#[path = "gpu_glium.rs"]
-pub(crate) mod gpu_glium;
-
 // ---- how things look
 
 /// A picture that can be put on triangles.
@@ -46,7 +45,7 @@ pub struct Texture {
     pub clamp: [bool; 2],
 }
 
-#[derive(Clone, Copy, Default, PartialEq)]
+#[derive(Clone, Copy, Default, PartialEq, Eq, Hash)]
 pub enum Far {
     #[default]
     Rough,
@@ -74,9 +73,18 @@ impl Level {
         assert_eq!(pixels.len(), w * h, "texture data too small");
         Level { w: w as i32, h: h as i32, pixels }
     }
+
+    /// Gives the width and height.
+    pub fn size(&self) -> (u32, u32) {
+        (self.w as u32, self.h as u32)
+    }
+
+    pub fn pixels(&self) -> &[u32] {
+        &self.pixels
+    }
 }
 
-#[derive(Clone, Copy, PartialEq)]
+#[derive(Clone, Copy, PartialEq, Eq, Hash)]
 pub enum Blend {
     /// Covers what's behind it, as much as alpha says
     Mix,
@@ -141,13 +149,12 @@ pub struct Corner {
     pub color: [f32; 4],
 }
 
-/// A raw, fully projectable mesh batch. The CPU fallback can recreate the original corners.
+/// A raw, fully projectable mesh batch. Drawing in memory can make the original corners from it.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub(super) struct RawMeshState {
     pub(super) viewport: [f32; 4],
     pub(super) depth_range: [f32; 2],
     pub(super) window_height: f32,
-    pub(super) zoom: i32,
     pub(super) cull_on: bool,
     pub(super) clockwise: bool,
 }
@@ -164,7 +171,7 @@ impl RawMeshState {
         let [x, y, z, w] = vertex.clip;
         let over_w = 1.0 / w;
         let [left, bottom, width, height] = self.viewport;
-        let grid = |pixels: f32| (pixels * (GRID / self.zoom) as f32 + 0.5).floor() as i32;
+        let grid = |pixels: f32| (pixels * GRID as f32 + 0.5).floor() as i32;
         let [near, far] = self.depth_range;
         Corner {
             x: grid(left + (x * over_w + 1.0) * 0.5 * width),
@@ -196,8 +203,9 @@ pub(super) struct ResidentState {
     pub(super) outline: bool,
 }
 
+/// Something to draw.  The paints are numbers in the list of the [`Frame`].
 #[derive(Clone)]
-enum Command {
+pub(super) enum Command {
     Clear { color: Option<u32>, depth: bool, stencil: Option<u8> },
     Triangle { paint: u32, corners: [Corner; 3] },
     SummarizeDepth,
@@ -207,16 +215,35 @@ enum Command {
 
 // ---- the picture
 
+/// What has yet to be drawn on a picture, for the graphics card.
+pub struct Frame<'a> {
+    /// Width and height
+    pub size: (usize, usize),
+    pub(super) commands: &'a [Command],
+    pub(super) paints: &'a [Paint],
+}
+
+impl Frame<'_> {
+    /// How many things there are to draw.
+    #[cfg(test)]
+    pub fn len(&self) -> usize {
+        self.commands.len()
+    }
+}
+
 /// A picture, and what has yet to be drawn on it.
+#[derive(Default)]
 pub struct Canvas {
     picture: Arc<Picture>,
-    crew: Crew,
+    /// Nobody, until it's needed
+    crew: Option<Crew>,
 }
 
 #[derive(Default)]
 struct Picture {
     w: usize,
     h: usize,
+    /// None, until they're needed
     bands: Vec<Mutex<Band>>,
     commands: Vec<Command>,
     paints: Vec<Paint>,
@@ -224,7 +251,6 @@ struct Picture {
     lists: Vec<Vec<u32>>,
     /// The next band that nobody works on yet
     next: AtomicUsize,
-    deferred_lists: bool,
 }
 
 struct Band {
@@ -237,31 +263,13 @@ struct Band {
 }
 
 impl Canvas {
-    pub fn new(w: usize, h: usize) -> Canvas {
-        let threads = std::thread::available_parallelism().map_or(1, |threads| threads.get());
-        let mut canvas = Canvas { picture: Arc::default(), crew: Crew::new(threads.min(MAX_THREADS)) };
-        canvas.resize(w, h);
-        canvas
-    }
-
-    pub fn threads(&self) -> usize {
-        self.crew.jobs.len() + 1
-    }
-
     fn picture(&mut self) -> &mut Picture {
         Arc::get_mut(&mut self.picture).expect("somebody is still drawing")
     }
 
     /// Starts over with a black picture.
     pub fn resize(&mut self, w: usize, h: usize) {
-        let bands = (0..h).step_by(BAND_ROWS).map(|top| {
-            let pixels = w * BAND_ROWS.min(h - top);
-            let (color, depth) = (vec![0xFF000000; pixels], vec![MAX_DEPTH; pixels]);
-            Mutex::new(Band { top, color, depth, stencil: vec![0; pixels], depth_summary: Vec::new() })
-        });
-        let bands: Vec<_> = bands.collect();
-        let lists = bands.iter().map(|_| vec![]).collect();
-        *self.picture() = Picture { w, h, bands, lists, ..Picture::default() };
+        *self.picture() = Picture { w, h, ..Picture::default() };
     }
 
     /// Capture the current nearest depth once before drawing expensive opaque colors.
@@ -311,8 +319,6 @@ impl Canvas {
         let picture = self.picture();
         let paint = picture.paints.len() as u32 - 1;
         let height = picture.h as i32;
-        picture.deferred_lists = true;
-        picture.lists.iter_mut().for_each(Vec::clear);
         picture.add(Command::ResidentMesh { paint, state, vertices }, 0..height);
     }
 
@@ -323,22 +329,21 @@ impl Canvas {
         picture.add(Command::Line { paint, ends }, a.min(b)..a.max(b) + 1);
     }
 
+    /// Everything that was asked for.
+    pub fn frame(&self) -> Frame<'_> {
+        let Picture { w, h, commands, paints, .. } = &*self.picture;
+        Frame { size: (*w, *h), commands, paints }
+    }
+
     /// Draws everything that was asked for.
     pub fn finish(&mut self) {
-        let resident_mesh = self.picture.commands.iter().any(|c| matches!(c, Command::ResidentMesh { .. }));
-        if resident_mesh {
-            self.picture().expand_resident_meshes();
-        }
-        if resident_mesh || self.picture.deferred_lists {
-            self.picture().index_commands();
-        }
-        self.crew.work(&self.picture);
         let picture = self.picture();
-        picture.next = AtomicUsize::new(0);
-        picture.commands.clear();
-        picture.paints.clear();
-        picture.lists.iter_mut().for_each(Vec::clear);
-        picture.deferred_lists = false;
+        picture.make_bands();
+        picture.expand_resident_meshes();
+        picture.index_commands();
+        self.crew.get_or_insert_with(Crew::new).work(&self.picture);
+        self.picture().next = AtomicUsize::new(0);
+        self.forget();
     }
 
     /// Forgets about everything that wasn't drawn yet.
@@ -347,7 +352,6 @@ impl Canvas {
         picture.commands.clear();
         picture.paints.clear();
         picture.lists.iter_mut().for_each(Vec::clear);
-        picture.deferred_lists = false;
     }
 
     /// Gives the width and height of the picture.
@@ -387,7 +391,8 @@ struct Crew {
 }
 
 impl Crew {
-    fn new(threads: usize) -> Crew {
+    fn new() -> Crew {
+        let threads = std::thread::available_parallelism().map_or(1, |threads| threads.get()).min(MAX_THREADS);
         let (finish, finished) = channel();
         // The thread that asks for the picture helps too
         let jobs = (1..threads).filter_map(|_| {
@@ -420,22 +425,33 @@ impl Crew {
 }
 
 impl Picture {
-    /// Writes down a command for the bands with these rows.
-    fn add(&mut self, command: Command, rows: std::ops::Range<i32>) {
-        let (first, last) = (rows.start.max(0) as usize, rows.end.clamp(0, self.h as i32) as usize);
-        if first >= last {
+    /// Starts with a black picture, if there's none yet.
+    fn make_bands(&mut self) {
+        if !self.bands.is_empty() {
             return;
         }
-        if !self.deferred_lists {
-            for list in &mut self.lists[first / BAND_ROWS..=(last - 1) / BAND_ROWS] {
-                list.push(self.commands.len() as u32);
-            }
-        }
-        self.commands.push(command);
+        let (w, h) = (self.w, self.h);
+        let bands = (0..h).step_by(BAND_ROWS).map(|top| {
+            let pixels = w * BAND_ROWS.min(h - top);
+            let (color, depth) = (vec![0xFF000000; pixels], vec![MAX_DEPTH; pixels]);
+            Mutex::new(Band { top, color, depth, stencil: vec![0; pixels], depth_summary: Vec::new() })
+        });
+        self.bands = bands.collect();
+        self.lists = self.bands.iter().map(|_| vec![]).collect();
     }
 
-    /// Convert only on software fallback. GPU submission retains the compact mesh batches.
+    /// Writes down a command, unless its rows aren't on the picture.
+    fn add(&mut self, command: Command, rows: std::ops::Range<i32>) {
+        if rows.start.max(0) < rows.end.min(self.h as i32) {
+            self.commands.push(command);
+        }
+    }
+
+    /// Turns meshes that would stay on the graphics card into triangles.
     fn expand_resident_meshes(&mut self) {
+        if !self.commands.iter().any(|command| matches!(command, Command::ResidentMesh { .. })) {
+            return;
+        }
         let original = std::mem::take(&mut self.commands);
         for command in original {
             match command {
@@ -458,10 +474,9 @@ impl Picture {
                 other => self.commands.push(other),
             }
         }
-        self.lists.iter_mut().for_each(Vec::clear);
     }
 
-    /// Software band indices are only needed when software draws the frame.
+    /// Finds out which bands each command touches.
     fn index_commands(&mut self) {
         for (index, command) in self.commands.iter().enumerate() {
             let rows = match command {
@@ -859,7 +874,7 @@ impl Brush<'_> {
 
 /// A texture without a picture is the same as none.
 fn paint_texture(paint: &Paint) -> Option<&Texture> {
-    paint.texture.as_deref().filter(|texture| texture.levels.first().is_some_and(|level| !level.pixels.is_empty()))
+    paint.texture.as_deref().filter(|texture| !texture.is_empty())
 }
 
 /// Puts new colors on what's behind them.
@@ -922,6 +937,11 @@ fn mix(a: u64, b: u64, part: u32) -> u64 {
 }
 
 impl Texture {
+    /// TRUE if it has no picture yet.
+    pub fn is_empty(&self) -> bool {
+        self.levels.first().is_none_or(|level| level.pixels.is_empty())
+    }
+
     /// Gives the colors at some places.  The whole picture goes from 0.0 to 1.0.
     fn look_up<const MASK: bool>(&self, s: &[f32; N], t: &[f32; N], shrinking: f32, draw: &[bool; N]) -> [u32; N] {
         let look_up = |level: usize, smooth: bool| self.levels[level].look_up::<MASK>(s, t, smooth, self.clamp, draw);
@@ -1047,7 +1067,8 @@ mod tests {
     #[test]
     fn depth_summary_preserves_equal_and_intersecting_pixels() {
         fn picture(summary: bool) -> Vec<u32> {
-            let mut canvas = Canvas::new(64, 48);
+            let mut canvas = Canvas::default();
+            canvas.resize(64, 48);
             canvas.clear(Some(0xff000000), true, None);
             let corner = |x: i32, y: i32, depth: f32, color: [f32; 4]| Corner {
                 x: x * GRID,

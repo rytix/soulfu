@@ -10,7 +10,11 @@ pub mod camera;
 pub mod display;
 /// The functions of OpenGL that the original game used
 pub mod gl;
-/// Draws the triangles
+/// Draws with the graphics card
+pub mod gpu;
+#[cfg(test)]
+mod gpu_scenes;
+/// Draws in memory
 pub mod raster;
 /// Models, and their simple shadows
 pub mod render;

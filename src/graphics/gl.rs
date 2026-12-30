@@ -4,11 +4,12 @@
 
 //! The drawing functions that the renderer uses.  They have the names and the behavior of OpenGL
 //! 1.x, which the original game was made for, but there's no OpenGL behind them: this keeps the
-//! state and moves the corners of the triangles to where they belong, and `raster.rs` draws them.
+//! state and moves the corners of the triangles to where they belong.  `gpu.rs` draws them in the
+//! window, and `raster.rs` in memory.
 //!
 //! Only what the game needs is here.
 
-use crate::graphics::raster::{double_size, Blend, Canvas, Corner, Far, Level, Paint, Stencil, Texture, GRID};
+use crate::graphics::raster::{double_size, Blend, Canvas, Corner, Far, Frame, Level, Paint, Stencil, Texture, GRID};
 use crate::playtest::{self, drawing};
 use std::cell::RefCell;
 use std::sync::Arc;
@@ -46,8 +47,6 @@ struct Vertex {
 
 struct Gl {
     canvas: Option<Canvas>,
-    /// 1, or 2 if each pixel of the picture is for 2 by 2 pixels of the window
-    zoom: i32,
     /// FALSE if nobody will look at this frame
     visible: bool,
 
@@ -91,7 +90,6 @@ struct Gl {
 thread_local! {
     static GL: RefCell<Gl> = RefCell::new(Gl {
         canvas: None,
-        zoom: 1,
         visible: true,
         stacks: std::array::from_fn(|_| vec![IDENTITY]),
         mode: 0,
@@ -128,19 +126,9 @@ fn with<T>(f: impl FnOnce(&mut Gl) -> T) -> T {
 
 // ---- the picture
 
-/// Windows with more pixels than this get a picture that has half of the width and height.
-const MANY_PIXELS: u32 = 5_000_000;
-
-/// Starts with a new picture, for a window of this size.  Gives the number of threads that will draw
-/// it.
-pub fn resize(w: u32, h: u32) -> usize {
-    with(|gl| {
-        let canvas = gl.canvas.get_or_insert_with(|| Canvas::new(0, 0));
-        gl.zoom = if w * h > MANY_PIXELS { 2 } else { 1 };
-        let smaller = |size: u32| size.div_ceil(gl.zoom as u32) as usize;
-        canvas.resize(smaller(w), smaller(h));
-        canvas.threads()
-    })
+/// Starts with a new picture, for a window of this size.
+pub fn resize(w: u32, h: u32) {
+    with(|gl| gl.canvas.get_or_insert_default().resize(w as usize, h as usize));
 }
 
 /// Gives the width and height of the picture.
@@ -148,7 +136,12 @@ pub fn size() -> (usize, usize) {
     with(|gl| gl.canvas.as_ref().map_or((0, 0), Canvas::size))
 }
 
-/// Finishes the picture, and shows it from top to bottom.  The function gets the number of the
+/// Lets the graphics card see what has to be drawn.  It stays there until [`skip`] or [`show`].
+pub(crate) fn frame<T>(function: impl FnOnce(&Frame) -> T) -> Option<T> {
+    with(|gl| gl.canvas.as_ref().map(|canvas| function(&canvas.frame())))
+}
+
+/// Finishes the picture in memory, and shows it from top to bottom.  The function gets the number of the
 /// first row, and the colors of a few rows, with red in the lowest byte.
 pub fn show<E>(function: impl FnMut(usize, &[u32]) -> Result<(), E>) -> Result<(), E> {
     with(|gl| {
@@ -349,7 +342,7 @@ pub(crate) fn projected_triangles(cache: &mut MeshProjection, triangles: impl It
             return;
         }
         let Some(canvas) = gl.canvas.as_ref() else { return };
-        let paint = gl.paint(canvas.size().1 as i32 * gl.zoom);
+        let paint = gl.paint(canvas.size().1 as i32);
         gl.canvas.as_mut().unwrap().set_paint(paint);
         let matrix = *gl.combined.get_or_insert_with(|| {
             let [model_view, projection, _] = &gl.stacks;
@@ -410,11 +403,11 @@ pub(crate) fn resident_triangles(
 ) {
     use super::raster::{RawMeshState, ResidentState};
     with(|gl| {
-        if !gl.visible {
+        if !gl.visible || vertices.is_empty() {
             return;
         }
         let Some(canvas) = gl.canvas.as_ref() else { return };
-        let height = canvas.size().1 as i32 * gl.zoom;
+        let height = canvas.size().1 as i32;
         let paint = gl.paint(height);
         gl.canvas.as_mut().unwrap().set_paint(paint);
         let matrix = *gl.combined.get_or_insert_with(|| {
@@ -425,7 +418,6 @@ pub(crate) fn resident_triangles(
             viewport: gl.viewport.map(|v| v as f32),
             depth_range: gl.depth_range,
             window_height: height as f32,
-            zoom: gl.zoom,
             cull_on: gl.cull_on,
             clockwise: gl.clockwise,
         };
@@ -444,7 +436,7 @@ pub(crate) fn resident_triangles(
     });
 }
 
-/// CPU fallback uses the exact original clipping rules on resident geometry.
+/// Gives the corners of a mesh for drawing it in memory, cut like everything else.
 pub(super) fn resident_fallback(
     state: super::raster::ResidentState,
     vertices: &[super::raster::ResidentVertex],
@@ -685,8 +677,8 @@ impl Gl {
             stencil: self.stencil_on.then_some(self.stencil),
             alpha_above: self.alpha_on.then_some(self.alpha_above),
             color_write: self.color_write,
-            // The viewport counts from the bottom, in pixels of the window
-            area: [x, height - y - h, x + w, height - y].map(|edge| edge / self.zoom),
+            // The viewport counts from the bottom
+            area: [x, height - y - h, x + w, height - y],
         }
     }
 
@@ -704,7 +696,7 @@ impl Gl {
 
     fn draw_shape(&mut self) {
         let Some(canvas) = self.canvas.as_ref().filter(|_| self.visible) else { return };
-        let paint = self.paint(canvas.size().1 as i32 * self.zoom);
+        let paint = self.paint(canvas.size().1 as i32);
         self.canvas.as_mut().unwrap().set_paint(paint);
         let vertices = std::mem::take(&mut self.vertices);
         let count = vertices.len();
@@ -847,8 +839,8 @@ impl Gl {
         let [x, y, z, w] = vertex.place;
         let over_w = 1.0 / w;
         let [left, bottom, width, height] = self.viewport.map(|value| value as f32);
-        let window_height = (self.canvas.as_ref().map_or(0, |canvas| canvas.size().1) as i32 * self.zoom) as f32;
-        let grid = |pixels: f32| (pixels * (GRID / self.zoom) as f32 + 0.5).floor() as i32;
+        let window_height = self.canvas.as_ref().map_or(0, |canvas| canvas.size().1) as f32;
+        let grid = |pixels: f32| (pixels * GRID as f32 + 0.5).floor() as i32;
         let [near, far] = self.depth_range;
         Corner {
             x: grid(left + (x * over_w + 1.0) * 0.5 * width),
@@ -914,22 +906,6 @@ impl Vertex {
     }
 }
 
-#[cfg(all(test, feature = "gpu-renderer"))]
-pub(crate) fn draw_gpu_glium(
-    display: &glium::backend::glutin::Display<glium::glutin::surface::WindowSurface>,
-    renderer: &mut super::raster::gpu_glium::GpuRenderer,
-) -> Result<(usize, usize), String> {
-    with(|gl| {
-        renderer.render(
-            display,
-            &super::raster::gpu_glium::GpuFrame::from_canvas(gl.canvas.as_ref().expect("display must be initialized")),
-        )
-    })
-}
-#[cfg(feature = "gpu-renderer")]
-pub(crate) fn gpu_frame() -> Option<super::raster::gpu_glium::GpuFrame> {
-    with(|gl| gl.canvas.as_ref().map(super::raster::gpu_glium::GpuFrame::from_canvas))
-}
 #[cfg(test)]
 mod tests {
     use super::*;

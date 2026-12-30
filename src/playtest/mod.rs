@@ -58,10 +58,10 @@ thread_local! {
     static PLAYTEST: RefCell<Option<Playtest>> = const { RefCell::new(None) };
 }
 
-/// TRUE if the game is playing by itself.
+/// TRUE if the game is playing by itself.  Release builds never do, except for the tests that measure them.
 #[inline]
 pub fn active() -> bool {
-    cfg!(debug_assertions) && ACTIVE.get()
+    cfg!(any(debug_assertions, test)) && ACTIVE.get()
 }
 
 #[cfg(test)]

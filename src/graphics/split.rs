@@ -506,9 +506,8 @@ mod tests {
         (room, players)
     }
 
-    #[cfg(feature = "gpu-renderer")]
     #[test]
-    fn dense_forest_uses_safe_fallback_for_split_and_lost_gpu() {
+    fn dense_forest_only_stays_on_the_card_without_split_screen() {
         for number in [1, 2, 4] {
             let (mut room, _) = split_room(number);
             let [forest, walls] = [room.file("JUNGLE09", SDF_FILE_IS_SRF), room.file("WALLSET0", SDF_FILE_IS_DDD)];
