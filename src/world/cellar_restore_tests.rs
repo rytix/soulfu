@@ -254,9 +254,9 @@ fn activate_horde(r: &mut TestRoom,h: Character,boss:&str) {
         stationary(r,hero,p);
         occupied.push(p);
     }
-    // Authored native groups: 10 rats; 9 zombies plus all four guaranteed
-    // barrel-trap zombies. Wait for the actual release/controller lifetime.
-    let expected=if boss=="CKRATK" {10} else {13};
+    // Authored native groups: 10 rats; two retained zombies plus all four
+    // guaranteed barrel-trap zombies. The boss remains concurrent.
+    let expected=if boss=="CKRATK" {10} else {6};
     for _ in 0..18 {
         for p in r.particles("PTRAP") {
             if !r.particles("PTRAP").contains(&p) || matches!(r.mem[p.misc(7)],1|2|6) {continue;}
@@ -296,7 +296,7 @@ fn activate_horde(r: &mut TestRoom,h: Character,boss:&str) {
 }
 fn kill_original_horde(r:&mut TestRoom,boss:&str) {
     let room=r.map.map_current_room;
-    let expected=if boss=="CKRATK" {10} else {13};
+    let expected=if boss=="CKRATK" {10} else {6};
     assert!(combat_traps(r).is_empty(),"all authentic trap releases finished before combat clear");
     assert_eq!(horde_slots(r,boss).len(),expected,"complete original roster before defeat");
     // Native CZOMBI secondary timer may regenerate one HP during the
@@ -446,8 +446,8 @@ fn gravekeeper_unfinished_original_barrel_zombie_survives_retreat_and_reward_onc
     let barrel_ids=[4u8,13,14,15];
     let mut original_ids=horde_slots(&r,"CKGRAVE").iter().map(|a|r.mem[a.room_object()]).collect::<Vec<_>>();
     original_ids.sort_unstable();
-    let expected=barrel_ids.into_iter().chain(16u8..=24).collect::<Vec<_>>();
-    assert_eq!(original_ids,expected,"all 13 original identities, including four barrel successors");
+    let expected=barrel_ids.into_iter().chain([16u8,24]).collect::<Vec<_>>();
+    assert_eq!(original_ids,expected,"all six retained native identities, including four barrel successors");
     let keep=barrel_ids[0];
     let finish_others=|r:&mut TestRoom,keep:Option<u8>| {
         for _ in 0..35 {
@@ -844,7 +844,7 @@ fn gravekeeper_original_undead_wave_has_one_rubble_cue_without_ambient_overlap()
     activate_horde(&mut r,h,"CKGRAVE");
     events.extend(crate::sound::trace_test_effects(false));
     assert_eq!(r.map.map_current_room,room as u16);
-    assert_eq!(horde_actors(&r,"CKGRAVE").len(),13);
+    assert_eq!(horde_actors(&r,"CKGRAVE").len(),6);
     assert_eq!(events.iter().filter(|e|e.1==rubble).count(),1,"one synchronized rubble cue for the original spawn controller");
     assert_eq!(events.iter().filter(|e|e.1==entrance).count(),1,"original boss entrance remains exactly once");
     assert_eq!(r.call("CELLSFX.WAVEVOICEALLOWED",&[z.ptr() as i32]),1);
