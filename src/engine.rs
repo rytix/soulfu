@@ -54,6 +54,7 @@ impl Default for EngineState {
 impl Game {
     /// Draws the room and what's in it, from where the camera is.
     pub fn draw_world(&mut self) {
+        self.capture_cursor_projection();
         // Skyboxcode by MiR 2008
         if !self.room.desert_backdrop
             && self.mem[MAP_ROOM_DATA + self.map.map_current_room as u32 * 40 + 13] & MAP_ROOM_FLAG_OUTSIDE != 0

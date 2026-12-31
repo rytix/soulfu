@@ -120,6 +120,7 @@ Refresh()
 
     // Make a fader window...
     Spawn(WINDOW, screenx / 2, 150.0, 1.0, "FILE:WFADER.RUN")
+    WCLASSUI.Queue()
 
 
     // Poof this window...

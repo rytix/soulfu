@@ -18,7 +18,18 @@ pub const BUTTON3: usize = 3;
 pub const MAX_JOYSTICK: u16 = 8;
 pub const MAX_JOYSTICK_BUTTON: u16 = 30;
 
+/// Fixed optional profile only; legacy keyboard bindings remain untouched.
+// 250/251 are reserved internal key-name codes, never physical keyboard events.
+pub const MOUSE_PROFILE_BINDINGS: [u16; 9] = [250, 251, SCANCODE_SPACE as u16, SCANCODE_LSHIFT as u16,
+    SCANCODE_TAB as u16, SCANCODE_W as u16, SCANCODE_S as u16,
+    SCANCODE_A as u16, SCANCODE_D as u16];
+
 pub struct InputState {
+    pub mouse_keyboard_profile: [bool; 4],
+    mouse_profile_focused: bool,
+    mouse_wheel_lines: f32,
+    /// Mouse presses started in the world, not a window.
+    mouse_combat_holds: [bool; 2],
     /// None, Keyboard, Joystick 1, Joystick 2, Joystick 3, Joystick 4...
     pub player_device_type: [u8; 4],
     /// Either keyboard scan codes or joystick button numbers...
@@ -110,9 +121,23 @@ pub struct InputState {
     pub global_block_keyboard_timer: u16,
 }
 
+impl InputState {
+    pub fn effective_bindings(&self, player: usize) -> [u16; 9] {
+        if self.mouse_keyboard_profile[player] && self.player_device_type[player] == PLAYER_DEVICE_KEYBOARD {
+            MOUSE_PROFILE_BINDINGS
+        } else {
+            self.player_device_button[player]
+        }
+    }
+}
+
 impl Default for InputState {
     fn default() -> Self {
         Self {
+            mouse_keyboard_profile: [false; 4],
+            mouse_profile_focused: true,
+            mouse_wheel_lines: 0.0,
+            mouse_combat_holds: [false; 2],
             player_device_type: [0; 4],
             player_device_button: [[0; 9]; 4],
             player_device_button_pressed: [[false; 4]; 4],
@@ -228,6 +253,9 @@ impl Game {
         }
         self.input.mouse_idle_timer = self.input.mouse_idle_timer.saturating_add(1);
 
+        // Capture physical mouse edges before they are consumed for window bookkeeping.
+        let mouse_pressed = self.input.mouse_pressed;
+        let mouse_released = self.input.mouse_unpressed;
         // For all the window functions...
         if self.input.mouse_pressed[BUTTON0] {
             self.input.mouse_last_click_object = self.input.mouse_current_object;
@@ -292,7 +320,9 @@ impl Game {
             } else {
                 self.input.player_device_xy[i as usize][X] = 0.0;
                 self.input.player_device_xy[i as usize][Y] = 0.0;
-                if self.input.player_device_type[i as usize] == 1 {
+                if self.input.player_device_type[i as usize] == 1 && self.input.mouse_keyboard_profile[i as usize] {
+                    self.input_mouse_profile(i as usize, mouse_pressed, mouse_released);
+                } else if self.input.player_device_type[i as usize] == 1 {
                     if self.input.global_block_keyboard_timer > 0 || self.input.input_active > 0 {
                         // Keyboard controls don't work right now...  (Rogue book window is open or typing in a message window...)
                         for j in 0..4u16 {
@@ -358,14 +388,122 @@ impl Game {
                 self.input.player_device_button_pressed[i as usize][3];
         }
 
+        self.input_profile_scroll();
+
         // Block keyboard input for players...
         if self.input.global_block_keyboard_timer > 0 {
             self.input.global_block_keyboard_timer -= 1;
         }
     }
 
+    fn input_mouse_profile(&mut self, player: usize, pressed: [bool; 4], released: [u8; 4]) {
+        if !self.input.mouse_profile_focused {
+            // Focus loss has already cancelled native gestures, not released them.
+            self.input.player_device_button_pressed[player] = [false; 4];
+            self.input.player_device_button_unpressed[player] = [false; 4];
+            return;
+        }
+        let controls = self.engine.play_game_active
+            && self.input.player_device_controls_active[player] != 0
+            && !self.menu.is_busy(player)
+            && !self.menu.is_open()
+            && self.input.input_active == 0
+            && self.input.global_block_keyboard_timer == 0;
+        let keyboard = self.input.input_active == 0 && self.input.global_block_keyboard_timer == 0;
+        if keyboard {
+            self.input.player_device_xy[player] = [
+                self.input.key_down[SCANCODE_D] as i32 as f32 - self.input.key_down[SCANCODE_A] as i32 as f32,
+                self.input.key_down[SCANCODE_S] as i32 as f32 - self.input.key_down[SCANCODE_W] as i32 as f32,
+            ];
+            self.input.player_device_inventory_toggle[player] = self.input.key_pressed[SCANCODE_TAB];
+            self.input.player_device_inventory_down[player] = self.input.key_down[SCANCODE_TAB];
+        }
+        let (size, point) = self.player_screen(player);
+        let on_view = point[0] >= 0.0 && point[0] < size[0] && point[1] >= 0.0 && point[1] < size[1];
+        let world_click = controls && on_view && self.input.mouse_last_object == NULL
+            && !self.script.enchant_cursor_active && !self.input.mouse_camera_active;
+        for (button, physical) in [BUTTON0, BUTTON2].into_iter().enumerate() {
+            if self.input.mouse_combat_holds[button]
+                && (!controls || released[physical] != 0 || self.input.mouse_down[physical] == 0)
+            {
+                self.input.mouse_combat_holds[button] = false;
+                self.input.player_device_button_unpressed[player][button] = true;
+            }
+            if pressed[physical] && world_click {
+                self.input.mouse_combat_holds[button] = self.input.mouse_down[physical] != 0;
+                self.input.player_device_button_pressed[player][button] = true;
+                if !self.input.mouse_combat_holds[button] {
+                    self.input.player_device_button_unpressed[player][button] = true;
+                }
+            }
+        }
+        for (button, key) in [(2, SCANCODE_SPACE), (3, SCANCODE_LSHIFT)] {
+            if controls && self.input.key_pressed[key] {
+                self.input.player_device_button_pressed[player][button] = true;
+            }
+            if self.input.key_unpressed[key] || !controls {
+                self.input.player_device_button_unpressed[player][button] = true;
+            }
+        }
+    }
+
+    /// Apply the accumulated scroll only after the current frame's windows were
+    /// drawn. In particular a new mouse move over a window must not zoom the world.
+    fn input_profile_scroll(&mut self) {
+        let delta = std::mem::take(&mut self.input.mouse_wheel_lines);
+        let Some(player) = self.input.mouse_keyboard_profile.iter().position(|active| *active) else { return };
+        if delta == 0.0 || !delta.is_finite() || !self.input.mouse_profile_focused
+            || !self.engine.play_game_active || self.menu.is_open() || self.menu.is_busy(player)
+            || self.input.player_device_controls_active[player] == 0
+            || self.input.input_active != 0 || self.input.global_block_keyboard_timer != 0
+            || self.input.mouse_last_object != NULL || self.input.mouse_camera_active
+            || self.script.enchant_cursor_active
+        {
+            return;
+        }
+        let (size, point) = self.player_screen(player);
+        if point[0] < 0.0 || point[0] >= size[0] || point[1] < 0.0 || point[1] >= size[1] {
+            return;
+        }
+        self.change_camera(Some(player), |camera| camera.zoom(-2.0 * CAMERA_ZOOM_RATE * delta.clamp(-8.0, 8.0)));
+    }
+
+    fn input_profile_focus(&mut self, focused: bool) {
+        self.input.mouse_profile_focused = focused;
+        if focused {
+            return;
+        }
+        let Some(player) = self.input.mouse_keyboard_profile.iter().position(|active| *active) else { return };
+        self.input.mouse_wheel_lines = 0.0;
+        self.input.mouse_camera_active = false;
+        self.input.mouse_combat_holds = [false; 2];
+        self.input.mouse_pressed.fill(false);
+        self.input.mouse_unpressed.fill(0);
+        self.input.mouse_down.fill(0);
+        self.input.key_pressed.fill(false);
+        self.input.key_unpressed.fill(false);
+        self.input.key_down.fill(false);
+        self.input.window_key_pressed.fill(false);
+        self.input.player_device_xy[player] = [0.0; 2];
+        self.input.player_device_button_pressed[player] = [false; 4];
+        self.input.player_device_button_pressed_copy[player] = [false; 4];
+        self.input.player_device_button_unpressed[player] = [false; 4];
+        self.input.player_device_inventory_down[player] = false;
+        self.input.player_device_inventory_toggle[player] = false;
+        let held = std::mem::take(&mut self.input.player_character_holds[player]);
+        self.aim_close(player);
+        self.wheel_close(player);
+        let character = self.mem.u16(LOCAL_PLAYER_CHARACTER + player as u32 * 2);
+        if character < MAX_CHARACTER && self.object.main_character_on[character as usize] != 0 {
+            self.cancel_mouse_gesture(Character::nth(character as u32), held);
+        }
+    }
+
     /// This function sets up all of our Human Interface Devices...
     pub fn input_setup(&mut self) {
+        self.input.mouse_profile_focused = true;
+        self.input.mouse_wheel_lines = 0.0;
+        self.input.mouse_combat_holds = [false; 2];
         // Setup keyboard information
         for i in 0..MAX_KEY as i32 {
             self.input.key_down[i as usize] = false;
@@ -409,6 +547,7 @@ impl Game {
         // Turn off all of the player devices...
         for i in 0..MAX_LOCAL_PLAYER {
             self.input.player_device_type[i as usize] = PLAYER_DEVICE_NONE;
+            self.input.mouse_keyboard_profile[i as usize] = false;
             self.input.player_device_inventory_toggle[i as usize] = false;
             self.input.player_device_inventory_down[i as usize] = false;
             self.input.player_device_controls_active[i as usize] = 1;
@@ -455,6 +594,9 @@ impl Game {
         if !self.engine.play_game_active {
             return;
         }
+        if self.input.mouse_keyboard_profile.iter().any(|active| *active) && self.input.mouse_down[BUTTON1] == 0 {
+            self.input.mouse_camera_active = false;
+        }
         // Make sure the mouse isn't over a window...
         if self.input.mouse_last_object == NULL {
             self.input_mouse_camera();
@@ -469,6 +611,16 @@ impl Game {
                 is_down(&[SCANCODE_KP_9]),
             ];
             self.move_camera(self.mouse_camera_player(), ways);
+            // Camera rotation uses separate keys only for the optional mouse profile.
+            if let Some(player) = self.input.mouse_keyboard_profile.iter().position(|active| *active) {
+                if self.input.mouse_profile_focused
+                    && self.input.player_device_controls_active[player] != 0
+                    && !self.menu.is_busy(player)
+                    && !self.script.enchant_cursor_active
+                {
+                    self.move_camera(Some(player), [false, false, self.input.key_down[SCANCODE_Q], self.input.key_down[SCANCODE_E]]);
+                }
+            }
         }
         for player in 0..MAX_LOCAL_PLAYER as usize {
             if self.input.player_device_type[player] >= PLAYER_DEVICE_JOYSTICK_1 {
@@ -496,15 +648,17 @@ impl Game {
 
     /// Clicking on an empty place and moving the mouse turns a camera, or zooms with two buttons.
     fn input_mouse_camera(&mut self) {
+        let profile = self.input.mouse_keyboard_profile.iter().any(|active| *active);
+        let buttons: &[usize] = if profile { &[BUTTON1] } else { &[BUTTON0, BUTTON1, BUTTON2] };
         if !self.input.mouse_camera_active {
-            if [BUTTON0, BUTTON1, BUTTON2].into_iter().any(|button| self.input.mouse_pressed[button]) {
+            if buttons.iter().any(|button| self.input.mouse_pressed[*button]) {
                 // Allow camera movement next time...
                 self.input.mouse_camera_active = true;
                 self.split.mouse_camera = self.mouse_camera_player();
             }
             return;
         }
-        if [BUTTON0, BUTTON1, BUTTON2].into_iter().all(|button| self.input.mouse_down[button] == 0) {
+        if buttons.iter().all(|button| self.input.mouse_down[*button] == 0) {
             // No buttons down means we're done moving the camera...
             self.input.mouse_camera_active = false;
             return;
@@ -517,7 +671,7 @@ impl Game {
         self.input.mouse_x = self.input.mouse_last_x;
         self.input.mouse_y = self.input.mouse_last_y;
 
-        let has_two_buttons = (BUTTON0..=BUTTON3).filter(|button| self.input.mouse_down[*button] != 0).count() > 1;
+        let has_two_buttons = !profile && (BUTTON0..=BUTTON3).filter(|button| self.input.mouse_down[*button] != 0).count() > 1;
         self.change_camera(self.split.mouse_camera, |camera| {
             if has_two_buttons {
                 camera.zoom(y * CAMERA_ZOOM_RATE);
@@ -585,6 +739,12 @@ impl Game {
                     self.input.mouse_y = y * self.display.virtual_y / self.display.screen_y as f32;
                 }
                 Event::MouseButton { button, down } => self.input_mouse_button(button, down),
+                Event::Focused(focused) => self.input_profile_focus(focused),
+                Event::MouseWheel(lines) => {
+                    if lines.is_finite() {
+                        self.input.mouse_wheel_lines = (self.input.mouse_wheel_lines + lines).clamp(-8.0, 8.0);
+                    }
+                }
                 Event::Resized { w, h } => self.display_handle_resize(w, h),
                 Event::Quit => self.engine.quitgame = 1,
             }
@@ -611,6 +771,7 @@ impl Game {
     /// in the opening menu. Keep physical held state and pointer location;
     /// subsequent releases and new presses still work normally.
     pub(crate) fn discard_startup_input(&mut self) {
+        self.input.mouse_wheel_lines = 0.0;
         self.input.key_pressed.fill(false);
         self.input.key_unpressed.fill(false);
         self.input.window_key_pressed.fill(false);
@@ -714,13 +875,36 @@ impl Game {
     pub fn set_player_device(&mut self, player: i32, what: i32, value: i32) -> bool {
         let player = (player & (MAX_LOCAL_PLAYER - 1)) as usize;
         let mut others = (0..MAX_LOCAL_PLAYER as usize).filter(|i| *i != player);
+        if what == PLAYER_DEVICE_MOUSE_PROFILE {
+            if value != 0 && (self.input.player_device_type[player] != PLAYER_DEVICE_KEYBOARD
+                || others.any(|i| self.input.player_device_type[i] == PLAYER_DEVICE_KEYBOARD))
+            {
+                return false;
+            }
+            if self.input.mouse_keyboard_profile[player] != (value != 0) {
+                self.input.mouse_keyboard_profile[player] = value != 0;
+                self.input.mouse_combat_holds = [false; 2];
+                self.input.mouse_camera_active = false;
+            }
+            return true;
+        }
         if what == PLAYER_DEVICE_TYPE {
+            if value == PLAYER_DEVICE_KEYBOARD as i32
+                && others.clone().any(|i| self.input.mouse_keyboard_profile[i])
+            {
+                return false;
+            }
             // Need to check if the joystick exists, and is already used...
             if value >= PLAYER_DEVICE_JOYSTICK_1 as i32
                 && (value - 1 > self.input.num_joystick
                     || others.any(|i| self.input.player_device_type[i] as i32 == value))
             {
                 return false;
+            }
+            if value != PLAYER_DEVICE_KEYBOARD as i32 && self.input.mouse_keyboard_profile[player] {
+                self.input.mouse_keyboard_profile[player] = false;
+                self.input.mouse_combat_holds = [false; 2];
+                self.input.mouse_camera_active = false;
             }
             self.input.player_device_type[player] = value as u8;
         } else if (0..MAX_PLAYER_DEVICE_BUTTON).contains(&what) {
@@ -744,6 +928,12 @@ impl Game {
         if what == PLAYER_DEVICE_TYPE {
             return Some(self.input.player_device_type[player] as i32);
         }
+        if what == PLAYER_DEVICE_MOUSE_PROFILE {
+            return Some(self.input.mouse_keyboard_profile[player] as i32);
+        }
+        if (32..41).contains(&what) {
+            return Some(self.input.effective_bindings(player)[(what - 32) as usize] as i32);
+        }
         self.input.player_device_button[player].get(what as usize).map(|button| *button as i32)
     }
 
@@ -757,7 +947,7 @@ impl Game {
         // controls. Read the current physical press, not last frame's copy.
         if (16..20).contains(&button) {
             let slot = (button - 16) as usize;
-            let key = self.input.player_device_button[player][slot] as usize;
+            let key = self.input.effective_bindings(player)[slot] as usize;
             let device = self.input.player_device_type[player];
             if device == PLAYER_DEVICE_KEYBOARD && self.input.input_active == 0 {
                 return self.input.key_pressed[key % MAX_KEY as usize] as i32;
@@ -819,5 +1009,182 @@ mod tests {
         assert!(game.set_player_device(0, PLAYER_DEVICE_BUTTON_LEFT, 65), "a joystick has its own buttons");
         assert_eq!(game.player_device(1, PLAYER_DEVICE_BUTTON_LEFT), Some(65));
         assert_eq!(game.player_device(1, MAX_PLAYER_DEVICE_BUTTON), None);
+    }
+
+    #[test]
+    fn optional_mouse_keyboard_profile_preserves_legacy_bindings_and_owns_one_keyboard() {
+        let mut game = Box::<Game>::default();
+        let keyboard = PLAYER_DEVICE_KEYBOARD as i32;
+        assert!(game.set_player_device(0, PLAYER_DEVICE_TYPE, keyboard));
+        assert!(game.set_player_device(0, PLAYER_DEVICE_BUTTON_LEFT, 65));
+        assert!(game.set_player_device(0, PLAYER_DEVICE_MOUSE_PROFILE, 1));
+        assert_eq!(game.input.effective_bindings(0), MOUSE_PROFILE_BINDINGS);
+        assert_eq!(game.player_device(0, PLAYER_DEVICE_BUTTON_LEFT), Some(65));
+        assert_eq!(game.player_device(0, 32), Some(250));
+        assert!(!game.set_player_device(1, PLAYER_DEVICE_TYPE, keyboard));
+        assert!(!game.set_player_device(1, PLAYER_DEVICE_MOUSE_PROFILE, 1));
+        assert!(game.set_player_device(0, PLAYER_DEVICE_MOUSE_PROFILE, 0));
+        assert_eq!(game.input.effective_bindings(0)[0], 65);
+        assert!(game.set_player_device(1, PLAYER_DEVICE_TYPE, keyboard));
+        assert!(!game.set_player_device(0, PLAYER_DEVICE_MOUSE_PROFILE, 1));
+    }
+
+    #[test]
+    fn optional_mouse_keyboard_profile_uses_world_click_edges_not_menu_clicks() {
+        let mut game = Box::<Game>::default();
+        assert!(game.set_player_device(0, PLAYER_DEVICE_TYPE, PLAYER_DEVICE_KEYBOARD as i32));
+        assert!(game.set_player_device(0, PLAYER_DEVICE_MOUSE_PROFILE, 1));
+        game.engine.play_game_active = true;
+        game.input.player_device_controls_active[0] = 1;
+        game.display.virtual_x = 400.0;
+        game.display.virtual_y = 300.0;
+        game.input.mouse_x = 100.0;
+        game.input.mouse_y = 100.0;
+        game.input.key_down[SCANCODE_W] = true;
+        game.input.key_pressed[SCANCODE_SPACE] = true;
+        game.input.key_pressed[SCANCODE_LSHIFT] = true;
+        game.input.key_pressed[SCANCODE_TAB] = true;
+        game.input.mouse_pressed[BUTTON0] = true;
+        game.input.mouse_down[BUTTON0] = 1;
+        game.input_update();
+        assert_eq!(game.input.player_device_xy[0], [0.0, -1.0]);
+        assert!(game.input.player_device_inventory_toggle[0]);
+        assert!(game.input.player_device_button_pressed[0][0]);
+        assert!(game.input.player_device_button_pressed[0][2]);
+        assert!(game.input.player_device_button_pressed[0][3]);
+        game.input.mouse_down[BUTTON0] = 0;
+        game.input.mouse_unpressed[BUTTON0] = 1;
+        game.input.mouse_current_object = 100;
+        game.input.mouse_pressed[BUTTON2] = true;
+        game.input.mouse_down[BUTTON2] = 1;
+        game.input_update();
+        assert!(game.input.player_device_button_unpressed[0][0], "release despite crossing UI");
+        assert!(!game.input.player_device_button_pressed[0][1], "no attack on UI");
+        game.input.mouse_current_object = NULL;
+        game.input.mouse_pressed[BUTTON2] = true;
+        game.input_update();
+        assert!(game.input.player_device_button_pressed[0][1]);
+    }
+
+    #[test]
+    fn mouse_profile_focus_loss_cancels_aim_and_releases_held_defense_without_casting() {
+        use crate::world::test_room::TestRoom;
+        let mut room = TestRoom::new();
+        let hero = room.spawn_player([0.0, 0.0], 0);
+        room.engine.play_game_active = true;
+        room.input.player_device_controls_active[0] = 1;
+        assert!(room.set_player_device(0, PLAYER_DEVICE_MOUSE_PROFILE, 1));
+        let n = hero.number() as i32;
+        room.aim_set(n, 1, 12000);
+        assert_eq!(room.aim_get(n, 0), 1);
+        room.mem[hero.other_flags()] |= (OTHER_FLAG_ENCHANT_CENTER | OTHER_FLAG_ENCHANT_MOVED) as u8;
+        room.mem[hero.last_waypoint()] = 170;
+        room.mem[hero.next_waypoint()] = 180;
+        room.mem[hero.button_flags()] = 255;
+        room.mem[hero.button_timer(0)] = 12;
+        room.mem[hero.throw_state(0)] = 20;
+        room.mem[hero.throw_state(1)] = 255;
+        room.mem[hero.action()] = ACTION_BLOCK as u8;
+        room.mem[hero.default_action()] = ACTION_BLOCK as u8;
+        room.mem[hero.enchant_flags()] |= ENCHANT_FLAG_MIRROR_DEFLECT;
+        room.input.player_character_holds[0] = [true; 4];
+        room.input.mouse_combat_holds = [true; 2];
+        room.input.mouse_unpressed[BUTTON0] = 1; // synthetic window release
+        let mana = room.mem[hero.mana()];
+        room.input_profile_focus(false);
+        assert_eq!(room.aim_get(n, 0), 0);
+        assert_eq!(room.mem[hero.mana()], mana);
+        assert_eq!(room.mem[hero.button_flags()], 0);
+        assert_eq!(room.mem[hero.button_timer(0)], 0);
+        assert_eq!(room.mem[hero.throw_state(0)], 0);
+        assert_eq!(room.mem[hero.throw_state(1)], 255, "already thrown weapon returns naturally");
+        assert_eq!(room.mem[hero.action()], ACTION_BLOCK_END as u8);
+        assert_eq!(room.mem[hero.default_action()], ACTION_STAND);
+        assert_eq!(room.mem[hero.enchant_flags()] & ENCHANT_FLAG_MIRROR_DEFLECT, 0);
+        assert_eq!(room.mem[hero.other_flags()] & (OTHER_FLAG_ENCHANT_CENTER | OTHER_FLAG_ENCHANT_MOVED) as u8, 0);
+        assert_eq!([room.mem[hero.last_waypoint()], room.mem[hero.next_waypoint()]], [128, 128]);
+        assert_eq!(room.input.player_character_holds[0], [false; 4]);
+        room.input_update();
+        assert_eq!(room.input.player_device_button_unpressed[0], [false; 4]);
+        room.input_profile_focus(true);
+        assert_eq!(room.input.player_device_button_pressed[0], [false; 4]);
+    }
+
+    #[test]
+    fn mouse_profile_scroll_respects_window_and_profile_state() {
+        use crate::world::test_room::TestRoom;
+        let mut room = TestRoom::new();
+        room.spawn_player([0.0, 0.0], 0);
+        room.engine.play_game_active = true;
+        room.input.player_device_controls_active[0] = 1;
+        room.display.virtual_x = 400.0;
+        room.display.virtual_y = 300.0;
+        room.input.mouse_x = 200.0;
+        room.input.mouse_y = 150.0;
+        let mut camera = room.shared_camera();
+        camera.wanted_distance = 35.0;
+        room.set_shared_camera(&camera);
+        room.input.mouse_wheel_lines = 2.0;
+        room.input_profile_scroll();
+        assert_eq!(room.shared_camera().wanted_distance, 35.0, "legacy scroll ignored");
+        assert!(room.set_player_device(0, PLAYER_DEVICE_MOUSE_PROFILE, 1));
+        room.input.mouse_wheel_lines = 2.0;
+        room.input_profile_scroll();
+        assert_eq!(room.shared_camera().wanted_distance, 32.0, "wheel up zooms in");
+        room.input.mouse_wheel_lines = -2.0;
+        room.input.mouse_last_object = 100;
+        room.input_profile_scroll();
+        assert_eq!(room.shared_camera().wanted_distance, 32.0, "windows consume scroll");
+        room.input.mouse_last_object = NULL;
+        room.input_profile_scroll();
+        assert_eq!(room.shared_camera().wanted_distance, 32.0, "consumed scroll not replayed");
+        room.input.mouse_wheel_lines = -2.0;
+        room.input_profile_scroll();
+        assert_eq!(room.shared_camera().wanted_distance, 35.0, "wheel down zooms out");
+    }
+
+    #[test]
+    fn mouse_profile_keyboard_camera_is_independent_of_jump_and_special() {
+        use crate::world::test_room::TestRoom;
+        let mut room = TestRoom::new();
+        let hero = room.spawn_player([0.0, 0.0], 0);
+        room.engine.play_game_active = true;
+        room.engine.main_frame_skip = 1;
+        room.input.player_device_controls_active[0] = 1;
+        assert_eq!(room.mem.item(hero.weapon(2)), 1, "default third action is Jump");
+        let mut camera = room.shared_camera();
+        camera.turn_add = [0, 0];
+        room.set_shared_camera(&camera);
+        room.input.key_down[SCANCODE_Q] = true;
+        room.input_camera_controls();
+        assert_eq!(room.shared_camera().turn_add, [0, 0], "legacy profile unchanged");
+        assert!(room.set_player_device(0, PLAYER_DEVICE_MOUSE_PROFILE, 1));
+        assert_eq!(room.input.effective_bindings(0)[2], SCANCODE_SPACE as u16);
+        assert_eq!(room.input.effective_bindings(0)[3], SCANCODE_LSHIFT as u16);
+        room.input_camera_controls();
+        let left = room.shared_camera().turn_add[0];
+        assert!(left > 0);
+        room.input.key_down[SCANCODE_Q] = false;
+        room.input.key_down[SCANCODE_E] = true;
+        room.input_camera_controls();
+        assert_eq!(room.shared_camera().turn_add, [0, 0], "opposite key rotates equally");
+        room.input.key_down[SCANCODE_E] = false;
+        room.input.key_pressed[SCANCODE_SPACE] = true;
+        room.input.key_pressed[SCANCODE_LSHIFT] = true;
+        room.input_update();
+        assert!(room.input.player_device_button_pressed[0][2]);
+        assert!(room.input.player_device_button_pressed[0][3]);
+        room.input.key_pressed[SCANCODE_SPACE] = false;
+        room.input.key_pressed[SCANCODE_LSHIFT] = false;
+        room.input.key_unpressed[SCANCODE_SPACE] = true;
+        room.input.key_unpressed[SCANCODE_LSHIFT] = true;
+        room.input_update();
+        assert!(room.input.player_device_button_unpressed[0][2]);
+        assert!(room.input.player_device_button_unpressed[0][3]);
+        // No camera rotation while the owner navigates inventory or shop.
+        room.input.player_device_controls_active[0] = 0;
+        room.input.key_down[SCANCODE_Q] = true;
+        room.input_camera_controls();
+        assert_eq!(room.shared_camera().turn_add, [0, 0]);
     }
 }

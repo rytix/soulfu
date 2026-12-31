@@ -58,6 +58,12 @@ Keyboard(int text, int key)
   // The numbers are in src/platform/scancode.rs
   int length
   length = StringLength(text)
+  if(key == 250)
+    StringAppend(text, StringLanguage(TEXT_MOUSE_PROFILE_LEFT), 256)
+  if(key == 251)
+    StringAppend(text, StringLanguage(TEXT_MOUSE_PROFILE_RIGHT), 256)
+  if(key == 252)
+    StringAppend(text, "Scroll", 256)
   if(key >= 4 && key < 30)
     Letter(text, key-4+'A')
   if(key >= 30 && key < 39)
@@ -123,7 +129,7 @@ Button(int text, int player, int button)
   // Adds the name of what a player has for one of the PLAYER_DEVICE_BUTTONs
   int device, key
   device = SystemGet(SYS_PLAYERDEVICE, player, PLAYER_DEVICE_TYPE)
-  key = SystemGet(SYS_PLAYERDEVICE, player, button)
+  key = SystemGet(SYS_PLAYERDEVICE, player, 32+button)
   if(key == 0 || device == PLAYER_DEVICE_NONE)
     StringAppend(text, "-", 256)
   else

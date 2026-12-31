@@ -37,6 +37,10 @@ pub enum Event {
         button: usize,
         down: bool,
     },
+    /// Focus transitions aren't ordinary button releases: aiming must be cancelled.
+    Focused(bool),
+    /// Vertical wheel delta in lines (pixel deltas are converted by the window).
+    MouseWheel(f32),
     Resized {
         w: i32,
         h: i32,

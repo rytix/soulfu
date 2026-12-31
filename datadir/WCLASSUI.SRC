@@ -1,0 +1,492 @@
+// SoulFu - 3D Rogue-like dungeon crawler
+// Copyright (C) 2007 Aaron Bishop
+// Free software under the GNU General Public License, version 3 or later.  See main.rs.
+
+// A temporary tutorial window, one local hero at a time. No save fields.
+#define active self.stat00l
+#define automatic self.stat00h
+#define whose self.stat01l
+#define close_button self.stat01h
+#define previous_pause self.stat02l
+#define wait_frames self.stat03w
+#define page self.stat04l
+#define page_button self.stat04h
+
+Spawn()
+  int self
+  self = FindSelf()
+  active = FALSE
+  automatic = FALSE
+  whose = 0
+  close_button = 0
+  previous_pause = FALSE
+  wait_frames = 0
+  page = 0
+  page_button = 0
+
+int IsOpen()
+  int panel
+  panel = FindWindow(65535,"FILE:WCLASSUI.RUN")
+  return (panel && panel.stat00l)
+
+int Open(int hero)
+  int panel,owner
+  owner = WSTATUS.PlayerOf(FindIndex(hero))
+  if(!hero || owner > 3 || hero.class > 8)
+    return FALSE
+  if(FindWindow(65535,"FILE:WCLASSUI.RUN"))
+    return FALSE
+  panel = Spawn(WINDOW,SystemGet(SYS_SCREENPARAMS,0,2)*0.5,150.0,1.0,"FILE:WCLASSUI.RUN")
+  if(!panel)
+    return FALSE
+  panel.stat01l = owner
+  panel.binding = FindIndex(hero)
+  return TRUE
+
+int Queue()
+  int panel
+  if(FindWindow(65535,"FILE:WCLASSUI.RUN"))
+    return FALSE
+  panel = Spawn(WINDOW,SystemGet(SYS_SCREENPARAMS,0,2)*0.5,150.0,1.0,"FILE:WCLASSUI.RUN")
+  if(!panel)
+    return FALSE
+  panel.stat00h = TRUE
+  return TRUE
+
+int HeroOf(int owner)
+  int hero,index
+  index = SystemGet(SYS_LOCALPLAYER,owner,0)
+  hero = FindByIndex(index)
+  if(hero && CharacterScriptFile(index) == "FILE:CPLAYER.RUN" && hero.class <= 8)
+    return hero
+  return 0
+
+int FindNext(int self)
+  while(whose < 4)
+    if(HeroOf(whose))
+      return TRUE
+    whose++
+  return FALSE
+
+int Finish(int self)
+  if(active)
+    SystemSet(SYS_PAUSE,0,0,previous_pause)
+  GoPoof(POOF_SELF)
+  return TRUE
+
+int Close(int self)
+  ButtonSound()
+  if(automatic)
+    whose++
+    if(FindNext(self))
+      close_button = 0
+      page = 0
+      page_button = 0
+      SystemSet(SYS_MENU,MENU_USER,0,whose)
+      SystemSet(SYS_MENU,MENU_HERE,0,self)
+      return TRUE
+  return Finish(self)
+
+// Reuse the game's real avatar renderer and registered ability art.
+int ArtCount(int class)
+  if(class == CLASS_PRIEST)
+    return 6
+  if(class == CLASS_MYSTIC || class == CLASS_DRUID || class == CLASS_GNOME)
+    return 5
+  if(class == CLASS_WIZARD || class == CLASS_ELF)
+    return 4
+  return 3
+
+int Art(int class,int i)
+  int item
+  if(class == CLASS_MYSTIC)
+    return WRUNES.Icon(i+1)
+  if(class == CLASS_DRUID)
+    return WSHAPES.Icon(i+1)
+  if(class == CLASS_PRIEST)
+    return WRITES.Icon(i+1)
+  if(class == CLASS_GNOME)
+    if(i == 0)
+      return WTINKER.Icon(INVENTION_AMMO)
+    if(i == 1)
+      return WTINKER.Icon(INVENTION_SNIPER)
+    if(i == 2)
+      return WTINKER.Icon(INVENTION_HAT+HAT_GUARDIAN)
+    if(i == 3)
+      return WTINKER.Icon(INVENTION_TANKE)
+    return WTINKER.Icon(INVENTION_COPTER)
+  item = ITEM_SHORT_SWORD
+  if(class == CLASS_WIZARD)
+    item = 365
+    if(i == 1)
+      item = 360
+    if(i == 2)
+      return "FILE:=OMISSIL.RGB"
+    if(i == 3)
+      return "FILE:=OPORTAL.RGB"
+  if(class == CLASS_ELF)
+    item = ITEM_BOW
+    if(i == 1)
+      item = ITEM_TAME
+    if(i == 2)
+      item = ITEM_TALK
+    if(i == 3)
+      item = ITEM_QUIVER_10
+  if(class == CLASS_DWARF)
+    item = ITEM_PICK_AXE
+    if(i == 1)
+      item = ITEM_SHIELD
+    if(i == 2)
+      item = ITEM_BODY_2
+  if(class == CLASS_SOLDIER)
+    if(i == 1)
+      item = ITEM_SHIELD
+    if(i == 2)
+      item = ITEM_BODY_1
+  if(class == CLASS_HUBBIN)
+    item = ITEM_DAGGER|WEAPON_VARIANT_POISON
+    if(i == 1)
+      item = ITEM_HIDE
+    if(i == 2)
+      item = ITEM_FISH
+  return SystemGet(SYS_ITEMREGISTRYICON,item,0)
+
+DrawArt(int class)
+  int i,count,pic
+  float x
+  count = ArtCount(class)
+  i = 0
+  while(i < count)
+    x = 21.0+(i-(count-1)*0.5)*6.7
+    pic = Art(class,i)
+    WWHEEL.ArtSocket(x,19.3,1.8,FALSE)
+    WWHEEL.Picture(pic,x,19.3,1.42,WHITE)
+    WARC.BookCenterSharp(WHITE,x,21.05,0.85,6.45,StringLanguage(TEXT_TUTORIAL_VISUALS+class*6+i))
+    i++
+
+Portrait(int self,int hero)
+  int model,frame
+  float previeww
+  self.eqcol01 = hero.eqcol01
+  self.eqcol23 = hero.eqcol23
+  self.eqhelm = ITEM_NONE
+  self.eqbody = ITEM_NONE
+  self.eqlegs = ITEM_NONE
+  self.eqleft = ITEM_NONE
+  self.eqright = ITEM_NONE
+  self.team = TEAM_GOOD
+  model = WSPAWN.ClassSetup(hero.class,FALSE)
+  frame = SystemGet(SYS_MODELACTIONSTART,model,ACTION_STAND)
+  if(frame == 65535)
+    frame = 0
+  // Draw the same class appearance as the selection screen, with no world actor.
+  previeww = 12.5*SystemGet(SYS_SCREENPARAMS,0,2)/WSTATUS.ViewHeight()
+  Window3DStart(7.1-previeww*0.5,4.6,previeww,12.5,FALSE)
+  Window3DPosition(0.0,0.0,3.25,WIN_TARGET)
+  Window3DPosition(1.1,3.8,6.25,WIN_CAMERA)
+  Window3DModel(WIN_3D_MODEL,MODEL_BASE_FILE,frame,255)
+  Window3DModel(WIN_3D_MODEL,MODEL_LEGS_FILE,0,255)
+  Window3DModel(WIN_3D_MODEL,MODEL_CHEST_FILE,0,255)
+  Window3DModel(WIN_3D_MODEL,MODEL_ARMS_FILE,0,255)
+  Window3DModel(WIN_3D_MODEL,MODEL_PADS_FILE,0,255)
+  Window3DModel(WIN_3D_MODEL,MODEL_FEET_FILE,0,255)
+  Window3DModel(WIN_3D_MODEL,MODEL_HEAD_FILE,0,255)
+  Window3DModel(WIN_3D_MODEL,MODEL_HAIR_FILE,0,255)
+  Window3DModel(WIN_3D_MODEL,MODEL_MOUTH_FILE,0,255)
+  Window3DModel(WIN_3D_MODEL,MODEL_EYES_FILE,0,255)
+  Window3DEnd()
+
+int OverviewArt(int class,int i)
+  int item
+  if(class == CLASS_SOLDIER || class == CLASS_DWARF || class == CLASS_HUBBIN)
+    if(i < 3)
+      return Art(class,i)
+    item = ITEM_JUMP
+    return SystemGet(SYS_ITEMREGISTRYICON,item,0)
+  if(class == CLASS_PRIEST)
+    if(i < 3)
+      return Art(class,i)
+    item = ITEM_RITES
+    return SystemGet(SYS_ITEMREGISTRYICON,item,0)
+  if(class == CLASS_GNOME)
+    if(i == 0)
+      return SystemGet(SYS_ITEMREGISTRYICON,ITEM_TINKER,0)
+    if(i == 1)
+      return Art(class,0)
+    if(i == 2)
+      return Art(class,1)
+    return Art(class,3)
+  if(class == CLASS_MYSTIC)
+    if(i == 0)
+      return SystemGet(SYS_ITEMREGISTRYICON,ITEM_SHORT_SWORD,0)
+    if(i == 1)
+      return WRUNES.Icon(4)
+    if(i == 2)
+      return WRUNES.Icon(1)
+    return SystemGet(SYS_ITEMREGISTRYICON,ITEM_MYSTIC_ENCHANT,0)
+  if(class == CLASS_DRUID)
+    if(i < 3)
+      return SystemGet(SYS_ITEMREGISTRYICON,ITEM_SHAPE,0)
+    return WSHAPES.Icon(3)
+  return Art(class,i)
+
+DrawOverview(int class)
+  int i,pic
+  float y
+  i = 0
+  while(i < 4)
+    y = 6.7+i*2.65
+    pic = OverviewArt(class,i)
+    WWHEEL.ArtSocket(15.9,y,1.25,FALSE)
+    WWHEEL.Picture(pic,15.9,y,1.04,WHITE)
+    WARC.BookCenterSharp(WHITE,28.8,y-0.35,1.12,23.0,StringLanguage(TEXT_TUTORIAL_OVERVIEW+class*5+i))
+    i++
+  WARC.BookCenterSharp(YELLOW,27.0,16.3,0.98,27.0,StringLanguage(TEXT_TUTORIAL_OVERVIEW+class*5+4))
+  DrawArt(class)
+
+DrawCards(int class)
+  int i,count,cols,row,remaining
+  float x,y
+  count = ArtCount(class)
+  cols = 3
+  if(count <= 4)
+    cols = 2
+  i = 0
+  while(i < count)
+    row = i/cols
+    remaining = count-row*cols
+    if(remaining > cols)
+      remaining = cols
+    x = 21.0+((i%cols)-(remaining-1)*0.5)*13.0
+    y = 8.1+row*8.25
+    WWHEEL.ArtSocket(x,y,2.65,FALSE)
+    WWHEEL.Picture(Art(class,i),x,y,2.16,WHITE)
+    WARC.BookCenter(YELLOW,x,y+2.9,1.05,12.4,StringLanguage(TEXT_TUTORIAL_VISUALS+class*6+i))
+    WARC.BookCenterSharp(WHITE,x,y+3.9,0.90,12.5,StringLanguage(TEXT_TUTORIAL_EFFECTS+class*6+i))
+    WARC.BookCenterSharp(WHITE,x,y+4.9,0.82,12.5,StringLanguage(TEXT_TUTORIAL_CARDS+class*6+i))
+    i++
+
+int WheelPhoto(int class)
+  int pt
+  pt = (SystemGet(SYS_USERLANGUAGE,0,0) == PORTUGUESE)
+  if(class == CLASS_WIZARD)
+    if(pt)
+      return "FILE:TWWIZPT.RGB"
+    return "FILE:TWWIZEN.RGB"
+  if(class == CLASS_PRIEST)
+    if(pt)
+      return "FILE:TWPRIPT.RGB"
+    return "FILE:TWPRIEN.RGB"
+  if(class == CLASS_GNOME)
+    if(pt)
+      return "FILE:TWGNOPT.RGB"
+    return "FILE:TWGNOEN.RGB"
+  if(class == CLASS_MYSTIC)
+    if(pt)
+      return "FILE:TWMYSPT.RGB"
+    return "FILE:TWMYSEN.RGB"
+  if(class == CLASS_DRUID)
+    if(pt)
+      return "FILE:TWDRUPT.RGB"
+    return "FILE:TWDRUEN.RGB"
+  return 0
+
+DrawWheelGuide(int class,int pic)
+  int i
+  float y
+  // Real localized screenshot of the native wheel, not a substitute UI.
+  WARC.BookShade(BLACK,255,1.0,4.2,17.5,17.5)
+  WindowMegaImage(1.1,4.3,18.4,4.3,18.4,21.6,1.1,21.6,0.0,0.0,1.0,1.0,WHITE,ALPHA_NONE,pic)
+  i = 0
+  while(i < 4)
+    y = 7.3+i*3.5
+    WWHEEL.ArtSocket(21.0,y,1.25,FALSE)
+    WWHEEL.Picture(OverviewArt(class,i),21.0,y,1.04,WHITE)
+    WARC.BookCenterSharp(WHITE,31.9,y-0.35,1.03,17.0,StringLanguage(TEXT_TUTORIAL_OVERVIEW+class*5+i))
+    i++
+  WARC.BookCenterSharp(YELLOW,30.0,20.3,0.98,21.0,StringLanguage(TEXT_TUTORIAL_OVERVIEW+class*5+4))
+
+
+int ExamplePhoto(int kind)
+  if(kind == 0)
+    return "FILE:TERAT.RGB"
+  if(kind == 2)
+    return "FILE:TWBOOK.RGB"
+  return "FILE:TWMODE.RGB"
+
+DrawExample(int pic,float x,float y,float w,float h)
+  WARC.BookShade(BLACK,255,x-0.1,y-0.1,w+0.2,h+0.2)
+  WindowMegaImage(x,y,x+w,y,x+w,y+h,x,y+h,0.0,0.0,1.0,1.0,WHITE,ALPHA_NONE,pic)
+
+DrawElfTame()
+  int i,pic
+  float y
+  DrawExample(ExamplePhoto(0),3.75,4.3,12.0,12.0)
+  WWHEEL.ArtSocket(5.1,18.35,1.45,FALSE)
+  WWHEEL.Picture(SystemGet(SYS_ITEMREGISTRYICON,ITEM_TAME,0),5.1,18.35,1.25,WHITE)
+  WWHEEL.ArtSocket(14.2,18.35,1.45,FALSE)
+  WWHEEL.Picture("FILE:=FOLLOW.RGB",14.2,18.35,1.15,WHITE)
+  WARC.BookCenter(YELLOW,9.75,17.8,1.3,3.0,">")
+  WARC.BookCenterSharp(WHITE,5.1,20.2,0.9,7.7,StringLanguage(TEXT_TAME_TITLE))
+  WARC.BookCenterSharp(WHITE,14.2,20.2,0.9,7.7,StringLanguage(TEXT_TAME_PET))
+  i = 0
+  while(i < 4)
+    y = 7.3+i*3.5
+    pic = SystemGet(SYS_ITEMREGISTRYICON,ITEM_TAME,0)
+    WWHEEL.ArtSocket(21.0,y,1.25,FALSE)
+    WWHEEL.Picture(pic,21.0,y,1.04,WHITE)
+    WARC.BookCenterSharp(WHITE,31.9,y-0.35,1.03,17.0,StringLanguage(TEXT_TUTORIAL_OVERVIEW+CLASS_ELF*5+i))
+    i++
+  WARC.BookCenterSharp(YELLOW,30.0,20.3,0.98,21.0,StringLanguage(TEXT_TUTORIAL_OVERVIEW+CLASS_ELF*5+4))
+
+int OrderIcon(int i)
+  if(i == 0)
+    return "FILE:=CHARGE.RGB"
+  if(i == 1)
+    return "FILE:=FOLLOW.RGB"
+  if(i == 2)
+    return "FILE:=STAND.RGB"
+  return "FILE:=THROUGH.RGB"
+
+DrawElfOrders()
+  int i
+  float x,y
+  WARC.BookCenterSharp(WHITE,21.0,5.4,1.05,39.0,StringLanguage(TEXT_TUTORIAL_DETAILS+CLASS_ELF*8+1))
+  i = 0
+  while(i < 4)
+    x = 11.0+(i%2)*20.0
+    y = 9.2+(i/2)*7.2
+    WWHEEL.ArtSocket(x,y,2.0,FALSE)
+    WWHEEL.Picture(OrderIcon(i),x,y,1.6,WHITE)
+    WARC.BookCenter(YELLOW,x,y+2.3,1.0,18.0,StringLanguage(TEXT_TUTORIAL_VISUALS+CLASS_ELF*6+i))
+    WARC.BookCenterSharp(WHITE,x,y+3.5,0.98,18.5,StringLanguage(TEXT_TUTORIAL_EFFECTS+CLASS_ELF*6+i))
+    i++
+  WARC.BookCenterSharp(YELLOW,21.0,21.05,0.94,39.0,StringLanguage(TEXT_TUTORIAL_DETAILS+CLASS_ELF*8+2))
+
+DrawWizardBook()
+  int i
+  WARC.BookCenter(YELLOW,10.8,5.4,1.03,19.0,StringLanguage(TEXT_TUTORIAL_VISUALS+CLASS_WIZARD*6))
+  WARC.BookCenter(YELLOW,31.2,5.4,1.03,19.0,StringLanguage(TEXT_ARCANE_LABELS+28))
+  DrawExample(ExamplePhoto(2),1.1,7.0,19.4,9.3)
+  DrawExample(ExamplePhoto(3),21.5,7.0,19.4,9.3)
+  i = 0
+  while(i < 3)
+    WARC.BookCenterSharp(WHITE,10.8,16.7+i*1.45,0.96,19.5,StringLanguage(TEXT_TUTORIAL_DETAILS+CLASS_WIZARD*8+1+i))
+    WARC.BookCenterSharp(WHITE,31.2,16.7+i*1.45,0.96,19.5,StringLanguage(TEXT_TUTORIAL_DETAILS+CLASS_WIZARD*8+4+i))
+    i++
+  WARC.BookCenterSharp(YELLOW,21.0,21.3,0.94,39.0,StringLanguage(TEXT_TUTORIAL_DETAILS+CLASS_WIZARD*8+7))
+
+int PageCount(int class)
+  return (1+(class == CLASS_WIZARD || class == CLASS_PRIEST || class == CLASS_GNOME || class == CLASS_ELF || class == CLASS_MYSTIC || class == CLASS_DRUID))
+
+int ChangePage(int self)
+  int hero
+  hero = HeroOf(whose)
+  if(!hero || PageCount(hero.class) != 2)
+    return FALSE
+  page = 1-page
+  page_button = 0
+  close_button = 0
+  ButtonSound()
+  return TRUE
+int Refresh()
+  int self,hero,fader,scale,i,text,base,pages
+  float screen,unit
+  self = FindSelf()
+  if(!SystemGet(SYS_STARTGAME,0,0))
+    return Finish(self)
+  if(!active)
+    if(automatic)
+      fader = FindWindow(65535,"FILE:WFADER.RUN")
+      if(fader && fader.stat00l != 0)
+        wait_frames++
+        if(wait_frames > 600)
+          return Finish(self)
+        return TRUE
+      if(!FindNext(self))
+        return Finish(self)
+    hero = HeroOf(whose)
+    if(!hero)
+      return Finish(self)
+    self.binding = FindIndex(hero)
+    previous_pause = SystemGet(SYS_PAUSE,0,0)
+    SystemSet(SYS_PAUSE,0,0,TRUE)
+    active = TRUE
+    SystemSet(SYS_MENU,MENU_USER,0,whose)
+    SystemSet(SYS_MENU,MENU_HERE,0,self)
+  hero = HeroOf(whose)
+  if(!hero)
+    return Close(self)
+  self.binding = FindIndex(hero)
+  scale = SystemGet(SYS_WINDOWSCALE,0,0)
+  SystemSet(SYS_VIEW,VIEW_PLAYER,0,255)
+  screen = SystemGet(SYS_SCREENPARAMS,0,2)
+  self.x = screen*0.5
+  self.y = WSTATUS.ViewHeight()*0.5
+  if(scale < 1500)
+    SystemSet(SYS_WINDOWSCALE,0,0,1500)
+  WSTATUS.FitLetters(screen-8.0,44.0)
+  WSTATUS.FitLetters(WSTATUS.ViewHeight()-8.0,27.0)
+  SystemSet(SYS_TOPWINDOW,0,0,0)
+  SystemSet(SYS_MENU,MENU_USER,0,whose)
+  WindowBorder(FALSE,-21.0,-12.5,42.0,25.0,BORDER_FULL)
+  WSTATUS.KUR1Panel(42.0,25.0)
+  pages = PageCount(hero.class)
+  StringClear(String(0))
+  StringAppend(String(0),StringLanguage(TEXT_TUTORIAL_TITLE),64)
+  if(pages > 1)
+    StringAppend(String(0),"  ",64)
+    StringAppendNumber(String(0),page+1,64)
+    StringAppend(String(0),"/2",64)
+  WARC.BookCenter(YELLOW,21.0,0.65,1.35,39.0,String(0))
+  StringClear(String(0))
+  StringAppend(String(0),StringLanguage(TEXT_CHARACTERS_PLAYER),32)
+  StringAppendNumber(String(0),whose+1,32)
+  StringAppend(String(0)," - ",32)
+  StringAppend(String(0),StringLanguage(TEXT_CHARACTERS_CLASSES+hero.class),64)
+  WARC.BookCenterSharp(WHITE,21.0,2.2,1.18,39.0,String(0))
+  if(page)
+    WARC.BookCenter(YELLOW,21.0,4.0,1.06,39.0,StringLanguage(TEXT_TUTORIAL_DETAILS+hero.class*8))
+    if(hero.class == CLASS_ELF)
+      DrawElfOrders()
+    else
+      if(hero.class == CLASS_WIZARD)
+        DrawWizardBook()
+      else
+        DrawCards(hero.class)
+  else
+    if(hero.class == CLASS_ELF)
+      WARC.BookCenter(YELLOW,30.0,4.0,1.03,21.0,StringLanguage(TEXT_TUTORIAL_LINES+CLASS_ELF*8))
+      DrawElfTame()
+    else
+      text = WheelPhoto(hero.class)
+      if(text)
+        WARC.BookCenter(YELLOW,30.0,4.0,1.03,21.0,StringLanguage(TEXT_TUTORIAL_WHEEL_TITLE))
+        DrawWheelGuide(hero.class,text)
+      else
+        WARC.BookCenter(YELLOW,27.0,4.0,1.03,27.0,StringLanguage(TEXT_TUTORIAL_LINES+hero.class*8))
+        Portrait(self,hero)
+        DrawOverview(hero.class)
+  WARC.BookCenterSharp(YELLOW,21.0,22.25,0.84,39.0,StringLanguage(TEXT_TUTORIAL_AGAIN))
+  SystemSet(SYS_MENU,MENU_FIRST,0,MENU_ALWAYS)
+  SystemSet(SYS_CURRENTITEM,0,0,10)
+  if(pages == 2)
+    if(page)
+      text = StringLanguage(TEXT_TUTORIAL_PREVIOUS)
+    else
+      text = StringLanguage(TEXT_TUTORIAL_NEXT)
+    page_button = ButtonImage(page_button,3.0,23.3,17.5,1.6,text)
+    SystemSet(SYS_CURRENTITEM,0,0,11)
+    close_button = ButtonImage(close_button,21.5,23.3,17.5,1.6,StringLanguage(TEXT_TUTORIAL_CLOSE))
+  else
+    close_button = ButtonImage(close_button,13.0,23.3,16.0,1.6,StringLanguage(TEXT_TUTORIAL_CLOSE))
+  SystemSet(SYS_WINDOWSCALE,0,0,scale)
+  if(page_button == 250)
+    return ChangePage(self)
+  if(SystemGet(SYS_MENU,MENU_TAKE,ACT_BACK))
+    if(page)
+      return ChangePage(self)
+    return Close(self)
+  if(close_button == 250)
+    return Close(self)
+  return TRUE

@@ -6,6 +6,7 @@
 
 /// A camera that follows somebody
 pub mod camera;
+mod cursor_ray;
 mod character_appearance_data;
 mod character_palette;
 /// Cuts off what can't be seen, for drawing in memory

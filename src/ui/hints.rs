@@ -124,6 +124,7 @@ fn line(what: What, buttons: impl Into<Vec<Button>>) -> Line {
 #[derive(Clone, Copy, Debug, PartialEq)]
 struct Controls {
     is_keyboard: bool,
+    mouse_profile: bool,
     buttons: [u16; 9],
 }
 
@@ -156,7 +157,9 @@ impl Controls {
     }
 
     fn turn(&self) -> Vec<Button> {
-        if self.is_keyboard {
+        if self.mouse_profile {
+            vec![Button::Key(SCANCODE_Q as u8), Button::Key(SCANCODE_E as u8)]
+        } else if self.is_keyboard {
             vec![Button::Mouse]
         } else {
             self.ways(&[PLAYER_DEVICE_BUTTON_MOVE_LEFT, PLAYER_DEVICE_BUTTON_MOVE_RIGHT])
@@ -164,7 +167,9 @@ impl Controls {
     }
 
     fn zoom(&self) -> Vec<Button> {
-        if self.is_keyboard {
+        if self.mouse_profile {
+            vec![Button::Key(252)]
+        } else if self.is_keyboard {
             vec![Button::Key(SCANCODE_MINUS as u8), Button::Key(SCANCODE_EQUALS as u8)]
         } else {
             self.ways(&[PLAYER_DEVICE_BUTTON_MOVE_UP, PLAYER_DEVICE_BUTTON_MOVE_DOWN])
@@ -485,8 +490,8 @@ impl Game {
 
     fn hints_controls(&self, player: usize) -> Option<Controls> {
         let device = self.input.player_device_type[player];
-        let buttons = self.input.player_device_button[player];
-        (device != 0).then_some(Controls { is_keyboard: device == PLAYER_DEVICE_KEYBOARD, buttons })
+        let buttons = self.input.effective_bindings(player);
+        (device != 0).then_some(Controls { is_keyboard: device == PLAYER_DEVICE_KEYBOARD, mouse_profile: self.input.mouse_keyboard_profile[player], buttons })
     }
 
     fn hints_lists(&self, picks: [Option<i32>; PLAYERS]) -> Vec<List> {
@@ -726,8 +731,8 @@ mod tests {
     use crate::assets::language::Language;
     use crate::world::test_room::TestRoom;
 
-    const KEYBOARD: Controls = Controls { is_keyboard: true, buttons: [13, 14, 24, 12, 8, 26, 22, 4, 7] };
-    const PAD: Controls = Controls { is_keyboard: false, buttons: [1, 2, 3, 4, 5, 26, 29, 24, 27] };
+    const KEYBOARD: Controls = Controls { is_keyboard: true, mouse_profile: false, buttons: [13, 14, 24, 12, 8, 26, 22, 4, 7] };
+    const PAD: Controls = Controls { is_keyboard: false, mouse_profile: false, buttons: [1, 2, 3, 4, 5, 26, 29, 24, 27] };
 
     fn names(lines: &[Line]) -> Vec<Name> {
         lines.iter().map(|line| line.name).collect()

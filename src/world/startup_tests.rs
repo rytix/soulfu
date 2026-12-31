@@ -1107,3 +1107,336 @@ fn portuguese_legacy_bow_names_use_catalog_and_keep_english_fallback() {
         }
     }
 }
+
+
+// Native scripted tutorial stays outside save data and restores the pause state.
+#[test]
+fn class_tutorial_manual_all_nine_and_reopen() {
+    gl::skip(true);
+    let mut r = TestRoom::new();
+    r.engine.play_game_active = true;
+    let hero = r.spawn_player([0.0, 0.0], 0);
+    let pt = r.file("PTBR", SDF_FILE_IS_LAN);
+    r.engine.language_file[6] = pt;
+    for language in [0, 6] {
+        r.set_language(language);
+        for class in 0..9 {
+            r.mem[hero.class()] = class;
+            assert_eq!(r.call("WCLASSUI.OPEN", &[hero.ptr() as i32]), 1);
+            assert_eq!(r.call("WCLASSUI.OPEN", &[hero.ptr() as i32]), 0);
+            let panel = windows(&r, "WCLASSUI")[0];
+            r.call_as(panel.ptr(), "WCLASSUI.REFRESH", &[]);
+            assert_eq!(r.call("WCLASSUI.ISOPEN", &[]), 1);
+            assert_eq!(r.mem.get(panel.binding()), hero.number());
+            assert_eq!(r.engine.pause_active, 1);
+            let pages = if [1,2,3,4,5,8].contains(&class) { 2 } else { 1 };
+            assert_eq!(r.call("WCLASSUI.PAGECOUNT", &[class as i32]), pages);
+            if pages == 2 {
+                assert_eq!(r.call_as(panel.ptr(), "WCLASSUI.CHANGEPAGE", &[panel.ptr() as i32]), 1);
+                assert_eq!(r.mem.get(panel.stat(4)) >> 8, 1);
+                r.call_as(panel.ptr(), "WCLASSUI.REFRESH", &[]);
+                assert_eq!(r.engine.pause_active, 1);
+                assert_eq!(r.call_as(panel.ptr(), "WCLASSUI.CHANGEPAGE", &[panel.ptr() as i32]), 1);
+                assert_eq!(r.mem.get(panel.stat(4)) >> 8, 0);
+            } else {
+                assert_eq!(r.call_as(panel.ptr(), "WCLASSUI.CHANGEPAGE", &[panel.ptr() as i32]), 0);
+            }
+            r.call_as(panel.ptr(), "WCLASSUI.CLOSE", &[panel.ptr() as i32]);
+            assert!(windows(&r, "WCLASSUI").is_empty());
+            assert_eq!(r.engine.pause_active, 0);
+        }
+    }
+    r.engine.pause_active = 1;
+    r.call("WCLASSUI.OPEN", &[hero.ptr() as i32]);
+    let panel = windows(&r, "WCLASSUI")[0];
+    r.call_as(panel.ptr(), "WCLASSUI.REFRESH", &[]);
+    r.call_as(panel.ptr(), "WCLASSUI.CLOSE", &[panel.ptr() as i32]);
+    assert_eq!(r.engine.pause_active, 1, "restore earlier pause");
+}
+
+#[test]
+fn class_tutorial_first_entry_waits_for_fade_and_visits_four_players_once() {
+    gl::skip(true);
+    let mut r = TestRoom::new();
+    r.engine.play_game_active = true;
+    let mut heroes = Vec::new();
+    for player in 0..4u32 {
+        r.object.global_spawn_class = (player + 3) as u8;
+        let hero = r.spawn("CPLAYER", [player as f32 * 3.0, 0.0], TEAM_GOOD, 0);
+        r.mem.set_u16(LOCAL_PLAYER_CHARACTER + player * 2, hero.number());
+        heroes.push(hero);
+    }
+    let fade_script = r.file("WFADER", SDF_FILE_IS_RUN);
+    let fader = Window::from_ptr(r.obj_spawn(WINDOW, 200.0, 150.0, 1.0, fade_script, 65535)).unwrap();
+    assert_eq!(r.call("WCLASSUI.QUEUE", &[]), 1);
+    assert_eq!(r.call("WCLASSUI.QUEUE", &[]), 0);
+    let panel = windows(&r, "WCLASSUI")[0];
+    r.call_as(panel.ptr(), "WCLASSUI.REFRESH", &[]);
+    assert_eq!(r.call("WCLASSUI.ISOPEN", &[]), 0);
+    assert_eq!(r.engine.pause_active, 0);
+    r.mem.set(fader.stat(0), 0);
+    for hero in heroes {
+        r.call_as(panel.ptr(), "WCLASSUI.REFRESH", &[]);
+        assert_eq!(r.call("WCLASSUI.ISOPEN", &[]), 1);
+        assert_eq!(r.mem.get(panel.binding()), hero.number());
+        assert_eq!(r.engine.pause_active, 1);
+        r.call_as(panel.ptr(), "WCLASSUI.CLOSE", &[panel.ptr() as i32]);
+    }
+    assert!(windows(&r, "WCLASSUI").is_empty());
+    assert_eq!(r.engine.pause_active, 0);
+    r.windows_update();
+    assert!(windows(&r, "WCLASSUI").is_empty(), "no reappearance");
+}
+
+
+#[test]
+#[ignore = "native offscreen tutorial preview in the isolated QA profile"]
+fn class_tutorial_native_preview() {
+    use crate::graphics::camera::Camera;
+    let project = std::path::Path::new(env!("CARGO_MANIFEST_DIR"));
+    let out = project.join("target/class-tutorial-final-preview");
+    std::fs::create_dir_all(&out).unwrap();
+    let input = out.join("input.txt");
+    let frames = out.join("frames.txt");
+    std::fs::write(&input, "seed 22\n999 end\n").unwrap();
+    let mut r = TestRoom::new();
+    r.call("MAPGEN.SETUP", &[]);
+    r.call("MAPGEN.SETCURRENTROOM", &[0]);
+    let hero = r.spawn_player([0.0, 0.0], 5);
+    let status = r.open_status(hero);
+    crate::playtest::start(input.to_str().unwrap(), frames.to_str().unwrap()).unwrap();
+    assert!(crate::playtest::active(), "offscreen renderer only");
+    assert!(r.display_setup((1280,720), false));
+    assert!(!r.platform.uses_gpu_renderer());
+    r.display_load_all_textures();
+    let srf = r.map_get(0, MAP_ROOM_SRF).unwrap() as Ptr;
+    r.call("MAPGEN.TEXTURESET", &[srf as i32, 0, 0]);
+    let width = r.system_get(crate::script::system::SYS_SCREENPARAMS,0,2) as f32;
+    r.mem.set(status.x(), width*0.5);
+    crate::playtest::stop_recording_for_benchmark();
+    let pt = r.file("PTBR", SDF_FILE_IS_LAN);
+    r.engine.language_file[6] = pt;
+    r.set_language(6);
+    r.engine.play_game_active = true;
+    r.input.mouse_is_elsewhere = true;
+    r.display.line_mode = 3;
+    r.display.volumetric_shadows_on = false;
+    for i in 0..32 {
+        let wave = r.file(&format!("MPWAWA{i:02}"), SDF_FILE_IS_RGB);
+        let shimmer = r.file(&format!("MPSHIM{i:02}"), SDF_FILE_IS_RGB);
+        r.water.texture_water[i] = r.mem.u32(wave+2);
+        r.water.texture_shimmer[i] = r.mem.u32(shimmer+2);
+    }
+    let picture = |r: &mut TestRoom, name: &str| {
+        gl::skip(false);
+        r.mem.slice_mut(COLOR_TEMP,3).copy_from_slice(&[40,40,40]);
+        display_zbuffer_write_on();
+        r.display_clear_buffers();
+        r.character_bone_frame_all();
+        let [x,y] = r.place(hero);
+        let z = r.mem.get(hero.z());
+        r.display.drawing_world = true;
+        let cam = Camera {turn:[27500,4500], turn_add:[0;2], distance:35., wanted_distance:35., target:[x,y,z+2.]};
+        r.display_look_from(&cam);
+        display_texture_off(); display_blend_off(); display_shade_off(); display_zbuffer_on(); display_cull_on();
+        r.draw_world();
+        r.display.drawing_world = false;
+        r.gl_load_matrix(WINDOW_CAMERA_MATRIX);
+        display_zbuffer_off(); display_texture_on(); display_blend_trans(); display_cull_on();
+        r.windows_update();
+        crate::playtest::drawing::save_picture(out.join(format!("{name}.bmp")).to_str().unwrap()).unwrap();
+        gl::skip(true);
+    };
+    for (class, name) in [(0,"Soldier"),(1,"Wizard"),(2,"Priest"),(3,"Gnome"),(4,"Elf"),(5,"Mystic"),(6,"Dwarf"),(7,"Hubbin"),(8,"Druid")] {
+        r.mem[hero.class()] = class;
+        assert_eq!(r.call("WCLASSUI.OPEN",&[hero.ptr() as i32]),1);
+        r.windows_update();
+        picture(&mut r,name);
+        let panel = windows(&r,"WCLASSUI")[0];
+        assert_eq!(r.call("WCLASSUI.ISOPEN",&[]),1);
+        assert!(r.widget_area_for_test(0,panel.ptr(),10).is_some(), "native continue button");
+        if [1,2,3,4,5,8].contains(&class) {
+            assert!(r.widget_area_for_test(0,panel.ptr(),11).is_some(),"native skip/continue");
+            assert_eq!(r.call_as(panel.ptr(),"WCLASSUI.CHANGEPAGE",&[panel.ptr() as i32]),1);
+            picture(&mut r,&format!("{name}-details"));
+        }
+        r.call_as(panel.ptr(),"WCLASSUI.CLOSE",&[panel.ptr() as i32]);
+    }
+    r.mem[hero.class()] = 5;
+    r.call_as(status.ptr(),"WSTATUS.OPENPANELS",&[status.ptr() as i32,hero.ptr() as i32]);
+    picture(&mut r,"Inventory");
+    let [left,top,right,bottom] = r.widget_area_for_test(0,status.ptr(),199).expect("native tutorial shortcut");
+    r.input.mouse_is_elsewhere = false;
+    r.input.mouse_x = (left+right)*0.5;
+    r.input.mouse_y = (top+bottom)*0.5;
+    r.windows_update();
+    r.input_update();
+    r.windows_update();
+    r.input_update();
+    assert_eq!(r.input.mouse_last_item,199);
+    r.input.mouse_pressed[BUTTON0] = true;
+    r.input.mouse_down[BUTTON0] = 1;
+    r.windows_update();
+    r.input_update();
+    r.input.mouse_down[BUTTON0] = 0;
+    r.input.mouse_pressed[BUTTON0] = false;
+    r.windows_update();
+    assert_eq!(windows(&r,"WCLASSUI").len(),1,"real inventory mouse button opens tutorial");
+    gl::skip(true);
+}
+
+
+#[test]
+#[ignore = "real native wheel screenshots for the tutorial art, isolated profile"]
+fn class_tutorial_wheel_capture() {
+    use crate::graphics::camera::Camera;
+    let rdir = std::path::Path::new(env!("CARGO_MANIFEST_DIR"));
+    let out = rdir.join("target/class-tutorial-wheels");
+    std::fs::create_dir_all(&out).unwrap();
+    let input = out.join("input.txt");
+    let frames = out.join("frames.txt");
+    std::fs::write(&input, "seed 22\n999 end\n").unwrap();
+    let mut r = TestRoom::new();
+    r.call("MAPGEN.SETUP", &[]);
+    r.call("MAPGEN.SETCURRENTROOM", &[0]);
+    crate::playtest::start(input.to_str().unwrap(), frames.to_str().unwrap()).unwrap();
+    assert!(crate::playtest::active());
+    assert!(r.display_setup((1440,900),false));
+    assert!(!r.platform.uses_gpu_renderer());
+    r.display_load_all_textures();
+    let srf = r.map_get(0,MAP_ROOM_SRF).unwrap() as Ptr;
+    r.call("MAPGEN.TEXTURESET", &[srf as i32,0,0]);
+    crate::playtest::stop_recording_for_benchmark();
+    let pt = r.file("PTBR",SDF_FILE_IS_LAN);
+    r.engine.language_file[6] = pt;
+    r.engine.play_game_active = true;
+    r.input.mouse_is_elsewhere = true;
+    r.display.line_mode = 3;
+    r.display.volumetric_shadows_on = false;
+    for i in 0..32 {
+        let wave=r.file(&format!("MPWAWA{i:02}"),SDF_FILE_IS_RGB);
+        let shimmer=r.file(&format!("MPSHIM{i:02}"),SDF_FILE_IS_RGB);
+        r.water.texture_water[i]=r.mem.u32(wave+2);
+        r.water.texture_shimmer[i]=r.mem.u32(shimmer+2);
+    }
+    let mut manifest = String::new();
+    for (class, name, count, selection) in [
+        (1,"WIZ",5,1),(2,"PRI",6,2),(3,"GNO",16,1),(5,"MYS",5,1),(8,"DRU",5,1)
+    ] {
+        r.obj_setup();
+        let hero=r.spawn_player([0.,0.],class);
+        let idx=hero.number() as i32;
+        r.input.player_device_type[0]=PLAYER_DEVICE_JOYSTICK_1;
+        r.input.player_device_controls_active[0]=1;
+        r.mem[hero.strength()]=50;
+        r.mem[hero.dexterity()]=50;
+        r.mem[hero.intelligence()]=50;
+        r.mem[hero.level()]=8;
+        r.mem[hero.mana()]=20;
+        r.mem[hero.mana_max()]=20;
+        if class==3 {r.equip(hero,3,7);}
+        let status=r.open_status(hero);
+        let width=r.system_get(crate::script::system::SYS_SCREENPARAMS,0,2) as f32;
+        r.mem.set(status.x(),width*0.5);
+        r.wheel_set(idx,0,count);
+        r.wheel_set(idx,1,selection);
+        assert_eq!(r.wheel_get(idx,0),count);
+        for (language,code) in [(0,"EN"),(6,"PT")] {
+            r.set_language(language);
+            let x=r.wheel_get(idx,2) as f32/1000.0;
+            let y=r.wheel_get(idx,3) as f32/1000.0;
+            let scale=6.0+r.wheel_get(idx,4) as f32/600.0;
+            manifest.push_str(&format!("{name}{code},{x},{y},{scale}\n"));
+            gl::skip(false);
+            r.mem.slice_mut(COLOR_TEMP,3).copy_from_slice(&[40,40,40]);
+            display_zbuffer_write_on();
+            r.display_clear_buffers();
+            r.character_bone_frame_all();
+            let z=r.mem.get(hero.z());
+            let cam=Camera{turn:[27500,4500],turn_add:[0;2],distance:35.,wanted_distance:35.,target:[0.,0.,z+2.]};
+            r.display.drawing_world=true;
+            r.display_look_from(&cam);
+            display_texture_off();display_blend_off();display_shade_off();display_zbuffer_on();display_cull_on();
+            r.draw_world();
+            r.display.drawing_world=false;
+            r.gl_load_matrix(WINDOW_CAMERA_MATRIX);
+            display_zbuffer_off();display_texture_on();display_blend_trans();display_cull_on();
+            r.windows_update();
+            crate::playtest::drawing::save_picture(out.join(format!("{name}{code}.bmp")).to_str().unwrap()).unwrap();
+            gl::skip(true);
+        }
+        r.wheel_close(0);
+    }
+    std::fs::write(out.join("wheel-centers.csv"),manifest).unwrap();
+}
+
+#[test]
+fn optional_mouse_keyboard_profile_restores_marker_without_replacing_original_keys() {
+    let mut room = TestRoom::new();
+    let config = room.file("CONFIG", SDF_FILE_IS_DAT);
+    let offset = config + 256;
+    room.mem[offset + 23] = PLAYER_DEVICE_KEYBOARD;
+    room.mem[offset] = 0;
+    room.mem[offset + 1] = 65;
+    room.mem[offset + 29] = 165;
+    room.call("WSTART.SETUPCONTROLS", &[0]);
+    assert_eq!(room.player_device(0, PLAYER_DEVICE_MOUSE_PROFILE), Some(1));
+    assert_eq!(room.player_device(0, PLAYER_DEVICE_BUTTON_LEFT), Some(65));
+    assert!(room.set_player_device(0, PLAYER_DEVICE_MOUSE_PROFILE, 0));
+    assert_eq!(room.input.effective_bindings(0)[0], 65);
+    room.mem[offset + 29] = 0;
+    room.call("WSTART.SETUPCONTROLS", &[0]);
+    assert_eq!(room.player_device(0, PLAYER_DEVICE_MOUSE_PROFILE), Some(0));
+    assert_eq!(room.input.effective_bindings(0)[0], 65);
+}
+
+#[test]
+fn optional_mouse_keyboard_profile_native_menu_preview_and_save() {
+    let project = std::path::Path::new(env!("CARGO_MANIFEST_DIR"));
+    let out = project.join("target/mouse-profile-native");
+    std::fs::create_dir_all(&out).unwrap();
+    let mut room = TestRoom::new();
+    let input = out.join("input.txt");
+    let frames = out.join("frames.txt");
+    std::fs::write(&input, "seed 11\n999 end\n").unwrap();
+    crate::playtest::start(input.to_str().unwrap(), frames.to_str().unwrap()).unwrap();
+    assert!(room.display_setup((1280, 720), false));
+    assert!(!room.platform.uses_gpu_renderer());
+    room.display_load_all_textures();
+    crate::playtest::stop_recording_for_benchmark();
+    let config = spawn_startup(&mut room, 1, false, false);
+    room.mem[config + 67] = 6;
+    room.set_language(6);
+    room.input.mouse_is_elsewhere = true;
+    menu_frame(&mut room);
+    menu_frame(&mut room);
+    let menu = windows(&room, "WMAIN")[0];
+    startup_key(&mut room, SCANCODE_RETURN);
+    for _ in 0..4 { startup_key(&mut room, SCANCODE_DOWN); }
+    assert_eq!(room.focused_item_for_test(MAX_LOCAL_PLAYER as usize, menu.ptr()), Some(4));
+    startup_key(&mut room, SCANCODE_RETURN);
+    for _ in 0..8 { menu_frame(&mut room); }
+    assert_eq!(windows(&room, "WCONTROL").len(), 4);
+    let before = room.mem.slice(config + 256, 18).to_vec();
+    assert!(room.set_player_device(0, PLAYER_DEVICE_MOUSE_PROFILE, 1));
+    menu_frame(&mut room);
+    assert_eq!(room.mem[config + 256 + 29], 165, "native control window writes profile marker");
+    assert_eq!(room.mem.slice(config + 256, 18), before.as_slice());
+    gl::skip(false);
+    display_zbuffer_write_on();
+    room.display_clear_buffers();
+    room.gl_load_matrix(WINDOW_CAMERA_MATRIX);
+    display_zbuffer_off();
+    display_texture_on();
+    display_blend_trans();
+    display_cull_on();
+    if room.menu.has_backdrop { room.backdrop_draw(); }
+    room.hints_draw();
+    room.windows_update();
+    gl::show::<()>(|_,_| Ok(())).unwrap();
+    crate::playtest::drawing::save_picture(out.join("profile-ptbr.bmp").to_str().unwrap()).unwrap();
+    assert!(room.set_player_device(0, PLAYER_DEVICE_MOUSE_PROFILE, 0));
+    menu_frame(&mut room);
+    assert_eq!(room.mem[config + 256 + 29], 0);
+    assert_eq!(room.mem.slice(config + 256, 18), before.as_slice());
+}

@@ -313,7 +313,11 @@ impl Game {
                 (keys(&self.input.key_down), keys(&self.input.key_pressed))
             }
             Source::Keys(player) => {
-                let buttons = &self.input.player_device_button[player];
+                let mut buttons = self.input.effective_bindings(player);
+                if self.input.mouse_keyboard_profile[player] {
+                    buttons[0] = SCANCODE_RETURN as u16;
+                    buttons[1] = SCANCODE_ESCAPE as u16;
+                }
                 let keys = |keys: &[bool]| {
                     let mut actions = Actions::NONE;
                     for (action, button) in PLAYER_ACTIONS {
@@ -489,6 +493,7 @@ impl Game {
     fn menu_end_frame(&mut self) {
         self.menu_letters();
         let has_moved = (self.input.mouse_x, self.input.mouse_y) != (self.input.mouse_last_x, self.input.mouse_last_y);
+
         let (window, item) = (self.input.mouse_current_object, self.input.mouse_current_item);
         let is_open = self.menu.is_open();
         if !self.engine.play_game_active && (has_moved || self.input.mouse_pressed[BUTTON0]) {

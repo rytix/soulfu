@@ -438,6 +438,10 @@ SetupShopInventory(int wstatus_data, int shop_type)
 
       // Open the window...
       shop_on = TRUE
+      // Register a one-shot request to focus a newly entered gamepad shop.
+      // The status window handles it in its own view, not the shop particle.
+      if(SystemGet(SYS_PLAYERDEVICE, wstatus_data.stat02h, PLAYER_DEVICE_TYPE) > PLAYER_DEVICE_KEYBOARD)
+        shop_on = 2
       bag_step = 0  // Nothing was picked yet
       if(mouse_shop)
         gem0 = FALSE

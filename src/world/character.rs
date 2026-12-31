@@ -14,6 +14,19 @@ pub const BUTTON_UNPRESS: u8 = 1;
 pub const BUTTON_PRESS_AND_HOLD: u8 = 2;
 pub const BUTTON_HANDLED: u8 = 3;
 
+fn mouse_weapon_family(family: u16) -> bool {
+    // Regional weapons use these same registry families; thrown weapons
+    // have separate native families and guns stand separately.
+    matches!(family, 8 | 33 | 48..=63 | 136..=231 | 256 | 264 | 272 | 280 | 288 | 296 | 304)
+}
+
+fn mouse_weapon_heading([x, y]: [f32; 2]) -> Option<u16> {
+    if !x.is_finite() || !y.is_finite() || x.hypot(y) < 0.25 {
+        return None;
+    }
+    Some((atan2(y, x) * (65535.0 / (2.0 * PI))) as i32 as u16)
+}
+
 pub struct CharacterState {
     pub num_onscreen_joint: u16,
     pub onscreen_joint_character: u16,
@@ -1266,6 +1279,78 @@ impl Game {
             .find(|player| self.mem.u16(LOCAL_PLAYER_CHARACTER + *player as u32 * 2) as i32 == character)
     }
 
+    /// Reset native pending input without executing Unpressed functions such as
+    /// spell confirmation, command dispatch, short thrust or crafting.
+    pub(crate) fn cancel_mouse_gesture(&mut self, ch: Character, held: [bool; 4]) {
+        self.arcane_cancel_mouse_gesture(ch);
+        let enchant = (OTHER_FLAG_ENCHANT_CENTER | OTHER_FLAG_ENCHANT_MOVED) as u8;
+        if self.mem[ch.other_flags()] & enchant != 0 {
+            self.mem[ch.other_flags()] &= !enchant;
+            self.mem[ch.last_waypoint()] = 128;
+            self.mem[ch.next_waypoint()] = 128;
+            self.mem.set(ch.target(), MAX_CHARACTER);
+        }
+        self.mem[ch.button_flags()] = 0;
+        self.mem[ch.button_axis()] = 0;
+        for button in 0..4u32 {
+            self.mem[ch.button_timer(button)] = 0;
+        }
+        // An already-launched throw is gameplay, not UI. Clear only the
+        // pre-throw hold counter so Refresh cannot launch it after focus loss.
+        for hand in 0..2 {
+            if (1..30).contains(&self.mem[ch.throw_state(hand)]) {
+                self.mem[ch.throw_state(hand)] = 0;
+            }
+        }
+        // Release a held shield without calling a general item callback.
+        if matches!(self.mem[ch.action()] as usize, ACTION_BLOCK | ACTION_BLOCK_BEGIN) {
+            self.mem[ch.action()] = ACTION_BLOCK_END as u8;
+            self.mem[ch.default_action()] = ACTION_STAND;
+            self.mem[ch.enchant_flags()] &= !ENCHANT_FLAG_MIRROR_DEFLECT;
+        }
+        // Talk's release normally sends a command. End its animation instead.
+        if self.mem[ch.action()] as usize == ACTION_SPECIAL_4
+            && (0..4).any(|slot| held[slot] && self.mem.item(ch.weapon(slot as u32)) == 2)
+        {
+            self.mem[ch.default_action()] = ACTION_STAND;
+        }
+        if self.mem[ch.enchant_flags()] & ENCHANT_FLAG_LEVITATE != 0
+            && (0..4).any(|slot| held[slot] && self.mem.item(ch.weapon(slot as u32)) == 1)
+        {
+            let flags = self.mem.get(ch.flags());
+            self.mem.set(ch.flags(), (flags & !CHAR_HOVER_ON) | CHAR_GRAVITY_ON);
+        }
+        self.mem.set(ch.goto(), [self.mem.get(ch.x()), self.mem.get(ch.y())]);
+    }
+
+    /// Face the pointer for a new physical weapon action only. Normal movement
+    /// and non-weapon abilities continue to use their existing inputs.
+    fn face_mouse_weapon(&mut self, player: usize, ch: Character, button: u8) {
+        if !self.input.mouse_keyboard_profile[player] || !self.character_is_free(ch)
+            || self.arcane_get(ch.number() as i32, 5) != 0
+            || self.arcane_target_active(ch)
+        {
+            return;
+        }
+        let item = self.mem.item(ch.weapon(u32::from(button)));
+        let family = self.item.types.family(i32::from(item));
+        if !mouse_weapon_family(family) {
+            return;
+        }
+        let Some([x, y]) = self.mouse_floor_target(player) else { return };
+        let offset = [x - self.mem.get(ch.x()), y - self.mem.get(ch.y())];
+        let Some(spin) = mouse_weapon_heading(offset) else { return };
+        self.mem.set(ch.spin(), spin);
+        // The item Event runs before character_make_matrix. Update its
+        // existing basis now, without advancing the native flatness animation.
+        let width = (255 - self.mem[ch.flatness()]) as f32 * ONE_OVER_512 + 1.0;
+        let angle = (spin >> 4) as usize;
+        let sine = self.common.sine_table[angle] * width;
+        let cosine = self.common.cosine_table[angle] * width;
+        self.mem.set(ch.side(), [sine, -cosine, 0.0]);
+        self.mem.set(ch.front(), [cosine, sine, 0.0]);
+    }
+
     /// This function updates the characters controlled by the local players, so that
     /// their gotoxy's & stuff are set correctly...
     pub fn character_local_player_control(&mut self) {
@@ -1304,6 +1389,9 @@ impl Game {
                         axis |= (direction[X] > 0.10) as u8; // 1 = Right
                         for button in 0..4u8 {
                             if self.input.player_device_button_pressed[i as usize][button as usize] {
+                                if !is_busy {
+                                    self.face_mouse_weapon(i as usize, ch, button);
+                                }
                                 self.character_button_function(character, BUTTON_PRESS, button, axis);
                                 self.input.player_device_button_pressed[i as usize][button as usize] = false;
                                 self.input.player_character_holds[i as usize][button as usize] = true;
@@ -1431,5 +1519,57 @@ impl Game {
         self.mem.set(rider.velocity_x(), 0.0);
         self.mem.set(rider.velocity_y(), 0.0);
         self.mem.set(rider.velocity_z(), 0.65);
+    }
+}
+
+#[cfg(test)]
+mod mouse_weapon_tests {
+    use super::*;
+    use crate::world::test_room::TestRoom;
+
+    #[test]
+    fn mouse_weapon_heading_uses_native_cardinal_angles_and_ignores_center() {
+        assert_eq!(mouse_weapon_heading([1.0, 0.0]), Some(0));
+        assert_eq!(mouse_weapon_heading([0.0, 1.0]), Some(16383));
+        assert_eq!(mouse_weapon_heading([0.0, 0.0]), None);
+        assert_eq!(mouse_weapon_heading([f32::NAN, 1.0]), None);
+        for family in [8, 33, 48, 56, 136, 231, 256, 272, 296] {
+            assert!(mouse_weapon_family(family));
+        }
+        for family in [0, 1, 2, 7, 34, 133, 134, 232, 380] {
+            assert!(!mouse_weapon_family(family));
+        }
+    }
+
+    #[test]
+    fn mouse_weapon_facing_only_changes_on_eligible_action() {
+        let mut room = TestRoom::new();
+        let hero = room.spawn_player([0.0, 0.0], 0);
+        room.engine.play_game_active = true;
+        room.input.player_device_controls_active[0] = 1;
+        assert!(room.set_player_device(0, PLAYER_DEVICE_MOUSE_PROFILE, 1));
+        room.display.virtual_x = 400.0;
+        room.display.virtual_y = 300.0;
+        room.set_floor(0.0, |x, y| x.abs() < 10.0 && y.abs() < 10.0);
+        // A known projection selects (5,0) while pointer is at (300,150).
+        let matrix = [0.1,0.,0.,0., 0.,0.1,0.,0., 0.,0.,-0.1,0., 0.,0.,0.,1.];
+        room.mem.set_floats(ONSCREEN_MATRIX, &matrix);
+        room.capture_cursor_projection();
+        room.input.mouse_x = 300.0;
+        room.input.mouse_y = 150.0;
+        let ptr = hero.ptr();
+        room.put_item(ptr + 242, 144);
+        room.mem.set(hero.spin(), 16384);
+        room.character_local_player_control();
+        assert_eq!(room.mem.get(hero.spin()), 16384, "moving the pointer alone does not turn");
+        room.input.player_device_button_pressed[0][0] = true;
+        room.character_local_player_control();
+        assert!(room.mem.get(hero.spin()) < 10, "weapon faces the cursor");
+        assert!(room.mem.get(hero.front_x()) > 0.9);
+        room.mem.set(hero.spin(), 16384);
+        room.put_item(ptr + 242, 1);
+        room.input.player_device_button_pressed[0][0] = true;
+        room.character_local_player_control();
+        assert_eq!(room.mem.get(hero.spin()), 16384, "jump does not face cursor");
     }
 }

@@ -459,6 +459,31 @@ fn controller_menu_confirm_selects_and_configured_action_equips() {
     assert!(room.bag(window, "QUICK", &[FIRST + 1, 1]));
     picture(&mut room, "06-orb-four-slots.bmp");
     assert!(!room.script.enchant_cursor_active, "Quick does not cast an enchantment");
+    // Capture a real Portuguese inventory tooltip after the control regression.
+    room.mem[player.class()] = 4;
+    room.run_function(player, FAST_FUNCTION_MODELSETUP);
+    room.engine.language_file[6] = room.file("PTBR", SDF_FILE_IS_LAN);
+    room.set_language(6);
+    assert_eq!(room.engine.user_language, 6);
+    room.mem.set(window.stat(15), 0x0100);
+    put(&mut room, player, FIRST, 133);
+    put(&mut room, player, FIRST + 1, 2);
+    picture(&mut room, "07-tooltip-layout.bmp");
+    let [l, t, r, b] = room.widget_area_for_test(0, window.ptr(), 110).unwrap();
+    room.input.mouse_is_elsewhere = false;
+    room.input.mouse_x = (l + r) * 0.5;
+    room.input.mouse_y = (t + b) * 0.5;
+    room.input.mouse_last_object = window.ptr();
+    room.input.mouse_last_item = 110;
+    picture(&mut room, "08-tooltip-tame-ptbr.bmp");
+    assert_eq!(item(&room, player, FIRST), 133);
+    let [l, t, r, b] = room.widget_area_for_test(0, window.ptr(), 111).unwrap();
+    room.input.mouse_x = (l + r) * 0.5;
+    room.input.mouse_y = (t + b) * 0.5;
+    room.input.mouse_last_object = window.ptr();
+    room.input.mouse_last_item = 111;
+    picture(&mut room, "09-tooltip-talk-ptbr.bmp");
+    assert_eq!(item(&room, player, FIRST + 1), 2);
 }
 
 // Quick never silently assigns an action slot, and does not invoke spell
@@ -961,4 +986,113 @@ fn ui_r1_hud_inventory_captures_for_one_two_and_four() {
         for &win in &windows {assert!(room.bag(win,"SELECTSLOT",&[FIRST,1]));}
         picture(&mut room,"picker");
     }
+}
+
+#[test]
+fn tooltip_hints_requirements_and_hover_are_read_only() {
+    let (mut room, player, window) = player_with(133);
+    let hero = player.ptr() as i32;
+    room.mem[player.class()] = 4;
+    let mut hints = Vec::new();
+    for id in [1, 2, 3, 4, 7, 133, 134, 378, 34, 365] {
+        let hint = room.call("WTOOLTIP.EXPLANATION", &[hero, id]);
+        assert!(hint > 0, "missing hint for {id}");
+        assert!(!hints.contains(&hint), "wrong hint for {id}");
+        hints.push(hint);
+    }
+    room.mem.set(window.stat(1), 0x0101);
+    mouse_icon(&mut room, window, FIRST, 0.0, None);
+    assert_eq!(room.mem.get(window.stat(9)), 32768 | 133, "actual mouse hover wins");
+    assert_eq!(item(&room, player, FIRST), 133);
+    assert_eq!(room.mem[player.mana()], 50);
+    room.mem[player.class()] = 5;
+    room.mem[player.intelligence()] = 0;
+    assert_eq!(room.call("CLASSES.REQUIREDINT", &[hero, MYSTIC_ICE as i32]), 0);
+    let cost = room.call("CLASSES.REQUIREDMANA", &[hero, MYSTIC_ICE as i32]);
+    assert_eq!(cost, 16);
+    let text = room.call("WTOOLTIP.REQUIREMENTS", &[hero, MYSTIC_ICE as i32]);
+    let bytes = room.mem.cstr(text as u32);
+    assert!(bytes.windows(2).any(|w| w == b"16"), "shows the real mana cost");
+    assert!(!bytes.windows(3).any(|w| w.eq_ignore_ascii_case(b"INT")));
+    assert!(room.call("WTOOLTIP.EXPLANATION", &[hero, MYSTIC_ICE as i32]) > 0);
+    room.mem[player.class()] = 1;
+    assert_eq!(room.call("ARCANE.ISPAGE", &[hero, 232]), 1);
+    assert!(room.call("WTOOLTIP.EXPLANATION", &[hero, 232]) > 0);
+    assert_ne!(room.call("WTOOLTIP.EXPLANATION", &[hero, 232]), room.call("WTOOLTIP.EXPLANATION", &[hero, 233]));
+    assert_eq!(item(&room, player, FIRST), 133);
+    assert_eq!(room.mem[player.mana()], 50);
+}
+
+#[test]
+fn controller_shop_automatically_focuses_inventory_and_allows_navigation() {
+    let (mut room, hero, window) = player_with(SHORT_SWORD);
+    let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("target/shop-focus-native");
+    std::fs::create_dir_all(&dir).unwrap();
+    let input = dir.join("input.txt");
+    let frames = dir.join("frames.txt");
+    std::fs::write(&input, "seed 17\n999 end\n").unwrap();
+    playtest::start(input.to_str().unwrap(), frames.to_str().unwrap()).unwrap();
+    assert!(room.display_setup((1440, 900), false));
+    assert!(!room.platform.uses_gpu_renderer());
+    room.display_load_all_textures();
+    playtest::stop_recording_for_benchmark();
+    room.menu = Default::default();
+    room.engine.play_game_active = true;
+    room.input.num_joystick = 1;
+    room.input.player_device_type[0] = PLAYER_DEVICE_JOYSTICK_1;
+    room.input.player_device_button[0][..5].copy_from_slice(&[3, 2, 1, 4, 6]);
+    room.input.player_device_controls_active[0] = 1;
+    room.input.mouse_is_elsewhere = true;
+    room.input.mouse_x = 400.0;
+    room.input.mouse_y = 250.0;
+    room.input.mouse_last_x = 400.0;
+    room.input.mouse_last_y = 250.0;
+    room.mem.set(window.stat(19), 0);
+    room.mem.set(window.stat(20), 1); // auto-opening mouse shop preference
+    room.mem.set(window.x(), 100.0);
+    room.mem.set(window.y(), 20.0);
+    room.call_as(window.ptr(), "PSHOP.SETUPSHOPINVENTORY", &[window.ptr() as i32, 1]);
+    assert_ne!(room.mem.get(window.stat(5)) >> 8, 0, "native merchant opened");
+    room.windows_update();
+    room.input_update();
+    room.windows_update();
+    room.input_update();
+    room.windows_update();
+    room.input_update();
+    assert_eq!(room.mem.get(window.stat(15)) >> 8, 1, "the shop itself opens gamepad inventory focus");
+    assert_eq!(room.input.player_device_controls_active[0], 0, "player can navigate without moving character");
+    assert!(!room.menu.is_open(), "no global menu is open");
+    let first = room.focused_item_for_test(0, window.ptr()).expect("automatic native focus");
+    println!("initial focus {first}; first widgets {:?} {:?}", room.widget_area_for_test(0, window.ptr(), 110), room.widget_area_for_test(0, window.ptr(), 111));
+    room.input.joystick_position_xy[0][0] = 1.0;
+    room.input.joystick_button_pressed[0][23] = true;
+    room.input.joystick_button_down[0][23] = true;
+    room.windows_update();
+    room.input_update();
+    println!("right held focus {:?}", room.focused_item_for_test(0, window.ptr()));
+    room.input.joystick_position_xy[0][0] = 0.0;
+    room.input.joystick_button_pressed[0][23] = false;
+    room.input.joystick_button_down[0][23] = false;
+    room.windows_update();
+    room.input_update();
+    let next = room.focused_item_for_test(0, window.ptr()).expect("still focused on the inventory");
+    println!("navigation: {first} -> {next}; global menu={}", room.menu.is_open());
+    assert_ne!(first, next, "stick changes selection without opening the menu");
+    assert!(room.is_alive(hero));
+    // The usual Back button closes focus and allows walking away, without
+    // repeatedly auto-entering on the shop particle's next refresh.
+    room.input.joystick_button_pressed[0][2] = true;
+    room.input.joystick_button_down[0][2] = true;
+    room.windows_update();
+    room.input_update();
+    room.input.joystick_button_pressed[0][2] = false;
+    room.input.joystick_button_down[0][2] = false;
+    room.windows_update();
+    room.input_update();
+    assert_eq!(room.mem.get(window.stat(15)) >> 8, 0);
+    assert_ne!(room.input.player_device_controls_active[0], 0);
+    room.call_as(window.ptr(), "PSHOP.SETUPSHOPINVENTORY", &[window.ptr() as i32, 1]);
+    room.windows_update();
+    room.input_update();
+    assert_eq!(room.mem.get(window.stat(15)) >> 8, 0, "remaining in range doesn't reopen focus");
 }

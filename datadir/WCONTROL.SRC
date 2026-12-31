@@ -34,6 +34,8 @@ LoadBindings()
 
   // Load mouse shop stuff...
   mouse_shop = FileReadByte(file, offset+28)
+  if((device>>8) == 1)
+    SystemSet(SYS_PLAYERDEVICE, player, PLAYER_DEVICE_MOUSE_PROFILE, FileReadByte(file, offset+29) == 165)
 
 
 //-----------------------------------------------------------------------
@@ -72,6 +74,10 @@ SaveBindings()
 
   // Save mouse shop stuff...
   FileWriteByte(file, offset+28, mouse_shop)
+  if(SystemGet(SYS_PLAYERDEVICE, player, PLAYER_DEVICE_MOUSE_PROFILE))
+    FileWriteByte(file, offset+29, 165)
+  else
+    FileWriteByte(file, offset+29, 0)
 
 
 //-----------------------------------------------------------------------
@@ -153,11 +159,12 @@ DrawBindings()
 
   i = 0
   while(i < 9)
-    if(WindowImage(9.0, i+1, 9.0, 1.0, NULL, NULL, 0) == 255 && !listening)
-      ButtonSound()
-      SystemGet(SYS_LASTKEYPRESSED, 0, 0)  // Clear out lastkey...
-      SystemSet(SYS_MENU, MENU_IGNORE, 0, TRUE)
-      listening = i+1
+    if(!SystemGet(SYS_PLAYERDEVICE, player, PLAYER_DEVICE_MOUSE_PROFILE))
+      if(WindowImage(9.0, i+1, 9.0, 1.0, NULL, NULL, 0) == 255 && !listening)
+        ButtonSound()
+        SystemGet(SYS_LASTKEYPRESSED, 0, 0)  // Clear out lastkey...
+        SystemSet(SYS_MENU, MENU_IGNORE, 0, TRUE)
+        listening = i+1
     StringClear(String(0))
     if(listening == i+1)
       StringAppend(String(0), "???", 16)
@@ -169,7 +176,7 @@ DrawBindings()
 
 //-----------------------------------------------------------------------
 Refresh()
-  int    i, self, joystick_count, old_device
+  int    i, self, joystick_count, old_device, profile, new_profile
 
 
   // Allow us to save data in the window's properties...
@@ -184,8 +191,8 @@ Refresh()
 
 
   // Main window
-  WindowBorder(FALSE, -9.0, -5.5, 18, 11, BORDER_FULL)
-  WSTATUS.KUR1Panel(18.0,11.0)
+  WindowBorder(FALSE, -9.0, -5.5, 18, 12, BORDER_FULL)
+  WSTATUS.KUR1Panel(18.0,12.0)
 
 
   // Pick mode by device number...
@@ -193,6 +200,14 @@ Refresh()
     // Mouse-Shop option...
     WindowString(WHITE, 0.0, 10.0, StringLanguage(TEXT_CONTROLS_MOUSE_SHOP))
     mouse_shop = WindowYesBox(mouse_shop, 17.0, 10.0)
+    if((device>>8) == PLAYER_DEVICE_KEYBOARD)
+      profile = SystemGet(SYS_PLAYERDEVICE, player, PLAYER_DEVICE_MOUSE_PROFILE)
+      WindowString(WHITE, 0.0, 11.0, StringLanguage(TEXT_MOUSE_PROFILE_OPTION))
+      new_profile = WindowYesBox(profile, 17.0, 11.0)
+      if(new_profile != profile)
+        listening = 0
+        if(!SystemSet(SYS_PLAYERDEVICE, player, PLAYER_DEVICE_MOUSE_PROFILE, new_profile))
+          BuzzerSound()
     if(listening)
       Listen()
     DrawBindings()

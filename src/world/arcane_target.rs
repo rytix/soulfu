@@ -94,6 +94,19 @@ impl Game {
                 self.arcane_target_cancel(ch);
                 return true;
             }
+            // The last preview may have happened before the latest pointer movement.
+            if let Some(player) = self.character_player(n as i32) {
+                if self.input.mouse_keyboard_profile[player] {
+                    if self.mouse_floor_target(player).is_none() {
+                        self.arcane_target_cancel(ch);
+                        return true;
+                    }
+                    self.arcane_target_preview(ch);
+                    if !self.arcane_target_active(ch) {
+                        return true;
+                    }
+                }
+            }
             let target = self.mem.get(ch.target());
             if target < MAX_CHARACTER && self.object.main_character_on[target as usize] == 0 {
                 self.arcane_target_cancel(ch);
@@ -145,6 +158,33 @@ impl Game {
         }
         pending.previewed = Some(frame);
         self.arcane.0[n].targeting.pending = Some(pending);
+        if let Some(player) = self.character_player(n as i32) {
+            if self.input.mouse_keyboard_profile[player] {
+                let Some([x, y]) = self.mouse_floor_target(player) else {
+                    // A mouse outside the owner's image cannot choose a new target.
+                    // The confirmation path cancels instead of casting at the stale one.
+                    if self.mem[ch.other_flags()] & OTHER_FLAG_ENCHANT_CENTER as u8 != 0 {
+                        return;
+                    }
+                    self.arcane_target_cancel(ch);
+                    return;
+                };
+                let from = [self.mem.get(ch.x()), self.mem.get(ch.y())];
+                // ENCHANT.SRC uses byte offsets with a 128 center and five units/foot;
+                // the native range limit is 120 units (24 feet). Do not bypass its
+                // first-event stats/action validation or its wall/target checks.
+                let offset = [(x - from[0]) * 5.0, (y - from[1]) * 5.0];
+                let distance = offset[0].hypot(offset[1]);
+                let scale = if distance > 120.0 { 120.0 / distance } else { 1.0 };
+                if self.mem[ch.other_flags()] & OTHER_FLAG_ENCHANT_CENTER as u8 != 0 {
+                    self.mem[ch.last_waypoint()] = (128.0 + offset[0] * scale).round() as u8;
+                    self.mem[ch.next_waypoint()] = (128.0 + offset[1] * scale).round() as u8;
+                }
+                // Native preview still handles position validity and target snapping.
+                self.mem.set(ch.goto_x(), from[0]);
+                self.mem.set(ch.goto_y(), from[1]);
+            }
+        }
         self.arcane_target_callback(ch, pending, FAST_FUNCTION_EVENT);
         // A rejected spell (statistics, action, mana) never opened the aiming cursor.
         if self.mem[ch.other_flags()] & OTHER_FLAG_ENCHANT_CENTER as u8 == 0 {

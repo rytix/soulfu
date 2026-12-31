@@ -221,7 +221,27 @@ impl Widget {
     /// Whether it's the same as before.  Numbers aren't enough, because a button that was just pressed has none.
     /// The window may be somewhere else now.
     pub fn is_same(&self, other: &Widget) -> bool {
-        self.window == other.window && self.is_like(other)
+        self.window == other.window && (self.is_like(other) || self.is_scaled_like(other))
+    }
+
+    /// A panel can change font/viewport scale when a merchant opens. The
+    /// same numbered widget, uniformly scaled about the same window origin,
+    /// is still the same control. Do not wait for missing-widget patience.
+    fn is_scaled_like(&self, other: &Widget) -> bool {
+        if (self.item, self.script, self.layer, self.kind) != (other.item, other.script, other.layer, other.kind) {
+            return false;
+        }
+        let [w, h] = [self.area[2] - self.area[0], self.area[3] - self.area[1]];
+        let [ow, oh] = [other.area[2] - other.area[0], other.area[3] - other.area[1]];
+        if w <= 0.0 || h <= 0.0 || ow <= 0.0 || oh <= 0.0 {
+            return false;
+        }
+        let scale = ow / w;
+        if !(0.25..=4.0).contains(&scale) || (oh - h * scale).abs() > 0.1 {
+            return false;
+        }
+        let (a, b) = (self.middle(), other.middle());
+        (0..2).all(|i| ((a[i] - self.origin[i]) * scale - (b[i] - other.origin[i])).abs() < 0.35)
     }
 
     /// Whether it's the same thing, but maybe in a window that was closed and opened again.

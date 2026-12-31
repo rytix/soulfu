@@ -1,0 +1,119 @@
+// SoulFu - 3D Rogue-like dungeon crawler
+// Copyright (C) 2007 Aaron Bishop
+// Free software under the GNU General Public License, version 3 or later.  See main.rs.
+
+// The bag's existing focused-item panel is the tooltip for both mouse and pad.
+// This only reads the item registry and actual skill requirements.
+AppendStat(int text,int label,int amount)
+  if(amount > 0)
+    if(StringLength(text))
+      StringAppend(text,"  ",64)
+    StringAppend(text,StringLanguage(label),64)
+    StringAppend(text," ",64)
+    StringAppendNumber(text,amount,64)
+
+int Requirements(int hero,int item)
+  int text
+  text = String(3)
+  StringClear(text)
+  AppendStat(text,TEXT_CHARACTERS_STR,SystemGet(SYS_ITEMREGISTRYSTR,item,0))
+  AppendStat(text,TEXT_CHARACTERS_DEX,CLASSES.RequiredDex(hero,item))
+  AppendStat(text,TEXT_CHARACTERS_INT,CLASSES.RequiredInt(hero,item))
+  AppendStat(text,TEXT_CHARACTERS_MANA,CLASSES.RequiredMana(hero,item))
+  return text
+
+int Explanation(int hero,int item)
+  if(ARCANE.IsPage(hero,item))
+    return (TEXT_ARCANE_USES+ARCANE.Page(item))
+  if(item == ITEM_JUMP)
+    return TEXT_TOOLTIPS_HINTS
+  if(item == ITEM_TALK)
+    return (TEXT_TOOLTIPS_HINTS+1)
+  if(item == ITEM_PRAY)
+    return (TEXT_TOOLTIPS_HINTS+38)
+  if(item == ITEM_TAME)
+    return (TEXT_TOOLTIPS_HINTS+4)
+  if(item == ITEM_RITES)
+    return (TEXT_TOOLTIPS_HINTS+7)
+  if(item == ITEM_TINKER)
+    return (TEXT_TOOLTIPS_HINTS+8)
+  if(item == ITEM_SHAPE)
+    return (TEXT_TOOLTIPS_HINTS+10)
+  if(item == ITEM_RUNIC_ARTS)
+    return (TEXT_TOOLTIPS_HINTS+12)
+  if(CLASSES.PlayerMysticOrb(hero,item))
+    return (TEXT_TOOLTIPS_HINTS+14)
+  if(item == ITEM_HEAL)
+    return (TEXT_TOOLTIPS_HINTS+16)
+  if(item == ITEM_MANA)
+    return (TEXT_TOOLTIPS_HINTS+17)
+  if(item == ITEM_SUPER_HEAL)
+    return (TEXT_TOOLTIPS_HINTS+18)
+  if(item == ITEM_SUPER_MANA)
+    return (TEXT_TOOLTIPS_HINTS+19)
+  if(item >= ITEM_QUIVER_10 && item <= ITEM_QUIVER_1)
+    return (TEXT_TOOLTIPS_HINTS+20)
+  if((item >= ITEM_AMMO_10 && item <= ITEM_AMMO_1) || (item >= ITEM_AMMO_50 && item <= ITEM_AMMO_11))
+    return (TEXT_TOOLTIPS_HINTS+21)
+  if(item >= ITEM_BOOK_5 && item <= ITEM_BOOK_1)
+    return (TEXT_TOOLTIPS_HINTS+22)
+  if(item >= 365 && item <= 369)
+    return (TEXT_TOOLTIPS_HINTS+23)
+  if(item == ITEM_HIDE)
+    return (TEXT_TOOLTIPS_HINTS+27)
+  return 0
+
+Line(int color,float y,int text)
+  WARC.BookTextSharp(color,0.15,y,0.98,18.65,text)
+
+StatLine(float y,int label,int amount,int label2,int amount2,int label3,int amount3)
+  int text
+  text = String(3)
+  StringClear(text)
+  AppendStat(text,label,amount)
+  AppendStat(text,label2,amount2)
+  AppendStat(text,label3,amount3)
+  if(StringLength(text))
+    Line(YELLOW,y,text)
+
+int Draw(int hero,int item)
+  int hint,kind,text
+  hint = Explanation(hero,item)
+  if(!hint)
+    return FALSE
+  Line(WHITE,2.0,StringLanguage(hint))
+  if(ARCANE.IsPage(hero,item))
+    StatLine(3.05,TEXT_CHARACTERS_MANA,ARCANE.Cost(item),TEXT_CHARACTERS_INT,SystemGet(SYS_ITEMREGISTRYINT,item,0),TEXT_TOOLTIPS_HINTS+31,ARCANE.BookTier(ARCANE.Page(item)))
+    Line(WHITE,4.05,StringLanguage(TEXT_TOOLTIPS_HINTS+26))
+    return TRUE
+  if(item == ITEM_TALK)
+    Line(WHITE,3.05,StringLanguage(TEXT_TOOLTIPS_HINTS+2))
+    Line(WHITE,4.05,StringLanguage(TEXT_TOOLTIPS_HINTS+3))
+  if(item == ITEM_TAME)
+    Line(WHITE,3.05,StringLanguage(TEXT_TOOLTIPS_HINTS+5))
+    Line(WHITE,4.05,StringLanguage(TEXT_TOOLTIPS_HINTS+6))
+  if(item == ITEM_TINKER)
+    Line(WHITE,3.05,StringLanguage(TEXT_TOOLTIPS_HINTS+9))
+  if(item == ITEM_SHAPE)
+    Line(WHITE,3.05,StringLanguage(TEXT_TOOLTIPS_HINTS+11))
+    if(hero.chosen > 0 && hero.chosen <= SHAPE_LAST && hero.class == CLASS_DRUID)
+      StatLine(4.05,TEXT_CHARACTERS_STR,SHAPES.NeededStr(hero.chosen),0,0,0,0)
+  if(item == ITEM_RUNIC_ARTS)
+    kind = hero.chosen
+    if(kind < 1 || kind > RUNE_LAST)
+      kind = 1
+    Line(WHITE,3.05,StringLanguage(TEXT_TOOLTIPS_HINTS+13))
+    StatLine(4.05,TEXT_CHARACTERS_MANA,IRUNES.Cost(kind),TEXT_CHARACTERS_DEX,IRUNES.NeededDex(kind),0,0)
+  if(item == ITEM_RITES)
+    kind = hero.chosen
+    if(kind < 1 || kind > RITE_CONSECRATION)
+      kind = RITE_BOLT
+    Line(WHITE,3.05,StringLanguage(TEXT_RITES_USES+kind-1))
+    StatLine(4.05,TEXT_CHARACTERS_MANA,IRITES.Cost(kind),TEXT_CHARACTERS_INT,IRITES.NeededInt(kind),TEXT_CHARACTERS_LEVEL,IRITES.NeededLevel(kind))
+  if(CLASSES.PlayerMysticOrb(hero,item))
+    Line(WHITE,3.05,StringLanguage(TEXT_TOOLTIPS_HINTS+15))
+    StatLine(4.05,TEXT_CHARACTERS_MANA,CLASSES.RequiredMana(hero,item),TEXT_CHARACTERS_DEX,CLASSES.RequiredDex(hero,item),0,0)
+  if(item >= 365 && item <= 369)
+    Line(WHITE,3.05,StringLanguage(TEXT_TOOLTIPS_HINTS+24))
+    StatLine(4.05,TEXT_TOOLTIPS_HINTS+31,item-364,0,0,0,0)
+  return TRUE

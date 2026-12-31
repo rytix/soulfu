@@ -23,6 +23,10 @@ SetupControls(int player)
       i++
 
 
+  // Optional profile marker uses an unused byte, preserving legacy key bindings.
+  if(device == 1 && FileReadByte(file, offset+29) == 165)
+    SystemSet(SYS_PLAYERDEVICE, player, PLAYER_DEVICE_MOUSE_PROFILE, TRUE)
+
   // Load joystick buttons...
   if(device > 1)
     i = 0

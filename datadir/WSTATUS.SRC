@@ -931,9 +931,14 @@ int RowIcon(int icon_index, float x, float y)
           KUR1Cell(x,y,0)
     if(mouseover || focused)
       WindowMegaImage(x-0.5,y-0.5,  x+3.5,y-0.5,  x+3.5,y+3.5,  x-0.5,y+3.5,  0.0,0.0,  1.0,1.0,  color, ALPHA_NONE, image_file)
-      if(item_type != ITEM_NONE)
-        look_item = item_type
+      // Mouse hover wins over controller focus. The high bit is temporary and masked in WBAG.
+      if(mouseover && SystemGet(SYS_CURSORINOBJECT,0,0))
+        look_item = item_type | 32768
         look_slot = icon_index
+      else
+        if(item_type != ITEM_NONE && !(look_item & 32768))
+          look_item = item_type
+          look_slot = icon_index
       offx = 0.5
       offy = 2.5
     else
@@ -1425,6 +1430,18 @@ int ClosePanels(int self)
 
 //-----------------------------------------------------------------------
 int UsePanels(int self, int binding)
+  // A newly entered gamepad shop requests focus once. Pressing Back then
+  // allows walking out; repeated merchant refreshes do not reopen it.
+  if(shop_on == 2 && spawn_delay == 0)
+    shop_on = TRUE
+    if(SystemGet(SYS_PLAYERDEVICE, player, PLAYER_DEVICE_TYPE) > PLAYER_DEVICE_KEYBOARD)
+      if(!is_open)
+        OpenPanels(self, binding)
+        SystemSet(SYS_MENU, MENU_USER, 0, player)
+        SystemSet(SYS_MENU, MENU_HERE, 0, self)
+        return TRUE
+      if(!gem3)
+        return ShowPage(self, PAGE_ITEMS)
   // For players without a mouse...
   if(SystemGet(SYS_LOCALPLAYERINPUT, player, PLAYER_DEVICE_BUTTON_ITEMS) && spawn_delay == 0)
     if(is_open)
@@ -1754,6 +1771,8 @@ Refresh()
   self.binding = SystemGet(SYS_LOCALPLAYER, player, 0)
   PutInPlace(self)
   binding = FindBinding()
+  if(WCLASSUI.IsOpen())
+    return 0
   // The grimoire is modal for its owner only; keep the underlying inventory state.
   if(binding && FindWindow(self.binding, "FILE:WARC.RUN"))
     return 0
@@ -2022,7 +2041,9 @@ Refresh()
       KUR1Panel(17.0, 11.0)
 
       // Draw the Trash & Equip icons...
-      RowIcon(255,14.5, 8.2)  // Quick equip slot...
+      // Retain the old quick-equipment drop target while dragging.
+      if(icon_drag || icon_drop)
+        RowIcon(255,14.5,8.2)
       RowIcon(254,-0.5, 8.2)  // Trash
 
 
@@ -2047,6 +2068,15 @@ Refresh()
         x = x+3.000
         icon_index++
 
+
+      // Register a stable final item after the regular inventory targets.
+      if(!icon_drag && !icon_drop)
+        KUR1Cell(14.5,8.2,0)
+        if(bag_step == STEP_BROWSE && !WBAG.ActionSelection(binding))
+          SystemSet(SYS_CURRENTITEM,0,0,199)
+          if(ButtonImage(0,14.5,8.2,3.0,3.0,"?") == 255)
+            if(WCLASSUI.Open(binding))
+              ButtonSound()
 
       // Short controls beside the bag, even when the corner hints are hidden.
       if((bag_step == STEP_BROWSE || bag_step == STEP_SELECT) && !WBAG.ActionSelection(binding))

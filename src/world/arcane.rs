@@ -206,6 +206,20 @@ impl Game {
         self.arcane_target_cancel(ch);
     }
 
+    /// Focus loss isn't a release of the staff/book gesture. Keep the selected
+    /// mage mode and learned spells, but don't cast the interrupted gesture.
+    pub(crate) fn arcane_cancel_mouse_gesture(&mut self, ch: Character) {
+        if self.mem[ch.class()] != 1 {
+            return;
+        }
+        let j = &mut self.arcane.0[ch.number() as usize];
+        j.gestures = [None; 4];
+        j.swallow_release = [false; 4];
+        j.wheel_owner = None;
+        j.wheel_assigned = false;
+        self.arcane_target_cancel(ch);
+    }
+
     /// Physical book and staff buttons are remapped by the ordinary equipment controls.
     /// The press is handled in CPLAYER; this tick decides when the held gesture becomes long.
     pub fn arcane_controls(&mut self, player: usize, ch: Character) {

@@ -94,6 +94,8 @@ pub struct SplitState {
     whole: Option<Whole>,
     /// The size of the letters before a window changed it for a player
     scale_before: Option<f32>,
+    /// The last actual world projection, per mouse profile owner.
+    cursor_projection: [Option<super::cursor_ray::Projection>; 4],
     /// Whose camera the mouse moves, since the button was pressed
     pub mouse_camera: Option<usize>,
 }
@@ -223,6 +225,50 @@ impl Game {
         let is_there = |number: &usize| self.view_area(*number).has(mouse);
         let below = || (0..views.len()).find(is_there).map(|number| &views[number]);
         views.iter().find(has_keyboard).or_else(below).map(|view| view.player)
+    }
+
+    /// Called only when drawing the actual world, before other objects change its matrices.
+    pub(crate) fn capture_cursor_projection(&mut self) {
+        let Some(player) = self.input.mouse_keyboard_profile.iter().position(|active| *active) else { return };
+        if self.split.is_on() && self.split.shown != Some(player) {
+            return;
+        }
+        let matrix: [f32; 16] = self.mem.floats(ONSCREEN_MATRIX);
+        self.split.cursor_projection[player] = super::cursor_ray::Projection::new(
+            matrix,
+            self.map.map_current_room,
+            self.split.shown,
+            [self.display.virtual_x, self.display.virtual_y],
+        );
+    }
+
+    /// Ground under the mouse in the image the player actually saw. This doesn't
+    /// change any movement or interaction target by itself.
+    pub fn mouse_floor_target(&self, player: usize) -> Option<[f32; 2]> {
+        if !self.input.mouse_keyboard_profile[player] || self.input.mouse_camera_active
+            || self.input.mouse_last_object != NULL || self.common.roombuffer == NULL
+            || self.input.input_active != 0 || self.input.global_block_keyboard_timer != 0
+        {
+            return None;
+        }
+        let (size, point) = self.player_screen(player);
+        let shown = self.split.number(player).map(|_| player);
+        let projection = self.split.cursor_projection[player].as_ref()?;
+        if !projection.matches(self.map.map_current_room, shown, size) {
+            return None;
+        }
+        let ray = projection.ray(point)?;
+        ray.first_floor(|x, y| {
+            use crate::world::room::{ROOM_HEIGHTMAP_SIZE, ROOM_HEIGHTMAP_PRECISION, ROOM_PIT_LOW_LEVEL};
+            // Native heightmap indexing wraps, so exclude out-of-map coordinates explicitly.
+            let half = ROOM_HEIGHTMAP_SIZE as f32 / (2.0 * ROOM_HEIGHTMAP_PRECISION);
+            if x.abs() >= half - 1.0 || y.abs() >= half - 1.0 {
+                return None;
+            }
+            let z = self.room_heightmap_height(self.common.roombuffer, x, y);
+            // The heightmap sentinel is 32767 (~80 feet); it represents no terrain.
+            (z.is_finite() && (ROOM_PIT_LOW_LEVEL..79.9).contains(&z)).then_some(z)
+        })
     }
 
     // ---- places
@@ -628,4 +674,101 @@ mod tests {
         room.end_window_view();
         assert_eq!(room.script.script_window_scale, before);
     }
+
+    #[test]
+    fn cursor_projection_uses_owner_view_and_native_heightmap() {
+        let (mut room, _) = split_room(2);
+        room.input.mouse_keyboard_profile[0] = true;
+        room.set_floor(0.0, |x, y| x.abs() < 10.0 && y.abs() < 10.0);
+        let matrix = [
+            0.1, 0., 0., 0., 0., 0.1, 0., 0., 0., 0., -0.1, 0., 0., 0., 0., 1.,
+        ];
+        // Capture a known projection in the first player's real virtual viewport.
+        room.enter_view(0, Kind::World);
+        room.mem.set_floats(ONSCREEN_MATRIX, &matrix);
+        room.capture_cursor_projection();
+        room.leave_view();
+        room.input.mouse_x = 100.0;
+        room.input.mouse_y = 150.0;
+        let target = room.mouse_floor_target(0).unwrap();
+        assert!(target[0].abs() < 0.01 && target[1].abs() < 0.01);
+        assert!(room.mouse_floor_target(1).is_none(), "pad player can't use mouse projection");
+        room.input.mouse_x = 300.0;
+        assert!(room.mouse_floor_target(0).is_none(), "other viewport can't select a place");
+        room.input.mouse_x = 100.0;
+        room.input.mouse_last_object = 10;
+        assert!(room.mouse_floor_target(0).is_none(), "UI can't aim");
+        room.input.mouse_last_object = NULL;
+        room.split.is_wanted = false;
+        room.split_update();
+        assert!(room.mouse_floor_target(0).is_none(), "reject prior split projection");
+        room.mem.set_floats(ONSCREEN_MATRIX, &matrix);
+        room.capture_cursor_projection();
+        room.input.mouse_x = 300.0;
+        let target = room.mouse_floor_target(0).unwrap();
+        assert!((target[0] - 5.0).abs() < 0.01 && target[1].abs() < 0.01);
+    }
+
+    /// Actual native GL projection and the original ARENA000 heightmap, not synthetic inverse matrices.
+    #[test]
+    fn cursor_projection_native_shared_split_round_trip() {
+        let (mut room, _) = split_room(2);
+        let out = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("target/cursor-native");
+        std::fs::create_dir_all(&out).unwrap();
+        let input = out.join("input.txt");
+        let frames = out.join("frames.txt");
+        std::fs::write(&input, "seed 19\n999 end\n").unwrap();
+        crate::playtest::start(input.to_str().unwrap(), frames.to_str().unwrap()).unwrap();
+        assert!(room.display_setup((1024, 768), false));
+        assert!(!room.platform.uses_gpu_renderer());
+        crate::playtest::stop_recording_for_benchmark();
+        gl::skip(false);
+        room.input.mouse_keyboard_profile[0] = true;
+        // Project known, native arena ground points near the spawn. No heightmap modifications.
+        let floor = room.room_heightmap_height(room.common.roombuffer, 0.0, 0.0);
+        assert!(floor.is_finite() && floor < 20.0 && floor > -14.0, "arena center: {floor}");
+        let camera = Camera { turn: [0, 10000], turn_add: [0; 2], distance: 35.0,
+            wanted_distance: 35.0, target: [0.0, 0.0, floor + 3.0] };
+        for split in [false, true] {
+            room.split.is_wanted = split;
+            room.split_update();
+            if split {
+                assert!(room.enter_view(0, Kind::World));
+            }
+            room.display_look_from(&camera);
+            room.capture_cursor_projection();
+            let matrix: [f32; 16] = room.mem.floats(ONSCREEN_MATRIX);
+            let size = [room.display.virtual_x, room.display.virtual_y];
+            let known: Vec<[f32; 3]> = [[0.0, 0.0], [2.0, 0.0], [-2.0, 0.0]].into_iter()
+                .map(|[x, y]| [x, y, room.room_heightmap_height(room.common.roombuffer, x, y)])
+                .filter(|p| (p[2] - floor).abs() < 0.25)
+                .collect();
+            assert!(!known.is_empty());
+            room.leave_view();
+            for p in known {
+                // Same forward projection the renderer uses for character joints.
+                let clip: [f32; 4] = std::array::from_fn(|i| {
+                    matrix[i] * p[0] + matrix[i + 4] * p[1] + matrix[i + 8] * p[2] + matrix[i + 12]
+                });
+                assert!(clip[3] > 0.0);
+                let local = [
+                    (clip[0] / clip[3] + 1.0) * size[0] * 0.5,
+                    (1.0 - clip[1] / clip[3]) * size[1] * 0.5,
+                ];
+                assert!(local[0] >= 0.0 && local[0] < size[0] && local[1] >= 0.0 && local[1] < size[1]);
+                let whole = if split { room.place_on_screen(Some(0), local) } else { local };
+                [room.input.mouse_x, room.input.mouse_y] = whole;
+                let selected = room.mouse_floor_target(0).expect("visible native arena floor");
+                let error = (selected[0] - p[0]).hypot(selected[1] - p[1]);
+                assert!(error < 0.35, "split={split} chosen={selected:?} expected={p:?} error={error}");
+                assert!(room.mouse_floor_target(1).is_none());
+            }
+            if split {
+                room.input.mouse_x = 0.75 * room.display.virtual_x;
+                room.input.mouse_y = 0.5 * room.display.virtual_y;
+                assert!(room.mouse_floor_target(0).is_none(), "wrong split viewport");
+            }
+        }
+    }
+
 }

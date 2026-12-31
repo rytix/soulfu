@@ -96,13 +96,31 @@ impl Game {
         if !self.character_is_free(ch) || self.mem[ch.hits()] < aim.hits {
             aim.end(State::Cancelled, frame);
         }
+        let mouse_profile = self.input.mouse_keyboard_profile[player];
+        if mouse_profile && aim.state == State::Aiming {
+            // Update the cursor point even on its release frame, before confirmation.
+            if let Some(point) = self.mouse_floor_target(player) {
+                let from = [self.mem.get(ch.x()), self.mem.get(ch.y())];
+                let old = aim.offset;
+                aim.put([point[0] - from[0], point[1] - from[1]]);
+                aim.is_moving = (aim.offset[0] - old[0]).hypot(aim.offset[1] - old[1]) > 0.01;
+                aim.moved = Some(frame);
+            } else {
+                aim.is_moving = false;
+                // Don't confirm a stale place when the pointer leaves its viewport,
+                // crosses a window or is being used for camera motion.
+                if self.input.player_device_button_unpressed[player][aim.button as usize] {
+                    aim.end(State::Cancelled, frame);
+                }
+            }
+        }
         let pressed = std::mem::take(&mut self.input.player_device_button_pressed[player]);
         aim.use_buttons(
             std::array::from_fn(|button| pressed[button]),
             std::array::from_fn(|button| self.input.player_device_button_unpressed[player][button]),
             frame,
         );
-        if aim.state == State::Aiming && aim.moved != Some(frame) {
+        if !mouse_profile && aim.state == State::Aiming && aim.moved != Some(frame) {
             aim.moved = Some(frame);
             // Up is where the camera looks
             let [x, y] = self.input.player_device_xy[player];

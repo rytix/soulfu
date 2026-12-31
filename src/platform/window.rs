@@ -12,7 +12,7 @@ use std::sync::Arc;
 use std::time::Duration;
 use winit::application::ApplicationHandler;
 use winit::dpi::{PhysicalPosition, PhysicalSize};
-use winit::event::{MouseButton, StartCause, WindowEvent};
+use winit::event::{MouseButton, MouseScrollDelta, StartCause, WindowEvent};
 use winit::event_loop::{ActiveEventLoop, EventLoop};
 use winit::keyboard::{KeyCode, ModifiersState, PhysicalKey};
 use winit::platform::pump_events::EventLoopExtPumpEvents;
@@ -193,7 +193,21 @@ impl Queue {
                 };
                 self.button(button, state.is_pressed());
             }
-            WindowEvent::Focused(false) => self.release_everything(),
+            WindowEvent::Focused(focused) => {
+                if !focused {
+                    self.release_everything();
+                }
+                self.events.push(Event::Focused(focused));
+            }
+            WindowEvent::MouseWheel { delta, .. } => {
+                let lines = match delta {
+                    MouseScrollDelta::LineDelta(_, y) => y,
+                    MouseScrollDelta::PixelDelta(p) => (p.y / 80.0) as f32,
+                };
+                if lines.is_finite() {
+                    self.events.push(Event::MouseWheel(lines.clamp(-8.0, 8.0)));
+                }
+            }
             _ => {}
         }
     }
@@ -458,7 +472,7 @@ mod tests {
         queue.add(click(MouseButton::Left, true), false);
         queue.events.clear();
         queue.add(WindowEvent::Focused(false), false);
-        let released = [key(SCANCODE_W, false, None), Event::MouseButton { button: 0, down: false }];
+        let released = [key(SCANCODE_W, false, None), Event::MouseButton { button: 0, down: false }, Event::Focused(false)];
         assert_eq!(queue.events, released);
         // They went up in the other window
         queue.key(Some(SCANCODE_W), false, "", false);
