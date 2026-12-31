@@ -16,6 +16,8 @@
 
 Kenzorn is a new campaign built on SoulFu's Rust engine. It offers nine playable classes, expanded regions and towns, new bosses, revised combat and progression, and local cooperative play for up to four players.
 
+**1.0.1 hotfix:** tamed animals resume dormant AI and follow their own Elf in co-op. Druid attacks can break native destructible statues and produce a zero-damage friendly hit reaction without losing their hostile hit.
+
 New campaigns culminate in the Devourer and the Hollow King. Compatible older campaigns retain their original dragon arena. The Test Game remains a non-saving practice mode. Online multiplayer and Brazilian Portuguese localization are not included.
 
 Windows 10 or newer with DirectX 12 is recommended. See the existing graphics, building and testing instructions below. A portable Windows release contains the executable and its matching datafile.sdf; keep them together. Personal saves and settings are not part of the release.

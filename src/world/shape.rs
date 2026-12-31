@@ -600,7 +600,7 @@ impl Game {
             let mut place = self.mem.get(target.position());
             place[Z] += (self.mem[target.height()] as f32 * 0.65).clamp(0.6, 3.5);
             // Pounce opens a small wound once, not a sequence of staggering hits.
-            let wound = u16::from(shape == Shape::Wolf && !strike.is_right && self.mem[target.team()] != TEAM_NEUTRAL);
+            let wound = u16::from(shape == Shape::Wolf && !strike.is_right && self.mem[target.team()] != TEAM_NEUTRAL && self.mem[target.team()] != self.mem[ch.team()]);
             self.shape_hit_with_wound(ch, target, kind, amount, wound);
             if shape == Shape::Spider
                 && self.mem[target.hits()] < before
@@ -667,10 +667,21 @@ impl Game {
             .filter(is_hit)
             .filter(|target| self.shape_has_clear_way(ch, *target))
             .collect();
+        // A friendly body can react to the same visible strike, without
+        // consuming the single-enemy hit or becoming an aim target.
+        let mut allies: Vec<Character> = (0..MAX_CHARACTER)
+            .map(|i| Character::nth(i as u32))
+            .filter(|target| self.shape_is_ally(ch, *target))
+            .filter(is_hit)
+            .filter(|target| self.shape_has_clear_way(ch, *target))
+            .collect();
         if matches!(hits, Hits::One(_)) {
             targets.sort_by(|a, b| distance(*a).total_cmp(&distance(*b)));
             targets.truncate(1);
+            allies.sort_by(|a, b| distance(*a).total_cmp(&distance(*b)));
+            allies.truncate(1);
         }
+        targets.extend(allies);
         targets
     }
 
@@ -718,22 +729,32 @@ impl Game {
         })
     }
 
-    /// Enemies, and things that break.
+    fn shape_is_hittable(&self, ch: Character, target: Character) -> bool {
+        self.object.main_character_on[target.number() as usize] != 0
+            && target != ch
+            && self.mem[target.hits()] > 0
+            && self.mem.get(target.flags()) & CHAR_NO_COLLISION == 0
+            && self.mem.get(target.mount()) >= MAX_CHARACTER
+            && self.mem.get(target.no_collision_timer()) == 0
+            && self.mem.get(target.invincible_timer()) == 0
+    }
+
+    /// Allies may react to the native damage event without losing HP.
+    fn shape_is_ally(&self, ch: Character, target: Character) -> bool {
+        self.shape_is_hittable(ch, target)
+            && self.mem[target.team()] != TEAM_NEUTRAL
+            && self.mem[target.team()] == self.mem[ch.team()]
+    }
+
+    /// Enemies, and things that break. Decorative guardians are not CSTATUE.
     fn shape_is_prey(&self, ch: Character, target: Character) -> bool {
-        if self.object.main_character_on[target.number() as usize] == 0
-            || target == ch
-            || self.mem[target.hits()] == 0
-            || self.mem.get(target.flags()) & CHAR_NO_COLLISION != 0
-            || self.mem.get(target.mount()) < MAX_CHARACTER
-            || self.mem.get(target.no_collision_timer()) > 0
-            || self.mem.get(target.invincible_timer()) > 0
-        {
+        if !self.shape_is_hittable(ch, target) {
             return false;
         }
         let team = self.mem[target.team()];
         if team == TEAM_NEUTRAL {
             let name = self.character_family(target.number());
-            return [&b"CCRATE"[..], b"CBARREL", b"CCHEST"].iter().any(|start| name.starts_with(start));
+            return [&b"CCRATE"[..], b"CBARREL", b"CCHEST", b"CSTATUE"].iter().any(|start| name.starts_with(start));
         }
         team != self.mem[ch.team()]
     }

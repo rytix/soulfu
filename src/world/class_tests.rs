@@ -477,6 +477,39 @@ fn a_tamed_tranch_follows() {
 }
 
 #[test]
+fn tamed_lab_rat_resumes_ai_and_follows_elf_without_manual_timer_reset() {
+    for initial_timer in [0, 30000] {
+        let (mut room, elf, rat) = new_elf("CRAT", 1, 1, 20);
+        room.mem.set(rat.ai_timer(), initial_timer);
+        room.tame(elf, 40);
+        assert!(room.is_friend_of(rat, elf), "lab rat is successfully tamed");
+        assert!(room.mem.get(rat.ai_timer()) > 0, "lab rat must be scheduled after taming (initial timer {initial_timer})");
+        let initial = room.place(rat);
+        room.mem.set(elf.x(), 40.0);
+        room.play(120);
+        let end = room.place(rat);
+        assert!(end[0] > initial[0] + 5.0, "timer {initial_timer}: {initial:?} -> {end:?}; target {} state {} timer {}", room.mem.get(rat.target()), room.mem[rat.ai_state()], room.mem.get(rat.ai_timer()));
+    }
+}
+
+#[test]
+fn tamed_lab_rat_follows_its_elf_in_duo() {
+    let (mut room, elf, rat) = new_elf("CRAT", 1, 1, 20);
+    room.object.global_spawn_class = SOLDIER;
+    let other = room.spawn("CPLAYER", [0.0, 12.0], TEAM_GOOD, 0);
+    room.mem.set_u16(LOCAL_PLAYER_CHARACTER + 2, other.number());
+    room.input.player_device_type[1] = PLAYER_DEVICE_JOYSTICK_1;
+    room.mem[other.hits_max()] = 80;
+    room.mem[other.hits()] = 80;
+    room.mem.set(other.ai_timer(), 0);
+    room.tame(elf, 40);
+    assert!(room.is_friend_of(rat, elf));
+    room.mem.set(elf.x(), 35.0);
+    room.play(120);
+    assert!(room.place(rat)[X] > 5.0, "lab rat should follow its Elf, not the nearby second hero; position {:?}, target {}", room.place(rat), room.mem.get(rat.target()));
+}
+
+#[test]
 fn elf_tame_reach_is_doubled_for_aim_and_actual_capture() {
     for (distance, allowed) in [(5.5, true), (11.5, true), (12.5, false)] {
         let (mut room, elf, rat) = new_elf("CRAT", 0, 1, 20);
@@ -1158,6 +1191,42 @@ fn animals_bite() {
     assert_eq!(strike(SPIDER, LEFT, [0.0, 4.0], behind), [1 + 5 + 1, 0, 0]);
     assert_eq!(strike(BAT, LEFT, [0.0, 3.0], behind), [1 + 5 + 2, 0, 0]);
     assert_eq!(strike(DRACO, LEFT, [0.0, 4.0], behind), [3 + 5 + 2, 0, 0]);
+}
+
+#[test]
+fn druid_breaks_native_statues_but_not_decorative_guardians() {
+    let (mut room, _) = new_animal(BEAR);
+    let statue = room.spawn("CSTATUE", [0.0, 3.5], TEAM_NEUTRAL, 0);
+    let decorative = room.spawn("CDWFSTAT", [2.8, 3.2], TEAM_NEUTRAL, 0);
+    let initial = room.mem[statue.hits()];
+    room.click(LEFT);
+    room.play(45);
+    assert!(!room.is_alive(statue) || room.mem[statue.hits()] < initial, "real breakable statue must take a native strike");
+    for _ in 0..5 {
+        if !room.is_alive(statue) { break; }
+        room.click(LEFT);
+        room.play(45);
+    }
+    assert!(!room.is_alive(statue), "CSTATUE must shatter using its unmodified native Event");
+    assert!(room.is_alive(decorative));
+    assert_eq!(room.mem[decorative.hits()], 255);
+}
+
+#[test]
+fn druid_ally_contact_knocks_without_damage_or_stealing_enemy_hit() {
+    let (mut room, _) = new_animal(WOLF);
+    room.object.global_spawn_class = SOLDIER;
+    let ally = room.spawn("CPLAYER", [0.8, 2.8], TEAM_GOOD, 0);
+    room.mem.set(ally.ai_timer(), 0);
+    let hp = room.mem[ally.hits()];
+    let wounds = room.mem[ally.hits_tapped()];
+    let enemy = room.foe("CSQUIRE", [-0.8, 3.7]);
+    room.click(RIGHT);
+    room.play(14);
+    assert_eq!(room.mem[ally.hits()], hp, "friendly impact must deal zero HP damage");
+    assert_eq!(room.mem[ally.hits_tapped()], wounds);
+    assert!(room.mem.get(ally.damage_timer()) > 0, "ally must receive a native hit reaction");
+    assert!(room.lost(enemy) > 0, "an ally in reach must not suppress the enemy strike");
 }
 
 #[test]

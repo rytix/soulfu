@@ -249,6 +249,10 @@ impl Game {
         self.mem.set(animal.experience(), 0);
         self.mem[animal.level()] = 1;
         self.mem[animal.ai_state()] = AI_STATE_ATTACK_FOLLOW;
+        // A dormant animal has no pending AI tick; ownership must wake it.
+        if self.mem.get(animal.ai_timer()) == 0 {
+            self.mem.set(animal.ai_timer(), 1);
+        }
         // The room doesn't make a new one, or there would be experience without end
         self.mem[animal.room_object()] = 255;
         (0..6).for_each(|i| self.mem.set_item(animal.item(i), 0));
