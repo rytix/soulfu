@@ -1868,3 +1868,131 @@ fn tamed_lab_rat_obeys_original_talk_commands() {
         eprintln!("lab rat command axis {axis}: state {expected} verified");
     }
 }
+
+#[test]
+fn forest_fauna_domestication_and_orders() {
+    for (script, level, dex) in [("CJPFROG",1,20),("CJPMONK",1,20),("CJPJAG",5,20),
+                                 ("CJPTATU",5,20),("CJPCENT",5,20),("CJPDRAG",5,20)] {
+        let (mut room, elf, animal) = new_elf(script,0,level,dex);
+        assert!(room.can_tame(elf.number() as i32, animal.number() as i32), "{script}: eligible");
+        room.tame(elf,40);
+        assert!(room.is_friend_of(animal,elf), "{script}: domesticated");
+        assert_eq!(room.tame_get(elf.number() as i32,2),animal.number() as i32);
+        assert_eq!(room.call_as(animal.ptr(),"CFOREST.ELFPET",&[]),1);
+        let before=room.place(animal);
+        room.mem.set(elf.x(),25.0);
+        room.play(150);
+        let after=room.place(animal);
+        assert!(after[0] > before[0]+3.0,"{script}: follows owner: {before:?} -> {after:?}");
+        let talk=room.file("ITALK",SDF_FILE_IS_RUN);
+        for (axis,state) in [(4,6u8),(8,7),(1,5),(2,8)] {
+            let door=if axis==2 { Some(room.spawn("CDOOR",[45.0,10.0],TEAM_NEUTRAL,0)) } else {None};
+            room.mem[elf.action()]=ACTION_SPECIAL_4 as u8;
+            room.mem[elf.button_axis()]=axis;
+            room.fast_run_script(talk,FAST_FUNCTION_UNPRESSED,elf.ptr());
+            assert_eq!(room.mem[animal.ai_state()],state,"{script}: command {axis}");
+            if let Some(door)=door {assert_eq!(room.mem.get(animal.target()),door.number());}
+        }
+        eprintln!("{script}: capture, physical follow and all four command entries verified");
+    }
+}
+
+fn fauna_issue_order(room: &mut TestRoom, elf: Character, axis: u8) {
+    let talk=room.file("ITALK",SDF_FILE_IS_RUN);
+    room.mem[elf.action()]=ACTION_SPECIAL_4 as u8;
+    room.mem[elf.button_axis()]=axis;
+    room.fast_run_script(talk,FAST_FUNCTION_UNPRESSED,elf.ptr());
+}
+
+#[test]
+fn fauna_desert_and_owl_obey_orders_without_overwriting_combat_state() {
+    for kind in 0..7u8 {
+        let mut room=TestRoom::new();
+        let elf=room.spawn_player([0.0,0.0],ELF);
+        room.stats(elf,8,35);
+        let script=if kind==6 {"CWTSTRIX"} else {"CDSMOB"};
+        let animal=room.spawn(script,[0.,3.],TEAM_MONSTER,if kind==6 {0} else {kind*32});
+        if kind==4 {
+            room.mem.set(animal.z(),0.);
+            room.mem.set(animal.floor_z(),0.);
+            room.mem.set(animal.flags(),CHAR_GRAVITY_ON|CHAR_FINISH_ACTION);
+            room.mem[animal.ai_state()]=1;
+            room.mem.set(animal.reload_right_timer(),120);
+        }
+        if kind==5 {
+            room.mem[animal.alpha()]=255;
+            room.mem.set(animal.flags(),CHAR_GRAVITY_ON|CHAR_FINISH_ACTION);
+            room.mem[animal.ai_state()]=1;
+        }
+        assert!(room.can_tame(elf.number() as i32,animal.number() as i32),"{script} {kind}: eligible");
+        room.tame_set(elf.number() as i32,1,animal.number() as i32);
+        room.run(40);
+        assert!(room.is_friend_of(animal,elf),"{script} {kind}: captured");
+        let native_state=room.mem[animal.ai_state()];
+        for (axis, mode) in [(4,6),(8,7),(1,5),(2,8)] {
+            if axis==2 {room.spawn("CDOOR",[24.,0.],TEAM_NEUTRAL,0);}
+            fauna_issue_order(&mut room,elf,axis);
+            assert_eq!(room.call_as(animal.ptr(),"CFOREST.PETORDERMODE",&[animal.ptr() as i32]),mode,"{script} {kind} axis={axis}");
+            if kind<6 {assert_eq!(room.mem[animal.ai_state()],native_state,"desert combat aistate intact");}
+        }
+        fauna_issue_order(&mut room,elf,4);
+        let before=room.place(animal);
+        room.mem.set(elf.x(),20.);
+        room.mem.set(elf.goto_x(),20.);
+        room.play(90);
+        let guarded=room.place(animal);
+        assert!((guarded[0]-before[0]).abs()+(guarded[1]-before[1]).abs()<3.0,"{script} {kind} guard {before:?} -> {guarded:?}");
+        fauna_issue_order(&mut room,elf,1);
+        room.play(180);
+        let following=room.place(animal);
+        assert!(following[0]>guarded[0]+2.0,"{script} {kind} follow {guarded:?} -> {following:?}; owner {:?}, timer {}, mode {}, target {}, goto {:?}, action {}",room.place(elf),room.mem.get(animal.ai_timer()),room.mem[animal.ai_mode()],room.mem.get(animal.target()),[room.mem.get(animal.goto_x()),room.mem.get(animal.goto_y())],room.mem[animal.action()]);
+        eprintln!("{script} {kind}: captured, four orders, actual guard and follow");
+    }
+}
+
+#[test]
+fn fauna_bats_can_be_tamed_in_normal_flight() {
+    for variant in 0..4u8 {
+        let (mut room,elf,bat)=new_elf("CBAT",variant,8,35);
+        assert_eq!(room.mem[bat.action()],ACTION_JUMP);
+        assert!(room.can_tame(elf.number() as i32,bat.number() as i32),"bat variant {variant}");
+        room.tame(elf,40);
+        assert!(room.is_friend_of(bat,elf),"bat variant {variant} capture");
+        for (axis,mode) in [(4,6u8),(8,7),(1,5),(2,8)] {
+            if axis==2 {room.spawn("CDOOR",[24.,0.],TEAM_NEUTRAL,0);}
+            fauna_issue_order(&mut room,elf,axis);
+            assert_eq!(room.mem[bat.ai_state()],mode, "bat {variant} order {axis}");
+        }
+        fauna_issue_order(&mut room,elf,4);
+        room.run(90);
+        assert_eq!(room.mem[bat.ai_state()],6,"bat stands without random swoop");
+        eprintln!("bat {variant}: in-flight capture and orders verified");
+    }
+}
+
+#[test]
+fn fauna_forest_jaguar_executes_guard_charge_and_door() {
+    let (mut room,elf,jaguar)=new_elf("CJPJAG",0,5,25);
+    room.tame(elf,40);
+    assert!(room.is_friend_of(jaguar,elf));
+    fauna_issue_order(&mut room,elf,4);
+    let start=room.place(jaguar);
+    room.mem.set(elf.x(),-12.0);
+    room.mem.set(elf.goto_x(),-12.0);
+    let enemy=room.foe("CSQUIRE",[20.0,4.0]);
+    room.play(90);
+    let guard=room.place(jaguar);
+    assert!((guard[0]-start[0]).abs()+(guard[1]-start[1]).abs()<3.0,"guard moved {start:?} -> {guard:?}");
+    fauna_issue_order(&mut room,elf,8);
+    room.play(240);
+    let attacked=room.place(jaguar);
+    assert!(attacked[0]>guard[0]+5.0,"charge {guard:?}->{attacked:?}");
+    assert!(room.lost(enemy)>0,"charge should hit enemy: position {attacked:?} target {:?} state {}",room.mem.get(jaguar.target()),room.mem[jaguar.ai_state()]);
+    let door=room.spawn("CDOOR",[-20.0,4.0],TEAM_NEUTRAL,0);
+    fauna_issue_order(&mut room,elf,2);
+    assert_eq!(room.mem.get(jaguar.target()),door.number());
+    room.play(300);
+    let at_door=room.place(jaguar);
+    assert!(at_door[0]<attacked[0]-8.0,"door order: {attacked:?}->{at_door:?}");
+    eprintln!("Jaguar actual guard, attack damage, and door movement verified");
+}

@@ -126,6 +126,9 @@ int CanGo(float drop)
 int GoTo(int target, float drop)
   int self
   self = FindSelf()
+  if(target.team != self.team && target.team != TEAM_NEUTRAL)
+    if(PetGuardTurn(target))
+      return FALSE
   self.gotox = target.x
   self.gotoy = target.y
   if(FindPath())
@@ -172,9 +175,109 @@ int CanThink()
 
 //-----------------------------------------------------------------------
 // The ones who are close come first...
+// Companion orders for ordinary Forest fauna only.
+int ElfPet()
+  int self,script
+  self = FindSelf()
+  if(self.owner >= MAX_CHARACTER || self.team != TEAM_GOOD)
+    return FALSE
+  script = CharacterScriptFile(FindIndex(self))
+  if(script != "FILE:CJPFROG.RUN" && script != "FILE:CJPJAG.RUN" && script != "FILE:CJPMONK.RUN" && script != "FILE:CJPTATU.RUN" && script != "FILE:CJPCENT.RUN" && script != "FILE:CJPDRAG.RUN" && script != "FILE:CDSMOB.RUN" && script != "FILE:CWTSTRIX.RUN")
+    return FALSE
+  return (SystemGet(SYS_TAME, self.owner, TAME_COMPANION) == FindIndex(self))
+
+// Desert has its own aistate (dive, emerge), so use a tagged independent order lane.
+int PetOrderMode(int self)
+  if(CharacterScriptFile(FindIndex(self)) == "FILE:CDSMOB.RUN")
+    if(self.aimode >= 128)
+      return (self.aimode & 127)
+    return STANDARD_AISTATE_ATTACK_FOLLOW
+  return self.aistate
+
+int SetPetOrderMode(int self,int mode)
+  if(CharacterScriptFile(FindIndex(self)) == "FILE:CDSMOB.RUN")
+    if(self.owner < MAX_CHARACTER && self.team == TEAM_GOOD)
+      if(SystemGet(SYS_TAME,self.owner,TAME_COMPANION) == FindIndex(self))
+        self.aimode = 128+mode
+        return TRUE
+  self.aistate = mode
+  return FALSE
+
+float PetDistance(int target)
+  int self
+  float x,y
+  self = FindSelf()
+  x = self.x-target.x
+  y = self.y-target.y
+  return (x*x+y*y)
+
+int PetPrey(float radius)
+  int self,owner,target
+  self = FindSelf()
+  owner = FindByIndex(self.owner)
+  if(!owner || PetOrderMode(self) == STANDARD_AISTATE_DOOR)
+    return NULL
+  if(PetOrderMode(self) == STANDARD_AISTATE_RALLY)
+    if(PetDistance(owner) > 36.0)
+      return NULL
+    SetPetOrderMode(self,STANDARD_AISTATE_FOLLOW)
+  if(PetOrderMode(self) == STANDARD_AISTATE_STAND)
+    radius = 5.0
+  else
+    if(PetOrderMode(self) == STANDARD_AISTATE_CHARGE)
+      radius = 75.0
+    else
+      if(PetDistance(owner) > 196.0)
+        return NULL
+      if(radius > 18.0)
+        radius = 18.0
+  self.target = AcquireTarget(ACQUIRE_SEE_BEHIND | ACQUIRE_SEE_ENEMY | ACQUIRE_STANDING_ONLY,NULL,radius)
+  target = FindTarget()
+  if(target)
+    if(target.hits > 0 && target.team != self.team && target.team != TEAM_NEUTRAL)
+      return target
+  if(PetOrderMode(self) == STANDARD_AISTATE_CHARGE)
+    SetPetOrderMode(self,STANDARD_AISTATE_FOLLOW)
+  self.target = 65535
+  return NULL
+
+int PetIdle(float drop)
+  int self,goal
+  self = FindSelf()
+  if(PetOrderMode(self) == STANDARD_AISTATE_STAND)
+    Stop()
+    return FALSE
+  if(PetOrderMode(self) == STANDARD_AISTATE_DOOR)
+    goal = FindTarget()
+    if(goal)
+      if(PetDistance(goal) <= 25.0)
+        SetPetOrderMode(self,STANDARD_AISTATE_STAND)
+        Stop()
+        return FALSE
+      return GoTo(goal,drop)
+    SetPetOrderMode(self,STANDARD_AISTATE_FOLLOW)
+  goal = FindByIndex(self.owner)
+  if(goal)
+    self.target = self.owner
+    if(PetDistance(goal) > 36.0)
+      return GoTo(goal,drop)
+  Stop()
+  return FALSE
+
+int PetGuardTurn(int target)
+  int self
+  self = FindSelf()
+  if(ElfPet() && PetOrderMode(self) == STANDARD_AISTATE_STAND)
+    Stop()
+    STANDARD.AITurnTo(target.x,target.y)
+    return TRUE
+  return FALSE
+
 int FindPrey(float radius)
   int self, target
   self = FindSelf()
+  if(ElfPet())
+    return PetPrey(radius)
   self.target = AcquireTarget(ACQUIRE_SEE_BEHIND | ACQUIRE_SEE_ENEMY | ACQUIRE_STANDING_ONLY, NULL, 5.0)
   target = FindTarget()
   if(!target)
@@ -501,6 +604,8 @@ int Hunt(int action, float reach, int pause, int alert)
   is_new = (self.target == 65535)
   target = FindPrey(50.0)
   if(!target)
+    if(ElfPet())
+      return PetIdle(3.0)
     Stop()
     return FALSE
   if(is_new)
@@ -602,6 +707,8 @@ int RoamIdle(float drop)
   int self,door,i,heading
   float x,y,angle,length
   self = FindSelf()
+  if(ElfPet())
+    return PetIdle(drop)
   if(!RoamingHostile())
     Stop()
     return FALSE

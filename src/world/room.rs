@@ -385,6 +385,12 @@ impl Game {
         let gurmmeroff_horde=self.sdf_find_filetype("SEWERBS0",SDF_FILE_IS_SRF);
         let gurmmeroff_horde=gurmmeroff_horde!=NULL &&
             self.sdf_index_get_data(gurmmeroff_horde)==srf_file && num_group==1;
+        // Gravekeeper remains concurrent with a smaller original horde.
+        // Keep the four authored barrel successors and two original zombies;
+        // source object IDs and room layout remain identical for old saves.
+        let gravekeeper_horde = self.sdf_find_filetype("CELLRBS1", SDF_FILE_IS_SRF);
+        let gravekeeper_horde = gravekeeper_horde != NULL
+            && self.sdf_index_get_data(gravekeeper_horde) == srf_file;
         if num_group > 0 {
             // Make sure the object group is valid...
             object_group %= num_group;
@@ -510,6 +516,12 @@ impl Game {
                                 if gurmmeroff_horde && num_object==36 && matches!(i,8|9)
                                     && self.mem.slice(object_group_data,11)==b"CLIZZER.RUN" {
                                     do_spawn=0;
+                                }
+                                if gravekeeper_horde && type_ == CHARACTER
+                                    && matches!(object_number, 17..=23)
+                                    && self.mem.slice(object_group_data, 10) == b"CZOMBI.RUN"
+                                {
+                                    do_spawn = 0;
                                 }
                                 if do_spawn != 0 {
                                     let child_data = self.obj_spawn(

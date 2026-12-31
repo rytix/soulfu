@@ -1,6 +1,6 @@
 [package]
 name = "soulfu"
-version = "1.0.0"
+version = "1.0.1"
 edition = "2021"
 description = "SoulFu: Back From The Dead - a 3D action role-playing dungeon crawler"
 license = "GPL-3.0-or-later"

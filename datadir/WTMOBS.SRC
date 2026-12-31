@@ -317,7 +317,7 @@ int AI(int kind,float radius,float reach,float speed)
     CFOREST.Stop()
     return FALSE
   // An owned Owl uses the same proximity combat but returns to its Elf when no foe is near.
-  if(kind == WT_OWL && self.team == TEAM_GOOD)
+  if(kind == WT_OWL && self.team == TEAM_GOOD && !CFOREST.ElfPet())
     owner = FindByIndex(self.owner)
     if(owner)
       x = owner.x-self.x
@@ -342,6 +342,11 @@ int AI(int kind,float radius,float reach,float speed)
           self.action = ACTION_SPECIAL_1
           self.daction = ACTION_SPECIAL_1
       else
+        if(CFOREST.ElfPet())
+          if(CFOREST.PetIdle(3.0))
+            self.action = ACTION_SPECIAL_1
+            self.daction = ACTION_SPECIAL_1
+            return TRUE
         CFOREST.Stop()
         self.action = ACTION_SPECIAL_0
         self.daction = ACTION_SPECIAL_0
@@ -356,6 +361,8 @@ int AI(int kind,float radius,float reach,float speed)
   target = Prey(radius)
   if(!Enemy(target))
     if(kind == WT_OWL && self.team == TEAM_GOOD)
+      if(CFOREST.ElfPet())
+        return CFOREST.PetIdle(3.0)
       owner = FindByIndex(self.owner)
       if(owner)
         x = owner.x-self.x
@@ -490,6 +497,9 @@ int Pursue(int target)
   int self
   float x,y
   self = FindSelf()
+  if(target.team != self.team && target.team != TEAM_NEUTRAL)
+    if(CFOREST.PetGuardTurn(target))
+      return FALSE
   // Let a bounded detour actually execute even when the late-aggression
   // engine asks for another decision sooner.
   if(Hostile() && self.tetimer > 0)
