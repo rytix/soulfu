@@ -1032,3 +1032,78 @@ fn project_credits_use_shared_native_text_in_all_six_languages() {
     let docs=std::fs::read_to_string(root.join("CREDITS.md")).unwrap();
     for name in ["Aaron Bishop","Kenzo","Rytix","Vulpes Corsac","onlynyuu","GNU General Public License"] { assert!(docs.contains(name)); }
 }
+
+
+#[test]
+fn portuguese_signage_routes_native_materials_without_mutating_geometry_or_other_languages() {
+    use crate::graphics::texture::PORTUGUESE_SIGNAGE;
+    let mut r = TestRoom::new();
+    gl::skip(true);
+    r.display_load_all_textures();
+    let source_maps = [
+        "TOWN000", "CELLR008", "FORARTR1", "CAVESTN0", "DESTOWN0",
+        "MINESTN0", "WIZTWN0", "WIZCITY0", "WIZBOSS1",
+    ];
+    let other_texture = r.file("=ASCII", SDF_FILE_IS_RGB);
+    let other_id = r.mem.u32(other_texture + 2);
+    for (slot, &(original, translated)) in PORTUGUESE_SIGNAGE.iter().enumerate() {
+        let a = r.file(original, SDF_FILE_IS_RGB);
+        let b = r.file(translated, SDF_FILE_IS_RGB);
+        assert_ne!(a, b);
+        assert_eq!(
+            [r.sdf_read_unsigned_short(a + 6), r.sdf_read_unsigned_short(a + 8)],
+            [r.sdf_read_unsigned_short(b + 6), r.sdf_read_unsigned_short(b + 8)],
+            "{original}: translated atlas has identical dimensions",
+        );
+        assert_eq!(original.starts_with("MP"), translated.starts_with("MP"));
+        let (raw, local) = (r.mem.u32(a + 2), r.mem.u32(b + 2));
+        assert_ne!(raw, 0);
+        assert_ne!(local, 0);
+        assert_ne!(raw, local);
+        assert_eq!(r.display.signage_textures_pt[slot], [raw, local]);
+        for lang in 0..=6 {
+            r.engine.user_language = lang;
+            assert_eq!(r.localized_signage_texture(raw), if lang == 6 { local } else { raw });
+            assert_eq!(r.localized_signage_texture(other_id), other_id);
+            assert_eq!(r.localized_signage_texture(0), 0);
+        }
+        r.display.signage_textures_pt[slot][1] = 0;
+        assert_eq!(r.localized_signage_texture(raw), raw, "missing localized art falls back");
+        r.display.signage_textures_pt[slot][1] = local;
+        // Verify the active source material references exactly match the allowlist.
+        let source = r.sdf_find_filetype(source_maps[slot], if slot == 2 { SDF_FILE_IS_DAT } else { SDF_FILE_IS_SRF });
+        assert_ne!(source, NULL);
+        let mut padded = [0; 8];
+        padded[..original.len()].copy_from_slice(original.as_bytes());
+        if slot == 2 {
+            assert!(r.sdf_file(source).windows(8).any(|bytes| bytes == padded), "forest mesh reference for {original}");
+        } else {
+            let source = r.sdf_index_get_data(source);
+            let materials = source + r.sdf_read_unsigned_int(source + SRF_TEXTURE_OFFSET) + 32;
+            assert!((0..MAX_ROOM_TEXTURE as u32).any(|i| r.mem.slice(materials + 8*i, 8) == padded), "native room reference for {original}");
+        }
+    }
+    // The atlas is reused across the second tower's rooms without rewriting source materials.
+    for name in ["WIZAPP0", "WIZARC00", "WIZAST00", "WIZAVY00", "WIZBOSS0", "WIZBOSS1", "WIZLAB00", "WIZREL00", "WIZRUN00", "WIZSCR00"] {
+        let source = r.file(name, SDF_FILE_IS_SRF);
+        let materials = source + r.sdf_read_unsigned_int(source + SRF_TEXTURE_OFFSET) + 32;
+        assert!((0..MAX_ROOM_TEXTURE as u32).any(|i| r.mem.slice(materials + i*8, 8) == b"TWSIGN\0\0"), "{name}");
+    }
+    gl::skip(true);
+}
+
+
+#[test]
+fn portuguese_legacy_bow_names_use_catalog_and_keep_english_fallback() {
+    let mut r = TestRoom::new();
+    r.engine.language_file[6] = r.file("PTBR", SDF_FILE_IS_LAN);
+    for (id, original, portuguese) in [(56u16, "BOW", "ARCO"), (60, "LONG BOW", "ARCO LONGO")] {
+        for (language, expected) in [(0, original), (6, portuguese)] {
+            r.set_language(language);
+            r.item.global_item_index = id;
+            assert!(r.item_get_type_name(id));
+            let name = String::from_utf8_lossy(r.mem.cstr(NAME_STRING));
+            assert!(name.contains(expected), "item {id} language {language}: {name}");
+        }
+    }
+}

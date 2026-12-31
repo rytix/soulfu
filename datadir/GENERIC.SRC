@@ -918,7 +918,13 @@ int KUR1PlainText(int text)
   while(i < StringLength(text))
     glyph = StringGetValue(text,i)
     if(glyph < 32 || glyph > 126)
-      return FALSE
+      // Keep legacy icon/control glyphs in the original renderer. PT-BR's
+      // actual accent slots have normal font metrics in GRMGLYPH.DAT.
+      if(SystemGet(SYS_USERLANGUAGE,0,0) != PORTUGUESE)
+        return FALSE
+      if(!(glyph >= 131 && glyph <= 142))
+        if(glyph != 224 && glyph != 225 && glyph != 226 && glyph != 227 && glyph != 231 && glyph != 233 && glyph != 234 && glyph != 237 && glyph != 243 && glyph != 244 && glyph != 245 && glyph != 250 && glyph != 252)
+          return FALSE
     i++
   return TRUE
 

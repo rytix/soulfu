@@ -1,0 +1,697 @@
+{
+  "method": "Vectorized lettering, localized background restoration, original rim details restored in Gnome and Desert, JPEG quality 100; original atlases unchanged; no UV changes",
+  "files": [
+    {
+      "original_sha256": "B616FD704F97E4D637804965EBF8A604C3E42F40DF7A74831794109295F3725F",
+      "variant": "MPPTKSG.JPG",
+      "source": "MPKCSIGN.JPG",
+      "height": 512,
+      "labels": [
+        {
+          "new_roi": [
+            324,
+            164,
+            178,
+            51
+          ],
+          "new": "SUPRIMENTOS",
+          "old_roi": [
+            324,
+            167,
+            178,
+            48
+          ],
+          "old": "SUPPLIES"
+        },
+        {
+          "new_roi": [
+            72,
+            295,
+            172,
+            47
+          ],
+          "new": "ARMAS",
+          "old_roi": [
+            71,
+            296,
+            174,
+            46
+          ],
+          "old": "WEAPONS"
+        },
+        {
+          "new_roi": [
+            326,
+            295,
+            174,
+            48
+          ],
+          "new": "ARMADURAS",
+          "old_roi": [
+            327,
+            295,
+            174,
+            48
+          ],
+          "old": "ARMOR"
+        },
+        {
+          "new_roi": [
+            72,
+            419,
+            174,
+            56
+          ],
+          "new": "MAGIA",
+          "old_roi": [
+            72,
+            420,
+            174,
+            54
+          ],
+          "old": "MAGIC"
+        }
+      ],
+      "variant_sha256": "FAC6E8DCBB25DC312BC0D78770B94645344EB0296172E1F6B4634F5091A282E0",
+      "width": 512,
+      "bytes": 177339
+    },
+    {
+      "original_sha256": "DB63BB36CAAF0D23F589A65813E7A91AF2AC6A716819ABE9ADB786ECB5AB035D",
+      "variant": "PTPETS.JPG",
+      "source": "KCPETS.JPG",
+      "height": 256,
+      "labels": [
+        {
+          "new_roi": [
+            22,
+            93,
+            212,
+            69
+          ],
+          "new": "MASCOTES",
+          "old_roi": [
+            34,
+            99,
+            188,
+            62
+          ],
+          "old": "PETS"
+        }
+      ],
+      "variant_sha256": "3AD5FB757037F80406CC3672220F989ECD1893DC8B4E611E4B9017AC56DB007E",
+      "width": 256,
+      "bytes": 38024
+    },
+    {
+      "original_sha256": "A947B2715AF7026AAE2BBC0981AF015A6D2B2E9E607A08167DC2A151FBD30CFB",
+      "variant": "MPPTFSG.JPG",
+      "source": "MPFSIGN.JPG",
+      "height": 256,
+      "labels": [
+        {
+          "new_roi": [
+            92,
+            34,
+            155,
+            59
+          ],
+          "new": "SUPRIMENTOS",
+          "old_roi": [
+            91,
+            35,
+            156,
+            57
+          ],
+          "old": "SUPPLIES"
+        },
+        {
+          "new_roi": [
+            349,
+            34,
+            155,
+            60
+          ],
+          "new": "ARMAS",
+          "old_roi": [
+            350,
+            35,
+            154,
+            58
+          ],
+          "old": "WEAPONS"
+        },
+        {
+          "new_roi": [
+            101,
+            161,
+            146,
+            63
+          ],
+          "new": "ARMADURAS",
+          "old_roi": [
+            100,
+            163,
+            147,
+            60
+          ],
+          "old": "ARMOR"
+        },
+        {
+          "new_roi": [
+            350,
+            161,
+            155,
+            63
+          ],
+          "new": "MAGIA",
+          "old_roi": [
+            351,
+            163,
+            154,
+            59
+          ],
+          "old": "MAGIC"
+        }
+      ],
+      "variant_sha256": "44E794879BB6C514B3683B37856497B2A90C2AA77B58363B0A828828C1AA81D5",
+      "width": 512,
+      "bytes": 152593
+    },
+    {
+      "original_sha256": "FF14C38EF08EB8CBFCA4FC8EA9500EF678357FB520FC8A8C317B2123FDB5B554",
+      "variant": "MPPTGSG.JPG",
+      "source": "MPZGSIG.JPG",
+      "height": 256,
+      "labels": [
+        {
+          "new_roi": [
+            87,
+            31,
+            153,
+            65
+          ],
+          "new": "SUPRIMENTOS",
+          "old_roi": [
+            88,
+            32,
+            152,
+            64
+          ],
+          "old": "SUPPLIES"
+        },
+        {
+          "new_roi": [
+            344,
+            31,
+            156,
+            65
+          ],
+          "new": "ARMAS",
+          "old_roi": [
+            344,
+            32,
+            154,
+            64
+          ],
+          "old": "WEAPONS"
+        },
+        {
+          "new_roi": [
+            94,
+            159,
+            148,
+            66
+          ],
+          "new": "ARMADURAS",
+          "old_roi": [
+            91,
+            159,
+            149,
+            66
+          ],
+          "old": "ARMOR"
+        },
+        {
+          "new_roi": [
+            344,
+            158,
+            158,
+            67
+          ],
+          "new": "MAGIA",
+          "old_roi": [
+            344,
+            159,
+            154,
+            66
+          ],
+          "old": "MAGIC"
+        }
+      ],
+      "variant_sha256": "F0E1A65F39FD6D1A8E90457FF1F48A7081E7D864D1F48A62BBA4674088FD2A9F",
+      "width": 512,
+      "bytes": 122277
+    },
+    {
+      "original_sha256": "4593CEFC7A1545B5A32E4920BF5AAA7884E71DD782B8E5A4B7829327B319B16B",
+      "variant": "MPPTDSG.JPG",
+      "source": "MPZDSIG.JPG",
+      "height": 512,
+      "labels": [
+        {
+          "new_roi": [
+            110,
+            9,
+            379,
+            45
+          ],
+          "new": "ARMAS",
+          "old_roi": [
+            108,
+            9,
+            383,
+            45
+          ],
+          "old": "WEAPONS"
+        },
+        {
+          "new_roi": [
+            112,
+            72,
+            378,
+            46
+          ],
+          "new": "MAGIA",
+          "old_roi": [
+            165,
+            73,
+            275,
+            43
+          ],
+          "old": "MAGIC"
+        },
+        {
+          "new_roi": [
+            110,
+            137,
+            380,
+            45
+          ],
+          "new": "POUSADA",
+          "old_roi": [
+            231,
+            138,
+            151,
+            43
+          ],
+          "old": "INN"
+        },
+        {
+          "new_roi": [
+            110,
+            201,
+            380,
+            45
+          ],
+          "new": "ARMADURAS",
+          "old_roi": [
+            150,
+            201,
+            297,
+            44
+          ],
+          "old": "ARMOR"
+        },
+        {
+          "new_roi": [
+            110,
+            265,
+            380,
+            46
+          ],
+          "new": "MERCADO",
+          "old_roi": [
+            143,
+            265,
+            313,
+            44
+          ],
+          "old": "MARKET"
+        },
+        {
+          "new_roi": [
+            111,
+            329,
+            380,
+            45
+          ],
+          "new": "SUPRIMENTOS",
+          "old_roi": [
+            109,
+            329,
+            382,
+            45
+          ],
+          "old": "SUPPLIES"
+        },
+        {
+          "new_roi": [
+            111,
+            393,
+            380,
+            47
+          ],
+          "new": "FÉ",
+          "old_roi": [
+            188,
+            393,
+            237,
+            46
+          ],
+          "old": "FAITH"
+        },
+        {
+          "new_roi": [
+            112,
+            457,
+            380,
+            48
+          ],
+          "new": "OÁSIS",
+          "old_roi": [
+            195,
+            457,
+            228,
+            47
+          ],
+          "old": "OASIS"
+        }
+      ],
+      "variant_sha256": "D933EDFE7B631C8CE18B5283E62D2E4D6FD3131951C6CC0AF78A5B2A3DD60798",
+      "width": 512,
+      "bytes": 231913
+    },
+    {
+      "original_sha256": "840D6812A778BCAC804E1547962F6D0C31151869DED405EA7C0EEA3A151431AE",
+      "variant": "MPPTMSG.JPG",
+      "source": "MPZMSIG.JPG",
+      "height": 512,
+      "labels": [
+        {
+          "new_roi": [
+            61,
+            37,
+            184,
+            53
+          ],
+          "new": "SUPRIMENTOS",
+          "old_roi": [
+            61,
+            39,
+            184,
+            49
+          ],
+          "old": "SUPPLIES"
+        },
+        {
+          "new_roi": [
+            319,
+            37,
+            182,
+            53
+          ],
+          "new": "ARMAS",
+          "old_roi": [
+            320,
+            39,
+            181,
+            49
+          ],
+          "old": "WEAPONS"
+        },
+        {
+          "new_roi": [
+            65,
+            162,
+            179,
+            55
+          ],
+          "new": "ARMADURAS",
+          "old_roi": [
+            65,
+            163,
+            177,
+            55
+          ],
+          "old": "ARMOR"
+        },
+        {
+          "new_roi": [
+            326,
+            162,
+            172,
+            56
+          ],
+          "new": "ALIADOS",
+          "old_roi": [
+            327,
+            163,
+            171,
+            55
+          ],
+          "old": "ALLIES"
+        }
+      ],
+      "variant_sha256": "7101622430D66597C58547054B2FC4BB504666DE8BE7DC66079B243AEFCED5FD",
+      "width": 512,
+      "bytes": 161344
+    },
+    {
+      "original_sha256": "FB1F02C6987C3C82DFFE6FD69C01477291E824E7FC0E6DDF0CBB8DE16D4294D3",
+      "variant": "MPPTTSG.JPG",
+      "source": "MPZTSIG.JPG",
+      "height": 256,
+      "labels": [
+        {
+          "new_roi": [
+            76,
+            12,
+            405,
+            40
+          ],
+          "new": "FEITIÇOS",
+          "old_roi": [
+            208,
+            15,
+            141,
+            35
+          ],
+          "old": "SPELLS"
+        },
+        {
+          "new_roi": [
+            76,
+            76,
+            405,
+            40
+          ],
+          "new": "CAJADOS",
+          "old_roi": [
+            209,
+            78,
+            139,
+            36
+          ],
+          "old": "STAFFS"
+        },
+        {
+          "new_roi": [
+            76,
+            140,
+            405,
+            40
+          ],
+          "new": "BIBLIOTECA",
+          "old_roi": [
+            197,
+            142,
+            166,
+            36
+          ],
+          "old": "LIBRARY"
+        },
+        {
+          "new_roi": [
+            76,
+            204,
+            405,
+            40
+          ],
+          "new": "LIVROS",
+          "old_roi": [
+            214,
+            207,
+            130,
+            35
+          ],
+          "old": "BOOKS"
+        }
+      ],
+      "variant_sha256": "00115C1F82C24453DE622BA7F8198D8A0B040D9587E26AD84475B6ACB90D61BF",
+      "width": 512,
+      "bytes": 88848
+    },
+    {
+      "original_sha256": "85565B440EF306A78FA91469B3B7AC83F6E9D3C5C06314212478983BCFB0ECD2",
+      "variant": "MPPTWSG.JPG",
+      "source": "MPZWSIG.JPG",
+      "height": 512,
+      "labels": [
+        {
+          "new_roi": [
+            147,
+            37,
+            332,
+            52
+          ],
+          "new": "FEITIÇOS",
+          "old_roi": [
+            147,
+            39,
+            331,
+            49
+          ],
+          "old": "SPELLS"
+        },
+        {
+          "new_roi": [
+            149,
+            164,
+            331,
+            54
+          ],
+          "new": "ARMAS",
+          "old_roi": [
+            166,
+            166,
+            298,
+            51
+          ],
+          "old": "ARMS"
+        },
+        {
+          "new_roi": [
+            147,
+            292,
+            332,
+            55
+          ],
+          "new": "LIVROS",
+          "old_roi": [
+            148,
+            293,
+            333,
+            52
+          ],
+          "old": "BOOKS"
+        },
+        {
+          "new_roi": [
+            148,
+            421,
+            332,
+            55
+          ],
+          "new": "EQUIPAMENTOS",
+          "old_roi": [
+            172,
+            421,
+            286,
+            53
+          ],
+          "old": "GEAR"
+        }
+      ],
+      "variant_sha256": "9E2E9983ECB1ED926D63616A277719D38B260DA60B4272AF961916793024D8F4",
+      "width": 512,
+      "bytes": 200274
+    },
+    {
+      "original_sha256": "AA3465982F9AA7A03EFFABC065091B3BD920B5DBDD749E3021F8EAC11FA399A7",
+      "variant": "PTTWALL.JPG",
+      "source": "TWSIGN.JPG",
+      "height": 256,
+      "labels": [
+        {
+          "new_roi": [
+            20,
+            14,
+            472,
+            37
+          ],
+          "new": "FEITIÇOS",
+          "old_roi": [
+            201,
+            17,
+            110,
+            29
+          ],
+          "old": "SPELLS"
+        },
+        {
+          "new_roi": [
+            20,
+            78,
+            472,
+            37
+          ],
+          "new": "CAJADOS",
+          "old_roi": [
+            201,
+            81,
+            110,
+            29
+          ],
+          "old": "STAFFS"
+        },
+        {
+          "new_roi": [
+            20,
+            142,
+            472,
+            37
+          ],
+          "new": "BIBLIOTECA",
+          "old_roi": [
+            190,
+            145,
+            132,
+            29
+          ],
+          "old": "LIBRARY"
+        },
+        {
+          "new_roi": [
+            20,
+            206,
+            472,
+            37
+          ],
+          "new": "LIVROS",
+          "old_roi": [
+            204,
+            210,
+            105,
+            29
+          ],
+          "old": "BOOKS"
+        }
+      ],
+      "variant_sha256": "A9DDDCF5987BF1A0A398BFF5023F3797E21D924B5E39D5C8D9A0F3465A47B61C",
+      "width": 512,
+      "bytes": 62695
+    }
+  ],
+  "language_id": 6
+}

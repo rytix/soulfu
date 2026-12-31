@@ -25,6 +25,21 @@ const TEXTURE_SUPER_ALPHA: u16 = 2;
 /// Has been loaded onto the card
 const TEXTURE_ON_CARD: u8 = 4;
 
+/// Painted signs, localized at draw time. Originals keep their native SDF name,
+/// material assignment, UVs and GPU texture identity for all other languages.
+/// Map textures retain their MP prefix to preserve native mipmap policy.
+pub(crate) const PORTUGUESE_SIGNAGE: [(&str, &str); 9] = [
+    ("MPKCSIGN", "MPPTKSG"),
+    ("KCPETS", "PTPETS"),
+    ("MPFSIGN", "MPPTFSG"),
+    ("MPZGSIG", "MPPTGSG"),
+    ("MPZDSIG", "MPPTDSG"),
+    ("MPZMSIG", "MPPTMSG"),
+    ("MPZTSIG", "MPPTTSG"),
+    ("MPZWSIG", "MPPTWSG"),
+    ("TWSIGN", "PTTWALL"),
+];
+
 /// How different a transparent color may be from the one of the first texel
 const ALPHA_TOLERANCE: u16 = 64;
 /// How much a transparent texel fades those beside it
@@ -207,6 +222,7 @@ impl Game {
     /// Only the initial upload may reuse the already uploaded bootstrap image.
     /// Hot reload and graphics reinitialization use display_load_all_textures unchanged.
     pub fn display_load_startup_textures(&mut self) {
+        self.display.signage_textures_pt = [[0; 2]; 9];
         let bootstrap = self.sdf_find_filetype("=KUBOOT", SDF_FILE_IS_RGB);
         let already_uploaded =
             bootstrap != NULL && self.mem[self.sdf_index_get_data(bootstrap) + 1] & TEXTURE_ON_CARD != 0;
@@ -235,6 +251,7 @@ impl Game {
     /// This function loads all of the textures in the datafile onto the graphics card.
     pub fn display_load_all_textures(&mut self) {
         self.render.avatar_palettes.clear();
+        self.display.signage_textures_pt = [[0; 2]; 9];
         log!("INFO:   Trying to load all textures into graphics memory...");
         for i in 0..self.datafile.sdf_num_files as u32 {
             self.display_load_texture(self.datafile.sdf_index + i * 16);
@@ -307,6 +324,17 @@ impl Game {
         }
     }
 
+    /// Only a translated, loaded pair can replace an original texture.
+    /// Zero IDs and non-Portuguese languages always preserve the stored ID.
+    pub(crate) fn localized_signage_texture(&self, texture: u32) -> u32 {
+        if texture == 0 || self.engine.user_language != 6 {
+            return texture;
+        }
+        self.display.signage_textures_pt.iter()
+            .find(|pair| pair[0] == texture && pair[1] != 0)
+            .map_or(texture, |pair| pair[1])
+    }
+
     /// Remembers the textures that the game itself uses, for windows and stuff...
     fn display_remember_texture(&mut self, name: &[u8], data: Ptr, texture: u32) {
         if name == b"=ASCII" {
@@ -314,6 +342,13 @@ impl Game {
             self.display.texture_ascii_ptr = if file != 65535 { file as u32 + 1 } else { 0 };
         }
         let display = &mut self.display;
+        for (slot, (original, translated)) in PORTUGUESE_SIGNAGE.iter().enumerate() {
+            if name == original.as_bytes() {
+                display.signage_textures_pt[slot][0] = texture;
+            } else if name == translated.as_bytes() {
+                display.signage_textures_pt[slot][1] = texture;
+            }
+        }
         let remembered = match name {
             b"=ASCII" => &mut display.texture_ascii,
             b"=BOOKFNT" => &mut display.texture_bookfnt,

@@ -17,9 +17,9 @@ int GetName()
   if(binding)
     dexterity = binding.dex
   if(type == ITEM_BOW)
-    name = "BOW"
+    name = StringLanguage(TEXT_LOCALIZATION_FINAL_BOW)
   else
-    name = "LONG BOW"
+    name = StringLanguage(TEXT_LOCALIZATION_FINAL_LONG_BOW)
     damage_low++
     damage_high++
     if(SystemGet(SYS_ITEMINDEX, 0, 0) == ITEM_DESERT_BOW)

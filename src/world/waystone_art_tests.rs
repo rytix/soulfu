@@ -98,3 +98,67 @@ fn kat_waystone_native_layout_protects_map_and_button_boundaries_in_shared_and_s
         assert!(lw>=12.0);
     }
 }
+/// The actual native text returned by WWAYSTN and WAYART must fit the
+/// authored list column in every wide/narrow viewport. Preserve the map,
+/// destination IDs, and all hit rectangles without a layout rewrite.
+#[test]
+fn portuguese_waystone_caption_width_is_bounded_by_the_native_column() {
+    let mut room=TestRoom::new();
+    room.engine.language_file[6]=room.file("PTBR",SDF_FILE_IS_LAN);
+    room.set_language(6);
+    let mut labels=Vec::new();
+    for kind in 0..3 {
+        let p=room.call("WWAYSTN.CAPTIONLABEL",&[kind]) as Ptr;
+        assert!(p!=NULL && !room.mem.cstr(p).is_empty());
+        labels.push(p);
+    }
+    assert_eq!(room.mem.cstr(labels[0]),b"Viajar com o grupo?");
+    assert_eq!(room.mem.cstr(labels[1]),b"Altares despertos");
+    for kind in 1..=5 {
+        let p=room.call("WAYART.SHORTLABEL",&[kind]) as Ptr;
+        labels.push(p);
+    }
+    let mut needed_shrink=false;
+    for ratio in [4./3.,16./9.,21./9.,4./6.,8./9.,21./18.] {
+        room.call_with_floats("WAYART.BOXVALUE",&[7],&[ratio]);
+        let listw=room.script.return_float;
+        for &p in &labels {
+            room.call_with_floats("WWAYSTN.CAPTIONSIZE",&[p as i32],&[listw]);
+            let size=room.script.return_float;
+            assert!(size>0.0 && size<=1.0);
+            needed_shrink|=size<0.999;
+            room.call_with_floats("WARC.BOOKMEASURE",&[p as i32],&[size]);
+            assert!(room.script.return_float <= listw-0.45+0.02,
+                "localized label must fit actual column at {ratio}");
+        }
+    }
+    // At least one originally long label really uses the width guard.
+    assert!(needed_shrink);
+}
+
+/// Actual encoded PT-BR glyphs, not a Rust-only string-length calculation.
+/// All other original special/icon bytes still require the legacy renderer.
+#[test]
+fn portuguese_menu_buttons_accept_exact_accent_glyphs_without_accepting_icons() {
+    let mut room=TestRoom::new();
+    room.engine.language_file[6]=room.file("PTBR",SDF_FILE_IS_LAN);
+    let stack=room.mem.enter();
+    let text=room.mem.alloca(8);
+    for glyph in (131u8..=142).chain([224,225,226,227,231,233,234,237,243,244,245,250,252]) {
+        room.mem.slice_mut(text,3).copy_from_slice(&[b'A',glyph,0]);
+        room.set_language(6);
+        assert_eq!(room.call("GENERIC.KUR1PLAINTEXT",&[text as i32]),1,"PT glyph {glyph}");
+        room.call_with_floats("WARC.BOOKMEASURE",&[text as i32],&[1.22]);
+        assert!(room.script.return_float.is_finite() && room.script.return_float>0.);
+        room.set_language(0);
+        assert_eq!(room.call("GENERIC.KUR1PLAINTEXT",&[text as i32]),0,"legacy glyph {glyph}");
+    }
+    room.set_language(6);
+    for glyph in [7,8,31,127,128,130,143,200,216,255] {
+        room.mem.slice_mut(text,3).copy_from_slice(&[b'A',glyph,0]);
+        assert_eq!(room.call("GENERIC.KUR1PLAINTEXT",&[text as i32]),0,"icon/control {glyph}");
+    }
+    room.mem.slice_mut(text,3).copy_from_slice(b"OK\0");
+    assert_eq!(room.call("GENERIC.KUR1PLAINTEXT",&[text as i32]),1);
+    room.mem.leave(stack);
+}

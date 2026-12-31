@@ -12,7 +12,7 @@
 
 ---
 
-## SoulFu: Kenzorn 1.0
+## SoulFu: Kenzorn 1.1
 
 Kenzorn is a new campaign built on SoulFu's Rust engine. It offers nine playable classes, expanded regions and towns, new bosses, revised combat and progression, and local cooperative play for up to four players.
 

@@ -1471,7 +1471,7 @@ impl Game {
                 number
             }
         };
-        display_pick_texture(number);
+        display_pick_texture(self.localized_signage_texture(number));
     }
 
     /// Picks the color of a texture, and how it's blended with what's behind it.

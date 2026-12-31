@@ -1461,7 +1461,7 @@ impl Game {
                 } else {
                     0
                 };
-                display_pick_texture(if animation != 0 { animation } else { fallback });
+                display_pick_texture(self.localized_signage_texture(if animation != 0 { animation } else { fallback }));
             }
             if is_drawn && layer == RoomLayer::Transparent {
                 display_blend_trans();

@@ -142,7 +142,7 @@ impl ArtMesh {
             if foliage {
                 display_cull_off();
             }
-            if !outline {display_pick_texture(game.mem.u32(self.textures[s]+2));}
+            if !outline {display_pick_texture(game.localized_signage_texture(game.mem.u32(self.textures[s]+2)));}
             gl::begin(gl::TRIANGLES);
             let corners=tris.iter().filter(|t|!hidden[t.group]).flat_map(|t|t.corners.iter());
             if outline {

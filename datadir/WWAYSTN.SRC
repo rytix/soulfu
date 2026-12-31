@@ -66,6 +66,31 @@ int Choose(int self,int accept)
     GoPoof(POOF_SELF)
   return success
 
+// Fit the actual localized caption inside the existing list column.
+// Only Portuguese needs this scoped adjustment; retain the legacy English
+// layout, input rectangles, map and travel logic exactly as before.
+int CaptionLabel(int kind)
+  if(kind == 0)
+    return StringLanguage(TEXT_LEGACY_UI_TRAVEL_PARTY)
+  if(kind == 1)
+    return StringLanguage(TEXT_LEGACY_UI_AWAKENED_ALTARS)
+  return StringLanguage(TEXT_LEGACY_UI_NO_DESTINATIONS)
+
+float CaptionSize(int text,float listw)
+  float width,limit
+  width = WARC.BookMeasure(text,1.0)
+  limit = listw-0.45
+  if(width > limit && limit > 0.0)
+    return (limit/width)
+  return 1.0
+
+int DrawCaption(int color,float x,float y,float listw,int text)
+  if(SystemGet(SYS_USERLANGUAGE,0,0) == PORTUGUESE && "FILE:GRMGLYPH.DAT")
+    WARC.BookCenter(color,x,y,CaptionSize(text,listw),listw-0.45,text)
+  else
+    CenterString(color,x,y,text)
+  return TRUE
+
 Refresh()
   int self,hero,actor,whose,visible_mask,show1,show2,show3,show4,show5
   float ratio,panelw,panelh,mapx,mapy,mapw,listx,listy,listw,centerx
@@ -110,8 +135,8 @@ Refresh()
   visible_mask = show1 | (show2<<1) | (show3<<2) | (show4<<3) | (show5<<4)
   WAYART.DrawMap(mapx,mapy,mapw,selected,visible_mask)
   if(selected)
-    CenterString(WHITE,centerx,listy,StringLanguage(TEXT_LEGACY_UI_TRAVEL_PARTY))
-    CenterString(YELLOW,centerx,listy+2.0,WAYART.ShortLabel(selected))
+    DrawCaption(WHITE,centerx,listy,listw,CaptionLabel(0))
+    DrawCaption(YELLOW,centerx,listy+2.0,listw,WAYART.ShortLabel(selected))
     SystemSet(SYS_MENU,MENU_FIRST,0,MENU_ALWAYS)
     SystemSet(SYS_CURRENTITEM,0,0,20)
     bcancel = ButtonImage(bcancel,listx,listy+6.0,listw*0.5,2.0,StringLanguage(TEXT_BUTTONS_CANCEL))
@@ -122,9 +147,9 @@ Refresh()
     if(bconfirm == 250)
       return Choose(self,TRUE)
     return TRUE
-  CenterString(WHITE,centerx,listy-1.0,StringLanguage(TEXT_LEGACY_UI_AWAKENED_ALTARS))
+  DrawCaption(WHITE,centerx,listy-1.0,listw,CaptionLabel(1))
   if(!visible_mask)
-    CenterString(WHITE,centerx,listy+0.5,StringLanguage(TEXT_LEGACY_UI_NO_DESTINATIONS))
+    DrawCaption(WHITE,centerx,listy+0.5,listw,CaptionLabel(2))
   SystemSet(SYS_MENU,MENU_FIRST,0,MENU_ALWAYS)
   SystemSet(SYS_CURRENTITEM,0,0,10)
   if(show1)

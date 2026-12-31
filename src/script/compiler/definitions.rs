@@ -11,7 +11,9 @@ use crate::base::mem::scan_int;
 use crate::log;
 use crate::script::variables::{VAR_FILE, VAR_INT};
 
-const MAX_DEFINES: usize = 2048;
+// The localized campaign adds many named texts. This is only a compile-time
+// Vec limit; it does not change bytecode, object layouts, or saves.
+const MAX_DEFINES: usize = 4096;
 /// The number of a property has 1 byte
 const MAX_PROPERTIES: usize = 256;
 /// The most words of a line that are looked at
@@ -161,4 +163,18 @@ impl Definitions {
             report.error("There are too many properties");
         }
     }
+}
+
+
+#[cfg(test)]
+#[test]
+fn localization_define_capacity_keeps_global_and_script_symbols_accessible() {
+    let mut report = Report::new(b"DEFINE");
+    let source = (0..2100).map(|i| format!("#define TEXT_TEST_{i} {i}\0")).collect::<String>();
+    let mut definitions = Definitions::new(source.as_bytes(), &mut report);
+    assert!(!report.has_errors);
+    definitions.read(b"#define FRUSTUMY 10\0", Scope::Script, &mut report);
+    assert!(!report.has_errors);
+    assert_eq!(definitions.find(b"TEXT_TEST_2099").unwrap().as_slice(), b"2099");
+    assert_eq!(definitions.find(b"FRUSTUMY").unwrap().as_slice(), b"10");
 }

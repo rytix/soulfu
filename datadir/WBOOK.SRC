@@ -462,7 +462,7 @@ int RogMessage(int message)
     if(art)
       FileWriteByte(file,725+i,value)
       if(file == "FILE:PTROGUE.DAT")
-        FileWriteByte("FILE:PTROGUEM.DAT",725+i,0)
+        FileWriteByte("FILE:PTROGUEM.DAT",725+i,(value == 245 && i > 0 && i < 24))
     else
       RogTextByte(725+i,value)
     i++
@@ -860,7 +860,7 @@ int RogStartGame()
   self = FindSelf()
   RogMessage("\205\206\206\206\206\206\206\206\206\206\206\206\206\206\206\206\206\206\206\206\206\206\206\206\207")
   if(file == "FILE:PTROGUE.DAT")
-    RogMessage("\237Bem-vindo aos Saloes de\239")
+    RogMessage("\237Bem-vindo aos Sal\245es de\239")
     RogMessage("\237      Infelicidade     \239")
   else
     RogMessage("\237Welcome to the Halls of\239")
