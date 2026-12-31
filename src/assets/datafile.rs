@@ -720,8 +720,10 @@ impl Game {
                         // An ordinary archive decode or a hot reload still uses the usual path.
                         if !(draw_loadin
                             && mask == SDF_ALL
-                            && self.mem.str(filename) == "=KUBOOT"
-                            && self.sdf_find_filetype("=KUBOOT", SDF_FILE_IS_RGB) != NULL)
+                            && (self.mem.str(filename) == "=KUBOOT"
+                                && self.sdf_find_filetype("=KUBOOT", SDF_FILE_IS_RGB) != NULL
+                                || self.engine.user_language == 6 && self.mem.str(filename) == "=ASCII"
+                                && self.sdf_find_filetype("=ASCII", SDF_FILE_IS_RGB) != NULL))
                         {
                             lastoneworked = self.decode_pcx(index, filename);
                             did_decode = true;

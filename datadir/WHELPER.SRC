@@ -32,7 +32,7 @@ Spawn()
   button_one = 0
   gem0 = FALSE
   StringClear(title)
-  StringAppend(title, "Helper", 16)
+  StringAppend(title, StringLanguage(TEXT_LEGACY_MISC_HELPER), 16)
 
   icon_pick = 224
   icon_drag = 0

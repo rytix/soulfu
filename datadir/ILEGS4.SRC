@@ -1,6 +1,6 @@
 //-----------------------------------------------------------------------
 int GetName()
-  STANDARD.ItemName("HEAVY LEGGINGS", NULL, 255, 0, 0, 0, 0)
+  STANDARD.ItemName(StringLanguage(TEXT_LEGACY_ITEMS_HEAVY_LEGGINGS), NULL, 255, 0, 0, 0, 0)
 
 //-----------------------------------------------------------------------
 // Called to get item's defense ratings

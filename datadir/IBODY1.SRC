@@ -1,6 +1,6 @@
 //-----------------------------------------------------------------------
 int GetName()
-  STANDARD.ItemName("LEATHER CUIRASS", NULL, 255, 0, 0, 0, 0)
+  STANDARD.ItemName(StringLanguage(TEXT_LEGACY_ITEMS_LEATHER_CUIRASS), NULL, 255, 0, 0, 0, 0)
 
 //-----------------------------------------------------------------------
 // Called to get item's defense ratings

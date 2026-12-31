@@ -853,7 +853,7 @@ DrawPlace()
   StringClear(text)
   StringAppend(text, "F2 < ", 64)
   if(scenario == DRAGON_PLACE && PTWINS.Devourer())
-    StringAppend(text, "The Devourer", 64)
+    StringAppend(text, StringLanguage(TEXT_ENCOUNTER_LABELS+17), 64)
   else
     StringAppend(text, StringLanguage(TEXT_TESTS_SCENARIOS+scenario), 64)
   StringAppend(text, " ", 64)

@@ -1,0 +1,123 @@
+[
+  {
+    "lines": {
+      "7": "Velho Livro do Ladino"
+    }
+  },
+  {
+    "fixed": {
+      "0": [
+        [
+          1,
+          "Dados"
+        ]
+      ],
+      "1": [
+        [
+          0,
+          "Vida:"
+        ]
+      ],
+      "2": [
+        [
+          0,
+          "FOR:"
+        ],
+        [
+          13,
+          "INT:"
+        ]
+      ],
+      "3": [
+        [
+          0,
+          "DES:"
+        ],
+        [
+          13,
+          "NIV:"
+        ]
+      ],
+      "5": [
+        [
+          1,
+          "Equipamento"
+        ]
+      ],
+      "10": [
+        [
+          1,
+          "Mensagens"
+        ]
+      ]
+    }
+  },
+  {
+    "lines": {
+      "4": "Teclado num: mover",
+      "5": "U (+ teclado) para",
+      "6": "  abrir, fechar,",
+      "7": "buscar, pegar, usar",
+      "8": "D (+ teclado) para",
+      "9": "cavar com picareta",
+      "10": "Espaco: iniciar"
+    }
+  },
+  {
+    "lines": {
+      "1": "Lucro Mensal",
+      "14": "Jan Fev Mar Abr Mai"
+    },
+    "fixed": {
+      "6": [
+        [
+          1,
+          "L"
+        ]
+      ],
+      "7": [
+        [
+          1,
+          "u"
+        ]
+      ],
+      "8": [
+        [
+          1,
+          "c"
+        ]
+      ],
+      "9": [
+        [
+          1,
+          "r"
+        ]
+      ],
+      "10": [
+        [
+          1,
+          "o"
+        ]
+      ],
+      "11": [
+        [
+          1,
+          "s"
+        ]
+      ]
+    }
+  },
+  {
+    "lines": {
+      "4": "Teclado num: mover",
+      "5": "U (+ teclado) para",
+      "6": "  abrir, fechar,",
+      "7": "buscar, pegar, usar",
+      "8": "D (+ teclado) para",
+      "9": "cavar com picareta",
+      "10": "Espaco: iniciar"
+    }
+  },
+  {},
+  {}
+]

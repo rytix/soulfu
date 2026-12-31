@@ -157,7 +157,8 @@ impl Game {
         };
         self.add_file("TEXTS", SDF_FILE_IS_TXT, &convert_text(english.definitions().as_bytes()))?;
         for (name, language) in &languages {
-            let (contents, missing) = language.convert(english).map_err(|e| format!("{name}.json: {e}"))?;
+            let converted = if name == "PTBR" { language.convert_portuguese(english) } else { language.convert(english) };
+            let (contents, missing) = converted.map_err(|e| format!("{name}.json: {e}"))?;
             if !missing.is_empty() {
                 log!("INFO:   {name}.json doesn't have everything, so this is in English: {}", missing.join(", "));
             }

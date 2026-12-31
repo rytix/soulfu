@@ -159,7 +159,7 @@ Refresh()
   if(append_all && old_input_active)
     // Key was hit twice, so append the <ALL> tag to the start of the string...
     if(StringLength(chat_message) == 0)
-      StringAppend(chat_message, "<ALL> ", 128)
+      StringAppend(chat_message, StringLanguage(TEXT_LEGACY_MISC_ALL), 128)
       SystemSet(SYS_LASTINPUTCURSORPOS, 0, 0, 7)
 
 
@@ -339,7 +339,7 @@ Refresh()
   // Quit game tool...
   if(CHEAT)
     if(icon2)
-      icon2 = WindowImage(sizex-2.0, 8.75, 3.0, 3.0, "FILE:=ODCHANT.RGB", "Exit Game", icon2)
+      icon2 = WindowImage(sizex-2.0, 8.75, 3.0, 3.0, "FILE:=ODCHANT.RGB", StringLanguage(TEXT_GAME_EXIT_GAME), icon2)
     else
       icon2 = WindowImage(sizex-1.5, 9.25, 2.0, 2.0, "FILE:=ODCHANT.RGB", NULL, 0)
     if(icon2 == 255)

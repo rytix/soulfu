@@ -284,6 +284,7 @@ impl Game {
     pub fn display_book_page(
         &self,
         mut page_start: Ptr,
+        mask_start: Ptr,
         mut x_start: f32,
         mut y_start: f32,
         offsets_xy: Ptr,
@@ -348,6 +349,16 @@ impl Game {
         // Draw the text on the page...
         if page_start != NULL {
             display_pick_texture(self.display.texture_bookfnt);
+            let data_start = page_start;
+            let mut accent_texture = false;
+            let mut pick_glyph = |page: Ptr| {
+                let accent = mask_start != NULL && self.display.texture_bookfnt_pt != 0
+                    && self.mem[mask_start + (page - data_start)] != 0;
+                if accent != accent_texture {
+                    display_pick_texture(if accent { self.display.texture_bookfnt_pt } else { self.display.texture_bookfnt });
+                    accent_texture = accent;
+                }
+            };
             if draw_back_page {
                 page_start = page_start + num_columns as u32 - 1;
             }
@@ -368,6 +379,7 @@ impl Game {
                             y_down = y + scale;
                             let y_right_down = y_right + scale;
                             if self.mem[page] != b' ' {
+                                pick_glyph(page);
                                 display_book_font(self.mem[page], x, y, x_right, y_right, scale);
                             }
                             y = y_down;
@@ -384,6 +396,7 @@ impl Game {
                             y_down = y + scale;
                             let y_right_down = y_right + scale;
                             if self.mem[page] != b' ' {
+                                pick_glyph(page);
                                 display_book_font(self.mem[page], x_right, y_right, x, y, scale);
                             }
                             y = y_down;
@@ -474,6 +487,7 @@ impl Game {
             2 => "-Pausado-",
             3 => "-Percepito-",
             5 => "-Pauza-",
+            6 => "-Pausado-",
             _ => "-Paused-",
         };
         self.display_string(text, (self.display.virtual_x - text.len() as f32 * 15.0) / 2.0, 15.0, 15.0);

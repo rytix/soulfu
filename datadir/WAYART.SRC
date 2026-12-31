@@ -15,16 +15,16 @@ int RegionIndex(int region_id)
 
 int ShortLabel(int region_id)
   if(region_id == 1)
-    return "Castle"
+    return StringLanguage(TEXT_LEGACY_MISC_CASTLE)
   if(region_id == 2)
-    return "Caves"
+    return StringLanguage(TEXT_LEGACY_MISC_CAVES)
   if(region_id == 3)
-    return "Upper Dungeon"
+    return StringLanguage(TEXT_LEGACY_MISC_UPPER_DUNGEON)
   if(region_id == 4)
-    return "Lower Dungeon"
+    return StringLanguage(TEXT_LEGACY_MISC_LOWER_DUNGEON)
   if(region_id == 5)
-    return "Mines"
-  return "Waystone"
+    return StringLanguage(TEXT_LEGACY_MISC_MINES)
+  return StringLanguage(TEXT_LEGACY_UI_WAYSTONE)
 
 int Traveling()
   int win,marker

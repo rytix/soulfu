@@ -1,6 +1,6 @@
 // Guardian Shield: ordinary native shield mechanics, distinct approved art and defense.
 int GetName()
-  STANDARD.ItemName(StringLanguage(TEXT_ITEMS_GUARDIAN_SHIELD), "LEFT HAND", 255, 0, 0, 0, 0)
+  STANDARD.ItemName(StringLanguage(TEXT_ITEMS_GUARDIAN_SHIELD), StringLanguage(TEXT_LEGACY_ITEMS_LEFT_HAND), 255, 0, 0, 0, 0)
 
 int ModelSetup()
   int grip, self

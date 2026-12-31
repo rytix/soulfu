@@ -355,10 +355,10 @@ Refresh()
   mode = WindowMiniList(listx, 3.0+listoff, 12, 2, mode, StringLanguage(TEXT_SETTINGS_MODES))
 
   SettingsText(WHITE,labelx,2.0+listoff,7.6,StringLanguage(TEXT_SETTINGS_Z_BIT),wide)
-  z_bit = WindowMiniList(listx, 2.0+listoff, 12, 4, z_bit, "8 bit,16 bit,24 bit,32 bit")
+  z_bit = WindowMiniList(listx, 2.0+listoff, 12, 4, z_bit, StringLanguage(TEXT_LEGACY_MISC_8_BIT_16_BIT_24_BIT_32_BIT))
 
   SettingsText(WHITE,labelx,1.0+listoff,7.6,StringLanguage(TEXT_SETTINGS_COLORS),wide)
-  rgb_bit = WindowMiniList(listx, 1.0+listoff, 12, 4, rgb_bit, "8 bit,16 bit,24 bit,32 bit")
+  rgb_bit = WindowMiniList(listx, 1.0+listoff, 12, 4, rgb_bit, StringLanguage(TEXT_LEGACY_MISC_8_BIT_16_BIT_24_BIT_32_BIT))
 
   SettingsText(WHITE,labelx,0.0+listoff,7.6,StringLanguage(TEXT_SETTINGS_SCREEN),wide)
   screen = WindowMiniList(listx, 0.0+listoff, 12, 11, screen, "320x200,320x240,640x400,640x480,800x600,1024x768,1280x720,1280x1024,1366x768,1600x1200,1920x1080")

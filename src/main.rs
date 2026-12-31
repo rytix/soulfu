@@ -109,6 +109,11 @@ impl Game {
             return Err("No config file present".into());
         }
         let config = self.sdf_index_get_data(index);
+        // Language is normally registered by LANGUAGE.SRC later. Only the loading
+        // label needs this early, read-only choice from the same existing config byte.
+        if self.mem[config + 67] == 6 && self.sdf_find_filetype("PTBR", SDF_FILE_IS_LAN) != NULL {
+            self.engine.user_language = 6;
+        }
         let mut screen_size = (self.mem[config + 68] & (MAX_SCREEN_SIZES - 1) as u8) as usize;
         self.display.volumetric_shadows_on = self.mem[config + 71] & 1 != 0;
         let full_screen = self.mem[config + 72] != 0;

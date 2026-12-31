@@ -21,16 +21,16 @@ int Kind(int room)
 
 int Name(int region_id)
   if(region_id == 1)
-    return "Castle altar"
+    return StringLanguage(TEXT_LEGACY_UI_CASTLE_ALTAR)
   if(region_id == 2)
-    return "Caves altar"
+    return StringLanguage(TEXT_LEGACY_UI_CAVES_ALTAR)
   if(region_id == 3)
-    return "Upper Dungeon altar"
+    return StringLanguage(TEXT_LEGACY_UI_UPPER_DUNGEON_ALTAR)
   if(region_id == 4)
-    return "Lower Dungeon altar"
+    return StringLanguage(TEXT_LEGACY_UI_LOWER_DUNGEON_ALTAR)
   if(region_id == 5)
-    return "Mines altar"
-  return "Waystone"
+    return StringLanguage(TEXT_LEGACY_UI_MINES_ALTAR)
+  return StringLanguage(TEXT_LEGACY_UI_WAYSTONE)
 
 // The Upper altar's original six Porcs and traps are not safe to bypass.
 int UpperCleared(int room)
@@ -263,7 +263,7 @@ int Interact(int hero)
     return FALSE
   ButtonHandled()
   if(!PartyReady(hero,actor))
-    LocalMessage("Waystone","Gather the living party and clear the area first.")
+    LocalMessage(StringLanguage(TEXT_LEGACY_UI_WAYSTONE),StringLanguage(TEXT_LEGACY_UI_GATHER_THE_LIVING_PARTY_AND_CLEAR_THE_AREA_FIRST))
     return TRUE
   room = MAPGEN.GetCurrentRoom()
   SystemSet(SYS_MAPROOM,room,MAP_ROOM_WAYSTONE,FindIndex(hero))

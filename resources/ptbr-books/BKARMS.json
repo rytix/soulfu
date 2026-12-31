@@ -1,0 +1,143 @@
+[
+  {
+    "lines": {
+      "7": "NAVES E RATOS ESPACIAIS",
+      "12": "Armas Convencionais"
+    }
+  },
+  {
+    "lines": {
+      "6": "Um manual da ESR,",
+      "7": "Sociedade de RPG",
+      "8": "de Egopia"
+    }
+  },
+  {
+    "heading": "Sobre Este Livro",
+    "text": "As regras básicas de S&S mudaram muito nas oito primeiras edições. Agora, na nova 9ª edição, abrangem qualquer mundo imaginável... Até o nosso! Este livro oferece aos jogadores todas as armas e armaduras modernas necessárias."
+  },
+  {
+    "lines": {
+      "1": "Tabela 1",
+      "2": "Custo das Armas",
+      "4": "Nome               Ouro",
+      "6": "Tocha................10",
+      "7": "Malho................10",
+      "8": "Maça Leve............10",
+      "9": "Maça.................10",
+      "10": "Foice................10",
+      "11": "Machadinha...........10",
+      "12": "Machado Longo........10",
+      "13": "Machado de Guerra....10"
+    }
+  },
+  {
+    "lines": {
+      "1": "Tabela 2",
+      "2": "Dano das Armas",
+      "4": "Dano     Tipo   Ferida",
+      "6": "...1D2....Fogo........0",
+      "7": "...1D2....Imp.....1D2-1",
+      "8": "...1D2....Imp.........1",
+      "9": "...1D4....Imp.......1D2",
+      "10": ".1D4+1....Corte...1D2-1",
+      "11": ".....3....Corte.....1D2",
+      "12": ".1D2+2....Corte...1D2+1",
+      "13": ".3D2+1....Corte.....1D4"
+    }
+  },
+  {
+    "lines": {
+      "1": "Tabela 3",
+      "2": "Custo das Armas",
+      "4": "Nome               Ouro",
+      "6": "Adaga................10",
+      "7": "Espada Curta.........10",
+      "8": "Alfanje..............10",
+      "9": "Cimitarra............10",
+      "10": "Espada...............10",
+      "11": "Lança................10",
+      "12": "Chicote*.............10",
+      "13": "Arco e Flecha*.......10"
+    }
+  },
+  {
+    "lines": {
+      "1": "Tabela 4",
+      "2": "Dano das Armas",
+      "4": "Dano     Tipo   Ferida",
+      "6": ".1D2+1....Corte...1D2-1",
+      "7": "...1D4....Corte.....1D2",
+      "8": ".1D4+2....Corte...1D2-1",
+      "9": "...2D4....Corte.......1",
+      "10": ".1D4+2....Corte.....1D2",
+      "11": "...2D2....Corte.....1D2",
+      "12": ".....1....Corte.....1D2",
+      "13": ".1D2+1....Corte...1D2-1"
+    }
+  },
+  {
+    "lines": {
+      "1": "Tabela 5",
+      "2": "Custo das Armaduras",
+      "4": "Nome               Ouro",
+      "6": "Capuz................10",
+      "7": "Coifa de Malha.......10",
+      "8": "Elmo.................10",
+      "9": "Luvas de Couro.......10",
+      "10": "Manoplas.............10",
+      "11": "Botas de Couro.......10",
+      "12": "Sabatas..............10",
+      "13": "Broquel..............10"
+    }
+  },
+  {
+    "lines": {
+      "1": "Tabela 6",
+      "2": "Defesa da Armadura",
+      "4": "Nome          Corte Imp",
+      "6": "Capuz............1....0",
+      "7": "Coifa de Malha...2....0",
+      "8": "Elmo.............2....1",
+      "9": "Luvas de Couro...1....0",
+      "10": "Manoplas.........1....1",
+      "11": "Botas de Couro...1....0",
+      "12": "Sabatas..........1....1",
+      "13": "Broquel**........1....0"
+    }
+  },
+  {
+    "lines": {
+      "1": "Tabela 7",
+      "2": "Custo das Armaduras",
+      "4": "Nome               Ouro",
+      "6": "Escudo Grande........10",
+      "7": "Escudo Maior.........10",
+      "8": "Couro................10",
+      "9": "Couro Reforç.........10",
+      "10": "Cota de Malha........10",
+      "11": "Hauberk..............10",
+      "12": "Peitoral.............10",
+      "13": "Armadura de Placas...10"
+    }
+  },
+  {
+    "lines": {
+      "1": "Tabela 8",
+      "2": "Defesa da Armadura",
+      "4": "Nome          Corte Imp",
+      "6": "Escudo Grande**..1....1",
+      "7": "Escudo Maior**...2....1",
+      "8": "Couro............1....0",
+      "9": "Couro Reforçado..2....0",
+      "10": "Cota de Malha....3....0",
+      "11": "Hauberk..........4....0",
+      "12": "Peitoral.........5....1",
+      "13": "Placas...........6....3"
+    }
+  },
+  {
+    "heading": "Notas",
+    "text": "* Chicote e arco e flecha não recebem o bônus de rolagem de Força para dano. ** Escudos podem ser usados para bloquear totalmente um ataque."
+  }
+]

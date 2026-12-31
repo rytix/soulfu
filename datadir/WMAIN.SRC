@@ -358,10 +358,10 @@ Refresh()
   y = y+pitch
   button7 = MainButton(button7, left, y, panel, tall, StringLanguage(TEXT_MENU_QUIT), 7, FALSE)
 
-  // The six existing flags retain their reverse registration order and saved language IDs.
+  // Keep the six existing flags in their original registration order and add Brazil last.
   flagsize = 21.0/unit
   y = 88.0/unit
-  px = mid+2.5*25.0/unit-flagsize*0.5
+  px = mid+3.0*25.0/unit-flagsize*0.5
   flag6 = MainFlag(flag6, "FILE:=POLAND.RGB", "Polski", picked_flag == 6, px, y, flagsize, flagsize*0.58)
   if(flag6 == 255)
     ButtonSound()
@@ -415,6 +415,15 @@ Refresh()
     SystemSet(SYS_USERLANGUAGE, 0, 0, picked_flag-1)
     flag1 = 254
   px = px-25.0/unit
+
+  px = mid-3.0*25.0/unit-flagsize*0.5
+  flag7 = MainFlag(flag7, "FILE:=BRAZIL.RGB", "Portugu\234s (Brasil)", picked_flag == 7, px, y, flagsize, flagsize*0.58)
+  if(flag7 == 255)
+    ButtonSound()
+    picked_flag = 7
+    FileWriteByte("FILE:CONFIG.DAT", 67, picked_flag-1)
+    SystemSet(SYS_USERLANGUAGE, 0, 0, picked_flag-1)
+    flag7 = 254
 
   // Keep the original attribution and the shared project names visible.
   // The footer has a fixed safe scale, independent of the larger menu buttons.

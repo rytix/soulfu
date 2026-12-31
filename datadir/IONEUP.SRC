@@ -1,6 +1,6 @@
 //-----------------------------------------------------------------------
 int GetName()
-  STANDARD.ItemName("WUNNUP'S CUP", NULL, 255, 0, 0, 0, 0)
+  STANDARD.ItemName(StringLanguage(TEXT_LEGACY_ITEMS_WUNNUP_S_CUP), NULL, 255, 0, 0, 0, 0)
 
 //-----------------------------------------------------------------------
 // What this item does when used...

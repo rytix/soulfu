@@ -50,7 +50,7 @@ int Draw(int panel,int hero,int player)
   WWHEEL.Caption(WHITE,-0.9,String(0))
   if(!IRUNES.IsKnown(hero,picked))
     StringClear(String(0))
-    StringAppend(String(0),"Requires DEX: ",32)
+    StringAppend(String(0),StringLanguage(TEXT_LEGACY_MISC_REQUIRES_DEX),32)
     StringAppendNumber(String(0),IRUNES.NeededDex(picked),32)
     WWHEEL.Caption(11184810,0.6,String(0))
   else

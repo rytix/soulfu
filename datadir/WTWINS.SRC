@@ -28,7 +28,7 @@ Refresh()
   if(count < 2)
     color = 16768128
     if(PTWINS.Devourer())
-      StringAppend(String(0), "Devourer aspects", 256)
+      StringAppend(String(0), StringLanguage(TEXT_LEGACY_MISC_DEVOURER_ASPECTS), 256)
     else
       StringAppend(String(0), StringLanguage(TEXT_TWINS_DRAGONS), 256)
     StringAppend(String(0), "  ", 256)
@@ -37,7 +37,7 @@ Refresh()
   else
     color = 7471091
     if(PTWINS.Devourer())
-      StringAppend(String(0), "The Devourer is defeated", 256)
+      StringAppend(String(0), StringLanguage(TEXT_LEGACY_MISC_THE_DEVOURER_IS_DEFEATED), 256)
     else
       StringAppend(String(0), StringLanguage(TEXT_TWINS_CONQUERED), 256)
 

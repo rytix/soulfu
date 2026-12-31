@@ -169,7 +169,7 @@ int RogDestroyCharacter(int chartopoof)
         FileWriteByte(file, 2263, FileReadByte(file, 2263)+1)
         FileWriteByte(file, 2264, FileReadByte(file, 2264)+1)
         FileWriteByte(file, 2265, FileReadByte(file, 2265)+1)
-        RogMessage("You gained a level!")
+        RogMessage(StringLanguage(TEXT_LEGACY_ROGUE_T000))
 
       
       
@@ -183,7 +183,7 @@ int RogDestroyCharacter(int chartopoof)
       write = write+25
       chartopoof++
   if(killspawn)
-    RogMessage("It dropped something...")
+    RogMessage(StringLanguage(TEXT_LEGACY_ROGUE_T001))
     RogSpawnCharacter(x, y, killspawn)
 
 
@@ -207,7 +207,7 @@ int RogSpawnCharacter(int x, int y, int icon)
 
 
       // Defaults
-      name = "Blah"
+      name = StringLanguage(TEXT_LEGACY_ROGUE_T002)
       hits = 1
       strength = RollDice(1, 6) + 4
       dexterity = RollDice(1, 6) + 4
@@ -220,31 +220,31 @@ int RogSpawnCharacter(int x, int y, int icon)
 
       // Stats
       if(icon == '@')
-        name = "Player"
+        name = StringLanguage(TEXT_LEGACY_ROGUE_T003)
         hits = RollDice(2, 4) + 4
         strength = RollDice(2, 6) + 6
         dexterity = RollDice(2, 6) + 6
         intelligence = RollDice(2, 6) + 6
       if(icon == ')')
-        name = "Weapon"
+        name = StringLanguage(TEXT_LEGACY_ROGUE_T004)
         weapon = RollDice(1,WEAPON_SWORD)
         if((weapon+1) > rog_depth)
           weapon = RollDice(1,WEAPON_SWORD-1)
         if(weapon == WEAPON_MATTOCK)
           weapon = WEAPON_MACE
       if(icon == 'M')
-        name = "Weapon"
+        name = StringLanguage(TEXT_LEGACY_ROGUE_T004)
         weapon = WEAPON_MATTOCK
         icon = ')'
       if(icon == '[')
-        name = "Armor"
+        name = StringLanguage(TEXT_LEGACY_ROGUE_T005)
         armor = RollDice(1,ARMOR_PLATE)
         if((armor+2) > rog_depth)
           armor = RollDice(1,ARMOR_PLATE-1)
       if(icon == '$')
-        name = "Gold"
+        name = StringLanguage(TEXT_LEGACY_ROGUE_T006)
       if(icon == 'G')
-        name = "Goblin"
+        name = StringLanguage(TEXT_LEGACY_ROGUE_T007)
         special = SPECIAL_WALK
         hits = RollDice(1, 2)+2
         weapon = WEAPON_GOBLIN
@@ -256,21 +256,21 @@ int RogSpawnCharacter(int x, int y, int icon)
           weapon = WEAPON_MATTOCK
           special = SPECIAL_DIG
       if(icon == 'S')
-        name = "Skulton"
+        name = StringLanguage(TEXT_LEGACY_ROGUE_T008)
         special = SPECIAL_WALK
         hits = RollDice(2, 2)+2
         weapon = WEAPON_MATTOCK
         armor = ARMOR_SKULTON
         killspawn = 2
       if(icon == 'P')
-        name = "Porc"
+        name = StringLanguage(TEXT_LEGACY_ROGUE_T009)
         special = SPECIAL_WALK
         hits = RollDice(1, 4)+4
         weapon = WEAPON_DAGGER
         armor = ARMOR_STUDDED
         killspawn = 4
       if(icon == '.')
-        name = "Stalker"
+        name = StringLanguage(TEXT_LEGACY_ROGUE_T010)
         special = SPECIAL_WALK
         hits = RollDice(1, 4)+4
         dexterity = 30
@@ -278,7 +278,7 @@ int RogSpawnCharacter(int x, int y, int icon)
         armor = ARMOR_LEATHER
         killspawn = '$'
       if(icon == 'T')
-        name = "Troll"
+        name = StringLanguage(TEXT_LEGACY_ROGUE_T011)
         special = SPECIAL_WALK
         hits = RollDice(3, 4)+5
         strength = 50
@@ -287,7 +287,7 @@ int RogSpawnCharacter(int x, int y, int icon)
         armor = ARMOR_TROLL
         killspawn = 5
       if(icon == 'D')
-        name = "Dragon"
+        name = StringLanguage(TEXT_LEGACY_ROGUE_T012)
         special = SPECIAL_WALK
         hits = RollDice(8, 4)+8
         strength = 100
@@ -427,22 +427,48 @@ int RogClearDisplay(int type)
 
 
 //-----------------------------------------------------------------------
-int RogMessage(int message)
-  int self, i, value
+int RogAccent(int value)
+  // Custom Portuguese font slots, plus the native Latin-1 lowercase accents.
+  if(value >= 131 && value <= 142)
+    return TRUE
+  if(value == 224 || value == 225 || value == 226 || value == 227 || value == 231 || value == 233 || value == 234 || value == 237 || value == 243 || value == 244 || value == 245 || value == 250 || value == 252)
+    return TRUE
+  return FALSE
+
+RogTextByte(int offset, int value)
+  int self
   self = FindSelf()
+  FileWriteByte(file, offset, value)
+  if(file == "FILE:PTROGUE.DAT")
+    FileWriteByte("FILE:PTROGUEM.DAT",offset,RogAccent(value))
+
+int RogMessage(int message)
+  int self, i, value, art
+  self = FindSelf()
+  art = FALSE
+  value = StringGetValue(message,0)
+  if(value == 205 || value == 237 || value == 253)
+    art = TRUE
   i = 0
   while(i < 75)
     value = FileReadByte(file, 675+i)
     FileWriteByte(file, 650+i, value)
+    if(file == "FILE:PTROGUE.DAT")
+      FileWriteByte("FILE:PTROGUEM.DAT",650+i,FileReadByte("FILE:PTROGUEM.DAT",675+i))
     i++
   i = 0
   value = StringGetValue(message, i)
   while(value && i < 25)
-    FileWriteByte(file, 725+i, value)
-    i++    
+    if(art)
+      FileWriteByte(file,725+i,value)
+      if(file == "FILE:PTROGUE.DAT")
+        FileWriteByte("FILE:PTROGUEM.DAT",725+i,0)
+    else
+      RogTextByte(725+i,value)
+    i++
     value = StringGetValue(message, i)
   while(i < 25)
-    FileWriteByte(file, 725+i, ' ')
+    RogTextByte(725+i,' ')
     i++
 
 
@@ -453,61 +479,61 @@ int RogDrawEquipment(int weapon, int armor, int gold)
 
 
   // Weapon
-  name = "Torch"
+  name = StringLanguage(TEXT_LEGACY_ROGUE_T013)
   if(weapon == WEAPON_MATTOCK)
-    name = "Mattock"
+    name = StringLanguage(TEXT_LEGACY_ROGUE_T014)
   if(weapon == WEAPON_DAGGER)
-    name = "Dagger"
+    name = StringLanguage(TEXT_LEGACY_ROGUE_T015)
   if(weapon == WEAPON_MACE)
-    name = "Mace"
+    name = StringLanguage(TEXT_LEGACY_ROGUE_T016)
   if(weapon == WEAPON_SWORD)
-    name = "Sword"
+    name = StringLanguage(TEXT_LEGACY_ROGUE_T017)
   i = 0
   if(weapon >= 0 && weapon <= WEAPON_SWORD)
     value = StringGetValue(name, i)
     while(value)
-      FileWriteByte(file, 525+i, value)
+      RogTextByte(525+i, value)
       i++
       value = StringGetValue(name, i)
   while(i < 25)
-    FileWriteByte(file, 525+i, ' ')
+    RogTextByte(525+i, ' ')
     i++
 
 
   // Armor
-  name = "Leather Jerkin"
+  name = StringLanguage(TEXT_LEGACY_ROGUE_T018)
   if(armor == ARMOR_STUDDED)
-    name = "Studded Leather"
+    name = StringLanguage(TEXT_LEGACY_ROGUE_T019)
   if(armor == ARMOR_CHAIN)
-    name = "Chainshirt"
+    name = StringLanguage(TEXT_LEGACY_ROGUE_T020)
   if(armor == ARMOR_PLATE)
-    name = "Platemail"
+    name = StringLanguage(TEXT_LEGACY_ROGUE_T021)
   i = 0
   if(armor >= 0 && armor <= ARMOR_PLATE)
     value = StringGetValue(name, i)
     while(value)
-      FileWriteByte(file, 550+i, value)
+      RogTextByte(550+i, value)
       i++
       value = StringGetValue(name, i)
   while(i < 25)
-    FileWriteByte(file, 550+i, ' ')
+    RogTextByte(550+i, ' ')
     i++
 
 
   // Gold
   i = 0
   while(i < 25)
-    FileWriteByte(file, 575+i, ' ')
+    RogTextByte(575+i, ' ')
     i++
   if(gold > 0)
     value = gold
     StringClear(String(0))
     StringAppendNumber(String(0), value, 256)
-    StringAppend(String(0), " Gold", 256)
+    StringAppend(String(0), StringLanguage(TEXT_LEGACY_ROGUE_T022), 256)
     i = 0
     value = StringGetValue(String(0), i)
     while(value)
-      FileWriteByte(file, 575+i, value)
+      RogTextByte(575+i, value)
       i++
       value = StringGetValue(String(0), i)
 
@@ -833,8 +859,12 @@ int RogStartGame()
   int self, value, x, y
   self = FindSelf()
   RogMessage("\205\206\206\206\206\206\206\206\206\206\206\206\206\206\206\206\206\206\206\206\206\206\206\206\207")
-  RogMessage("\237Welcome to the Halls of\239")
-  RogMessage("\237     Unhappiness       \239")
+  if(file == "FILE:PTROGUE.DAT")
+    RogMessage("\237Bem-vindo aos Saloes de\239")
+    RogMessage("\237      Infelicidade     \239")
+  else
+    RogMessage("\237Welcome to the Halls of\239")
+    RogMessage("\237     Unhappiness       \239")
   RogMessage("\253\254\254\254\254\254\254\254\254\254\254\254\254\254\254\254\254\254\254\254\254\254\254\254\255")
   rog_depth = 0
   rog_level = 1
@@ -858,23 +888,23 @@ int RogEndGame()
 
 
 
-  RogMessage("You have been defeated")
+  RogMessage(StringLanguage(TEXT_LEGACY_ROGUE_T023))
 
 
   // on level ....., with a
   StringClear(String(0))
-  StringAppend(String(0), "on level ", 256)
+  StringAppend(String(0), StringLanguage(TEXT_LEGACY_ROGUE_T024), 256)
   StringAppendNumber(String(0), rog_depth, 256)
-  StringAppend(String(0), ", with a", 256)
+  StringAppend(String(0), StringLanguage(TEXT_LEGACY_ROGUE_T025), 256)
   RogMessage(String(0))
 
 
   // score of ...... points.
   score = 50 + rog_moves + rog_gold + rog_exp + (rog_depth*100)
   StringClear(String(0))
-  StringAppend(String(0), "score of ", 256)
+  StringAppend(String(0), StringLanguage(TEXT_LEGACY_ROGUE_T026), 256)
   StringAppendNumber(String(0), score, 256)
-  StringAppend(String(0), " points.", 256)
+  StringAppend(String(0), StringLanguage(TEXT_LEGACY_ROGUE_T027), 256)
   RogMessage(String(0))
 
 
@@ -978,34 +1008,34 @@ int RogAttack(int attacker, int defender)
 
       // Hit for damage...
       if(defender == 0)
-        StringAppend(String(0), "The ", 256)
+        StringAppend(String(0), StringLanguage(TEXT_LEGACY_ROGUE_T028), 256)
         StringAppend(String(0), file+attacker+1, 256)
-        StringAppend(String(0), " hits for ", 256)
+        StringAppend(String(0), StringLanguage(TEXT_LEGACY_ROGUE_T029), 256)
         StringAppendNumber(String(0), damage, 256)
         StringAppend(String(0), "!", 256)
         RogMessage(String(0))
       else
         if(FileReadByte(file, defdata+12) == 0)
           // Defeated monster
-          StringAppend(String(0), "You defeated the ", 256)
+          StringAppend(String(0), StringLanguage(TEXT_LEGACY_ROGUE_T030), 256)
           StringAppend(String(0), file+defdata+1, 256)
           StringAppend(String(0), "!", 256)
           RogMessage(String(0))
         else
           // Hit monster
-          StringAppend(String(0), "You hit for ", 256)
+          StringAppend(String(0), StringLanguage(TEXT_LEGACY_ROGUE_T031), 256)
           StringAppendNumber(String(0), damage, 256)
-          StringAppend(String(0), " damage!", 256)
+          StringAppend(String(0), StringLanguage(TEXT_LEGACY_ROGUE_T032), 256)
           RogMessage(String(0))
     else
       // Missed...
       if(defender == 0)
-        StringAppend(String(0), "The ", 256)
+        StringAppend(String(0), StringLanguage(TEXT_LEGACY_ROGUE_T028), 256)
         StringAppend(String(0), file+attacker+1, 256)
-        StringAppend(String(0), " missed!", 256)
+        StringAppend(String(0), StringLanguage(TEXT_LEGACY_ROGUE_T033), 256)
         RogMessage(String(0))
       else
-        StringAppend(String(0), "You missed the ", 256)
+        StringAppend(String(0), StringLanguage(TEXT_LEGACY_ROGUE_T034), 256)
         StringAppend(String(0), file+defdata+1, 256)
         StringAppend(String(0), "!", 256)
         RogMessage(String(0))
@@ -1049,14 +1079,14 @@ int RogMoveCharacter(int chartomove, int xadd, int yadd, int special)
             // Yup...
             if(oldtype == '#')
               if(chartomove == 0)
-                RogMessage("You are still buried...")
+                RogMessage(StringLanguage(TEXT_LEGACY_ROGUE_T035))
             else
               if(collidechar == 0 || chartomove == 0)
                 RogAttack(chartomove, collidechar)
           else
             // Nope...  Move our character...
             if(oldtype == '#' && chartomove == 0)
-              RogMessage("You dig yourself free!")
+              RogMessage(StringLanguage(TEXT_LEGACY_ROGUE_T036))
             FileWriteByte(file, index+9, x)
             FileWriteByte(file, index+10, y)
         else
@@ -1068,7 +1098,7 @@ int RogMoveCharacter(int chartomove, int xadd, int yadd, int special)
       else
         // Not moving
         if(chartomove == 0)
-          RogMessage("Resting...")
+          RogMessage(StringLanguage(TEXT_LEGACY_ROGUE_T037))
           if(RollDice(1, 5) == 1)
             amount = FileReadByte(file, index+12)
             if(amount < FileReadByte(file, index+11))
@@ -1099,24 +1129,24 @@ int RogMoveCharacter(int chartomove, int xadd, int yadd, int special)
             // Is it blocked?
             if(collidechar < rog_numchar)
               // Yup...
-              RogMessage("The door is blocked...")
+              RogMessage(StringLanguage(TEXT_LEGACY_ROGUE_T038))
             else
               // Open/Close the door without trouble
               tile = 139+(tile&1)
               FileWriteByte(file, 1875+(y*25)+x, tile)
               if(chartomove == 0)
                 if(tile == 139)
-                  RogMessage("You close the door...")
+                  RogMessage(StringLanguage(TEXT_LEGACY_ROGUE_T039))
                 if(tile == 140)
-                  RogMessage("You open the door...")
+                  RogMessage(StringLanguage(TEXT_LEGACY_ROGUE_T040))
         if(tile == 'S')
           if(chartomove == 0)
             tile = 139
             FileWriteByte(file, 1875+(y*25)+x, tile)
-            RogMessage("You found a secret door!")
+            RogMessage(StringLanguage(TEXT_LEGACY_ROGUE_T041))
         if(tile == '#')
           if(chartomove == 0)
-            RogMessage("You find nothing...")
+            RogMessage(StringLanguage(TEXT_LEGACY_ROGUE_T042))
         if(tile == '.' || tile == '>')
           RogMoveCharacter(chartomove, xadd, yadd, SPECIAL_WALK) 
       else
@@ -1124,7 +1154,7 @@ int RogMoveCharacter(int chartomove, int xadd, int yadd, int special)
           // Check for stairs...
           tile = FileReadByte(file, 1875+(y*25)+x)
           if(tile == '>')
-            RogMessage("You descend the stairs...")
+            RogMessage(StringLanguage(TEXT_LEGACY_ROGUE_T043))
             RogGenerateMap(x, y)
           else
             // Check for items on the floor...
@@ -1148,13 +1178,13 @@ int RogMoveCharacter(int chartomove, int xadd, int yadd, int special)
               read = 2250+(collidechar*25)
               icon = FileReadByte(file, read)
               if(icon == ')')
-                RogMessage("You exchange weapons...")
+                RogMessage(StringLanguage(TEXT_LEGACY_ROGUE_T044))
                 oldtype = FileReadByte(file, index+16)
                 newtype = FileReadByte(file, read+16)
                 FileWriteByte(file, index+16, newtype)
                 FileWriteByte(file, read+16, oldtype)
               if(icon == '[')
-                RogMessage("You swap your armor...")
+                RogMessage(StringLanguage(TEXT_LEGACY_ROGUE_T045))
                 oldtype = FileReadByte(file, index+17)
                 newtype = FileReadByte(file, read+17)
                 FileWriteByte(file, index+17, newtype)
@@ -1162,9 +1192,9 @@ int RogMoveCharacter(int chartomove, int xadd, int yadd, int special)
               if(icon == '$')
                 amount = 5 + RollDice(1, 10) + (RollDice(1, 10)*rog_depth)
                 StringClear(String(0))
-                StringAppend(String(0), "You found ", 256)
+                StringAppend(String(0), StringLanguage(TEXT_LEGACY_ROGUE_T046), 256)
                 StringAppendNumber(String(0), amount, 256)
-                StringAppend(String(0), " Gold...", 256)
+                StringAppend(String(0), StringLanguage(TEXT_LEGACY_ROGUE_T047), 256)
                 RogMessage(String(0))
                 rog_gold = rog_gold+amount
                 // Set hits to 0 so it poofs...
@@ -1174,15 +1204,15 @@ int RogMoveCharacter(int chartomove, int xadd, int yadd, int special)
                 if(rog_food > 500)
                   rog_food = 500
                 if(rog_food > 300)
-                  RogMessage("That Slime Mold filled")
-                  RogMessage("your belly nicely...")
+                  RogMessage(StringLanguage(TEXT_LEGACY_ROGUE_T048))
+                  RogMessage(StringLanguage(TEXT_LEGACY_ROGUE_T049))
                 else
-                  RogMessage("That Slime Mold was")
-                  RogMessage("yummy, but not enough...")
+                  RogMessage(StringLanguage(TEXT_LEGACY_ROGUE_T050))
+                  RogMessage(StringLanguage(TEXT_LEGACY_ROGUE_T051))
                 // Set hits to 0 so it poofs...
                 FileWriteByte(file, read+12, 0)
             else
-              RogMessage("There's nothing to get...")
+              RogMessage(StringLanguage(TEXT_LEGACY_ROGUE_T052))
     if(special == SPECIAL_DIG)
       weapon = FileReadByte(file, index+16)
       if(weapon == WEAPON_MATTOCK)
@@ -1196,20 +1226,20 @@ int RogMoveCharacter(int chartomove, int xadd, int yadd, int special)
             tile = '.'
             FileWriteByte(file, 1875+(y*25)+x, tile)
             if(chartomove == 0)
-              RogMessage("You break down the door!")
+              RogMessage(StringLanguage(TEXT_LEGACY_ROGUE_T053))
           if(tile == '#')
             if(x > 0 && x < 24 && y > 0 && y < 14)
               if(RollDice(1,2) == 1)
                 tile = '.'
                 FileWriteByte(file, 1875+(y*25)+x, tile)
                 if(chartomove == 0)
-                  RogMessage("You break through!")
+                  RogMessage(StringLanguage(TEXT_LEGACY_ROGUE_T054))
               else
                 if(chartomove == 0)
-                  RogMessage("You dig into the wall...")
+                  RogMessage(StringLanguage(TEXT_LEGACY_ROGUE_T055))
             else
               if(chartomove == 0)
-                RogMessage("This stone is too hard...")
+                RogMessage(StringLanguage(TEXT_LEGACY_ROGUE_T056))
         else
           if(chartomove == 0)
             if(RogIsUsing())
@@ -1218,15 +1248,15 @@ int RogMoveCharacter(int chartomove, int xadd, int yadd, int special)
               if(tile == '#')
                 // Already buried...
                 RogDamageCharacter(0, 100, DAMAGE_WOUND)
-                RogMessage("The level collapses!")
+                RogMessage(StringLanguage(TEXT_LEGACY_ROGUE_T057))
               else
                 // Rocks fall on your head...
                 RogDamageCharacter(0, 1, DAMAGE_WOUND)
                 FileWriteByte(file, 1875+(y*25)+x, '#')
-                RogMessage("You dig into the ceiling")
-                RogMessage("and cause a cave-in!")
+                RogMessage(StringLanguage(TEXT_LEGACY_ROGUE_T058))
+                RogMessage(StringLanguage(TEXT_LEGACY_ROGUE_T059))
             else
-              RogMessage("You pick your nose...")
+              RogMessage(StringLanguage(TEXT_LEGACY_ROGUE_T060))
       else
         RogMoveCharacter(chartomove, xadd, yadd, SPECIAL_WALK) 
         
@@ -1315,11 +1345,11 @@ int RogUpdateGame(int force_update)
       rog_moves++
       rog_food--
       if(rog_food == 100)
-        RogMessage("You are getting hungry...")
+        RogMessage(StringLanguage(TEXT_LEGACY_ROGUE_T061))
       if(rog_food == 50)
-        RogMessage("You are very hungry...")
+        RogMessage(StringLanguage(TEXT_LEGACY_ROGUE_T062))
       if(rog_food == 0)
-        RogMessage("You are starving!")
+        RogMessage(StringLanguage(TEXT_LEGACY_ROGUE_T063))
         rog_food = 5
         RogDamageCharacter(0, 1, DAMAGE_WOUND)
 
@@ -1422,7 +1452,7 @@ Refresh()
     pages = SystemGet(SYS_FINDDATASIZE, 0, file) / 375
     if(pages == 0)
       GoPoof(POOF_SELF)
-    if(file == "FILE:BKROGUE.DAT")
+    if((file == "FILE:BKROGUE.DAT" || file == "FILE:PTROGUE.DAT"))
       if(pages > 4)
         pages = 4
       RogMessage("")
@@ -1440,7 +1470,7 @@ Refresh()
   else
     SystemSet(SYS_MENU, MENU_USER, 0, MENU_EVERYBODY)
   SystemSet(SYS_MENU, MENU_STAY, 0, TRUE)
-  if(file == "FILE:BKROGUE.DAT")
+  if((file == "FILE:BKROGUE.DAT" || file == "FILE:PTROGUE.DAT"))
     if(pageturn == ROG_PAGETURN)
       SystemSet(SYS_BLOCKKEYBOARD, 0, 0, 5)
     if(rog_active)
@@ -1460,8 +1490,8 @@ Refresh()
 
 
   // Title bar...  !!!BAD!!!  Do language!!!
-  TitleFull(TRUE, -6.0, -8.0, "BOOK")
-  if(file == "FILE:BKROGUE.DAT" && SystemGet(SYS_MENU, MENU_DEVICE, 0) == 2)
+  TitleFull(TRUE, -6.0, -8.0, StringLanguage(TEXT_LEGACY_ITEMS_BOOK))
+  if((file == "FILE:BKROGUE.DAT" || file == "FILE:PTROGUE.DAT") && SystemGet(SYS_MENU, MENU_DEVICE, 0) == 2)
     WSTATUS.MockText(8.0, 19.8, StringLanguage(TEXT_BAG_ROGUE_BUTTONS))
 
 
@@ -1473,7 +1503,7 @@ Refresh()
   // Draw the bookmark closer...
   if(icon0 == 0)
     icon0 = 1
-  icon0 = WindowImage(20.00, 16.0, 3.0, 4.0, "FILE:=BOOKMK.RGB", "Close", icon0)
+  icon0 = WindowImage(20.00, 16.0, 3.0, 4.0, "FILE:=BOOKMK.RGB", StringLanguage(TEXT_BUTTONS_CLOSE), icon0)
   if(SystemGet(SYS_MENU, MENU_TAKE, ACT_BACK))
     icon0 = 255
 

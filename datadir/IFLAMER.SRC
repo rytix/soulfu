@@ -11,7 +11,7 @@
 
 //-----------------------------------------------------------------------
 int GetName()
-  STANDARD.ItemName("FLAMER", NULL, DAMAGE_FIRE, 1, 4, 0, 0)
+  STANDARD.ItemName(StringLanguage(TEXT_LEGACY_ITEMS_FLAMER), NULL, DAMAGE_FIRE, 1, 4, 0, 0)
 
 
 //-----------------------------------------------------------------------

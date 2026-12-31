@@ -16,7 +16,7 @@
 
 Kenzorn is a new campaign built on SoulFu's Rust engine. It offers nine playable classes, expanded regions and towns, new bosses, revised combat and progression, and local cooperative play for up to four players.
 
-New campaigns culminate in the Devourer and the Hollow King. Compatible older campaigns retain their original dragon arena. The Test Game remains a non-saving practice mode. Online multiplayer and Brazilian Portuguese localization are not included.
+New campaigns culminate in the Devourer and the Hollow King. Compatible older campaigns retain their original dragon arena. The Test Game remains a non-saving practice mode. The published 1.0 release did not include online multiplayer or Brazilian Portuguese. This isolated localization candidate adds Brazilian Portuguese; online multiplayer remains out of scope.
 
 Windows 10 or newer with DirectX 12 is recommended. See the existing graphics, building and testing instructions below. A portable Windows release contains the executable and its matching datafile.sdf; keep them together. Personal saves and settings are not part of the release.
 
@@ -105,6 +105,7 @@ They don't test real gamepads, how it sounds, or somebody playing in the real wi
 
 
 ### Translations
+Brazilian Portuguese is stored in `language/PTBR.json` and uses saved language ID 6; the original six IDs remain unchanged. The Brazilian flag is displayed first, English second, followed by the remaining five languages. Its additional uppercase glyphs are shared by the native menu atlas and high-resolution grimoire atlas. Legacy books have separate Portuguese page data and accent masks generated from `resources/ptbr-books/` by `generate.py`; the original artwork and English book files remain unchanged. The Rogue book minigame uses translated messages without changing its rules. Text painted directly into environment textures is not covered by the JSON catalog and requires separate art localization.
 The texts are in `language`, with one JSON file for each language, saved as UTF-8. Every text has a name, in a section for the place where it is shown:
 ```
 "settings": {

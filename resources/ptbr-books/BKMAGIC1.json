@@ -1,0 +1,151 @@
+[
+  {
+    "lines": {
+      "7": "Catálogo de Magias",
+      "8": "Volume I",
+      "10": "Por Grizzlefritz",
+      "11": "o",
+      "12": "Poderoso"
+    }
+  },
+  {
+    "heading": "Orbes: 10 Inteligência",
+    "lines": {
+      "2": "Orbe        Mana Total",
+      "4": "Míssil                1",
+      "5": "Nuvem Venenosa        1",
+      "6": "Animar Mortos         4",
+      "7": "Enredar               1",
+      "8": "Desencantar           1",
+      "9": "Destrancar            1",
+      "11": "O total é o que o mago",
+      "12": "precisa ter quando está",
+      "13": "com a mana cheia."
+    }
+  },
+  {
+    "heading": "Orbes: 20 Inteligência",
+    "lines": {
+      "2": "Orbe        Mana Total",
+      "4": "Muralha de Fogo       1",
+      "5": "Relâmpago             1",
+      "6": "Teleporte             1",
+      "7": "Encantar              4",
+      "8": "Mapeamento            2",
+      "9": "Sorte                 1",
+      "11": "O total é o que o mago",
+      "12": "precisa ter quando está",
+      "13": "com a mana cheia."
+    }
+  },
+  {
+    "heading": "Orbes: 30 Inteligência",
+    "lines": {
+      "2": "Orbe        Mana Total",
+      "4": "Bola de Fogo          2",
+      "5": "Bola de Gelo          2",
+      "6": "Levitação             6",
+      "7": "Petrificação          2",
+      "8": "Portal                6",
+      "9": "Deflexão              4",
+      "11": "O total é o que o mago",
+      "12": "precisa ter quando está",
+      "13": "com a mana cheia."
+    }
+  },
+  {
+    "heading": "Orbes: 40 Inteligência",
+    "lines": {
+      "2": "Orbe        Mana Total",
+      "4": "Tempestade de Fogo    3",
+      "5": "Aceleração            6",
+      "6": "Invisibilidade        6",
+      "7": "Transformação         6",
+      "8": "Marca Flamejante      6",
+      "9": "Marca Gélida          6",
+      "11": "O total é o que o mago",
+      "12": "precisa ter quando está",
+      "13": "com a mana cheia."
+    }
+  },
+  {
+    "lines": {
+      "1": "Queimar"
+    },
+    "text": "Queimar é uma magia ofensiva de curto alcance que cria uma rajada de fogo diante do conjurador, causando de 4 a 8 pontos de dano de fogo.",
+    "start": 4,
+    "end": 14
+  },
+  {
+    "lines": {
+      "1": "Fulgor"
+    },
+    "text": "Popular entre magos, Fulgor é uma magia simples à distância que envia um rastro de fogo até o alvo. Se acertar, causa de 4 a 8 pontos de dano de fogo.",
+    "start": 4,
+    "end": 14
+  },
+  {
+    "lines": {
+      "1": "Labareda"
+    },
+    "text": "Labareda sai dos dedos do mago em um raio estreito, queimando o alvo e causando de 8 a 12 pontos de dano de fogo.",
+    "start": 4,
+    "end": 14
+  },
+  {
+    "lines": {
+      "1": "Bola de Fogo"
+    },
+    "text": "Uma versão maior de Fulgor: a Bola de Fogo lança uma pequena esfera de chamas ao alvo. A explosão causa de 8 a 12 pontos de dano de fogo e de 2 a 4 de ferimento em toda criatura no raio.",
+    "start": 4,
+    "end": 14
+  },
+  {
+    "lines": {
+      "1": "Levitação"
+    },
+    "text": "Útil para magos cansados de andar, permite flutuar de um lugar a outro. Também ajuda a tirar um amigo de um poço profundo ou a colocar um monstro dentro dele.",
+    "start": 4,
+    "end": 14
+  },
+  {
+    "lines": {
+      "1": "Invisibilidade"
+    },
+    "text": "Cria um manto de invisibilidade que acompanha o alvo escolhido pelo mago. A ilusão é imperfeita, pois muitos monstros têm olfato e audição bem desenvolvidos.",
+    "start": 4,
+    "end": 14
+  },
+  {
+    "lines": {
+      "1": "Revelação"
+    },
+    "text": "Contramagia simples que remove a invisibilidade de criaturas, itens e armadilhas próximos. Nem mesmo a invisibilidade acelerada resiste a esta magia.",
+    "start": 4,
+    "end": 14
+  },
+  {
+    "lines": {
+      "1": "Destrancar"
+    },
+    "text": "Magia muito útil que permite ao mago destrancar quase qualquer porta ou baú com pouco esforço e pouco perigo.",
+    "start": 4,
+    "end": 14
+  },
+  {
+    "lines": {
+      "1": "Identificar"
+    },
+    "text": "Identificar permite ao mago curioso descobrir pontos fortes e fracos de um monstro, além de revelar informações sobre armas e itens.",
+    "start": 4,
+    "end": 14
+  },
+  {
+    "lines": {
+      "1": "Reparar"
+    },
+    "text": "O encantamento Reparar fecha ferimentos leves tão bem que não dá para notar corte, arranhão ou queimadura. Se for removido, o ferimento reaparece, muitas vezes dolorosamente.",
+    "start": 4,
+    "end": 14
+  }
+]

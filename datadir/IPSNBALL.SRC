@@ -3,7 +3,7 @@
 
 //-----------------------------------------------------------------------
 int GetName()
-  STANDARD.ItemName("SPELL ORB", "POISON CLOUD", 255, 0, 0, 0, 0)
+  STANDARD.ItemName(StringLanguage(TEXT_LEGACY_ITEMS_SPELL_ORB), StringLanguage(TEXT_LEGACY_ITEMS_POISON_CLOUD), 255, 0, 0, 0, 0)
 
 //-----------------------------------------------------------------------
 // What this item does when used...

@@ -1,7 +1,7 @@
 //-----------------------------------------------------------------------
 int GetName()
   StringClear(NAME_STRING)
-  StringAppend(NAME_STRING, "THE HORN OF HABBERBLABBER", 256)
+  StringAppend(NAME_STRING, StringLanguage(TEXT_LEGACY_MISC_THE_HORN_OF_HABBERBLABBER), 256)
 
 //-----------------------------------------------------------------------
 // What this item does when used...

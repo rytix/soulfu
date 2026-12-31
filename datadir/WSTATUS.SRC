@@ -885,7 +885,7 @@ int RowIcon(int icon_index, float x, float y)
       if(shop_on && gem3)
         price = SystemGet(SYS_ITEMREGISTRYPRICE, item_type, 0)
         if(price < 0)
-          StringAppend(NAME_STRING, " (CANNOT SELL)", 256)
+          StringAppend(NAME_STRING, StringLanguage(TEXT_LEGACY_UI_CANNOT_SELL), 256)
         else
           if(icon_index >= 224)
             // Selling price of items is usually half of buying price...

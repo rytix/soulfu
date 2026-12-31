@@ -1285,3 +1285,146 @@ fn jungle02_live_textured_bridge_water_software_only() {
         }
     }
 }
+
+#[test]
+#[ignore = "user requested a native illustrated companion catalogue; isolated headless QA only"]
+fn elf_companion_native_portraits() {
+    let folder = PathBuf::from("target/elf-companion-native-portraits-v3");
+    std::fs::create_dir_all(&folder).unwrap();
+    let mut room = TestRoom::new();
+    room.engine.play_game_active = true;
+    let inputs = folder.join("inputs.txt");
+    let frames = folder.join("frames.txt");
+    std::fs::write(&inputs, "seed 5\n999 end\n").unwrap();
+    playtest::start(inputs.to_str().unwrap(), frames.to_str().unwrap()).unwrap();
+    assert!(playtest::active());
+    assert!(room.display_setup((960, 720), false));
+    assert!(!room.platform.uses_gpu_renderer());
+    room.display_load_all_textures();
+    playtest::stop_recording_for_benchmark();
+    room.display.line_mode = 3;
+    room.display.volumetric_shadows_on = false;
+    let entries = [
+        ("CRAT", 0u8, "Great Rat", 1u8),
+        ("CRAT", 64u8, "Lab Rat", 1u8),
+        ("CRAT", 128u8, "Plague Rat", 5u8),
+        ("CRAT", 192u8, "Snow King Rat", 5u8),
+        ("CTRANCH", 0u8, "Tranch", 5u8),
+        ("CTRANCH", 64u8, "Blue Recluse", 5u8),
+        ("CTRANCH", 128u8, "Blood Widow", 8u8),
+        ("CWUFF", 0u8, "Wuff", 1u8),
+        ("CWUFF", 64u8, "Dire Wuff", 5u8),
+        ("CWUFF", 128u8, "Winter Wuff", 8u8),
+        ("CWUFF", 192u8, "Hot Dog", 8u8),
+        ("CSNAKE", 0u8, "Emerald Snake", 1u8),
+        ("CSNAKE", 64u8, "Dust Rattler", 5u8),
+        ("CSNAKE", 128u8, "Twister", 8u8),
+        ("CSNAKE", 192u8, "Spit Viper", 8u8),
+        ("CBAT", 0u8, "Giant Bat", 1u8),
+        ("CBAT", 64u8, "Cave Bat", 5u8),
+        ("CBAT", 128u8, "Dungeon Bat", 8u8),
+        ("CBAT", 192u8, "Vampire Bat", 8u8),
+        ("CGRUBBUG", 0u8, "Grub Bug", 1u8),
+        ("CGRUBBUG", 64u8, "Puddle Bug", 5u8),
+        ("CGRUBBUG", 128u8, "Crimson Bug", 8u8),
+        ("CGRUBBUG", 192u8, "Dusk Bug", 8u8),
+        ("CKITTEN", 0u8, "Kitten", 1u8),
+        ("CKITTEN", 128u8, "Puppy", 8u8),
+        ("CGRUBMUM", 0u8, "Grub Mum", 5u8),
+        ("CGRUBMUM", 64u8, "Puddle Mum", 5u8),
+        ("CGRUBMUM", 128u8, "Crimson Mum", 8u8),
+        ("CGRUBMUM", 192u8, "Dusk Mum", 8u8),
+        ("CROACHIE", 0u8, "Roachie", 5u8),
+        ("CROACHIE", 64u8, "Slippergoo", 5u8),
+        ("CROACHIE", 128u8, "Snatcher", 8u8),
+        ("CROACHIE", 192u8, "Grippler", 8u8),
+        ("CWHELP", 0u8, "Red Dragon Whelp", 8u8),
+        ("CWHELP", 64u8, "Green Dragon Whelp", 8u8),
+        ("CWHELP", 112u8, "Blue Dragon Whelp", 8u8),
+        ("CWHELP", 160u8, "Black Dragon Whelp", 8u8),
+        ("CWHELP", 208u8, "White Dragon Whelp", 8u8),
+        ("CWTSTRIX", 0u8, "Astral Owl", 8u8),
+        ("CDSMOB", 0u8, "Scorpion", 5u8),
+        ("CDSMOB", 32u8, "Scarab", 5u8),
+        ("CDSMOB", 64u8, "Cobra", 5u8),
+        ("CDSMOB", 96u8, "Fennec", 5u8),
+        ("CDSMOB", 128u8, "Vulture", 5u8),
+        ("CDSMOB", 160u8, "Antlion", 5u8),
+    ];
+    let mut manifest = String::from("file\tname\tscript\tsubtype\tlevel\tdex\tcan_tame\tmountable\n");
+    for (n, (script, subtype, name, tier)) in entries.into_iter().enumerate() {
+        room.obj_setup();
+        let elf = room.spawn_player([0., -5.], 4);
+        room.mem[elf.level()] = tier;
+        room.mem[elf.dexterity()] = if tier == 8 {35} else if tier == 5 {20} else {13};
+        let animal = room.spawn(script, [0., 0.], TEAM_MONSTER, subtype);
+        room.mem.set(animal.ai_timer(), 0);
+        // Select the model's actual initial action frame, not the raw frame
+        // zero used before native character initialization has completed.
+        let model = room.model_slot_get_ptr(animal.base_model().ptr());
+        let action = room.mem[animal.action()];
+        let first = room.mem.u16(model + 6 + u32::from(action) * 2);
+        if first != 65535 { room.mem.set(animal.frame(), first); }
+        // These are the exposed, low-altitude states used by the native
+        // desert eligibility regression, not changes to the game scripts.
+        if script == "CDSMOB" && subtype == 128 {
+            room.mem.set(animal.z(), 0.);
+            room.mem.set(animal.floor_z(), 0.);
+            room.mem.set(animal.flags(), CHAR_GRAVITY_ON | CHAR_FINISH_ACTION);
+            room.mem[animal.ai_state()] = 1;
+            room.mem.set(animal.reload_right_timer(), 120);
+        }
+        if script == "CDSMOB" && subtype == 160 {
+            room.mem[animal.alpha()] = 255;
+            room.mem.set(animal.flags(), CHAR_GRAVITY_ON | CHAR_FINISH_ACTION);
+            room.mem[animal.ai_state()] = 1;
+        }
+        if script == "CROACHIE" {
+            room.mem.set(animal.z(), 2.);
+            room.mem.set(animal.floor_z(), 0.);
+            room.mem.set(animal.hover_z(), 2.);
+            room.mem[animal.alpha()] = 255;
+        }
+        room.run(30);
+        let tameable = room.can_tame(elf.number() as i32, animal.number() as i32);
+        let mountable = room.mem.get(animal.flags()) & CHAR_CAN_BE_MOUNTED != 0;
+        let dex = room.mem[elf.dexterity()];
+        room.mem.set(elf.x(), 50.);
+        room.mem.set(elf.goto_x(), 50.);
+        room.character_bone_frame_all();
+        let height = f32::from(room.mem[animal.height()]);
+        let radius = room.mem.get(animal.box_size());
+        let distance = (height * 1.8 + radius * 2.1).max(8.);
+        let [x,y,z] = room.mem.get(animal.position()); println!("pose {name}: frame {}, action {}, height {}, z {}", room.mem.get(animal.frame()), room.mem[animal.action()], height, z);
+        gl::skip(false);
+        room.mem.slice_mut(COLOR_TEMP,3).copy_from_slice(&[40,48,54]);
+        display_zbuffer_write_on();
+        room.display_clear_buffers();
+        let camera = Camera { turn:[8500,4000],turn_add:[0;2],distance,wanted_distance:distance,target:[x,y,z+height*0.48] };
+        room.display_look_from(&camera);
+        display_texture_off();display_blend_off();display_shade_off();display_zbuffer_on();display_cull_on();
+        room.draw_world();
+        let file = format!("{:02}.bmp",n+1);
+        let picture = picture_in_memory();
+        drawing::write_bmp(folder.join(&file).to_str().unwrap(),960,&picture).unwrap();
+        // Great Rat needs additional native angles and a moving pose for review.
+        if n == 0 {
+            for (extra, yaw) in [0u16, 6500, 16384, 32768].into_iter().enumerate() {
+                room.mem.set(animal.goto(), [0., 10.]);
+                room.run(6);
+                let [ax,ay,az] = room.mem.get(animal.position());
+                gl::skip(false);
+                room.display_clear_buffers();
+                room.display_look_from(&Camera {turn:[yaw,4000],turn_add:[0;2],distance:11.,wanted_distance:11.,target:[ax,ay,az+height*0.6]});
+                display_texture_off();display_blend_off();display_shade_off();display_zbuffer_on();display_cull_on();
+                room.draw_world();
+                let extra_pic = picture_in_memory();
+                drawing::write_bmp(folder.join(format!("great-rat-extra-{extra}.bmp")).to_str().unwrap(),960,&extra_pic).unwrap();
+            }
+        }
+        println!("{file} {name}: allowed={tameable}; mount={mountable}; model {script}/{subtype}");
+        writeln!(&mut manifest, "{file}\t{name}\t{script}\t{subtype}\t{tier}\t{dex}\t{tameable}\t{mountable}").unwrap();
+        std::fs::write(folder.join("manifest.tsv"), &manifest).unwrap();
+        gl::skip(true);
+    }
+}

@@ -2,7 +2,7 @@
 
 //-----------------------------------------------------------------------
 int GetName()
-  STANDARD.ItemName("SPELL ORB", "DISENCHANT", 255, 0, 0, 0, 0)
+  STANDARD.ItemName(StringLanguage(TEXT_LEGACY_ITEMS_SPELL_ORB), StringLanguage(TEXT_LEGACY_ITEMS_DISENCHANT), 255, 0, 0, 0, 0)
 
 //-----------------------------------------------------------------------
 int DisenchantItem(int target, int item_slot, int mana_restore)

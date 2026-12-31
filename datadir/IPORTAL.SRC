@@ -6,7 +6,7 @@
 
 //-----------------------------------------------------------------------
 int GetName()
-  STANDARD.ItemName("SPELL ORB", "PORTAL", 255, 0, 0, 0, 0)
+  STANDARD.ItemName(StringLanguage(TEXT_LEGACY_ITEMS_SPELL_ORB), StringLanguage(TEXT_LEGACY_ITEMS_PORTAL), 255, 0, 0, 0, 0)
 
 //-----------------------------------------------------------------------
 // Script to do the portal...  Returns TRUE if it worked...

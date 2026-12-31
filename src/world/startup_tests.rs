@@ -244,13 +244,20 @@ fn startup_a_native_flags_keep_language_ids_and_tools_gap() {
     let menu = windows(&r, "WMAIN")[0];
     menu_frame(&mut r);
     menu_frame(&mut r);
-    for item in [0, 1, 2, 3, 4, 6, 7, 8, 9, 10, 11, 12, 13] {
+    for item in [0, 1, 2, 3, 4, 6, 7, 8, 9, 10, 11, 12, 13, 14] {
         assert!(r.widget_area_for_test(EVERYONE, menu.ptr(), item).is_some(), "native widget {item}");
     }
     assert!(r.widget_area_for_test(EVERYONE, menu.ptr(), 5).is_none());
-    // Exercise the actual six native WindowImage flag targets; keep the reverse
-    // focus registration order even though language index order is ascending.
-    for item in 8..14 {
+    // The user requested Brazil first, English second, then all other languages.
+    // Preserve registration IDs while verifying the actual left-to-right hit areas.
+    let order = [14, 13, 12, 11, 10, 9, 8];
+    for pair in order.windows(2) {
+        let left = r.widget_area_for_test(EVERYONE, menu.ptr(), pair[0]).unwrap();
+        let right = r.widget_area_for_test(EVERYONE, menu.ptr(), pair[1]).unwrap();
+        assert!(left[2] < right[0], "flags have the requested order and do not overlap");
+    }
+    // Preserve the first six native flag targets and add Portuguese at item 14.
+    for item in 8..15 {
         let [l, t, right, b] = r.widget_area_for_test(EVERYONE, menu.ptr(), item).unwrap();
         r.input.mouse_is_elsewhere = false;
         r.input.mouse_x = (l + right) * 0.5;
@@ -269,9 +276,20 @@ fn startup_a_native_flags_keep_language_ids_and_tools_gap() {
         r.input.mouse_pressed[BUTTON0] = false;
         menu_frame(&mut r);
         r.input_update();
-        assert_eq!(r.mem[config + 67], (13 - item) as u8, "stored language for widget {item}");
-        assert_eq!(r.engine.user_language as u8, (13 - item) as u8);
+        let expected = if item == 14 { 6 } else { (13 - item) as u8 };
+        assert_eq!(r.mem[config + 67], expected, "stored language for widget {item}");
+        assert_eq!(r.engine.user_language, expected);
     }
+    // The language ID is saved in the existing config byte and native setup restores it.
+    let lang = r.file("LANGUAGE", SDF_FILE_IS_RUN);
+    r.set_language(0);
+    r.fast_run_script(lang, FAST_FUNCTION_SETUP, NULL);
+    assert_eq!(r.engine.user_language, 6);
+    let credits = r.call("WMAIN.PROJECTCREDIT", &[1]) as Ptr;
+    assert_eq!(r.mem.cstr(credits), b"Kenzo - dire\xE7\xE3o e desenvolvimento de Kenzorn");
+    r.set_language(15);
+    assert_eq!(r.engine.user_language, 0);
+    r.set_language(6);
     if DEVTOOL {
         r.input.key_down[6] = true;
         menu_frame(&mut r);
@@ -328,6 +346,44 @@ fn startup_a_native_bootstrap_is_decoded_and_uploaded_only_once() {
     g.display_load_startup_textures();
     assert_eq!(g.mem.u32(data + 2), tex, "initial full upload must reuse the bootstrap texture");
     println!("native startup index headroom: {}", g.datafile.sdf_extra_files);
+}
+
+#[test]
+fn portuguese_bootstrap_font_is_prepared_once_without_changing_progress() {
+    drop(TestRoom::new());
+    let variant = if DEVTOOL { "test_room_devtool" } else { "test_room" };
+    let archive = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("target")
+        .join(format!("{variant}-{}.sdf", std::process::id()));
+    let mut g = Box::<Game>::default();
+    g.get_mainbuffer();
+    g.datafile.sdf_dev_size = [0; 16];
+    assert!(g.sdf_load(archive.to_str().unwrap()));
+    g.engine.user_language = 6;
+    g.display_kanji_setup();
+    gl::skip(true);
+    let before = g.datafile.sdf_extra_files;
+    let count = (0..g.datafile.sdf_num_files as u32)
+        .map(|i| g.datafile.sdf_index + i * 16)
+        .filter(|&i| matches!(g.mem[i+4] & 15, SDF_FILE_IS_PCX | SDF_FILE_IS_JPG | SDF_FILE_IS_OGG | SDF_FILE_IS_DDD))
+        .count() as i32;
+    g.prepare_startup_atlas();
+    let ascii = g.sdf_find_filetype("=ASCII", SDF_FILE_IS_RGB);
+    assert_ne!(ascii, NULL);
+    let data = g.sdf_index_get_data(ascii);
+    let texture = g.mem.u32(data + 2);
+    assert_ne!(texture, 0);
+    assert_eq!(g.datafile.sdf_extra_files, before - 2);
+    assert!(g.draw_animated_startup(0.25, 0.88));
+    g.prepare_startup_atlas();
+    assert_eq!(g.datafile.sdf_extra_files, before - 2);
+    g.sine_table_setup();
+    assert!(g.random_setup(5) && g.load_definitions());
+    g.sdf_decode(SDF_ALL, true);
+    assert_eq!(g.sdf_find_filetype("=ASCII", SDF_FILE_IS_RGB), ascii);
+    assert_eq!(g.datafile.sdf_extra_files, before - count);
+    g.display_load_startup_textures();
+    assert_eq!(g.mem.u32(data + 2), texture);
 }
 
 #[test]
@@ -657,6 +713,63 @@ fn visual_polish_castle_recruitment_marker_and_sewer_source_height() {
         sewer.mem[emitter.event()]=EVENT_TIMER as u8;
         sewer.fast_run_script(pf,FAST_FUNCTION_EVENT,emitter.ptr());
         assert!(sewer.mem.get(emitter.z()) <= 10.0, "sewer source height");
+    }
+}
+
+#[test]
+fn portuguese_books_preserve_artwork_and_select_native_files() {
+    let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("datadir");
+    for (number, original, translated, pages) in [
+        (40, "BKGUIDE", "PTGUIDE", 24),
+        (41, "BKMAGIC1", "PTMAGIC", 15),
+        (42, "BKBEAST", "PTBEAST", 19),
+        (43, "BKARMS", "PTARMS", 12),
+        (44, "BKROGUE", "PTROGUE", 7),
+    ] {
+        let src = std::fs::read(root.join(format!("{original}.DAT"))).unwrap();
+        let pt = std::fs::read(root.join(format!("{translated}.DAT"))).unwrap();
+        let mask = std::fs::read(root.join(format!("{translated}M.DAT"))).unwrap();
+        assert_eq!(src.len(), pages * 375);
+        assert_eq!(pt.len(), src.len());
+        assert_eq!(mask.len(), src.len());
+        if number != 44 {
+            for (i, &glyph) in src.iter().enumerate() {
+                if !(32..=126).contains(&glyph) {
+                    assert_eq!(pt[i], glyph, "original art {translated} byte {i}");
+                    assert_eq!(mask[i], 0, "art must use the legacy texture");
+                }
+            }
+            assert!(mask.contains(&1));
+        }
+        for (&glyph, &mark) in pt.iter().zip(&mask) {
+            assert!(mark <= 1);
+            if mark == 1 {
+                assert!((0x83..=0x8E).contains(&glyph)
+                    || [224,225,226,227,231,233,234,237,243,244,245,250,252].contains(&glyph));
+            }
+        }
+        for language in [0, 6] {
+            let mut r = TestRoom::new();
+            r.engine.language_file[6] = r.file("PTBR", SDF_FILE_IS_LAN);
+            r.set_language(language);
+            let hero = r.spawn_player([0., 0.], 0);
+            r.item.global_item_index = number;
+            r.call_for(hero, "IBOOK.EFFECT", &[hero.ptr() as i32]);
+            let book = windows(&r, "WBOOK")[0];
+            let expected = if language == 6 { translated } else { original };
+            assert_eq!(r.mem.u32(book.ptr()+68), r.file(expected, SDF_FILE_IS_DAT));
+            if number == 44 && language == 6 {
+                let mark = r.file("PTROGUEM", SDF_FILE_IS_DAT);
+                let ptr = r.file("PTROGUE", SDF_FILE_IS_DAT);
+                let stack = r.mem.enter();
+                let msg = r.mem.alloca(16);
+                r.mem.set_str(msg, "Você");
+                r.call_as(book.ptr(), "WBOOK.ROGMESSAGE", &[msg as i32]);
+                assert_eq!(r.mem.slice(ptr+725,4), b"Voc\xEA");
+                assert_eq!(r.mem.slice(mark+725,4), &[0,0,0,1]);
+                r.mem.leave(stack);
+            }
+        }
     }
 }
 

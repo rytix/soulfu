@@ -3,11 +3,11 @@ int GetName()
   int item
   item = SystemGet(SYS_ITEMINDEX,0,0)
   if(item == ITEM_FOREST_THORN)
-    STANDARD.ItemName("SPELL ORB",StringLanguage(TEXT_ITEMS_THORN_VOLLEY),255,0,0,0,0)
+    STANDARD.ItemName(StringLanguage(TEXT_LEGACY_ITEMS_SPELL_ORB),StringLanguage(TEXT_ITEMS_THORN_VOLLEY),255,0,0,0,0)
   if(item == ITEM_FOREST_BRIAR)
-    STANDARD.ItemName("SPELL ORB",StringLanguage(TEXT_ITEMS_BRIAR_RING),255,0,0,0,0)
+    STANDARD.ItemName(StringLanguage(TEXT_LEGACY_ITEMS_SPELL_ORB),StringLanguage(TEXT_ITEMS_BRIAR_RING),255,0,0,0,0)
   if(item == ITEM_FOREST_SEED)
-    STANDARD.ItemName("SPELL ORB",StringLanguage(TEXT_ITEMS_SEED_BURST),255,0,0,0,0)
+    STANDARD.ItemName(StringLanguage(TEXT_LEGACY_ITEMS_SPELL_ORB),StringLanguage(TEXT_ITEMS_SEED_BURST),255,0,0,0,0)
 
 int Event()
   int self, item

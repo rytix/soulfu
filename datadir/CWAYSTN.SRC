@@ -14,7 +14,7 @@ int Spawn()
 
 int GetName()
   StringClear(NAME_STRING)
-  StringAppend(NAME_STRING,"Waystone",32)
+  StringAppend(NAME_STRING,StringLanguage(TEXT_LEGACY_UI_WAYSTONE),32)
   return TRUE
 
 int Event()
@@ -45,7 +45,7 @@ int Refresh()
         i++
     if(hero)
       if(!self.charge)
-        LocalMessage("Waystone","Pray here to awaken the altar and travel.")
+        LocalMessage(StringLanguage(TEXT_LEGACY_UI_WAYSTONE),StringLanguage(TEXT_LEGACY_UI_PRAY_HERE_TO_AWAKEN_THE_ALTAR_AND_TRAVEL))
         self.charge = 1
     else
       self.charge = 0

@@ -189,5 +189,5 @@ int ButtonEvent()
 
 int GetName()
   StringClear(NAME_STRING)
-  StringAppend(NAME_STRING, "Tower Resident", 64)
+  StringAppend(NAME_STRING, StringLanguage(TEXT_LEGACY_MISC_TOWER_RESIDENT), 64)
   return TRUE

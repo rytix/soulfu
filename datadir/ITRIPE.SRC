@@ -1,6 +1,9 @@
 //-----------------------------------------------------------------------
 int GetName()
-  STANDARD.ItemName("TRIPE\8 BRAND PET SNACK", NULL, 255, 0, 0, 0, 0)
+  if(SystemGet(SYS_USERLANGUAGE,0,0) == PORTUGUESE)
+    STANDARD.ItemName(StringLanguage(TEXT_LEGACY_MISC_TRIPE), NULL, 255, 0, 0, 0, 0)
+  else
+    STANDARD.ItemName("TRIPE\8 BRAND PET SNACK", NULL, 255, 0, 0, 0, 0)
 
 //-----------------------------------------------------------------------
 // Called when item is first used, to start proper animation

@@ -91,6 +91,7 @@ pub struct DisplayState {
     /// Used for drawing joint number particles in modeler...
     pub texture_ascii_ptr: u32,
     pub texture_bookfnt: u32,
+    pub texture_bookfnt_pt: u32,
     pub texture_paper: [u32; 2],
     pub texture_winalt: u32,
     pub texture_winside: u32,
@@ -151,6 +152,7 @@ impl Default for DisplayState {
             texture_ascii: 0,
             texture_ascii_ptr: 0,
             texture_bookfnt: 0,
+            texture_bookfnt_pt: 0,
             texture_paper: [0, 0],
             texture_winalt: 0,
             texture_winside: 0,
@@ -549,14 +551,27 @@ impl Game {
             display_texture_on();
             return;
         }
-        let x_add: f32 = 15.0;
-        let mut x = (self.display.virtual_x - x_add * 7.0) * 0.5;
-        for i in 0..7u16 {
-            self.display_color(GREY);
-            self.display_kanji(i, x - 2.5, 135.0, 30.0, 30.0);
+        if self.engine.user_language == 6 && self.display.texture_ascii != 0 {
+            display_blend_trans();
+            display_texture_on();
+            display_pick_texture(self.display.texture_ascii);
             self.display_color(WHITE);
-            self.display_kanji(i, x, 137.5, 25.0, 25.0);
-            x += x_add;
+            let label = b"CARREGANDO";
+            let x = (self.display.virtual_x - label.len() as f32 * 15.0) * 0.5;
+            for (i, glyph) in label.iter().copied().enumerate() {
+                display_font(glyph, x + i as f32 * 15.0, 137.5, 15.0);
+            }
+            display_blend_off();
+        } else {
+            let x_add: f32 = 15.0;
+            let mut x = (self.display.virtual_x - x_add * 7.0) * 0.5;
+            for i in 0..7u16 {
+                self.display_color(GREY);
+                self.display_kanji(i, x - 2.5, 135.0, 30.0, 30.0);
+                self.display_color(WHITE);
+                self.display_kanji(i, x, 137.5, 25.0, 25.0);
+                x += x_add;
+            }
         }
         // Draw the amount done bar...
         display_texture_off();

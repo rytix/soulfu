@@ -237,10 +237,10 @@ Refresh()
           StringClear(String(0))
           if(class < MAX_CLASS)
             if((badge & 128) && class == CLASS_ELF)
-              StringAppend(String(0), "Jive ", 255)
+              StringAppend(String(0), StringLanguage(TEXT_CHARACTERS_JIVE), 255)
             StringAppend(String(0), StringLanguage(TEXT_CHARACTERS_CLASSES+class), 255)
           else
-            StringAppend(String(0), "MONSTER", 255)
+            StringAppend(String(0), StringLanguage(TEXT_LEGACY_MISC_MONSTER), 255)
           CenterString(WHITE, 27.0, y, String(0))
 
 

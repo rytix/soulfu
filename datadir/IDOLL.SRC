@@ -1,9 +1,9 @@
 //-----------------------------------------------------------------------
 int GetName()
   StringClear(NAME_STRING)
-  StringAppend(NAME_STRING, "My Little Annigalx ", 256)
+  StringAppend(NAME_STRING, StringLanguage(TEXT_LEGACY_MISC_MY_LITTLE_ANNIGALX), 256)
   StringSetValue(NAME_STRING, 17, 8)
-  StringAppend(NAME_STRING, "DOLL", 256)
+  StringAppend(NAME_STRING, StringLanguage(TEXT_LEGACY_MISC_DOLL), 256)
 
 //-----------------------------------------------------------------------
 // What this item does when used...

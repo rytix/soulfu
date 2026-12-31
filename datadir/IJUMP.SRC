@@ -1,6 +1,6 @@
 //-----------------------------------------------------------------------
 int GetName()
-  STANDARD.ItemName("JUMP", NULL, 255, 0, 0, 0, 0)
+  STANDARD.ItemName(StringLanguage(TEXT_LEGACY_ITEMS_JUMP), NULL, 255, 0, 0, 0, 0)
 
 //-----------------------------------------------------------------------
 // Called when item is first used, to start proper animation

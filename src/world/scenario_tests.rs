@@ -236,7 +236,7 @@ fn test_game_final_abyss_loads_exact_rooms_at_safe_anchors_without_faking_twins(
 fn every_scenario_has_a_name() {
     let source = std::fs::read_to_string(concat!(env!("CARGO_MANIFEST_DIR"), "/datadir/WTEST.SRC")).unwrap();
     assert!(source.contains(&format!("#define SCENARIOS     {SCENARIOS} ")));
-    for language in ["ENGLISH", "FRENCH", "GERMAN", "ITALIAN", "POLISH", "SPANISH"] {
+    for language in ["ENGLISH", "FRENCH", "GERMAN", "ITALIAN", "POLISH", "SPANISH", "PTBR"] {
         let path = format!("{}/language/{language}.json", env!("CARGO_MANIFEST_DIR"));
         let text = std::fs::read_to_string(path).unwrap();
         let names = text.split_once("\"scenarios\": [").unwrap().1.split_once(']').unwrap().0;

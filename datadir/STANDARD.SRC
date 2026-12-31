@@ -432,15 +432,15 @@ ItemName(int base_text, int paren_text, int damage_type, int damage_low, int dam
   StringAppend(NAME_STRING, base_text, 256)
   if(reqstr > 0 || reqint > 0 || reqdex > 0 || reqmana > 0)
     // Item is unuseable...  Tell which stats are unmet...
-    StringAppend(NAME_STRING, " (NEED ", 256)
+    StringAppend(NAME_STRING, StringLanguage(TEXT_LEGACY_UI_NEED), 256)
     if(reqstr > 0)
       StringAppendNumber(NAME_STRING, reqstr, 256)
-      StringAppend(NAME_STRING, " STR", 256)
+      StringAppend(NAME_STRING, StringLanguage(TEXT_LEGACY_UI_STR), 256)
       if(reqdex > 0 || reqint > 0 || reqmana > 0)
         StringAppend(NAME_STRING, ", ", 256)
     if(reqdex > 0)
       StringAppendNumber(NAME_STRING, reqdex, 256)
-      StringAppend(NAME_STRING, " DEX", 256)
+      StringAppend(NAME_STRING, StringLanguage(TEXT_LEGACY_UI_DEX), 256)
       if(reqint > 0 || reqmana > 0)
         StringAppend(NAME_STRING, ", ", 256)
     if(reqint > 0)
@@ -2049,7 +2049,7 @@ int AICanSeekHeart()
 //-----------------------------------------------------------------------
 
 int AIScript()
-  int self, target, mount, rider, index, temp, path_found, idle
+  int self, target, mount, rider, index, temp, path_found, idle, tamed_owner
   float x, y, distance, angle
   self = FindSelf()
   self.aitimer = 10 + RollDice(1, 10)
@@ -2208,16 +2208,23 @@ int AIScript()
 
 
 
-  // Follow the biggest nearby friendly...
+  // A tamed animal follows its own Elf, not the nearest other hero.
+  // Ordinary friendly characters retain their original follower selection.
   if(self.aistate == STANDARD_AISTATE_FOLLOW)
-    self.target = AcquireTarget(ACQUIRE_SEE_BEHIND | ACQUIRE_SEE_FRIENDLY, NULL, 75.0)
+    tamed_owner = FALSE
+    if(self.owner < MAX_CHARACTER)
+      if(SystemGet(SYS_TAME, self.owner, TAME_COMPANION) == FindIndex(self))
+        self.target = self.owner
+        tamed_owner = TRUE
+    if(!tamed_owner)
+      self.target = AcquireTarget(ACQUIRE_SEE_BEHIND | ACQUIRE_SEE_FRIENDLY, NULL, 75.0)
     target = FindTarget()
     if(target)
       rider = FindByIndex(target.rider)
       if(rider)
         self.target = target.rider
         target = rider
-      if(target.target == FindIndex(self) || (self.mount < MAX_CHARACTER && target.target == self.mount))
+      if(!tamed_owner && (target.target == FindIndex(self) || (self.mount < MAX_CHARACTER && target.target == self.mount)))
         self.aistate = STANDARD_AISTATE_WANDER
       else
         // Everybody has their own place behind the leader...

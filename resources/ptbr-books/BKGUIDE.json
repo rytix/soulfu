@@ -1,0 +1,145 @@
+[
+  {
+    "lines": {
+      "3": "Guia Oficial de",
+      "4": "Sobrevivência do",
+      "5": "Aventureiro",
+      "9": "Serviço gratuito da",
+      "10": "Guilda de Aventureiros",
+      "11": "de Egopia e Secretaria",
+      "12": "de Turismo"
+    }
+  },
+  {
+    "heading": "Um Mundo de Aventuras!",
+    "text": "O ramo das aventuras prospera como poucos. Centenas de aventureiros certificados percorrem terras e palácios; novos recrutas chegam diariamente. Os mais ousados descem à Grande Masmorra atrás de riquezas, fama, ação e... Aventuras!"
+  },
+  {
+    "text": "Mas cuidado... Aventurar-se é coisa séria. A população de monstros cresce e as reservas de comida ainda diminuem após o Longo Inverno. Este livro lhe ensinará os truques do ofício e o preparará contra os perigos que esperam, espreitam e rondam... Neste Mundo de Aventuras!"
+  },
+  {
+    "heading": "Equipamento Básico",
+    "text": "Todo novato traz sua adaga ou espada curta favorita, mas muitos esquecem a própria sobrevivência e levam pouco mais. A comida é especialmente escassa. Embora haja água em abundância, o aventureiro precisa achar um jeito de encher a barriga."
+  },
+  {
+    "text": "O primeiro método é comprar rações na loja da cidade. Infelizmente, a falta de suprimentos elevou os preços a valores incríveis. Ainda assim, todo aventureiro sábio deve comprar ao menos uma ração, para não morrer de fome caso não encontre mais nada comestível... Neste Mundo de Aventuras!"
+  },
+  {
+    "text": "O segundo e mais usado método é a caça. Muitos dos monstros que assolam nossas terras fornecem carne nutritiva ao aventureiro cansado. Evite a prática bárbara de comer humanoides, bem como a carne de criaturas venenosas, como a Tranch."
+  },
+  {
+    "text": "A carne estraga, mas os Hubbins inventaram um método de conservação. Além de durar mais, dizem que a carne pode até ficar mais nutritiva. Os magos riem: \"Impossível!\". Muitos veteranos garantem que tudo, e muito mais, é possível... Neste Mundo de Aventuras!"
+  },
+  {
+    "text": "Depois da comida, os equipamentos essenciais são tochas, que iluminam as masmorras escuras, e chaves mágicas, que abrem portas e baús trancados antes de sumir. Garanta que alguém no grupo tenha se preparado antes de partir para este Mundo de Aventuras!"
+  },
+  {
+    "heading": "Força em Grupo",
+    "text": "É possível seguir sozinho o caminho do aventureiro, mas ele costuma terminar de forma rápida e dolorosa. Recomendamos pequenos grupos para maior proteção nas viagens. Como a comida é compartilhada, grupos de seis ou mais devem ser evitados."
+  },
+  {
+    "text": "Na maior parte das vezes, claro. Grandes monstros, chamados chefes, habitam as profundezas das masmorras e os palácios da região. Derrotar um chefe exige a força coordenada de vários grupos. Essa união é essencial para conquistar fama neste Mundo de Aventuras!"
+  },
+  {
+    "text": "Os grupos devem ser variados: cada integrante depende das habilidades dos outros. Por exemplo, um mago pode prender um troll magicamente enquanto soldados e aliados o derrotam. Nas próximas páginas, conheça as classes de aventureiros e seus talentos."
+  },
+  {
+    "heading": "Soldado",
+    "text": "Ah! A espinha dorsal de muitos grupos de sucesso. O soldado domina todo tipo de arma e pode usar as armaduras mais pesadas. Conforme ganha reputação, pode contratar e comandar os que desejam seguir sua liderança neste Mundo de Aventuras!"
+  },
+  {
+    "heading": "Mago",
+    "text": "O velho mago é essencial para qualquer grupo equilibrado. Sua força está na versatilidade: suas magias revelam perigos ocultos, abrem portas trancadas e permitem atravessar terrenos intransponíveis neste Mundo de Aventuras!"
+  },
+  {
+    "heading": "Sacerdote",
+    "text": "O sacerdote não usa orbes, mas aprende seis ritos. Santuário cura o grupo, Proteção amortece golpes e Raio Sagrado resolve disputas. Todos exigem mana, então os sábios guardam uma poção neste Mundo de Aventuras!"
+  },
+  {
+    "heading": "Gnomo",
+    "text": "O gnomo é o especialista em armadilhas: reposiciona muitos mecanismos a favor do grupo. Infelizmente, também adora fabricar Gonnes, Gronnadas e todo tipo de invenção perigosa que lhe venha à cabeça neste Mundo de Aventuras!"
+  },
+  {
+    "heading": "Elfo",
+    "text": "O elfo da floresta é um ótimo aliado, com mira precisa no arco. Alguns refazem flechas em flechas élficas, valorizadas pelo poder extra. Mais importante: o elfo consegue domar e treinar quase todo monstro que encontra neste Mundo de Aventuras!"
+  },
+  {
+    "heading": "Místico",
+    "text": "O místico confia em sua espada para aparar e desviar golpes, e veste um manto simples. Felizmente, aprimora os talentos naturais com um conjunto de magias, tornando-se um dos espadachins mais respeitados deste Mundo de Aventuras!"
+  },
+  {
+    "heading": "Centauro",
+    "text": "Com a forma de cavalo, a centauro pode carregar aliados para o combate. Mas não faça piadas sobre seu peso ou receberá um rápido coice de ferradura, que o lançará para fora deste Mundo de Aventuras!"
+  },
+  {
+    "heading": "Hubbin",
+    "text": "O Hubbin é um pouco menor que o gnomo e pode se esconder em qualquer ambiente. Isso é útil, dado seu hábito de \"emprestar\" ouro dos bolsos alheios. Mas tem talentos úteis: conserva comida e abre fechaduras neste Mundo de Aventuras!"
+  },
+  {
+    "heading": "Druida",
+    "lines": {
+      "2": "Não alimente os animais.",
+      "3": "Um deles pode ser druida,",
+      "4": "que muda de forma para",
+      "5": "enfrentar cada problema.",
+      "6": "Requer Força:",
+      "8": "Lobo       13  Corre",
+      "9": "Aranha     20  Envenena",
+      "10": "Urso       25  Resiste",
+      "11": "Morcego    35  Voa",
+      "12": "Draco      45  Voa",
+      "7": "",
+      "13": ""
+    }
+  },
+  {
+    "heading": "Inventos",
+    "lines": {
+      "2": "Segure Inventos, mire",
+      "3": "no ícone e solte.",
+      "5": "Invenção             INT",
+      "6": "Munição               15",
+      "7": "Gonne, Gronnada       20",
+      "8": "Lança-chamas, Tanke,",
+      "9": "Ouriço, Recon         25",
+      "10": "Copter                30",
+      "11": "Rifle    (Nível 6)    30",
+      "12": "Bazuca   (Nível 8)    35"
+    }
+  },
+  {
+    "heading": "Inventos: Chapéus",
+    "lines": {
+      "2": "Chapéus são gratuitos e",
+      "3": "podem ser trocados.",
+      "5": "Coletor               20",
+      "6": "Detector              25",
+      "7": "Mira                  30",
+      "8": "Engenheiro            35",
+      "9": "Guardião              40",
+      "10": "Coroa                 50",
+      "12": "Coroas reparam veículos."
+    }
+  },
+  {
+    "heading": "Inventos: Riscos",
+    "lines": {
+      "2": "As coisas explodem. Com",
+      "3": "30 de Inteligência, só",
+      "4": "um em quatro Copters voa.",
+      "5": "O gnomo se sai melhor:",
+      "7": "Abaixo do nível 5    35%",
+      "8": "A partir do nível 5  40%",
+      "9": "A partir do nível 8  45%",
+      "11": "Mais INT ajuda. Falhar",
+      "12": "machuca: mantenha longe.",
+      "6": "",
+      "10": "",
+      "13": ""
+    }
+  },
+  {
+    "heading": "Aprimoramento",
+    "text": "Cada sala e combate ensinam algo. A partir do nível 5, até baús ensinam. Medalhas são honrarias, não requisitos de nível. Quem cai perde ouro, chaves e o avanço rumo ao próximo nível, mas nada mais neste Mundo de Aventuras!"
+  }
+]

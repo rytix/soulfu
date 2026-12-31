@@ -6,7 +6,7 @@
 
 //-----------------------------------------------------------------------
 int GetName()
-  STANDARD.ItemName("WILDSHAPE", NULL, 255, 0, 0, 0, 0)
+  STANDARD.ItemName(StringLanguage(TEXT_LEGACY_ITEMS_WILDSHAPE), NULL, 255, 0, 0, 0, 0)
 
 //-----------------------------------------------------------------------
 int IsReady(int self)

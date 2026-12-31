@@ -178,18 +178,25 @@ fn light([red, green, blue, _]: Texel) -> Texel {
 }
 
 impl Game {
-    /// The one optional startup atlas can be decoded and uploaded before all other assets.
-    /// If it is absent or cannot be decoded the loading screen retains its geometric fallback.
+    /// Decode and upload the startup atlas early. The Portuguese label also needs
+    /// the existing ASCII font before normal texture preparation.
     pub fn prepare_startup_atlas(&mut self) {
-        let index = self.sdf_find_filetype("=KUBOOT", SDF_FILE_IS_PCX);
+        self.prepare_boot_texture("=KUBOOT");
+        if self.engine.user_language == 6 {
+            self.prepare_boot_texture("=ASCII");
+        }
+    }
+
+    fn prepare_boot_texture(&mut self, name: &str) {
+        let index = self.sdf_find_filetype(name, SDF_FILE_IS_PCX);
         if index == NULL {
             return;
         }
         let stack = self.mem.enter();
         let filename = self.mem.alloca(9);
-        self.mem.set_str(filename, "=KUBOOT");
-        if self.sdf_find_filetype("=KUBOOT", SDF_FILE_IS_RGB) != NULL || self.decode_pcx(index, filename) {
-            let rgb = self.sdf_find_filetype("=KUBOOT", SDF_FILE_IS_RGB);
+        self.mem.set_str(filename, name);
+        if self.sdf_find_filetype(name, SDF_FILE_IS_RGB) != NULL || self.decode_pcx(index, filename) {
+            let rgb = self.sdf_find_filetype(name, SDF_FILE_IS_RGB);
             if rgb != NULL && self.mem[self.sdf_index_get_data(rgb) + 1] & TEXTURE_ON_CARD == 0 {
                 self.display_load_texture(rgb);
             }
@@ -203,10 +210,13 @@ impl Game {
         let bootstrap = self.sdf_find_filetype("=KUBOOT", SDF_FILE_IS_RGB);
         let already_uploaded =
             bootstrap != NULL && self.mem[self.sdf_index_get_data(bootstrap) + 1] & TEXTURE_ON_CARD != 0;
+        let ascii = self.sdf_find_filetype("=ASCII", SDF_FILE_IS_RGB);
+        let ascii_uploaded = self.engine.user_language == 6
+            && ascii != NULL && self.mem[self.sdf_index_get_data(ascii) + 1] & TEXTURE_ON_CARD != 0;
         let mut last_draw = std::time::Instant::now();
         for i in 0..self.datafile.sdf_num_files as u32 {
             let index = self.datafile.sdf_index + i * 16;
-            if index != bootstrap || !already_uploaded {
+            if !(index == bootstrap && already_uploaded || index == ascii && ascii_uploaded) {
                 self.display_load_texture(index);
             }
             if playtest::active() {
@@ -307,6 +317,7 @@ impl Game {
         let remembered = match name {
             b"=ASCII" => &mut display.texture_ascii,
             b"=BOOKFNT" => &mut display.texture_bookfnt,
+            b"=BKPTFNT" => &mut display.texture_bookfnt_pt,
             b"=PAPER0" => &mut display.texture_paper[0],
             b"=PAPER1" => &mut display.texture_paper[1],
             b"WINALT" => &mut display.texture_winalt,

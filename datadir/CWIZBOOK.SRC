@@ -58,5 +58,5 @@ int ButtonEvent()
 
 int GetName()
   StringClear(NAME_STRING)
-  StringAppend(NAME_STRING, "Enchanted Book", 64)
+  StringAppend(NAME_STRING, StringLanguage(TEXT_LEGACY_MISC_ENCHANTED_BOOK), 64)
   return TRUE

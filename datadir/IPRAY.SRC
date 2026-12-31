@@ -4,7 +4,7 @@
 
 //-----------------------------------------------------------------------
 int GetName()
-  STANDARD.ItemName("PRAY", NULL, 255, 0, 0, 0, 0)
+  STANDARD.ItemName(StringLanguage(TEXT_LEGACY_ITEMS_PRAY), NULL, 255, 0, 0, 0, 0)
 
 //-----------------------------------------------------------------------
 int SpecialEffect(int self)

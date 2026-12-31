@@ -348,10 +348,28 @@ impl Game {
     pub fn window_book(&mut self, x: f32, y: f32, w: i32, h: i32, num_pages: i32, turn: i32, file: Ptr) {
         let (x, y) = self.window_place(x, y);
         let scale = self.script.script_window_scale * 0.75;
+        // A parallel byte mask distinguishes translated accented text from legacy illustration tiles.
+        // Ordinary books use the original path and texture, with no mask.
+        let mask = if self.engine.user_language == 6 {
+            [("PTGUIDE", "PTGUIDEM"), ("PTBEAST", "PTBEASTM"), ("PTARMS", "PTARMSM"),
+             ("PTMAGIC", "PTMAGICM"), ("PTROGUE", "PTROGUEM")]
+                .into_iter()
+                .find_map(|(book, mask)| {
+                    let index = self.sdf_find_filetype(book, SDF_FILE_IS_DAT);
+                    if index == NULL || self.sdf_index_get_data(index) != file {
+                        return None;
+                    }
+                    let index = self.sdf_find_filetype(mask, SDF_FILE_IS_DAT);
+                    (index != NULL).then(|| self.sdf_index_get_data(index))
+                })
+                .unwrap_or(NULL)
+        } else { NULL };
         let draw = |page: i32, shape: u32, is_back: bool| {
             let has_text = (0..num_pages).contains(&page);
-            let text = if has_text { file + (w * h) as u32 * page as u32 } else { NULL };
-            self.display_book_page(text, x, y, PAGE_XY + shape * 216, scale, w, h, is_back, page as u8);
+            let offset = (w * h) as u32 * page.max(0) as u32;
+            let text = if has_text { file + offset } else { NULL };
+            let page_mask = if has_text && mask != NULL { mask + offset } else { NULL };
+            self.display_book_page(text, page_mask, x, y, PAGE_XY + shape * 216, scale, w, h, is_back, page as u8);
         };
 
         let page = (((turn >> 5) as u8) << 1) as i32; // Always an even number...  Page to display on right side...

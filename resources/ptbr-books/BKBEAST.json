@@ -1,0 +1,136 @@
+[
+  {
+    "lines": {
+      "7": "Bestiário de Bastian"
+    }
+  },
+  {
+    "text": "A palavra \"monstro\" deriva de \"Mun\", termo gnômico antigo que significa comer. Monstro, portanto, era algo que comia gente. Com o tempo, o sentido se ampliou: hoje inclui seres que não devoram um homem, mas que o esmagam, espancam ou mutilam."
+  },
+  {
+    "text": "Este bestiário lista monstros nesse sentido moderno, em três seções: simples, humanoides e mágicos. Um sistema de avaliação ajuda o aventureiro a entender o perigo relativo de cada espécie. Dito isso, vamos começar."
+  },
+  {
+    "lines": {
+      "7": "Monstros Simples"
+    }
+  },
+  {
+    "lines": {
+      "1": "Squzzle",
+      "3": "Squzzle-arbusto:      20",
+      "4": "Squzzle-pedra:        40"
+    },
+    "text": "Um arbusto ou pedra não é monstro até se abrir em quatro pinças gigantes e saltar no ar num tentáculo trançado. Aí é um Squzzle: mantenha-se fora de alcance.",
+    "start": 7
+  },
+  {
+    "lines": {
+      "1": "Mosquito",
+      "3": "Mosquito:     1",
+      "4": "Mosca:        1"
+    },
+    "text": "Aventureiros falam de mosquitos do tamanho de cães. Moscas venenosas são parecidas, mas injetam líquido esverdeado em vez de sugar sangue.",
+    "start": 7
+  },
+  {
+    "lines": {
+      "1": "Tranch",
+      "3": "Tranch:              10"
+    },
+    "text": "Magos os chamam de aracnídeos. Eu digo que são insetos: aranhas venenosas grandes o bastante para carregar ou comer um goblin inteiro. Escondem-se em árvores ou tetos à espera da presa.",
+    "start": 6
+  },
+  {
+    "lines": {
+      "1": "Lodo Ácido",
+      "3": "Lodo Ácido:   Incógnito"
+    },
+    "text": "Há teorias sobre a origem dos lodos ácidos: secreções de trolls, cogumelos amassados... Ninguém sabe ao certo, e ninguém sabe como se livrar deles.",
+    "start": 6
+  },
+  {
+    "lines": {
+      "7": "Monstros Humanoides"
+    }
+  },
+  {
+    "lines": {
+      "1": "Goblin",
+      "3": "Goblin:               5"
+    },
+    "text": "Sob a superfície vivem muitos seres terríveis. Por isso os goblins ficam na superfície... Só são perigosos em bandos enormes ou quando montam outros monstros em combate.",
+    "start": 6
+  },
+  {
+    "lines": {
+      "1": "Porc",
+      "3": "Porc:        10",
+      "4": "Capitão:     20",
+      "5": "O'ink Hai:   30"
+    },
+    "text": "Raros na superfície, os Porcs são homens-porcos bem conhecidos pelos anões da Grande Masmorra. Aventureiros: não os comam.",
+    "start": 8
+  },
+  {
+    "lines": {
+      "1": "Homem-Hamster",
+      "3": "Homem-Hamster:       20",
+      "4": "Rato Terrível:       40"
+    },
+    "text": "Toda criança conhece suas lendas. Há tanta verdade nelas que até os aventureiros mais ousados carregam um ramo de erva-antirrato por precaução.",
+    "start": 7
+  },
+  {
+    "lines": {
+      "1": "Troll",
+      "3": "Pântano: 60",
+      "4": "Caverna: 90"
+    },
+    "text": "Fogo e sol são as melhores armas contra trolls. O fogo anula a cura; o sol petrifica a pele por horas.",
+    "start": 7
+  },
+  {
+    "lines": {
+      "7": "Monstros Mágicos"
+    }
+  },
+  {
+    "lines": {
+      "1": "Mímico",
+      "3": "Mímico:          Varia"
+    },
+    "text": "Hoje o mímico é uma ameaça comum por causa dos bruxos malignos que vagam por essas terras. Qualquer objeto pode virar um, mas estátuas e baús são os favoritos.",
+    "start": 6
+  },
+  {
+    "lines": {
+      "0": "Leão de Cheshire",
+      "2": "Cheshire:    30",
+      "3": "Baskerville: 50",
+      "4": "Manchester:  80"
+    },
+    "text": "Estranho animal, totalmente invisível salvo o contorno da boca. Caçador solitário, consegue surpreender até o elfo mais cauteloso.",
+    "start": 7
+  },
+  {
+    "lines": {
+      "1": "Skulton",
+      "3": "Skulton:       Metade?"
+    },
+    "text": "Skultons são similares aos mímicos, mas feitos de ossos em vez de madeira, pedra ou aço. Dominar os mortos é uma grande maldade, praticada pelos piores magos: os necromantes.",
+    "start": 6
+  },
+  {
+    "lines": {
+      "1": "Dragão",
+      "3": "Dragão:           Ah!"
+    },
+    "text": "Entre os monstros mais temidos, dragões variam tanto quanto os homens. Os alados reinam nos céus, e os das cavernas dormem nas entranhas da terra. Podem ser menores que um cavalo",
+    "start": 6
+  },
+  {
+    "text": "ou maiores que uma casa. Alguns cospem fogo, outros gelo ou ácido fervente, e outros tecem magia com garras finas. Mas, seja qual for a espécie, um verdadeiro dragão sempre terá fome de tolos corajosos... Para devorar.",
+    "end": 13
+  }
+]

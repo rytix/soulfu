@@ -62,6 +62,26 @@ fn font_letter(letter: char) -> Option<u8> {
     }
 }
 
+/// Additional uppercase Portuguese glyphs in the native and high-resolution atlases.
+fn portuguese_font_letter(letter: char) -> Option<u8> {
+    let slot = match letter {
+        'À' => 0x83,
+        'Á' => 0x84,
+        'Â' => 0x85,
+        'Ã' => 0x86,
+        'Ç' => 0x87,
+        'É' => 0x88,
+        'Ê' => 0x89,
+        'Í' => 0x8A,
+        'Ó' => 0x8B,
+        'Ô' => 0x8C,
+        'Õ' => 0x8D,
+        'Ú' => 0x8E,
+        _ => return font_letter(letter),
+    };
+    Some(slot)
+}
+
 /// A text, or a list of them: scripts add something to the number of the first one.
 struct Entry {
     /// Such as settings.sound
@@ -128,6 +148,16 @@ impl Language {
     /// Makes a .LAN file: the number of texts, where each one starts, and the texts, with a 0 at the end of each.
     /// Also gives the names of the ones that are still in English.
     pub fn convert<'a>(&self, english: &'a Language) -> Result<(Vec<u8>, Vec<&'a str>), String> {
+        self.convert_with_font(english, font_letter)
+    }
+
+    pub fn convert_portuguese<'a>(&self, english: &'a Language) -> Result<(Vec<u8>, Vec<&'a str>), String> {
+        self.convert_with_font(english, portuguese_font_letter)
+    }
+
+    fn convert_with_font<'a>(
+        &self, english: &'a Language, glyph: fn(char) -> Option<u8>,
+    ) -> Result<(Vec<u8>, Vec<&'a str>), String> {
         if let Some(extra) = self.entries.iter().find(|entry| english.find(&entry.name).is_none()) {
             return Err(format!("ENGLISH.json doesn't have {}", extra.name));
         }
@@ -142,7 +172,7 @@ impl Language {
             for text in &translated.texts {
                 starts.push(texts.len());
                 for letter in text.chars() {
-                    texts.push(font_letter(letter).ok_or_else(|| {
+                    texts.push(glyph(letter).ok_or_else(|| {
                         format!("{} has a letter that isn't in the font: {}", entry.name, letter.escape_debug())
                     })?);
                 }
@@ -210,6 +240,32 @@ mod tests {
         let place = |text: &str| text.chars().map(|letter| font_letter(letter).unwrap()).collect::<Vec<_>>();
         assert_eq!(place("🔑Aé ¿Ñandú? ¡Él’s!"), b"\x07A\xE9 \xF8\xF1and\xFA? \xF7El's!");
         assert!("ðø÷þ\n\u{7}\u{7F}日".chars().all(|letter| font_letter(letter).is_none()));
+    }
+
+    #[test]
+    fn portuguese_uppercase_accents_have_distinct_glyphs() {
+        let text = "ÀÁÂÃÇÉÊÍÓÔÕÚ";
+        let actual: Vec<_> = text.chars().map(|c| portuguese_font_letter(c).unwrap()).collect();
+        assert_eq!(actual, (0x83..=0x8E).collect::<Vec<_>>());
+        let english = read(r#"{"a":"Title"}"#);
+        let pt = read(r#"{"a":"ÀÁÂÃÇÉÊÍÓÔÕÚ"}"#);
+        let (data, missing) = pt.convert_portuguese(&english).unwrap();
+        assert!(missing.is_empty());
+        assert_eq!(&data[8..20], actual.as_slice());
+        assert_eq!(data[20], 0);
+        assert_eq!(font_letter('Á'), Some(b'A'));
+        assert_eq!(portuguese_font_letter('ã'), Some(0xE3));
+    }
+
+    #[test]
+    fn portuguese_catalog_has_every_english_entry() {
+        let english = Language::read(include_bytes!("../../language/ENGLISH.json")).unwrap();
+        let portuguese = Language::read(include_bytes!("../../language/PTBR.json")).unwrap();
+        let (data, missing) = portuguese.convert_portuguese(&english).unwrap();
+        assert!(missing.is_empty());
+        let count = english.entries.iter().map(|e| e.texts.len()).sum::<usize>();
+        assert_eq!(u32::from_be_bytes(data[..4].try_into().unwrap()) as usize, count);
+        assert_eq!(portuguese.texts("menu.settings").unwrap()[0], "Configurações");
     }
 
     #[test]

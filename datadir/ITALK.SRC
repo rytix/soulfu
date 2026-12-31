@@ -6,7 +6,7 @@
 
 //-----------------------------------------------------------------------
 int GetName()
-  STANDARD.ItemName("TALK", NULL, 255, 0, 0, 0, 0)
+  STANDARD.ItemName(StringLanguage(TEXT_LEGACY_ITEMS_TALK), NULL, 255, 0, 0, 0, 0)
 
 //-----------------------------------------------------------------------
 int ExpressionFromAxis(int axis)
@@ -76,7 +76,7 @@ int Unpressed()
     self.rrtimer = 30
 
     StringClear(String(0))
-    StringAppend(String(0), "<TALK", 16)
+    StringAppend(String(0), StringLanguage(TEXT_LEGACY_MISC_TALK), 16)
     expression = ExpressionFromAxis(self.baxis)
     StringAppendNumber(String(0), expression, 16)
     StringAppend(String(0), ">", 16)

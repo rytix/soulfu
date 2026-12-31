@@ -211,10 +211,19 @@ fn glyph(x: f32, y: f32, rows: &[u8; 5], columns: usize) {
 /// calculated from the real callback, never a time-based or baked image.
 fn loading_label(g: &Game, screen: f32, progress: f32) {
     let number = percent(progress);
-    let label_width = 90.0;
+    let label_width = if g.engine.user_language == 6 && g.display.texture_ascii != 0 { 110.0 } else { 90.0 };
     let slot_width = 17.0 * CELL;
     let start = (screen - label_width - 10.0 - slot_width) * 0.5;
-    if g.display.kanji_data != NULL {
+    if g.engine.user_language == 6 && g.display.texture_ascii != 0 {
+        display_blend_trans();
+        display_texture_on();
+        display_pick_texture(g.display.texture_ascii);
+        g.display_color(WHITE);
+        for (i, glyph) in b"CARREGANDO".iter().copied().enumerate() {
+            display_font(glyph, start + i as f32 * 11.0, 226.0, 11.0);
+        }
+        display_blend_off();
+    } else if g.display.kanji_data != NULL {
         for i in 0..7 {
             g.display_color(WHITE);
             g.display_kanji(i, start + i as f32 * 12.0, 226.0, 18.0, 18.0);
