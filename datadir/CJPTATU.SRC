@@ -33,6 +33,9 @@ int KeepRolling(int target)
   if(self.daction == ACTION_SPECIAL_1)
     return TRUE
   if(!target)
+    if(CFOREST.ElfPet())
+      if(CFOREST.PetIdle(2.5))
+        return TRUE
     if(CFOREST.RoamingHostile())
       x = self.gotox-self.x
       y = self.gotoy-self.y

@@ -143,8 +143,12 @@ int GetName()
 
 //-----------------------------------------------------------------------
 int AIScript()
-  if(CDRAGON.AISwoopAndRise(30))
-    return FALSE
+  int self
+  self = FindSelf()
+  // A tamed bat obeys NORMAL orders; random wild swoops must not overwrite them.
+  if(self.owner >= MAX_CHARACTER || SystemGet(SYS_TAME,self.owner,TAME_COMPANION) != FindIndex(self))
+    if(CDRAGON.AISwoopAndRise(30))
+      return FALSE
   STANDARD.AIUseTripe()
   STANDARD.AIScript()
 

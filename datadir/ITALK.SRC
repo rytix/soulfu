@@ -116,9 +116,9 @@ int Unpressed()
         target = FindByIndex(i)
         if(target)
           if(target.aitimer > 0 && target.team == self.team)
-            target.aistate = STANDARD_AISTATE_RALLY
+            if(!CFOREST.SetPetOrderMode(target,STANDARD_AISTATE_RALLY))
+              target.aimode = count
             target.aitimer = RollDice(1, 10)
-            target.aimode = count
             target.target = FindIndex(self)
             count++
         i++
@@ -130,7 +130,7 @@ int Unpressed()
         target = FindByIndex(i)
         if(target)
           if(target.aitimer > 0 && target.team == self.team)
-            target.aistate = STANDARD_AISTATE_CHARGE
+            CFOREST.SetPetOrderMode(target,STANDARD_AISTATE_CHARGE)
             target.aitimer = RollDice(1, 10)
         i++
 
@@ -143,7 +143,7 @@ int Unpressed()
           if(target.aitimer > 0 && target.team == self.team)
             target.gotox = target.x
             target.gotoy = target.y
-            target.aistate = STANDARD_AISTATE_STAND
+            CFOREST.SetPetOrderMode(target,STANDARD_AISTATE_STAND)
             target.aitimer = RollDice(1, 10)
         i++
 
@@ -173,7 +173,7 @@ int Unpressed()
           target = FindByIndex(i)
           if(target)
             if(target.aitimer > 0 && target.team == self.team)
-              target.aistate = STANDARD_AISTATE_DOOR
+              CFOREST.SetPetOrderMode(target,STANDARD_AISTATE_DOOR)
               target.aitimer = RollDice(1, 10)
               target.target = door
           i++

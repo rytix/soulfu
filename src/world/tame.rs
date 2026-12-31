@@ -63,6 +63,9 @@ fn species_rank(script: &str, colors: u8, is_boss_room: bool) -> Option<Rank> {
         }
         "CGRUBMUM" | "CROACHIE" => by_variant([Rank::Tough, Rank::Tough, Rank::Late, Rank::Late]),
         "CWHELP" | "CWTSTRIX" => Some(Rank::Late),
+        // Ordinary Forest fauna only: never the quest bosses, plants or core golems.
+        "CJPFROG" | "CJPMONK" if !is_boss_room => Some(Rank::Common),
+        "CJPJAG" | "CJPTATU" | "CJPCENT" | "CJPDRAG" if !is_boss_room => Some(Rank::Tough),
         // The six living Desert creatures share a script. Mummies, spirits and boss rooms never qualify.
         "CDSMOB" if !is_boss_room && colors >> 5 <= 5 => Some(Rank::Tough),
         _ => None,
@@ -248,7 +251,13 @@ impl Game {
         self.mem.set(animal.target(), MAX_CHARACTER);
         self.mem.set(animal.experience(), 0);
         self.mem[animal.level()] = 1;
-        self.mem[animal.ai_state()] = AI_STATE_ATTACK_FOLLOW;
+        let script = self.mem.slice(MAIN_CHARACTER_SCRIPT_NAME + animal.number() as u32 * 8, 8);
+        if script.starts_with(b"CDSMOB\0") {
+            // Desert AI state encodes dive and burrow; a separate tagged order retains it.
+            self.mem[animal.ai_mode()] = 128 + AI_STATE_ATTACK_FOLLOW;
+        } else {
+            self.mem[animal.ai_state()] = AI_STATE_ATTACK_FOLLOW;
+        }
         // A dormant animal has no pending AI tick; ownership must wake it.
         if self.mem.get(animal.ai_timer()) == 0 {
             self.mem.set(animal.ai_timer(), 1);
@@ -275,6 +284,7 @@ impl Game {
         self.mem.set(animal.target(), MAX_CHARACTER);
         self.mem[animal.team()] = TEAM_NEUTRAL;
         self.mem[animal.ai_state()] = AI_STATE_WANDER;
+        if self.mem[animal.ai_mode()] >= 128 { self.mem[animal.ai_mode()] = 0; }
         self.tame_show_team(animal);
     }
 
@@ -386,8 +396,14 @@ impl Game {
             room < self.map.num_map_room && self.mem[MAP_ROOM_DATA + room as u32 * 40 + 13] & MAP_ROOM_FLAG_BOSS != 0;
         let Some(rank) = species_rank(&name, self.mem[animal.equip_colors(0)], is_boss_room) else { return false };
 
+        let bat_in_normal_flight = name == "CBAT"
+            && self.mem[animal.action()] == ACTION_JUMP
+            && self.mem.get(animal.flags()) & CHAR_HOVER_ON != 0
+            && self.mem[animal.hits()] > 0
+            && self.mem.get(animal.mount()) >= MAX_CHARACTER
+            && self.mem.get(animal.petrify_timer()) == 0;
         rank.listens_to(self.mem[elf.level()], self.mem[elf.dexterity()])
-            && self.character_is_free(animal)
+            && (self.character_is_free(animal) || bat_in_normal_flight)
             && self.mem.get(animal.rider()) >= MAX_CHARACTER
             && self.mem[animal.hits_max()] < 255
             && self.mem[animal.alpha()] >= 64

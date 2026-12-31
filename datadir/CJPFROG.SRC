@@ -76,7 +76,7 @@ int Refresh()
   self.timer = 1
   // Native hop only moves at poses 56..66. Extend airborne motion,
   // preserving stationary crouch, takeoff, planted feet and landing.
-  if(CFOREST.RoamingHostile() && self.action == ACTION_WALK)
+  if((CFOREST.RoamingHostile() || CFOREST.ElfPet()) && self.action == ACTION_WALK)
     if(self.frame >= 56 && self.frame <= 66)
       if(self.frame <= 63)
         CFOREST.Walk(0.265)
