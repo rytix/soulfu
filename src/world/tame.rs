@@ -28,7 +28,11 @@ const CLASS_ELF: u8 = 4;
 const CLASS_NONE: u8 = 255;
 const ITEM_TAME: u16 = 133;
 // The same as in DEFINE.TXT
+const AI_STATE_FOLLOW: u8 = 1;
 const AI_STATE_WANDER: u8 = 3;
+const AI_STATE_RALLY: u8 = 5;
+const AI_STATE_CHARGE: u8 = 7;
+const AI_STATE_DOOR: u8 = 8;
 const AI_STATE_ATTACK_FOLLOW: u8 = 4;
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -57,7 +61,7 @@ fn species_rank(script: &str, colors: u8, is_boss_room: bool) -> Option<Rank> {
         "CRAT" if variant == 2 && (is_boss_room || colors & 15 == 15) => None,
         "CRAT" => by_variant([Rank::Common, Rank::Common, Rank::Tough, Rank::Tough]),
         "CTRANCH" if variant == 3 => None,
-        "CTRANCH" => by_variant([Rank::Tough, Rank::Tough, Rank::Late, Rank::Late]),
+        "CTRANCH" => by_variant([Rank::Common, Rank::Tough, Rank::Late, Rank::Late]),
         "CWUFF" | "CSNAKE" | "CBAT" | "CGRUBBUG" | "CKITTEN" => {
             by_variant([Rank::Common, Rank::Tough, Rank::Late, Rank::Late])
         }
@@ -109,6 +113,8 @@ pub struct TameState {
     disturbed: Vec<(Character, u32)>,
     /// Elves who can switch to an animal, and until when
     switches: Vec<(Character, Character, u32)>,
+    // Room-local navigation history is deliberately not part of the save.
+    rat_rooms: Vec<(Character, u16)>,
 }
 
 impl TameState {
@@ -129,6 +135,7 @@ impl TameState {
         self.tamings.retain(|taming| taming.elf.number() != character && taming.animal.number() != character);
         self.disturbed.retain(|(animal, _)| animal.number() != character);
         self.switches.retain(|(elf, animal, _)| elf.number() != character && animal.number() != character);
+        self.rat_rooms.retain(|(rat, _)| rat.number() != character);
     }
 
     fn of(&self, elf: Character) -> Option<&Taming> {
@@ -181,6 +188,8 @@ impl Game {
             let animal = Character::nth(i as u32);
             if self.object.main_character_on[i as usize] != 0 && self.is_tamed(animal) {
                 self.tame_grow(animal);
+                self.tame_wake_rat(animal);
+                if self.mem[animal.ai_mode()] == 137 && self.mem.get(animal.ai_timer()) == 0 && self.is_visible_companion(animal) { self.mem.set(animal.ai_timer(), 1); }
             }
         }
     }
@@ -237,6 +246,9 @@ impl Game {
     }
 
     fn tame_capture(&mut self, elf: Character, animal: Character) {
+        // The confirmed capture consumed its ring. Clear even a surviving
+        // entry in a different player slot before this tick's waiting list.
+        self.aim_finish_item(elf, ITEM_TAME);
         let others: Vec<Character> = self.companions_of(elf).collect();
         for other in others {
             self.tame_release(other);
@@ -259,14 +271,189 @@ impl Game {
             self.mem[animal.ai_state()] = AI_STATE_ATTACK_FOLLOW;
         }
         // A dormant animal has no pending AI tick; ownership must wake it.
-        if self.mem.get(animal.ai_timer()) == 0 {
-            self.mem.set(animal.ai_timer(), 1);
-        }
+        // Start a fresh decision, not the remaining wild cooldown or waypoint.
+        self.mem.set(animal.ai_timer(), 1);
+        self.mem[animal.last_waypoint()] = 255;
+        self.mem[animal.next_waypoint()] = 255;
         // The room doesn't make a new one, or there would be experience without end
         self.mem[animal.room_object()] = 255;
         (0..6).for_each(|i| self.mem.set_item(animal.item(i), 0));
         self.tame_grow(animal);
         self.tame_show_team(animal);
+    }
+
+    /// Unlike an ordinary monster, the Elf's rat must never remain dormant after a
+    /// room change or after a scripted command temporarily clears its AI timer.
+    fn tame_rat_owner(&self, rat: Character) -> Option<Character> {
+        if !self.is_tamed(rat) || self.mem[rat.hits()] == 0 || self.mem[rat.team()] != TEAM_GOOD
+            || self.mem.slice(MAIN_CHARACTER_SCRIPT_NAME + u32::from(rat.number()) * 8, 8) != b"CRAT\0\0\0\0"
+        { return None; }
+        let owner = self.mem.get(rat.owner());
+        if owner >= MAX_CHARACTER || self.object.main_character_on[owner as usize] == 0 { return None; }
+        let elf = Character::nth(u32::from(owner));
+        (self.mem[elf.class()] == CLASS_ELF && self.mem[elf.hits()] > 0).then_some(elf)
+    }
+
+    fn tame_wake_rat(&mut self, rat: Character) {
+        if self.tame_rat_owner(rat).is_none() || self.tame_holding(rat) { return; }
+        let room = self.map.map_current_room;
+        if let Some((_, previous)) = self.tame.rat_rooms.iter_mut().find(|(c, _)| *c == rat) {
+            if *previous != room {
+                *previous = room;
+                self.mem[rat.last_waypoint()] = 255;
+                self.mem[rat.next_waypoint()] = 255;
+                self.mem[rat.ai_state()] = AI_STATE_ATTACK_FOLLOW;
+                self.mem.set(rat.target(), MAX_CHARACTER);
+                self.mem.set(rat.ai_timer(), 1);
+            }
+        } else {
+            self.tame.rat_rooms.push((rat, room));
+        }
+        if self.mem.get(rat.ai_timer()) == 0 {
+            self.mem.set(rat.ai_timer(), 1);
+        }
+    }
+
+    pub(super) fn tame_survival_decision(&mut self, animal: Character) -> bool {
+        if self.mem[animal.ai_mode()] != 137 || !self.is_visible_companion(animal) { return false; }
+        if self.tame_holding(animal) { self.mem.set(animal.ai_timer(), 1); return true; }
+        let script = self.sdf_find_filetype("CSURV", SDF_FILE_IS_RUN);
+        if script != NULL {
+            let run = self.sdf_index_get_data(script);
+            self.fast_run_script(run, FAST_FUNCTION_AISCRIPT, animal.ptr());
+        } else {
+            self.mem.set(animal.goto(), [self.mem.get(animal.x()),self.mem.get(animal.y())]);
+            self.mem.set(animal.ai_timer(), 8);
+        }
+        true
+    }
+
+    /// Native AI chooses combat and orders. Only recover an unreachable walking
+    /// destination for a captured rat. Every move still goes through real physics.
+    pub(super) fn tame_rat_navigate(&mut self, rat: Character) {
+        let Some(elf) = self.tame_rat_owner(rat) else { return; };
+        if self.tame_holding(rat) || !matches!(self.mem[rat.action()], ACTION_STAND | ACTION_WALK)
+            || self.mem.get(rat.petrify_timer()) != 0 || self.mem.get(rat.mount()) < MAX_CHARACTER
+        { return; }
+        let mode = self.mem[rat.ai_state()];
+        if !matches!(mode, AI_STATE_FOLLOW | AI_STATE_ATTACK_FOLLOW | AI_STATE_RALLY | AI_STATE_CHARGE | AI_STATE_DOOR) { return; }
+        let pos = |g: &Self, a: Character| [g.mem.get(a.x()), g.mem.get(a.y())];
+        let origin = pos(self, rat);
+        let owner = pos(self, elf);
+        let owner_distance = (owner[0]-origin[0]).hypot(owner[1]-origin[1]);
+        let target = self.mem.get(rat.target());
+        let target = (target < MAX_CHARACTER && self.object.main_character_on[target as usize] != 0)
+            .then(|| Character::nth(u32::from(target)));
+        let enemy = target.filter(|&c| self.mem[c.hits()] > 0 && self.mem[c.team()] != TEAM_GOOD && self.mem[c.team()] != TEAM_NEUTRAL);
+        let goal_actor = if mode == AI_STATE_DOOR {
+            let Some(door) = target else { return; }; door
+        } else if mode == AI_STATE_CHARGE || (mode == AI_STATE_ATTACK_FOLLOW && owner_distance <= 12.0) {
+            enemy.unwrap_or(elf)
+        } else { elf };
+        let goal = pos(self, goal_actor);
+        let dx = goal[0]-origin[0]; let dy = goal[1]-origin[1];
+        let distance = dx.hypot(dy);
+        // Stand on the reachable, near side of the owner, never blindly aim
+        // 3.5 feet behind their facing (which may be inside a cellar wall).
+        if goal_actor == elf {
+            self.mem.set(rat.target(), elf.number());
+            if distance < 3.6 {
+                self.mem.set(rat.goto(), origin);
+                return;
+            }
+        } else if distance < 2.0 { return; }
+        let stand_off = if goal_actor == elf { 3.5 } else { 0.0 };
+        if !distance.is_finite() || distance < 0.01 { return; }
+        let goal = [goal[0]-dx/distance*stand_off, goal[1]-dy/distance*stand_off];
+        let native = self.mem.get(rat.goto());
+        let radius = (self.mem.get(rat.box_size()) * 0.75).clamp(0.4, 1.2);
+        let height = f32::from(self.mem[rat.height()]);
+        let data = self.common.roombuffer;
+        let floor = |p: [f32; 2]| self.room_heightmap_height(data, p[0], p[1]);
+        let water = self.room.room_water_level;
+        let is_wet = self.mem.get(rat.flags()) & CHAR_IN_WATER != 0;
+        // Fixed obstacles are characters in classic rooms as well as geometry.
+        // Existing overlap is allowed to escape, never to go deeper into a prop.
+        let obstacles: Vec<_> = (0..MAX_CHARACTER).filter_map(|i| {
+            let c = Character::nth(u32::from(i));
+            if c == rat || c == goal_actor || self.object.main_character_on[i as usize] == 0
+                || self.mem[c.team()] != TEAM_NEUTRAL || self.mem.get(c.flags()) & CHAR_NO_COLLISION != 0
+                || self.mem.get(c.no_collision_timer()) > 0 { return None; }
+            let p = pos(self,c);
+            if (p[0]-origin[0]).hypot(p[1]-origin[1]) > 32.0 { return None; }
+            let size = self.mem.get(c.box_size());
+            (size > 0.15 && self.mem[c.height()] > 0 && (self.mem.get(c.z())-self.mem.get(rat.z())).abs() < 2.0)
+                .then_some((p,(size+radius).min(8.0)))
+        }).collect();
+        let safe = |a: [f32; 2], b: [f32; 2]| -> bool {
+            let dx = b[0]-a[0]; let dy = b[1]-a[1];
+            let d = dx.hypot(dy);
+            if !d.is_finite() || d < 0.01 { return false; }
+            let len = d.min(6.0);
+            let steps = (len / 0.6).ceil() as usize;
+            let mut prev = floor(a);
+            for k in 1..=steps {
+                let t = (k as f32 * len / steps as f32) / d;
+                let p = [a[0]+dx*t,a[1]+dy*t];
+                let f = floor(p);
+                if f > 75.0 || f < -60.0 || f > prev + 1.25 || f < prev - 2.5
+                    || (!is_wet && f+height*0.4 < water) { return false; }
+                for sign in [-1.0,1.0] {
+                    let side = [p[0]+sign*dy/d*radius,p[1]-sign*dx/d*radius];
+                    let s = floor(side);
+                    if s > f + 1.5 || s < f - 2.5 || (!is_wet && s+height*0.4<water) { return false; }
+                }
+                for &(q,r) in &obstacles {
+                    let old = (a[0]-q[0]).hypot(a[1]-q[1]);
+                    let next = (p[0]-q[0]).hypot(p[1]-q[1]);
+                    if (old >= r && next < r - 0.05) || (old < r && next < old - 0.05) { return false; }
+                }
+                prev = f;
+            }
+            true
+        };
+        let destination = if safe(origin,goal) { Some(goal) }
+            else if (native[0]-origin[0]).hypot(native[1]-origin[1]) > 1.25 && safe(origin,native) { Some(native) }
+            else {
+                // Search a bounded grid only when both direct and native room
+                // waypoints are unusable. Choose the reachable point closest to
+                // the real goal, and walk toward its first two clear steps.
+                const N: usize = 17;
+                const STEP: f32 = 1.6;
+                let center = (N*N)/2;
+                let point = |i: usize| [origin[0]+(i%N) as f32*STEP-8.0*STEP, origin[1]+(i/N) as f32*STEP-8.0*STEP];
+                let mut parent = [usize::MAX; N*N]; parent[center] = center;
+                let mut queue = std::collections::VecDeque::from([center]);
+                let mut best = center;
+                let score = |i: usize| { let p=point(i); (p[0]-goal[0]).hypot(p[1]-goal[1]) };
+                while let Some(i) = queue.pop_front() {
+                    if score(i) < score(best) { best=i; }
+                    if score(best) < 1.25 { break; }
+                    for (ox,oy) in [(1,0),(-1,0),(0,1),(0,-1),(1,1),(-1,1),(1,-1),(-1,-1)] {
+                        let x=(i%N) as i32+ox; let y=(i/N) as i32+oy;
+                        if x<0 || y<0 || x>=N as i32 || y>=N as i32 { continue; }
+                        let j=y as usize*N+x as usize;
+                        if parent[j]!=usize::MAX || !safe(point(i),point(j)) { continue; }
+                        parent[j]=i; queue.push_back(j);
+                    }
+                }
+                if best == center { None }
+                else {
+                    let mut path=vec![best];
+                    while parent[*path.last().unwrap()]!=center { path.push(parent[*path.last().unwrap()]); }
+                    path.reverse();
+                    let first=path[0];
+                    let next=path.get(1).copied().filter(|&i|safe(origin,point(i))).unwrap_or(first);
+                    Some(point(next))
+                }
+            };
+        if let Some(next) = destination {
+            self.mem.set(rat.goto(), next);
+        }
+        // No native idle timeout or heart detour can leave a far rat motionless
+        // for several seconds; next decision in at most 10 updates.
+        let timer = self.mem.get(rat.ai_timer());
+        if timer > 10 { self.mem.set(rat.ai_timer(), 10); }
     }
 
     /// The animal goes its own way, and is what it was before.
@@ -297,6 +484,49 @@ impl Game {
 
     fn is_tamed(&self, animal: Character) -> bool {
         self.mem[animal.stats_before(0)] > 0 && self.mem[animal.class()] == CLASS_NONE
+    }
+
+    /// Only living, genuinely domesticated fauna with a living Elf owner.
+    pub(crate) fn is_visible_companion(&self, animal: Character) -> bool {
+        if self.object.main_character_on[animal.number() as usize] == 0
+            || self.mem[animal.hits()] == 0 || !self.is_tamed(animal) {
+            return false;
+        }
+        let owner = self.mem.get(animal.owner());
+        if owner >= MAX_CHARACTER || self.object.main_character_on[owner as usize] == 0 { return false; }
+        let elf = Character::nth(owner as u32);
+        self.mem[elf.class()] == CLASS_ELF && self.mem[elf.hits()] > 0
+            && self.mem[elf.team()] == self.mem[animal.team()]
+    }
+
+    pub(crate) fn tamed_marker_characters(&self) -> Vec<Character> {
+        if self.network_guest_readonly() { return self.network_guest_tamed_characters(); }
+        (0..MAX_CHARACTER).map(|i| Character::nth(i as u32))
+            .filter(|&animal| self.is_visible_companion(animal)).collect()
+    }
+
+    /// Camera-facing green diamond, black outline; depth testing prevents
+    /// revealing a pet completely behind walls.
+    pub(crate) fn draw_tamed_markers(&self) {
+        let pets = self.tamed_marker_characters();
+        if pets.is_empty() { return; }
+        let side = [self.mem.f32(ROTATE_CAMERA_MATRIX),self.mem.f32(ROTATE_CAMERA_MATRIX+16),self.mem.f32(ROTATE_CAMERA_MATRIX+32)];
+        let up = [self.mem.f32(ROTATE_CAMERA_MATRIX+8),self.mem.f32(ROTATE_CAMERA_MATRIX+24),self.mem.f32(ROTATE_CAMERA_MATRIX+40)];
+        use crate::graphics::gl;
+        gl::with_world_overlay(false, true, || {
+            for pet in pets {
+                let p=[self.mem.get(pet.x()),self.mem.get(pet.y()),self.mem.get(pet.z()) + f32::from(self.mem[pet.height()]).max(1.)+0.7];
+                for (scale, color) in [(1.0,[15,26,19,255]),(0.72,[96,238,106,255])] {
+                    gl::color4ub(color[0],color[1],color[2],color[3]);
+                    gl::begin(gl::TRIANGLE_FAN);
+                    for [u,v] in [[0.,0.48],[0.40,0.],[0.,-0.48],[-0.40,0.]] {
+                        let q: [f32;3]=std::array::from_fn(|i|p[i]+scale*(u*side[i]+v*up[i]));
+                        gl::vertex3f(q[0],q[1],q[2]);
+                    }
+                    gl::end();
+                }
+            }
+        });
     }
 
     /// The animals that this Elf tamed.  It's one, or none.
@@ -496,11 +726,16 @@ const TAME_ANIMAL: i32 = 1;
 const TAME_COMPANION: i32 = 2;
 const TAME_REACH: i32 = 3;
 const TAME_HOLDING: i32 = 4;
+const TAME_RAT_NAVIGATION: i32 = 5;
 
 impl Game {
     /// `TAME_ANIMAL` starts with an animal, and `TAME_PROGRESS` forgets how it ended.
     pub fn tame_set(&mut self, elf: i32, what: i32, value: i32) {
         let numbers = 0..MAX_CHARACTER as i32;
+        if what == TAME_RAT_NAVIGATION && numbers.contains(&elf) {
+            self.tame_rat_navigate(Character::nth(elf as u32));
+            return;
+        }
         if !numbers.contains(&elf) || !matches!(what, TAME_PROGRESS | TAME_ANIMAL) {
             return;
         }

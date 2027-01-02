@@ -104,6 +104,143 @@ fn castle_town_native_markers_residents_and_shop_doors() {
 }
 
 #[test]
+fn castle_open_portals_match_rear_arch_without_changing_door_actors() {
+    let mut room = TestRoom::new();
+    room.call("MAPGEN.SETUP", &[]);
+    let srf = room.file("TOWN000", SDF_FILE_IS_SRF);
+    let walls = room.file("WALLSET0", SDF_FILE_IS_DDD);
+    room.call("MAPGEN.SETCURRENTROOM", &[0]);
+    room.obj_setup();
+    room.map_enter_room(srf, walls, 0);
+    assert_eq!(room.room.castle_portals.len(), 2);
+    for portal in &room.room.castle_portals {
+        // Each opening is wide enough for its gate and has the exact raised
+        // arch above the lintel; its base is at ground level.
+        assert_eq!(portal.opening[0][2], 0.0);
+        assert_eq!(portal.opening[1][2], 0.0);
+        assert!((portal.opening[0][0] - portal.opening[1][0]).hypot(portal.opening[0][1] - portal.opening[1][1]) > 13.7);
+        assert!((portal.opening[10][2] - 14.1).abs() < 0.1);
+    }
+    let script = room.file("CDOOR", SDF_FILE_IS_RUN);
+    let doors: Vec<_> = (0..MAX_CHARACTER as u32).map(Character::nth).filter(|ch| {
+        room.is_alive(*ch) && room.object.main_character_script_start[ch.number() as usize] == script
+    }).collect();
+    assert_eq!(doors.len(), 2);
+    let mut opened = 0;
+    for door in doors {
+        let old_pos = room.mem.get(door.position());
+        let old_flags = room.mem.get(door.flags());
+        let old_action = room.mem[door.default_action()];
+        let old_frame = room.mem.get(door.frame());
+        let model = room.model_slot_get_ptr(door.base_model().ptr());
+        let open = room.file("OPENDOOR", SDF_FILE_IS_RDY);
+        if model == open && old_action == ACTION_KNOCK_OUT {
+            let portal = room.castle_open_portal(door).expect("rear visual opening");
+            opened += 1;
+            assert!((old_pos[0] - portal.center[0]).hypot(old_pos[1] - portal.center[1]) < 7.0);
+            let [x, y]: [f32; 2] = std::array::from_fn(|i| (portal.opening[0][i] + portal.opening[1][i]) * 0.5);
+            // CDOOR spawns 0.9 feet outward from the authored wall midpoint;
+            // derive inward from those positions even before its first AI tick.
+            let inward = [portal.center[0] - old_pos[0], portal.center[1] - old_pos[1]];
+            let length = inward[0].hypot(inward[1]);
+            assert!((length - 0.9).abs() < 0.05);
+            let signed = ((x - portal.center[0]) * inward[0] + (y - portal.center[1]) * inward[1]) / length;
+            assert!((signed + 4.92).abs() < 0.05, "black opening must be at the rear of the stone tunnel, not the front: {signed:.3}");
+        }
+        room.mem[door.default_action()] = ACTION_STAND;
+        assert!(room.castle_open_portal(door).is_none(), "closed arena gate stays visible");
+        room.mem[door.default_action()] = old_action;
+        assert_eq!(room.mem.get(door.position()), old_pos);
+        assert_eq!(room.mem.get(door.flags()), old_flags);
+        assert_eq!(room.mem.get(door.frame()), old_frame);
+    }
+    assert!(opened > 0, "native campaign exit should use the rear black opening");
+}
+
+/// Load the actual city assets through the room builder, then exercise the
+/// normal viewport entry point rather than a synthetic collision box.
+#[test]
+fn six_city_building_camera_blocks_and_releases_native_orbit_without_moving_hero() {
+    use crate::graphics::camera::Camera;
+    let mut room = TestRoom::new();
+    let walls = room.file("WALLSET0", SDF_FILE_IS_DDD);
+    let distance = |a: [f32; 3], b: [f32; 3]| {
+        (a[0]-b[0]).hypot(a[1]-b[1]).hypot(a[2]-b[2])
+    };
+    for name in ["TOWN000", "ELFTWN0", "CAVESTN0", "DESTOWN0", "MINESTN0", "WIZCITY0"] {
+        let srf = room.file(name, SDF_FILE_IS_SRF);
+        room.obj_setup();
+        room.map_enter_room(srf, walls, -1);
+        let markers = room.particles("PSHOP");
+        assert!(!markers.is_empty(), "{name}: native shops");
+        let cache = room.room.city_camera.as_ref().expect("native city architecture cache");
+        assert!(cache.test_triangle_count() > 20, "{name}: geometry coverage");
+        println!("{name}: {} camera triangles",cache.test_triangle_count());
+        // Select an actually accessible street point near a shop with a
+        // real facade across the orbit, at least eight feet away.
+        let mut blocked = None;
+        'find: for marker in markers {
+            let p = [room.mem.get(marker.x()), room.mem.get(marker.y()), room.mem.get(marker.z())];
+            for [dx,dy] in [[0.,0.],[-4.,0.],[4.,0.],[0.,-4.],[0.,4.],[-8.,0.],[8.,0.],[0.,-8.],[0.,8.]] {
+                let xy = [p[0]+dx,p[1]+dy];
+                let z = room.room_heightmap_height(room.common.roombuffer,xy[0],xy[1]);
+                if (z-p[2]).abs() > 2.0 { continue; }
+                let target = [xy[0],xy[1],z+3.0];
+                for n in 0..16u16 {
+                    let cam = Camera { turn:[n*4096,4096], turn_add:[0;2], distance:26.,
+                        wanted_distance:26., target };
+                    let approach = Camera {distance:8., ..cam};
+                    if cache.test_visible(target,approach.place()) && !cache.test_visible(target,cam.place()) {
+                        blocked = Some((xy,z,cam)); break 'find;
+                    }
+                }
+            }
+        }
+        let (xy,z,camera) = blocked.unwrap_or_else(||panic!("{name}: no native street to facade sample"));
+        let player = room.spawn_player(xy,0);
+        room.mem.set(player.z(),z);
+        room.mem.set(player.floor_z(),z);
+        let before = room.mem.get(player.position());
+        room.engine.play_game_active = true;
+        room.split.shown = None;
+        room.set_shared_camera(&camera);
+        let corrected: [f32;3] = room.mem.floats(CAMERA_XYZ);
+        println!("{name}: target {:?}, wanted {:?}, corrected {:?}",camera.target,camera.place(),corrected);
+        assert!(distance(corrected,camera.place()) > 0.05, "{name}: native shared camera is blocked");
+        assert!(distance(corrected,camera.target) >= 3.99, "{name}: eye inside hero");
+        assert!(room.room.city_camera.as_ref().unwrap().test_visible(camera.target,corrected),"{name}: eye beyond wall");
+        assert_eq!(room.shared_camera(),camera,"{name}: stored orbit unchanged");
+        // Split-camera history must not inherit the shared camera correction.
+        room.split.shown = Some(0);
+        room.set_shared_camera(&camera);
+        let split: [f32;3] = room.mem.floats(CAMERA_XYZ);
+        assert!(distance(split,corrected)<0.01,"{name}: independent split view");
+        let mut clear = false;
+        for n in 2..15u16 {
+            let angle = Camera {turn:[camera.turn[0].wrapping_add(n*4096),camera.turn[1]],..camera};
+            if !room.room.city_camera.as_ref().unwrap().test_visible(angle.target,angle.place()) {continue;}
+            room.set_shared_camera(&angle);
+            let result: [f32;3] = room.mem.floats(CAMERA_XYZ);
+            if distance(result,angle.place()) < 0.01 {
+                clear = true;
+                assert_eq!(room.shared_camera(),angle);
+                break;
+            }
+        }
+        assert!(clear,"{name}: turn away from building restores requested distance");
+        room.set_shared_camera(&camera);
+        let result: [f32;3] = room.mem.floats(CAMERA_XYZ);
+        assert!(distance(result,camera.place())>0.05,"{name}: returning angle blocks again");
+        assert_eq!(room.mem.get(player.position()),before,"{name}: camera must never move hero");
+        room.engine.play_game_active = false;
+    }
+    let cellar = room.file("CELLR000", SDF_FILE_IS_SRF);
+    room.obj_setup();
+    room.map_enter_room(cellar,walls,-1);
+    assert!(room.room.city_camera.is_none(),"combat maps keep original camera");
+}
+
+#[test]
 fn castle_gate_passage_on_foot_and_on_vehicles() {
     for vehicle in [None, Some("CKART"), Some("CCOPTER")] {
         let (mut room, player) = super::forest_tests::new_map();
@@ -227,6 +364,12 @@ fn castle_gate_passage_on_foot_and_on_vehicles() {
                 room.mem.set(carrier.velocity_x(), 0.0);
                 room.mem.set(carrier.velocity_y(), 0.0);
             }
+            // The open portal renderer and the native transition must agree
+            // on the rear black plane, preserving the tunnel before it.
+            let portal = room.castle_open_portal(gate).expect("open city gate visual");
+            let black: [f32; 2] =
+                std::array::from_fn(|i| (portal.opening[0][i] + portal.opening[1][i]) * 0.5);
+            let mut crossing = None;
             for _ in 0..500 {
                 let pos = room.place(carrier);
                 let way = [outward[0] - pos[0], outward[1] - pos[1]];
@@ -242,11 +385,18 @@ fn castle_gate_passage_on_foot_and_on_vehicles() {
                     room.play(1);
                 }
                 if room.map_get(0, MAP_ROOM_CURRENT) != Some(city) {
+                    crossing = Some((pos[0] - black[0]) * inward[0] + (pos[1] - black[1]) * inward[1]);
                     break;
                 }
             }
             room.point([0.0; 2]);
             assert_eq!(room.map_get(0, MAP_ROOM_CURRENT), Some(from), "can't return through gate");
+            let depth = crossing.expect("native transition occurred while moving");
+            println!("{vehicle:?} crossing at {depth:.3} ft from Castle's drawn black plane");
+            // Record the position immediately before the physics step that
+            // transitioned. Allow the movement covered by one update, but
+            // reject early warps at the front and late ones after the portal.
+            assert!((-1.0..=3.0).contains(&depth), "transition not at the rear black opening: {depth:.3} ft");
             // Finish any practice before using the fixture to load a different neighbor.
             if room.arena_training.active() {
                 room.call("CDOOR.CHANGEROOM", &[city, 0]);

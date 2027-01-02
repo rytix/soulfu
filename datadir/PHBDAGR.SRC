@@ -1,0 +1,28 @@
+// Returning dagger; movement and per-pass contacts are managed by the native Hubbin state.
+int Event()
+  int self,target,owner,oldhits,drain
+  self = FindSelf()
+  if(self.event == EVENT_HIT_CHARACTER)
+    target = FindTarget()
+    if(target && target.hits > 0 && (target.team == TEAM_MONSTER || target.team == TEAM_EVIL))
+      oldhits = target.hits
+      if(self.misc3 == WEAPON_VARIANT_POISON)
+        STANDARD.PoisonCharacter(self.target,self.owner,600)
+      if(self.dtype == DAMAGE_FIRE && target.combo < 2)
+        PBURNING.Effect(target,4,self.owner)
+      DamageTarget(self.dtype&15,self.misc6,self.misc7)
+      if(self.misc3 == WEAPON_VARIANT_UNHOLY && !(target.flags & CHAR_NO_BACKSTAB))
+        owner = FindOwner()
+        drain = oldhits-target.hits
+        if(owner && drain > 0)
+          owner.hits = owner.hits+drain
+          if(owner.hits > owner.hitsmax-owner.hitstap)
+            owner.hits = owner.hitsmax-owner.hitstap
+      PSPARK.Effect(self.x,self.y,self.z,4,2)
+  if(self.event == EVENT_HIT_WALL || self.event == EVENT_BLOCKED || self.event == EVENT_DEFLECTED || self.event == EVENT_HIT_FLOOR || self.event == EVENT_HIT_WATER)
+    self.misc0 = 1
+    self.vx = 0.0
+    self.vy = 0.0
+    self.vz = 0.0
+  if(self.event == EVENT_TIMER)
+    GoPoof(POOF_SELF)

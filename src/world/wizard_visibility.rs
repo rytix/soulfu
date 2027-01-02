@@ -113,6 +113,10 @@ impl Triangle {
         Some(Self { p, bounds, normal: unit(cross(sub(p[1], p[0]), sub(p[2], p[0]))), key: None, panel: None })
     }
     fn intersection(self, from: Point, delta: Point) -> Option<f32> {
+        self.intersection_min(from, delta, 0.015)
+    }
+
+    fn intersection_min(self, from: Point, delta: Point, min_t: f32) -> Option<f32> {
         let e1 = sub(self.p[1], self.p[0]);
         let e2 = sub(self.p[2], self.p[0]);
         let h = cross(delta, e2);
@@ -133,7 +137,7 @@ impl Triangle {
         }
         let t = dot(e2, q) * inv;
         // Ignore contact immediately at the character, but not a nearby wall.
-        (t > 0.015 && t < 1.0).then_some(t)
+        (t > min_t && t < 1.0).then_some(t)
     }
 }
 
@@ -165,7 +169,7 @@ pub(crate) struct TowerVisibility {
 }
 
 impl TowerVisibility {
-    #[cfg(test)]
+    /// Ordinary solid geometry for camera-only obstruction, with no cutaway tags.
     pub(crate) fn new(triangles: impl IntoIterator<Item = [Point; 3]>) -> Self {
         let mut this = Self {
             triangles: triangles.into_iter().filter_map(Triangle::new).collect(),
@@ -268,6 +272,11 @@ impl TowerVisibility {
 
     pub(crate) fn hidden_component_triangle(&self, ids: TriangleKey) -> bool {
         self.linked_hidden.contains(&triangle_key(ids))
+    }
+
+    /// Geometry deliberately made cutaway-capable must not become solid camera blockers.
+    pub(crate) fn is_linked_triangle(&self, ids: TriangleKey) -> bool {
+        self.linked_keys.contains(&triangle_key(ids))
     }
 
     pub(crate) fn clear_cutaway(&mut self) {
@@ -409,26 +418,29 @@ impl TowerVisibility {
     }
 
     fn hit_fraction(&self, from: Point, to: Point) -> Option<f32> {
+        self.hit_fraction_min(from, to, 0.015)
+    }
+    fn hit_fraction_min(&self, from: Point, to: Point, min_t: f32) -> Option<f32> {
         if self.nodes.is_empty() {
             return None;
         }
         let delta = sub(to, from);
         let mut hit = 1.0f32;
-        self.trace(0, from, delta, &mut hit);
+        self.trace(0, from, delta, &mut hit, min_t);
         (hit < 1.0).then_some(hit)
     }
-    fn trace(&self, node: usize, from: Point, delta: Point, hit: &mut f32) {
+    fn trace(&self, node: usize, from: Point, delta: Point, hit: &mut f32, min_t: f32) {
         let n = &self.nodes[node];
         if !n.bounds.hit(from, delta, *hit) {
             return;
         }
         if let Some(children) = n.children {
-            self.trace(children[0], from, delta, hit);
-            self.trace(children[1], from, delta, hit);
+            self.trace(children[0], from, delta, hit, min_t);
+            self.trace(children[1], from, delta, hit, min_t);
         } else {
             for triangle in &self.triangles[n.start..n.end] {
                 if !triangle.key.is_some_and(|key| self.hidden.contains(&key)) && triangle.bounds.hit(from, delta, *hit) {
-                    if let Some(t) = triangle.intersection(from, delta) {
+                    if let Some(t) = triangle.intersection_min(from, delta, min_t) {
                         *hit = (*hit).min(t);
                     }
                 }
@@ -442,6 +454,98 @@ impl TowerVisibility {
 
     fn visible_count(&self, focus: &[Point], camera: Point) -> usize {
         focus.iter().filter(|&&p| self.visible(p, camera)).count()
+    }
+
+    /// City buildings shorten only the rendered camera boom, never its stored
+    /// angle or zoom. A small corridor accounts for the near-frustum plane.
+    /// Each viewport has its own return history; shorten immediately, extend smoothly.
+    pub(crate) fn resolve_city_orbit(&mut self, target: Point, desired: Point, focus: &[Point], view: usize) -> Point {
+        if self.nodes.is_empty() || focus.is_empty() {
+            return desired;
+        }
+        // A shared/smoothed target can temporarily lie inside a house between
+        // actual heroes. Use the closest actual focus only in that degenerate case.
+        let anchor = if focus.iter().any(|&p| self.hit_fraction_min(p, target, 0.0005).is_none()) {
+            target
+        } else {
+            *focus.iter().min_by(|a, b| length(sub(**a, target)).total_cmp(&length(sub(**b, target)))).unwrap()
+        };
+        let delta = sub(desired, anchor);
+        let distance = length(delta);
+        if distance < 0.01 {
+            return desired;
+        }
+        let requested = unit(delta);
+        let mut direction = requested;
+        let mut clear = self.city_clear_distance(anchor, direction, distance);
+        let minimum = distance.min(4.0);
+        // Do not jam the rendered eye into the hero. In the uncommon case of
+        // a facade immediately beside a player, use the first safe modestly
+        // raised orbit. These are view-only alternatives, never input changes.
+        if clear < minimum {
+            let pitch = requested[2].atan2(requested[0].hypot(requested[1]));
+            let yaw = requested[0].atan2(requested[1]);
+            for (dy, dp) in [(0f32, 15f32), (0., 30.), (0., 50.), (-25., 30.),
+                (25., 30.), (-60., 40.), (60., 40.), (180., 35.), (0., 80.)]
+            {
+                let y = yaw + dy.to_radians();
+                let p = (pitch + dp.to_radians()).min(88f32.to_radians());
+                let trial = [y.sin() * p.cos(), y.cos() * p.cos(), p.sin()];
+                let stop = self.city_clear_distance(anchor, trial, distance);
+                if stop >= minimum {
+                    direction = trial;
+                    clear = stop;
+                    break;
+                }
+            }
+            if clear < minimum {
+                // A fully enclosed target may have no feasible orbit. Do not
+                // force the eye inside the character in that situation.
+                self.last[view.min(4)] = None;
+                return desired;
+            }
+        }
+        let view = view.min(4);
+        let mut rendered_distance = clear;
+        if let Some(old) = self.last[view] {
+            let old_length = length(old.rendered);
+            // The regular zoom already has inertia. Add an ease only after
+            // correction, and only if the requested direction still agrees.
+            if old_length + 0.02 < length(old.desired)
+                && old_length < clear
+                && dot(unit(old.desired), requested) > 0.94
+                && dot(direction, requested) > 0.999
+            {
+                rendered_distance = (old_length + (clear - old_length) * 0.24).max(minimum).min(clear);
+            }
+        }
+        let result = add(anchor, mul(direction, rendered_distance));
+        self.last[view] = Some(LastView { desired: delta, rendered: sub(result, anchor) });
+        if (rendered_distance - distance).abs() < 0.001 && dot(direction, requested) > 0.99999 {
+            desired
+        } else {
+            result
+        }
+    }
+
+    fn city_clear_distance(&self, anchor: Point, direction: Point, distance: f32) -> f32 {
+        let lateral = unit([direction[1], -direction[0], 0.0]);
+        let up = unit(cross(lateral, direction));
+        let ray_distance = distance + 0.85;
+        let mut clear = distance;
+        for offset in [[0., 0., 0.], mul(lateral, 0.65), mul(lateral, -0.65), mul(up, 0.65), mul(up, -0.65)] {
+            let from = add(anchor, offset);
+            let end = add(from, mul(direction, ray_distance));
+            if let Some(t) = self.hit_fraction_min(from, end, 0.0005) {
+                clear = clear.min((t * ray_distance - 1.15).max(0.05));
+            }
+        }
+        clear
+    }
+
+    #[cfg(test)]
+    pub(crate) fn test_triangle_count(&self) -> usize {
+        self.triangles.len()
     }
 
     /// Select a clear render location. Keep the ordinary camera if it works; try modest pitch
@@ -548,6 +652,27 @@ impl TowerVisibility {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn city_orbit_stops_before_wall_and_keeps_camera_outside_hero() {
+        let wall = [[[-10., 7., -2.], [10., 7., -2.], [10., 7., 12.]],
+                    [[-10., 7., -2.], [10., 7., 12.], [-10., 7., 12.]]];
+        let mut cache = TowerVisibility::new(wall);
+        let target = [0.,0.,4.];
+        let desired = [0.,25.,12.];
+        let first = cache.resolve_city_orbit(target,desired,&[target],4);
+        assert!(length(sub(first,target)) >= 4. && first[1] < 7.);
+        assert!(cache.visible(target,first));
+        assert!(length(cross(sub(first,target),sub(desired,target))) < 0.01);
+        let free = [0.,-25.,12.];
+        assert_eq!(cache.resolve_city_orbit(target,free,&[target],0),free);
+        assert_eq!(cache.resolve_city_orbit(target,free,&[target],4),free);
+        let near = [0.,6.6,4.];
+        let desired = [0.,24.,10.];
+        let corrected = cache.resolve_city_orbit(near,desired,&[near],4);
+        assert!(length(sub(corrected,near)) >= 4.);
+        assert!(cache.visible(near,corrected));
+    }
+
     #[test]
     fn wall_is_avoided_without_moving_the_requested_orbit() {
         let wall = [[[0., 6., -5.], [12., 6., -5.], [12., 6., 10.]], [[0., 6., -5.], [12., 6., 10.], [0., 6., 10.]]];

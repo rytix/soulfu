@@ -165,6 +165,59 @@ pub fn skip(next_too: bool) {
     });
 }
 
+/// Render a non-colliding opaque doorway fill with exactly scoped state.
+/// Restores state via the ordinary calls so software, GPU and replay draws
+/// see the same transitions, regardless of the preceding particle pass.
+pub(crate) fn draw_black_portal(opening: [[f32; 3]; 19]) {
+    let (settings, depth_write, smooth, color) = with(|g| (
+        [(TEXTURE_2D, g.texture_on), (BLEND, g.blend_on), (DEPTH_TEST, g.depth_on),
+         (CULL_FACE, g.cull_on), (ALPHA_TEST, g.alpha_on), (STENCIL_TEST, g.stencil_on)],
+        g.depth_write, g.smooth, g.color,
+    ));
+    for (cap, _) in settings {
+        if cap == DEPTH_TEST { enable(cap); } else { disable(cap); }
+    }
+    depth_mask(true);
+    shade_model(FLAT);
+    color4ub(0, 0, 0, 255);
+    begin(TRIANGLE_FAN);
+    for [x, y, z] in opening {
+        vertex3f(x, y, z);
+    }
+    end();
+    for (cap, on) in settings {
+        if on { enable(cap); } else { disable(cap); }
+    }
+    depth_mask(depth_write);
+    shade_model(if smooth { SMOOTH } else { FLAT });
+    color4ub(color[0], color[1], color[2], color[3]);
+}
+
+/// Scoped world-space UI pass, restoring the native renderer for each viewport.
+pub(crate) fn with_world_overlay(textured: bool, depth_test: bool, draw: impl FnOnce()) {
+    let (settings, depth_write, blend, color, texture, tex) = with(|g| (
+        [(TEXTURE_2D, g.texture_on), (BLEND, g.blend_on), (DEPTH_TEST, g.depth_on),
+         (CULL_FACE, g.cull_on), (ALPHA_TEST, g.alpha_on), (STENCIL_TEST, g.stencil_on)],
+        g.depth_write, g.blend, g.color, g.texture, g.tex,
+    ));
+    for (cap, _) in settings {
+        if cap == BLEND || (cap == TEXTURE_2D && textured) || (cap == DEPTH_TEST && depth_test) {
+            enable(cap);
+        } else { disable(cap); }
+    }
+    blend_func(SRC_ALPHA, ONE_MINUS_SRC_ALPHA);
+    depth_mask(false);
+    draw();
+    for (cap, on) in settings {
+        if on { enable(cap); } else { disable(cap); }
+    }
+    blend_func(SRC_ALPHA, match blend { Blend::Mix => ONE_MINUS_SRC_ALPHA, Blend::Add => ONE });
+    depth_mask(depth_write);
+    color4ub(color[0], color[1], color[2], color[3]);
+    bind_texture(TEXTURE_2D, texture as u32);
+    tex_coord2f(tex[0], tex[1]);
+}
+
 // ---- functions
 
 macro_rules! functions {
@@ -797,6 +850,24 @@ mod tests {
         let (sky, floor) = picture.split_at(picture.len() / 2);
         assert!(sky.iter().all(|color| *color == 0));
         assert!(floor.iter().all(|color| *color == 200));
+    }
+
+    #[test]
+    fn talk_companion_overlay_over_wall_and_restore_depth() {
+        start();
+        disable(TEXTURE_2D); disable(BLEND); disable(CULL_FACE);
+        enable(DEPTH_TEST); depth_mask(true);
+        color4ub(80,0,0,255); square(10.,90.,0.5);
+        // Marker behind a real depth occluder must remain hidden.
+        with_world_overlay(false,true,||{color4ub(180,0,0,255);square(20.,80.,0.0);});
+        // Speech is UI, so its glyph can cover the occluder.
+        with_world_overlay(false,false,||{color4ub(240,0,0,255);square(40.,60.,0.0);});
+        // Subsequent world drawing must still respect the wall.
+        color4ub(120,0,0,255);square(0.,100.,0.0);
+        let out=picture();
+        assert_eq!(out[50*SIZE as usize+50],240);
+        assert_eq!(out[30*SIZE as usize+30],80);
+        assert_eq!(out[0],120);
     }
 
     #[test]

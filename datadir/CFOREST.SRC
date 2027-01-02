@@ -188,6 +188,8 @@ int ElfPet()
 
 // Desert has its own aistate (dive, emerge), so use a tagged independent order lane.
 int PetOrderMode(int self)
+  if(self.aimode == 137 && self.owner < MAX_CHARACTER && SystemGet(SYS_TAME,self.owner,TAME_COMPANION) == FindIndex(self))
+    return STANDARD_AISTATE_SURVIVAL
   if(CharacterScriptFile(FindIndex(self)) == "FILE:CDSMOB.RUN")
     if(self.aimode >= 128)
       return (self.aimode & 127)
@@ -195,6 +197,15 @@ int PetOrderMode(int self)
   return self.aistate
 
 int SetPetOrderMode(int self,int mode)
+  if(self.owner < MAX_CHARACTER && self.team == TEAM_GOOD)
+    if(SystemGet(SYS_TAME,self.owner,TAME_COMPANION) == FindIndex(self))
+      if(mode == STANDARD_AISTATE_SURVIVAL)
+        self.aimode = 137
+        if(CharacterScriptFile(FindIndex(self)) != "FILE:CDSMOB.RUN")
+          self.aistate = mode
+        return TRUE
+      if(self.aimode == 137)
+        self.aimode = 0
   if(CharacterScriptFile(FindIndex(self)) == "FILE:CDSMOB.RUN")
     if(self.owner < MAX_CHARACTER && self.team == TEAM_GOOD)
       if(SystemGet(SYS_TAME,self.owner,TAME_COMPANION) == FindIndex(self))

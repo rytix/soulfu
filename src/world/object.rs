@@ -244,10 +244,20 @@ impl Game {
         type_: u8,
         x: f32,
         y: f32,
-        mut z: f32,
+        z: f32,
         script_file_start: Ptr,
         force_index: u16,
     ) -> Ptr {
+        self.obj_spawn_mode(type_,x,y,z,script_file_start,force_index,true)
+    }
+
+    /// Allocate a guest visual replica without running its Spawn callback.
+    pub(crate) fn obj_spawn_replica(&mut self, type_: u8, pos: [f32;3], script: Ptr) -> Ptr {
+        let index=match type_ { CHARACTER=>MAX_CHARACTER, PARTICLE=>MAX_PARTICLE, _=>return NULL };
+        self.obj_spawn_mode(type_,pos[0],pos[1],pos[2],script,index,false)
+    }
+
+    fn obj_spawn_mode(&mut self,type_:u8,x:f32,y:f32,mut z:f32,script_file_start:Ptr,force_index:u16,run_spawn:bool)->Ptr {
         // Stuff for setting team & owner & target on spawn...
         let new_team = self.object.global_spawn_team;
         let new_owner = self.object.global_spawn_owner;
@@ -299,9 +309,11 @@ impl Game {
                     }
                     self.poof_tower_sigils(i);
                     self.encounter.spawned(i);
+                    self.network_track_spawn(true, i as usize);
                     self.character.temp_character_bone_frame[i as usize] = NULL;
                     self.blessing.forget(i);
                     self.mystic.forget(i);
+                    self.hubbin.forget(i);
                     self.arcane.0[i as usize] = Default::default();
                     self.tame.forget(i);
                     self.shape.forget(i);
@@ -361,7 +373,7 @@ impl Game {
                     );
                     self.mem[ch.network_script()] =
                         self.network.script_number(self.mem.slice(MAIN_CHARACTER_SCRIPT_NAME + i as u32 * 8, 8));
-                    self.fast_run_script(script_file_start, FAST_FUNCTION_SPAWN, ch.ptr());
+                    if run_spawn { self.fast_run_script(script_file_start, FAST_FUNCTION_SPAWN, ch.ptr()); }
                     return ch.ptr();
                 }
                 PARTICLE => {
@@ -389,6 +401,7 @@ impl Game {
 
                     // At this point, i should be the correct index to use for this object...
                     self.object.main_particle_on[i as usize] = 1;
+                    self.network_track_spawn(false, i as usize);
                     self.object.weapon_contacts.forget_particle(i);
                     self.thrown.forget(i);
                     let part = Particle::nth(i as u32);
@@ -420,7 +433,7 @@ impl Game {
                     self.mem[part.team()] = new_team;
 
                     self.object.main_particle_script_start[i as usize] = script_file_start;
-                    self.fast_run_script(script_file_start, FAST_FUNCTION_SPAWN, part.ptr());
+                    if run_spawn { self.fast_run_script(script_file_start, FAST_FUNCTION_SPAWN, part.ptr()); }
 
                     // Attached PATTACK is a native weapon frame, unlike the
                     // intentionally recurring free PATTACK cone effects.
@@ -855,7 +868,12 @@ impl Game {
         if !numbers.contains(&first) || !numbers.contains(&second) {
             return;
         }
+        if first != second {
+            self.invalidate_remote_actor(first as u16);
+            self.invalidate_remote_actor(second as u16);
+        }
         self.encounter.swap_slots(first as u16, second as u16);
+        self.network_track_swap(first as usize, second as usize);
         let (first, second) = (first as u32, second as u32);
         self.swap_bytes(Character::nth(first).ptr(), Character::nth(second).ptr(), CHARACTER_SIZE as u32);
         self.swap_bytes(MAIN_CHARACTER_SCRIPT_NAME + first * 8, MAIN_CHARACTER_SCRIPT_NAME + second * 8, 8);

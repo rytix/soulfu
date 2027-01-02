@@ -93,7 +93,7 @@ int ArtCount(int class)
     return 6
   if(class == CLASS_MYSTIC || class == CLASS_DRUID || class == CLASS_GNOME)
     return 5
-  if(class == CLASS_WIZARD || class == CLASS_ELF)
+  if(class == CLASS_WIZARD || class == CLASS_ELF || class == CLASS_HUBBIN)
     return 4
   return 3
 
@@ -144,11 +144,7 @@ int Art(int class,int i)
     if(i == 2)
       item = ITEM_BODY_1
   if(class == CLASS_HUBBIN)
-    item = ITEM_DAGGER|WEAPON_VARIANT_POISON
-    if(i == 1)
-      item = ITEM_HIDE
-    if(i == 2)
-      item = ITEM_FISH
+    return WHUBBIN.Icon(i+1)
   return SystemGet(SYS_ITEMREGISTRYICON,item,0)
 
 DrawArt(int class)
@@ -198,7 +194,9 @@ Portrait(int self,int hero)
 
 int OverviewArt(int class,int i)
   int item
-  if(class == CLASS_SOLDIER || class == CLASS_DWARF || class == CLASS_HUBBIN)
+  if(class == CLASS_HUBBIN)
+    return WHUBBIN.Icon(i+1)
+  if(class == CLASS_SOLDIER || class == CLASS_DWARF)
     if(i < 3)
       return Art(class,i)
     item = ITEM_JUMP
@@ -346,7 +344,7 @@ int OrderIcon(int i)
     return "FILE:=FOLLOW.RGB"
   if(i == 2)
     return "FILE:=STAND.RGB"
-  return "FILE:=THROUGH.RGB"
+  return "FILE:=GHEART.RGB"
 
 DrawElfOrders()
   int i
@@ -377,7 +375,7 @@ DrawWizardBook()
   WARC.BookCenterSharp(YELLOW,21.0,21.3,0.94,39.0,StringLanguage(TEXT_TUTORIAL_DETAILS+CLASS_WIZARD*8+7))
 
 int PageCount(int class)
-  return (1+(class == CLASS_WIZARD || class == CLASS_PRIEST || class == CLASS_GNOME || class == CLASS_ELF || class == CLASS_MYSTIC || class == CLASS_DRUID))
+  return (1+(class == CLASS_WIZARD || class == CLASS_PRIEST || class == CLASS_GNOME || class == CLASS_ELF || class == CLASS_MYSTIC || class == CLASS_DRUID || class == CLASS_HUBBIN))
 
 int ChangePage(int self)
   int hero

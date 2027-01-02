@@ -318,7 +318,10 @@ impl Game {
             SYS_QUITGAME => self.engine.quitgame = value as u8,
             SYS_SAVESETTINGS => return self.persist_config(),
             SYS_STARTGAME => self.start_game(),
+            SYS_NETWORKGAMEACTIVE if number==108 => return self.network_coop_submit_profile(sub_number,value as Ptr),
+            SYS_NETWORKGAMEACTIVE if number>=100 => return self.network_coop_menu_set(number,value),
             SYS_LEAVEGAME => {
+                self.network_reset_coop();
                 self.arena_training = Default::default();
                 // !!!BAD!!!
                 // !!!BAD!!!  Should probably rework for network...
@@ -828,6 +831,7 @@ impl Game {
             SYS_ROOMMETALBOXITEM => self.room_box_item(),
 
             // The network
+            SYS_NETWORKGAMEACTIVE if number>=100 => self.network_coop_menu_get(number),
             SYS_NETWORKON => self.network.is_on() as i32,
             SYS_NUMNETWORKPLAYER => self.network.remote_count() as i32,
             SYS_NETWORKSCRIPT => self.network.script_value(sub_number),

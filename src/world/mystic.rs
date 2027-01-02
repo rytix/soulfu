@@ -112,7 +112,7 @@ impl Game {
     fn mystic_player(&self, number: u16) -> bool {
         number < MAX_CHARACTER
             && self.object.main_character_on[number as usize] != 0
-            && self.character_player(number as i32).is_some_and(|p| self.input.player_device_type[p] != 0)
+            && self.is_local_player(number as i32)
             && self.mem[Character::nth(number as u32).class()] == MYSTIC
             && self.mem[Character::nth(number as u32).hits()] > 0
     }
@@ -238,6 +238,8 @@ impl Game {
 // ---- what the scripts ask for
 impl Game {
     pub fn mystic_get(&self, number: i32, what: i32) -> i32 {
+        // Reserved read-only subnumbers for Hubbin timers; Mystic values 0..9 unchanged.
+        if (101..=104).contains(&what) {return self.hubbin_cooldown(number,what-100);}
         let Ok(number) = u16::try_from(number) else { return 0 };
         if !self.mystic_player(number) {
             return 0;

@@ -332,12 +332,18 @@ fn startup_a_native_bootstrap_is_decoded_and_uploaded_only_once() {
     let data = g.sdf_index_get_data(rgb);
     let tex = g.mem.u32(data + 2);
     assert_ne!(tex, 0);
-    assert_eq!(g.datafile.sdf_extra_files, before - 1);
+    assert_ne!(g.display.texture_ascii, 0);
+    for (language, label) in [b"LOADING".as_slice(),b"CHARGEMENT",b"LADEN",b"CARICAMENTO",b"WCZYTYWANIE",b"CARGANDO",b"CARREGANDO"].iter().enumerate() {
+        g.engine.user_language = language as u8;
+        assert_eq!(g.startup_language_label(), *label);
+    }
+    g.engine.user_language = 0;
+    assert_eq!(g.datafile.sdf_extra_files, before - 2);
     assert!(g.draw_animated_startup(0.5, 0.17), "native atlas renders before normal decode");
     // Repeating preparation does not allocate another record or texture.
     g.prepare_startup_atlas();
     assert_eq!(g.mem.u32(data + 2), tex);
-    assert_eq!(g.datafile.sdf_extra_files, before - 1);
+    assert_eq!(g.datafile.sdf_extra_files, before - 2);
     g.sine_table_setup();
     assert!(g.random_setup(5) && g.load_definitions());
     g.sdf_decode(SDF_ALL, true);
@@ -1129,7 +1135,7 @@ fn class_tutorial_manual_all_nine_and_reopen() {
             assert_eq!(r.call("WCLASSUI.ISOPEN", &[]), 1);
             assert_eq!(r.mem.get(panel.binding()), hero.number());
             assert_eq!(r.engine.pause_active, 1);
-            let pages = if [1,2,3,4,5,8].contains(&class) { 2 } else { 1 };
+            let pages = if [1,2,3,4,5,7,8].contains(&class) { 2 } else { 1 };
             assert_eq!(r.call("WCLASSUI.PAGECOUNT", &[class as i32]), pages);
             if pages == 2 {
                 assert_eq!(r.call_as(panel.ptr(), "WCLASSUI.CHANGEPAGE", &[panel.ptr() as i32]), 1);
@@ -1439,4 +1445,45 @@ fn optional_mouse_keyboard_profile_native_menu_preview_and_save() {
     menu_frame(&mut room);
     assert_eq!(room.mem[config + 256 + 29], 0);
     assert_eq!(room.mem.slice(config + 256, 18), before.as_slice());
+}
+
+#[test]
+fn startup_native_coop_menu_route_and_controls(){
+    const EVERYONE:usize=MAX_LOCAL_PLAYER as usize;
+    let mut r=TestRoom::new();
+    spawn_startup(&mut r,1,false,false);
+    r.input.mouse_is_elsewhere=true;
+    menu_frame(&mut r);menu_frame(&mut r);
+    let main=windows(&r,"WMAIN")[0];
+    startup_key(&mut r,SCANCODE_RETURN);
+    startup_key(&mut r,SCANCODE_DOWN);startup_key(&mut r,SCANCODE_DOWN);
+    assert_eq!(r.focused_item_for_test(EVERYONE,main.ptr()),Some(2));
+    startup_key(&mut r,SCANCODE_RETURN);
+    for _ in 0..8{menu_frame(&mut r);}
+    assert!(windows(&r,"WMAIN").is_empty());
+    let coop=windows(&r,"WCOOP")[0];
+    let areas:Vec<_>=(0..6).map(|id|r.widget_area_for_test(EVERYONE,coop.ptr(),id).expect("native private co-op button")).collect();
+    for rect in &areas{
+        assert!(rect[0]>=-0.2&&rect[1]>=-0.2&&rect[2]<=r.display.virtual_x+0.2&&rect[3]<=r.display.virtual_y+0.2,"co-op menu target outside viewport: {rect:?}");
+    }
+    for i in 0..areas.len(){for j in i+1..areas.len(){
+        let a=areas[i];let b=areas[j];let dx=a[2].min(b[2])-a[0].max(b[0]);let dy=a[3].min(b[3])-a[1].max(b[1]);
+        assert!(dx<=0.2||dy<=0.2,"co-op targets overlap: {a:?} {b:?}");
+    }}
+    assert_eq!(r.network_coop_menu_get(100),0);
+    // No clipboard click and no network activation in this navigation test.
+    startup_key(&mut r,SCANCODE_ESCAPE);
+    for _ in 0..8{menu_frame(&mut r);}
+    assert!(windows(&r,"WCOOP").is_empty());
+    assert_eq!(windows(&r,"WMAIN").len(),1);
+    let mut languages=0;
+    for lang in 0..LANGUAGE_MAX{
+        if r.engine.language_file[lang as usize]==NULL{continue;}
+        r.set_language(lang);languages+=1;
+        for row in 0..6{
+            let ptr=r.call("WCOOP.HUDLABEL",&[row])as Ptr;
+            assert_ne!(ptr,BAD_STRING);assert!(!r.mem.cstr(ptr).is_empty(),"HUD label {row} language {lang}");
+        }
+    }
+    assert!(languages>=7);println!("Online menu reachable; six nonoverlapping controls; Back safe; HUD labels in {languages} languages");
 }

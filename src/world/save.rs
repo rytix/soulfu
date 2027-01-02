@@ -71,6 +71,7 @@ impl Game {
 
     /// Saves the map and character data in the specified save slot
     pub fn save_game(&mut self, slot: i32) {
+        if self.network_guest_readonly(){return;}
         let file = self.open_save(slot, "wb");
         let log = self.fopen("SAVELOG.TXT", "w");
         if file == NULL {
@@ -136,6 +137,7 @@ impl Game {
 
     /// Loads the map and character data in the specified save slot
     pub fn load_game(&mut self, slot: i32) {
+        if self.network_guest_readonly(){return;}
         let file = self.open_save(slot, "rb");
         let log = self.fopen("SAVELOG.TXT", "w");
         if file == NULL {
@@ -156,6 +158,7 @@ impl Game {
     pub(crate) fn load_campaign_data(&mut self, file: u32, log: u32) {
         self.arena_training = Default::default();
         self.mystic.forget_all();
+        self.hubbin.forget_all();
         // The characters choose their models as soon as they're loaded, and that depends on their items
         // and on the quest
         if !self.load_item_high_bytes(file) {

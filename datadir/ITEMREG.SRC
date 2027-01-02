@@ -46,7 +46,7 @@ int RegisterWeapon(int index, int script, int icon, int overlay, int price, int 
 
 //-----------------------------------------------------------------------
 int Setup()
-  int stack_id, rounds_left
+  int stack_id, rounds_left, hbvariant
   // Start by clearing the item list...
   SystemSet(SYS_ITEMREGISTRYCLEAR, 0, 0, 0)
 
@@ -163,6 +163,24 @@ int Setup()
   SystemSet(SYS_ITEMFAMILY, ITEM_TW_BLADE, 1, ITEM_GREAT_SWORD)
   RegisterItem(ITEM_TW_TOOLS, "FILE:ITWGEAR.RUN", "FILE:=TWG7.RGB", NULL, 425, ITEM_FLAG_BODY, 0, 0, 35, 0, 0)
   SystemSet(SYS_ITEMFAMILY, ITEM_TW_TOOLS, 1, ITEM_BODY_3)
+  RegisterWeapon(ITEM_HB_SHADOW, "FILE:IHBSHAD.RUN", "FILE:=HBSHAD.RGB", NULL, 24, ITEM_FLAG_WEAPON, 0, 8, 0, 0, 0)
+  RegisterWeapon(ITEM_HB_ECLIPSE, "FILE:IHBECL.RUN", "FILE:=HBECLI.RGB", NULL, 820, ITEM_FLAG_WEAPON, 0, 30, 0, 0, 0)
+  hbvariant = 0
+  while(hbvariant < 8)
+    SystemSet(SYS_ITEMFAMILY, ITEM_HB_SHADOW+hbvariant, 1, ITEM_DAGGER+hbvariant)
+    SystemSet(SYS_ITEMFAMILY, ITEM_HB_ECLIPSE+hbvariant, 1, ITEM_DAGGER+hbvariant)
+    hbvariant++
+
+  // Pure-strength endgame family; the eight legacy weapon variants are retained.
+  RegisterWeapon(ITEM_KZ_EDICT, "FILE:IKZFORGE.RUN", "FILE:=KZEDICT.RGB", NULL, 850, ITEM_FLAG_WEAPON, 30, 0, 0, 0, 0)
+  RegisterWeapon(ITEM_KZ_RELIC, "FILE:IKZFORGE.RUN", "FILE:=KZRELIC.RGB", NULL, 1000, ITEM_FLAG_WEAPON, 35, 0, 0, 0, 0)
+  RegisterWeapon(ITEM_KZ_ABYSS, "FILE:IKZFORGE.RUN", "FILE:=KZABYSS.RGB", NULL, 1150, ITEM_FLAG_WEAPON, 40, 0, 0, 0, 0)
+  hbvariant = 0
+  while(hbvariant < 8)
+    SystemSet(SYS_ITEMFAMILY, ITEM_KZ_EDICT+hbvariant, 1, ITEM_BROAD_AXE+hbvariant)
+    SystemSet(SYS_ITEMFAMILY, ITEM_KZ_RELIC+hbvariant, 1, ITEM_MACE+hbvariant)
+    SystemSet(SYS_ITEMFAMILY, ITEM_KZ_ABYSS+hbvariant, 1, ITEM_WAR_HAMMER+hbvariant)
+    hbvariant++
 
   RegisterItem(360, "FILE:ISTAFF.RUN", "FILE:=ARC00.RGB", NULL, 60, ITEM_FLAG_RIGHT, 0, 0, 0, 0, 0)
   RegisterItem(361, "FILE:ISTAFF.RUN", "FILE:=ARC01.RGB", NULL, 150, ITEM_FLAG_RIGHT, 0, 0, 0, 0, 0)
@@ -184,7 +202,7 @@ int Setup()
   RegisterItem(ITEM_SPELL_POISON_CLOUD,  "FILE:IPSNBALL.RUN","FILE:=ISPELL.RGB",   "FILE:=OCLOUD.RGB",   50, ITEM_FLAG_ITEM, 0, 0, 10, 1, 0)
   RegisterItem(ITEM_SPELL_ANIMATE_DEAD,  "FILE:IANIMATE.RUN","FILE:=ISPELL.RGB",   "FILE:=OANIMAT.RGB",  50, ITEM_FLAG_ITEM, 0, 0, 10, 4, 0)
   RegisterItem(ITEM_SPELL_ENTANGLE,      "FILE:ITANGLE.RUN", "FILE:=ISPELL.RGB",   "FILE:=OTANGLE.RGB",  50, ITEM_FLAG_ITEM, 0, 0, 10, 1, 0)
-  RegisterItem(ITEM_SPELL_DISENCHANT,    "FILE:IDCHANT.RUN", "FILE:=ISPELL.RGB",   "FILE:=ODCHANT.RGB",  50, ITEM_FLAG_ITEM, 0, 0, 10, 1, 0)
+  RegisterItem(ITEM_SPELL_DISENCHANT,    "FILE:IDCHANT.RUN", "FILE:=ISPELL.RGB",   "FILE:=ODCHANT.RGB",  50, ITEM_FLAG_ITEM, 0, 0, 0, 1, 0)
   RegisterItem(ITEM_SPELL_KNOCK,         "FILE:IKNOCK.RUN",  "FILE:=ISPELL.RGB",   "FILE:=OKNOCK.RGB",   50, ITEM_FLAG_ITEM, 0, 0, 10, 1, 0)
 
 

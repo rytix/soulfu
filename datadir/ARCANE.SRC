@@ -92,7 +92,7 @@ int RefreshWizard(int hero)
   WMESSAGE.Show()
 
 int IsPage(int hero, int id)
-  if(hero.class != CLASS_WIZARD)
+  if(hero.class != CLASS_WIZARD || id == ITEM_SPELL_DISENCHANT)
     return FALSE
   return ((id >= 232 && id <= 255) || (id >= 370 && id <= 375) || Regional(id))
 

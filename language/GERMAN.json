@@ -269,7 +269,7 @@
   "status": {
     "game_over": "GAME OVER",
     "respawn_ready": "RESPAWN BEREIT",
-    "buy": "🔑 kaufen ($10)",
+    "buy": "Schlüssel ($10)",
     "shop": "Einkaufen",
     "items": "Gegenstände",
     "cheat": "Schummeln",
@@ -1205,5 +1205,31 @@
     "rytix": "Rytix - Rust engine, graphics and split-screen performance",
     "vulpes": "Vulpes Corsac - technical collaboration",
     "onlynyuu": "Special thanks: onlynyuu"
-  }
+  },
+  "coop": {
+  "title": "Privater Koop",
+  "local_test": "NUR LOKALER TEST",
+  "direct_test": "INTERNET-TEST",
+  "create": "Privaten Raum erstellen",
+  "host_hint": "Spiel starten, in Pause Code kopieren",
+    "configure_player": "Spieler 1 in Steuerung einstellen",
+  "select_class": "Wähle deine Klasse",
+  "paste": "Code einfügen",
+  "join": "Raum beitreten",
+  "paste_hint": "Kopiere den Code deines Freundes",
+  "code_ready": "Code bereit",
+  "connecting": "Verbinde...",
+  "error": "Verbindung fehlgeschlagen. Code prüfen.",
+  "copy_code": "Code kopieren",
+  "copied": "Code kopiert",
+  "preparing": "Raum wird vorbereitet...",
+  "p2p_mode": "ONLINE P2P (BETA)",
+  "copy_answer": "Antwort kopieren",
+  "send_answer": "Antwort an Host senden",
+  "enter_answer": "Antwort eingeben",
+  "answer_hint": "Antwort deines Freundes einfügen",
+  "bad_answer": "Ungültige Antwort",
+  "new_code": "Neuen Code erstellen"
 }
+,"hubbin_new":{"shadowfang":"SCHATTENZAHN","fools_eclipse":"NARRENFINSTERNIS","title":"Narrenkuenste","art_names":["Rueckkehrdolch","Ueberraschungskiste","Verschwinden","Schattensprung"],"art_uses":["Wirf einen Dolch, der zurueckkehrt.","Stelle eine ablenkende Kiste.","5 Sekunden unsichtbar.","Sprung halten zum Teleportieren."],"choose":"Tippen zum Nutzen; halten zum Waehlen"}
+,"strength_weapons":{"rune_verdict":"Runenurteil","ancestors_seal":"Ahnensiegel","abyss_hammer":"Abgrundhammer"}}

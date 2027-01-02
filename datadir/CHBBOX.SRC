@@ -1,0 +1,39 @@
+// Hubbin's temporary non-solid decoy. Only the native owner's state can detonate it.
+int ModelSetup()
+  int self
+  self = FindSelf()
+  ModelAssign(self+MODEL_BASE_FILE,"FILE:HBBOX.RDY")
+  ModelAssign(self+MODEL_BASE_TEX0,"FILE:HBSILK0.RGB")
+  ModelAssign(self+MODEL_BASE_TEX1,"FILE:HBSILK1.RGB")
+  ModelAssign(self+MODEL_BASE_TEX2,"FILE:WHITE.RGB")
+  ModelAssign(self+MODEL_BASE_TEX3,"FILE:HBSILK2.RGB")
+  ModelAssign(self+MODEL_BASE_COLOR,WHITE)
+
+int Spawn()
+  int self
+  self = FindSelf()
+  self.class = CLASS_NONE
+  self.boxsize = 0.8
+  self.height = 2
+  self.flags = CHAR_GRAVITY_ON | CHAR_NO_COLLISION | CHAR_NO_BACKSTAB
+  self.sflags = SCRIPT_NO_KNOCK_OUT | SCRIPT_NO_PETRIFY | SCRIPT_NO_POISON
+  self.oflags = OTHER_FLAG_NO_MORPH | OTHER_FLAG_NO_HEARTS
+  self.hitsmax = 1
+  self.hits = 1
+  self.timer = 540
+  self.action = ACTION_EXTRA
+  self.daction = ACTION_STAND
+  ModelSetup()
+
+int Event()
+  int self
+  self = FindSelf()
+  if(self.event == EVENT_THIRDIARY_TIMER)
+    PSPARK.Effect(self.x,self.y,self.z+1.0,12,2)
+    PlaySound("FILE:BLOCK.RAW",280,255)
+    return TRUE
+  if(self.event == EVENT_SECONDARY_TIMER)
+    GoPoof(POOF_SELF)
+    return TRUE
+  if(self.event == EVENT_TIMER || self.hits == 0)
+    GoPoof(POOF_SELF)

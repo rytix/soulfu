@@ -122,6 +122,7 @@ pub struct InputState {
 }
 
 impl InputState {
+    pub(crate) fn network_input_focused(&self)->bool{self.mouse_profile_focused}
     pub fn effective_bindings(&self, player: usize) -> [u16; 9] {
         if self.mouse_keyboard_profile[player] && self.player_device_type[player] == PLAYER_DEVICE_KEYBOARD {
             MOUSE_PROFILE_BINDINGS
@@ -286,6 +287,7 @@ impl Game {
         for i in 0..MAX_LOCAL_PLAYER as u16 {
             self.input.player_device_inventory_toggle[i as usize] = false;
             self.input.player_device_inventory_down[i as usize] = false;
+            if self.network.has_remote_slot(i as usize) { continue; }
             if self.input.player_device_type[i as usize] > 1 {
                 // Joystick controls...
                 let joystick = (self.input.player_device_type[i as usize] as u16 - 2) & (MAX_JOYSTICK - 1);
@@ -449,6 +451,13 @@ impl Game {
 
     /// Apply the accumulated scroll only after the current frame's windows were
     /// drawn. In particular a new mouse move over a window must not zoom the world.
+    // Guest loop intentionally bypasses local gameplay input_update.
+    pub(crate) fn network_guest_consume_scroll(&mut self,blocked:bool){
+        let delta=std::mem::take(&mut self.input.mouse_wheel_lines);
+        if !blocked && self.input.network_input_focused() && self.input.mouse_keyboard_profile[0] && !self.input.mouse_camera_active && !self.network_guest_ability().is_some_and(|(_,w,_)|w[0]>0) {
+            self.network_guest_camera_scroll(delta);
+        }
+    }
     fn input_profile_scroll(&mut self) {
         let delta = std::mem::take(&mut self.input.mouse_wheel_lines);
         let Some(player) = self.input.mouse_keyboard_profile.iter().position(|active| *active) else { return };
@@ -874,6 +883,9 @@ impl Game {
     /// if the change wasn't accepted, because another player already has that...
     pub fn set_player_device(&mut self, player: i32, what: i32, value: i32) -> bool {
         let player = (player & (MAX_LOCAL_PLAYER - 1)) as usize;
+        if self.network.has_remote_slot(player) {
+            return false;
+        }
         let mut others = (0..MAX_LOCAL_PLAYER as usize).filter(|i| *i != player);
         if what == PLAYER_DEVICE_MOUSE_PROFILE {
             if value != 0 && (self.input.player_device_type[player] != PLAYER_DEVICE_KEYBOARD
@@ -931,6 +943,9 @@ impl Game {
         if what == PLAYER_DEVICE_MOUSE_PROFILE {
             return Some(self.input.mouse_keyboard_profile[player] as i32);
         }
+        if what == PLAYER_DEVICE_CAMPAIGN_SLOT {
+            return Some(self.campaign_slot_active(player) as i32);
+        }
         if (32..41).contains(&what) {
             return Some(self.input.effective_bindings(player)[(what - 32) as usize] as i32);
         }
@@ -978,11 +993,21 @@ impl Game {
         }
     }
 
-    /// Whether a character is one of the player characters
+    /// A host-authoritative campaign slot, distinct from a physical input device.
+    pub(crate) fn campaign_slot_active(&self, player: usize) -> bool {
+        if self.network.has_remote_slot(player) {
+            self.remote_actor_valid(player)
+        } else {
+            self.input.player_device_type.get(player).is_some_and(|&device| device != PLAYER_DEVICE_NONE)
+        }
+    }
+
+    /// Whether a character is one of the campaign's player characters.
+    /// Legacy scripts use this predicate for loot, XP and doors, not viewport ownership.
     pub fn is_local_player(&self, character: i32) -> bool {
-        character < MAX_CHARACTER as i32
+        (0..MAX_CHARACTER as i32).contains(&character)
             && (0..MAX_LOCAL_PLAYER as u32).any(|i| {
-                self.input.player_device_type[i as usize] != 0
+                self.campaign_slot_active(i as usize)
                     && self.mem.u16(LOCAL_PLAYER_CHARACTER + i * 2) == character as u16
             })
     }

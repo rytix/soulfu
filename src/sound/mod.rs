@@ -194,6 +194,10 @@ impl Game {
             let side = self.display.camera_side_xyz[X] * x + self.display.camera_side_xyz[Y] * y;
             pan = (128.0 + side * 5.0).max(0.0).min(255.0) as i32 as u8;
         }
+        let pos=if self.current_character().is_some()||self.current_particle().is_some(){
+            let obj=self.current_object();Some([self.mem.get(obj.x()),self.mem.get(obj.y()),self.mem.get(obj.z())])
+        }else{None};
+        self.network_note_effect(file,pitch,volume.clamp(0,255)as u8,128,pos);
         self.play_effect(file, pitch, falloff_volume, pan, Duration::Once);
     }
 
@@ -206,6 +210,7 @@ impl Game {
                 std::array::from_fn(|i| self.mem[loop_data + i as u32]);
             Duration::new(u16::from_be_bytes([time_high, time_low]), fade, start, SIXTEENTH)
         };
+        if loop_data==NULL{self.network_note_effect(file,pitch,volume,pan,None);}
         self.play_effect(file, pitch, volume, pan, duration);
     }
 
@@ -233,6 +238,7 @@ impl Game {
 
     /// Starts a song, or stops the music.  The start is in seconds.
     pub fn play_music(&mut self, file: Ptr, start: u16, mode: u8) {
+        self.network_note_music(file,start,mode);
         // A fade/load can request the same desert track again. Keep its
         // playback position while that looping selection is still active.
         if mode > MUSIC_ONCE

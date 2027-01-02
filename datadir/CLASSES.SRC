@@ -33,6 +33,8 @@ int GnomeOnly(int item)
 
 //-----------------------------------------------------------------------
 int CanCarry(int self, int item)
+  if(item == ITEM_SPELL_DISENCHANT && CharacterScriptFile(FindIndex(self)) == "FILE:CPLAYER.RUN")
+    return (self.class == CLASS_MYSTIC)
   // Forest physical orbs have no learned Wizard page in the current 33-page book.
   // Do not allow manual casting or selling unusable orbs to these classes.
   if(item >= ITEM_FOREST_THORN && item <= ITEM_FOREST_SEED)
@@ -53,6 +55,8 @@ int CanCarry(int self, int item)
 int IsAllowed(int self, int item)
   if(!CanCarry(self, item))
     return FALSE
+  if(item == ITEM_SPELL_DISENCHANT && CharacterScriptFile(FindIndex(self)) == "FILE:CPLAYER.RUN")
+    return (self.class == CLASS_MYSTIC)
   if(IBRAND.IsMysticOrb(item))
     if(item >= 256)
       return (self.class == CLASS_MYSTIC && CharacterScriptFile(FindIndex(self)) == "FILE:CPLAYER.RUN")

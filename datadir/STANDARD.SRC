@@ -392,6 +392,9 @@ ItemName(int base_text, int paren_text, int damage_type, int damage_low, int dam
 
   if(damage_type <= DAMAGE_WOUND)
     // Show weapon's modified damage ratings...
+    // Same player-only modifier as the actual attached attack particle.
+    damage_low = damage_low + PATTACK.StrengthWeaponBonus(binding, item_index)
+    damage_high = damage_high + PATTACK.StrengthWeaponBonus(binding, item_index)
     item_index = SystemGet(SYS_ITEMFAMILY, item_index, 0)
     if(item_index > 135 && item_index < 232)
       // Item is an enchantable weapon...
@@ -473,11 +476,14 @@ int NameAppendHits()
   self = FindSelf()
 
 
-  // Make helpers stand still if we mouse over 'em...
+  // The companion HUD requests GetName every drawn frame, not only on hover.
+  // Reading a domesticated animal's name must never stop its movement or AI.
+  // Preserve legacy helper-click handling, and the mouse-over pause for ordinary NPCs.
   if(self.team == TEAM_GOOD && self.aitimer > 0)
-    self.gotox = self.x
-    self.gotoy = self.y
-    self.aitimer = 5
+    if(SystemGet(SYS_TAME, self.owner, TAME_COMPANION) != FindIndex(self))
+      self.gotox = self.x
+      self.gotoy = self.y
+      self.aitimer = 5
 
 
     // Also let us click on 'em for a helper window...
@@ -2049,10 +2055,22 @@ int AICanSeekHeart()
 //-----------------------------------------------------------------------
 
 int AIScript()
-  int self, target, mount, rider, index, temp, path_found, idle, tamed_owner
+  int self, target, mount, rider, index, temp, path_found, idle, tamed_owner, rat_companion
   float x, y, distance, angle
   self = FindSelf()
   self.aitimer = 10 + RollDice(1, 10)
+  // Tamed rats stay near their own Elf rather than selecting distant enemies.
+  rat_companion = FALSE
+  if(self.owner < MAX_CHARACTER)
+    if(SystemGet(SYS_TAME, self.owner, TAME_COMPANION) == FindIndex(self) && SystemGet(SYS_CHARACTERSCRIPTFILE, 0, FindIndex(self)) == "FILE:CRAT.RUN")
+      rat_companion = TRUE
+      if(self.aistate == STANDARD_AISTATE_ATTACK_FOLLOW)
+        target = FindByIndex(self.owner)
+        if(target)
+          x = self.x-target.x
+          y = self.y-target.y
+          if(x*x+y*y > 144.0)
+            self.aistate = STANDARD_AISTATE_FOLLOW
 
   // Get off a mount that can't move (Entangle does that too)...
   mount = FindByIndex(self.mount)
@@ -2100,7 +2118,10 @@ int AIScript()
 
   // Charge towards target...
   if(self.aistate == STANDARD_AISTATE_ATTACK || self.aistate == STANDARD_AISTATE_ATTACK_FOLLOW || self.aistate == STANDARD_AISTATE_CHARGE)
-    self.target = AcquireTarget(ACQUIRE_SEE_BEHIND | ACQUIRE_SEE_ENEMY | ACQUIRE_STANDING_ONLY, NULL, 500.0)
+    if(rat_companion && self.aistate == STANDARD_AISTATE_ATTACK_FOLLOW)
+      self.target = AcquireTarget(ACQUIRE_SEE_BEHIND | ACQUIRE_SEE_ENEMY | ACQUIRE_STANDING_ONLY, NULL, 25.0)
+    else
+      self.target = AcquireTarget(ACQUIRE_SEE_BEHIND | ACQUIRE_SEE_ENEMY | ACQUIRE_STANDING_ONLY, NULL, 500.0)
     target = FindTarget()
     if(target)
       self.gotox = target.x
@@ -2238,6 +2259,9 @@ int AIScript()
         angle = (index/3)*5.0
         self.gotox = target.x + target.sidex*distance - target.frontx*(10.0+angle)
         self.gotoy = target.y + target.sidey*distance - target.fronty*(10.0+angle)
+        if(rat_companion)
+          self.gotox = target.x - target.frontx*3.5
+          self.gotoy = target.y - target.fronty*3.5
         path_found = FindPath()
         if(!path_found)
           // That place can't be reached, but maybe the leader can...

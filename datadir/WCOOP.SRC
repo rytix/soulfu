@@ -1,0 +1,179 @@
+#define host_button self.stat00l
+#define paste_button self.stat00h
+#define join_button self.stat01l
+#define back_button self.stat01h
+#define prev_button self.stat02l
+#define next_button self.stat02h
+#define picked_class self.stat03l
+
+Spawn()
+  int self
+  self = FindSelf()
+  host_button = 0
+  paste_button = 0
+  join_button = 0
+  back_button = 0
+  prev_button = 0
+  next_button = 0
+  picked_class = 0
+
+ReturnMain()
+  float screenx
+  screenx = SystemGet(SYS_SCREENPARAMS, 0, 2)
+  SystemSet(SYS_NETWORKGAMEACTIVE, 103, 0, 0)
+  GoPoof(POOF_ALL_OTHER_WINDOWS)
+  Spawn(WINDOW, screenx / 2, 150.0, 1.0, "FILE:WMAIN.RUN")
+  GoPoof(POOF_SELF)
+
+StartHost()
+  float screenx, xpos
+  if(SystemGet(SYS_PLAYERDEVICE, 0, PLAYER_DEVICE_TYPE) == PLAYER_DEVICE_NONE)
+    BuzzerSound()
+    return 0
+  if(!SystemSet(SYS_NETWORKGAMEACTIVE, 100, 0, 0))
+    BuzzerSound()
+    return 0
+  screenx = SystemGet(SYS_SCREENPARAMS, 0, 2)
+  xpos = screenx / 4
+  ButtonSound()
+  StopMusic()
+  GoPoof(POOF_ALL_OTHER_WINDOWS)
+  MAPGEN.Setup()
+  MAPGEN.SetCurrentRoom(0)
+  SystemSet(SYS_JOINGAME, 255, 255, 255)
+  Spawn(WINDOW, xpos, 80.0, 0.0, "FILE:WSPAWN.RUN")
+  Spawn(WINDOW, screenx / 2, 280.0, 1.0, "FILE:WLEAVE.RUN")
+  GoPoof(POOF_SELF)
+
+HudLabel(int row)
+  if(row == 0)
+    return StringLanguage(TEXT_CHARACTERS_HITS)
+  if(row == 1)
+    return StringLanguage(TEXT_CHARACTERS_MANA)
+  if(row == 2)
+    return StringLanguage(TEXT_CHARACTERS_EXPERIENCE)
+  if(row == 3)
+    return StringLanguage(TEXT_LEGACY_MISC_GOLD)
+  if(row == 4)
+    return StringLanguage(TEXT_COOP_CONNECTING)
+  if(row == 10)
+    return StringLanguage(TEXT_STATUS_ITEMS)
+  if(row == 11)
+    return StringLanguage(TEXT_STATUS_EQUIPMENT)
+  if(row >= 12 && row <= 19)
+    return StringLanguage(TEXT_BAG_ACTIONS+row-10)
+  if(row == 20)
+    return StringLanguage(TEXT_BAG_HELP_PUT)
+  if(row == 21 || row == 22)
+    return StringLanguage(TEXT_BAG_ACTIONS+row-21)
+  if(row == 23)
+    return StringLanguage(TEXT_STATUS_SHOP)
+  if(row == 24)
+    return StringLanguage(TEXT_BAG_REALLY_SELL)
+  if(row == 25)
+    return StringLanguage(TEXT_ARCANE_LABELS+21)
+  if(row == 26)
+    return StringLanguage(TEXT_MYSTIC_SHOP)
+  if(row == 27)
+    return StringLanguage(TEXT_DESERT_QUEST_WEAPON_SHELF)
+  if(row == 30)
+    return StringLanguage(TEXT_CHARACTERS_POINTS)
+  if(row == 31)
+    return StringLanguage(TEXT_CHARACTERS_LEVEL)
+  if(row == 32)
+    return StringLanguage(TEXT_CHARACTERS_STRENGTH)
+  if(row == 33)
+    return StringLanguage(TEXT_CHARACTERS_DEXTERITY)
+  if(row == 34)
+    return StringLanguage(TEXT_CHARACTERS_INTELLIGENCE)
+  if(row >= 101 && row <= 105)
+    return StringLanguage(TEXT_MYSTIC_NAMES+row-101)
+  if(row >= 111 && row <= 116)
+    return StringLanguage(TEXT_RITES_NAMES+row-111)
+  if(row >= 121 && row <= 125)
+    return StringLanguage(TEXT_SHAPES_NAMES+row-121)
+  if(row >= 131 && row <= 146)
+    return StringLanguage(TEXT_TINKER_NAMES+row-131)
+  if(row == 150)
+    return StringLanguage(TEXT_ARCANE_LABELS+28)
+  if(row >= 161 && row <= 164)
+    return StringLanguage(TEXT_HUBBIN_NEW_ART_NAMES+row-161)
+  return StringLanguage(TEXT_COOP_ERROR)
+
+Refresh()
+  int self, state, text
+  self = FindSelf()
+  self.x = SystemGet(SYS_SCREENPARAMS, 0, 2) / 2
+  self.y = 150.0
+  SystemSet(SYS_TOPWINDOW, 0, 0, 0)
+  SystemSet(SYS_BACKDROP, 0, 0, TRUE)
+  TitleBar(FALSE, 0.0, -10.0, StringLanguage(TEXT_COOP_TITLE))
+  WindowBorder(FALSE, -17.0, -9.0, 34, 18, BORDER_FULL)
+  WSTATUS.KUR1Panel(34.0,18.0)
+  state = SystemGet(SYS_NETWORKGAMEACTIVE, 100, 0)
+  SystemSet(SYS_MENU, MENU_FIRST, 0, TRUE)
+  text = StringLanguage(TEXT_COOP_LOCAL_TEST)
+  if(SystemGet(SYS_NETWORKGAMEACTIVE, 104, 0))
+    text = StringLanguage(TEXT_COOP_DIRECT_TEST)
+  if(SystemGet(SYS_NETWORKGAMEACTIVE, 110, 0))
+    text = StringLanguage(TEXT_COOP_P2P_MODE)
+  paste_button = ButtonImage(paste_button, 1.0, 0.0, 32.0, 1.4, text)
+  if(paste_button == 250)
+    if(SystemSet(SYS_NETWORKGAMEACTIVE, 110, 0, 0))
+      ButtonSound()
+    else
+      BuzzerSound()
+  host_button = ButtonImage(host_button, 1.0, 1.5, 32.0, 2.0, StringLanguage(TEXT_COOP_CREATE))
+  text = StringLanguage(TEXT_COOP_HOST_HINT)
+  if(SystemGet(SYS_PLAYERDEVICE, 0, PLAYER_DEVICE_TYPE) == PLAYER_DEVICE_NONE)
+    text = StringLanguage(TEXT_COOP_CONFIGURE_PLAYER)
+  CenterString(WHITE, 17.0, 3.8, text)
+  CenterString(WHITE, 17.0, 5.1, StringLanguage(TEXT_COOP_SELECT_CLASS))
+  prev_button = ButtonImage(prev_button, 1.0, 6.3, 5.0, 2.0, "<")
+  CenterString(WHITE, 17.0, 6.8, StringLanguage(TEXT_CHARACTERS_CLASSES+picked_class))
+  next_button = ButtonImage(next_button, 28.0, 6.3, 5.0, 2.0, ">")
+  SystemSet(SYS_NETWORKGAMEACTIVE, 105, 0, StringLanguage(TEXT_COOP_PASTE_HINT))
+  text = StringLanguage(TEXT_COOP_JOIN)
+  if(SystemGet(SYS_NETWORKGAMEACTIVE, 111, 0))
+    text = StringLanguage(TEXT_COOP_COPY_ANSWER)
+  join_button = ButtonImage(join_button, 1.0, 11.0, 32.0, 2.0, text)
+  text = StringLanguage(TEXT_COOP_PASTE_HINT)
+  if(SystemGet(SYS_NETWORKGAMEACTIVE, 101, 0))
+    text = StringLanguage(TEXT_COOP_CODE_READY)
+  if(state == 1 || state == 5)
+    text = StringLanguage(TEXT_COOP_CONNECTING)
+  if(state == 4)
+    text = StringLanguage(TEXT_COOP_ERROR)
+  if(SystemGet(SYS_NETWORKGAMEACTIVE, 111, 0))
+    text = StringLanguage(TEXT_COOP_SEND_ANSWER)
+  CenterString(WHITE, 17.0, 13.4, text)
+  back_button = ButtonImage(back_button, 1.0, 15.2, 32.0, 2.0, StringLanguage(TEXT_BUTTONS_GO_BACK))
+
+  if(host_button == 250)
+    StartHost()
+    return 0
+  if(prev_button == 250)
+    picked_class = (picked_class+8)%9
+  if(next_button == 250)
+    picked_class = (picked_class+1)%9
+
+  if(join_button == 250)
+    if(SystemGet(SYS_NETWORKGAMEACTIVE, 111, 0))
+      if(SystemSet(SYS_NETWORKGAMEACTIVE, 111, 0, 0))
+        ButtonSound()
+      else
+        BuzzerSound()
+      return 0
+    if(SystemSet(SYS_NETWORKGAMEACTIVE, 106, 0, picked_class))
+      MAPGEN.Setup()
+      MAPGEN.SetCurrentRoom(0)
+      GoPoof(POOF_ALL_OTHER_WINDOWS)
+      Spawn(WINDOW, SystemGet(SYS_SCREENPARAMS, 0, 2)/4, 80.0, 0.0, "FILE:WSPAWN.RUN")
+      ButtonSound()
+      GoPoof(POOF_SELF)
+      return 0
+    else
+      BuzzerSound()
+  if(back_button == 250 || SystemGet(SYS_MENU, MENU_TAKE, ACT_BACK))
+    ButtonSound()
+    ReturnMain()

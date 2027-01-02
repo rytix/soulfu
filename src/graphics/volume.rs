@@ -272,7 +272,7 @@ impl Game {
         for slot in 0..4u16 {
             let file = self.model_slot_get_ptr(model_data);
             let bone = self.character.temp_character_bone_number[slot as usize + 1];
-            if file != NULL && bone < 255 {
+            if file != NULL && bone < 255 && !self.hubbin_hand_hidden(ch,u32::from(slot)) {
                 // Hand held weapons have 3 frames...  (should be 3 independent base models...)
                 //    Frame 0 is when holstered.
                 //    Frame 1 is when taken out (reversal for shields) or attacking (swipe for weapons)

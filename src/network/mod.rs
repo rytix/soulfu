@@ -15,6 +15,40 @@ mod connection;
 mod packet;
 /// What is sent about a character
 mod update;
+mod remote_control;
+mod native_intent;
+mod coop_bag;
+mod coop_shop;
+mod guest_bag_ui;
+mod guest_camera;mod guest_ability_ui;mod coop_audio;
+mod coop_stream;
+mod private_lobby;
+mod secure_lobby;
+mod coop_worker;
+mod coop_runtime;
+mod lobby_worker;
+mod compact_invite;
+mod direct_endpoint;
+mod p2p_transport;
+mod invite_clipboard;
+mod coop_menu;
+mod entity_ids;
+mod world_frame_r8;
+
+#[cfg(test)]
+mod online_offline_r2;
+#[cfg(test)]
+mod online_native_tests;
+#[cfg(test)]
+mod online_native_combat_tests_r3;
+#[cfg(test)]
+mod online_offline_r4;
+#[cfg(test)]
+mod online_native_wire_movement_r4;
+#[cfg(test)]
+mod online_native_wire_combat_r4;
+#[cfg(test)]
+mod campaign_sync_r7;
 
 use crate::prelude::*;
 use connection::{find_computer, Connection};
@@ -57,6 +91,26 @@ const NETWORK_SCRIPT_CLASS: i32 = 25;
 const NETWORK_SCRIPT_MOUNT_INDEX: i32 = 26;
 
 pub struct NetworkState {
+    remote_slots: [Option<remote_control::RemoteSlot>; 4],
+    room_revision: u64,
+    // Native room-relative yaw; pitch and zoom are the initial host reference.
+    camera_reference: [u16;3],
+    entity_ids: Option<Box<entity_ids::EntityIds>>,
+    world_outbox: Option<world_frame_r8::WorldOutbox>,
+    guest_projection: Option<world_frame_r8::Projection>,
+    guest_camera:guest_camera::GuestCamera,
+    guest_bag:guest_bag_ui::GuestBagUi,
+    remote_shop:Option<coop_shop::RemoteShop>,audio:coop_audio::HostAudio,
+    input_gates: [Option<native_intent::InputGate>;4],
+    guest_input_sequence:u64,
+    guest_intent:Option<native_intent::NativeIntent>,
+    host_peer:Option<coop_runtime::HostPeer>,
+    guest_worker:Option<coop_worker::GuestWorker>,
+    host_lobby:Option<lobby_worker::LobbyAcceptor>,
+    pending_join:Option<lobby_worker::PendingJoin>,
+    accepted_peer:Option<(private_lobby::AuthenticatedPeer,u64)>,
+    lobby_error:bool,
+    menu:coop_menu::MenuSession,
     /// None while the network is off
     connection: Option<Connection>,
     /// The other computers
@@ -78,6 +132,25 @@ impl Default for NetworkState {
     fn default() -> Self {
         Self {
             connection: None,
+            remote_slots: [None; 4],
+            room_revision: 0,
+            camera_reference: [32000, MIN_CAMERA_Y, 3000],
+            entity_ids: None,
+            world_outbox: None,
+            guest_projection: None,
+            guest_camera:guest_camera::GuestCamera::default(),
+            guest_bag:guest_bag_ui::GuestBagUi::default(),
+            remote_shop:None,audio:coop_audio::HostAudio::default(),
+            input_gates:[None;4],
+            guest_input_sequence:0,
+            guest_intent:None,
+            host_peer:None,
+            guest_worker:None,
+            host_lobby:None,
+            pending_join:None,
+            accepted_peer:None,
+            lobby_error:false,
+            menu:coop_menu::MenuSession::default(),
             remotes: vec![],
             script_names: vec![],
             update: CharacterUpdate::default(),
@@ -91,6 +164,9 @@ impl Default for NetworkState {
 }
 
 impl NetworkState {
+    pub(crate) fn has_remote_slot(&self, player: usize) -> bool {
+        self.remote_slots.get(player).is_some_and(Option::is_some)
+    }
     pub fn is_on(&self) -> bool {
         self.connection.is_some()
     }

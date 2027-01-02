@@ -140,6 +140,14 @@ impl Game {
                 // The check character is an open/closed door, and we need to make sure no character passes it...
                 // Open doors stop characters from going through 'em if the character is too high up (like a
                 // dragon flying through the wall above the door)...
+                // Castle Town's authored black opening is on the rear arch, after the stone
+                // tunnel. Test the same plane the renderer draws (not the legacy CDOOR origin) while
+                // retaining the native CDOOR event, destination and arrival positions.
+                let castle_portal = self.castle_open_portal(check_ch);
+                let doorway = castle_portal.map_or(
+                    [self.mem.get(check_ch.x()), self.mem.get(check_ch.y())],
+                    |portal| std::array::from_fn(|i| (portal.opening[0][i] + portal.opening[1][i]) * 0.5),
+                );
                 let mut j: u16 = 0;
                 while j < self.character.num_character_door_collision_list {
                     let character = self.character.character_door_collision_list[j as usize];
@@ -147,8 +155,8 @@ impl Game {
                     let mut collide_distance = self.mem.get(ch.box_size()) + self.mem.get(check_ch.box_size());
 
                     // Do a circular collision check...
-                    let disx = self.mem.get(ch.x()) - self.mem.get(check_ch.x());
-                    let disy = self.mem.get(ch.y()) - self.mem.get(check_ch.y());
+                    let disx = self.mem.get(ch.x()) - doorway[0];
+                    let disy = self.mem.get(ch.y()) - doorway[1];
                     let mut distance = disx * disx + disy * disy;
                     collide_distance *= collide_distance;
                     if distance < collide_distance {
@@ -161,9 +169,14 @@ impl Game {
                             // far to the back (leaving room) or if too high up...
                             let clearance = self.mem.get(check_ch.z()) + self.mem[check_ch.height()] as f32
                                 - (self.mem.get(ch.z()) + self.mem[ch.height()] as f32); // Distance between head and top of door passage (in feet)
+                            // On Castle's rear open arch the character's center crosses the
+                            // drawn black plane when distance == box_size + 0.5. All
+                            // other doors, including a still-closed arena shutter, keep
+                            // the unmodified native threshold.
+                            let exit_depth = if castle_portal.is_some() { self.mem.get(ch.box_size()) + 0.5 } else { way_out };
                             if self.mem[check_ch.default_action()] != ACTION_KNOCK_OUT
                                 || clearance < 0.0
-                                || distance > way_out
+                                || distance > exit_depth
                             {
                                 // We have a collision...
                                 // Run the bump event for the door...
@@ -755,6 +768,9 @@ impl Game {
                 if self.character.character_draw_on_pass[i as usize] == 7 {
                     // It's a door...
                     let ch = Character::nth(i as u32);
+                    if self.castle_draw_open_portal(ch) {
+                        continue;
+                    }
                     let shut = self.sdf_find_filetype("SHUTDOOR", SDF_FILE_IS_RDY);
                     let quest_shutter = self.room.desert_passages
                         && self.mem[ch.default_action()] != ACTION_KNOCK_OUT
@@ -1018,6 +1034,7 @@ impl Game {
                                 model_data += 24;
                                 for j in 0..4u16 {
                                     if self.model_slot_get_ptr(model_data) != NULL
+                                        && !self.hubbin_hand_hidden(ch,u32::from(j))
                                         && self.character.temp_character_bone_number[j as usize + 1] < 255
                                     {
                                         // Hand held weapons have 3 frames...  (should be 3 independent base models...)
@@ -1283,6 +1300,8 @@ impl Game {
     /// spell confirmation, command dispatch, short thrust or crafting.
     pub(crate) fn cancel_mouse_gesture(&mut self, ch: Character, held: [bool; 4]) {
         self.arcane_cancel_mouse_gesture(ch);
+        self.hubbin.cancel_hold(ch.number());
+        if self.mem[ch.class()]==7 && self.wheel_get(ch.number() as i32,0)==3 {self.wheel_set(ch.number() as i32,0,0);}
         let enchant = (OTHER_FLAG_ENCHANT_CENTER | OTHER_FLAG_ENCHANT_MOVED) as u8;
         if self.mem[ch.other_flags()] & enchant != 0 {
             self.mem[ch.other_flags()] &= !enchant;
@@ -1326,7 +1345,7 @@ impl Game {
     /// Face the pointer for a new physical weapon action only. Normal movement
     /// and non-weapon abilities continue to use their existing inputs.
     fn face_mouse_weapon(&mut self, player: usize, ch: Character, button: u8) {
-        if !self.input.mouse_keyboard_profile[player] || !self.character_is_free(ch)
+        if !self.effective_mouse_profile(player) || !self.character_is_free(ch)
             || self.arcane_get(ch.number() as i32, 5) != 0
             || self.arcane_target_active(ch)
         {
@@ -1355,12 +1374,14 @@ impl Game {
     /// their gotoxy's & stuff are set correctly...
     pub fn character_local_player_control(&mut self) {
         for i in 0..MAX_LOCAL_PLAYER as u16 {
+            let remote = self.network_remote_control(i as usize);
+            if remote == Some(false) { continue; }
             let character = self.mem.u16(LOCAL_PLAYER_CHARACTER + i as u32 * 2);
             if character < MAX_CHARACTER {
                 if self.object.main_character_on[character as usize] != 0 {
                     let ch = Character::nth(character as u32);
                     self.arcane_controls(i as usize, ch);
-                    if self.input.player_device_controls_active[i as usize] != 0 && !self.menu.is_busy(i as usize) {
+                    if (remote == Some(true) || self.input.player_device_controls_active[i as usize] != 0) && !self.menu.is_busy(i as usize) {
                         // Somebody who points a wheel or aims doesn't walk...
                         let is_busy = self.wheel_update(i as usize, ch)
                             | self.aim_update(i as usize, ch)
@@ -1371,7 +1392,7 @@ impl Game {
 
                         // Generate gotoxy, based on camera rotation...  Map_side_xy shouldn't have gotten corrupted
                         // by window cameras...
-                        let side = self.player_side(i as usize);
+                        let side = if remote == Some(true) { [1.0, 0.0] } else { self.player_side(i as usize) };
                         let mut x = self.mem.get(ch.x());
                         let mut y = self.mem.get(ch.y());
                         x += (direction[X] * side[X] - direction[Y] * side[Y]) * 10.0;

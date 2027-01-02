@@ -139,8 +139,7 @@ impl Game {
 
         let input = self.input.player_device_xy[player];
         let mut dpad = None;
-        if matches!(self.mem[ch.class()], 1 | 5)
-            && wheel.sectors == 5
+        if (matches!(self.mem[ch.class()], 1 | 5) && wheel.sectors == 5 || self.mem[ch.class()]==7 && wheel.sectors==3)
             && self.input.player_device_type[player] >= PLAYER_DEVICE_JOYSTICK_1
         {
             let pad = (self.input.player_device_type[player] - PLAYER_DEVICE_JOYSTICK_1) as usize;
@@ -156,7 +155,7 @@ impl Game {
                 dpad = Some(direction.map(|value| value as f32));
             }
         }
-        let aim = if self.input.player_device_type[player] == PLAYER_DEVICE_KEYBOARD {
+        let aim = if let Some(aim)=self.network_remote_wheel_aim(player){Aim::Stick(aim)}else if self.input.player_device_type[player] == PLAYER_DEVICE_KEYBOARD {
             let (([x, y], unit), mouse) = self.wheel_layout(player);
             Aim::Keyboard(input, [mouse[X] - x, mouse[Y] - y].map(|value| value / (unit * MOUSE_RADIUS)))
         } else {

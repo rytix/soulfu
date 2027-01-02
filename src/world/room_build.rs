@@ -177,6 +177,14 @@ impl Game {
     /// This function converts a .SRF room file into something useable in the game...  It goes into the
     /// roombuffer, and the characters and particles of the room are spawned.
     pub fn room_uncompress(&mut self, plan: RoomPlan) {
+        self.room_uncompress_mode(plan, true);
+    }
+
+    pub(crate) fn room_uncompress_view(&mut self, plan: RoomPlan) {
+        self.room_uncompress_mode(plan, false);
+    }
+
+    fn room_uncompress_mode(&mut self, plan: RoomPlan, spawn_objects: bool) {
         // The dice of the game shouldn't depend on the room
         let old_random = self.random.next_random;
 
@@ -210,6 +218,7 @@ impl Game {
         self.room_build_vertices(&mut build);
         self.room_build_tex_vertices(&mut build);
         self.room_build_triangles(&mut build);
+        self.room.castle_portals = self.castle_portals_for_room(plan);
         self.room_build_neighbors(&build);
         self.room_build_normals(&build);
         self.room_build_light(&build);
@@ -312,6 +321,7 @@ impl Game {
         } else {
             None
         };
+        self.room.city_camera = self.city_camera_obstacles(&build);
         self.room.dense_city = self.dense_city_cache(
             plan.srf_file,
             build.num_triangle,
@@ -347,7 +357,7 @@ impl Game {
             self.forest_build_tree_shadows(build.vertices, &floor);
         }
         self.room_build_waypoints(&mut build);
-        self.room_spawn_all(plan);
+        if spawn_objects { self.room_spawn_all(plan); }
         self.room_build_edge_lines(&mut build);
 
         self.random.next_random = old_random;
@@ -388,6 +398,89 @@ impl Game {
                 monster => monster - 1,
             };
         }
+    }
+
+    /// Authored architecture only. The cache uses real rotated room triangles,
+    /// not gameplay colliders or approximate solid boxes. Match named source
+    /// materials and the building districts; exclude border/cutaway triangles
+    /// and small props, leaves, signs, glass, doors, roads and terrain.
+    fn city_camera_obstacles(&self, build: &RoomBuild) -> Option<super::wizard_visibility::TowerVisibility> {
+        use super::wizard_visibility::TowerVisibility;
+        let city = ["TOWN000", "ELFTWN0", "CAVESTN0", "DESTOWN0", "MINESTN0", "WIZCITY0"]
+            .iter().position(|name| {
+                let file = self.sdf_find_filetype(name, SDF_FILE_IS_SRF);
+                file != NULL && self.sdf_index_get_data(file) == build.plan.srf_file
+            })?;
+        // These are districts in source (unrotated) space, not camera volumes.
+        // They reject perimeter towers and low decorative geometry while
+        // preserving real openings and the shape of the individual buildings.
+        let (materials, regions, floor): (&[(u8, &str, bool)], &[[f32; 4]], f32) = match city {
+            0 => (&[(3,"MPKCMIX",true),(9,"MPKCLIME",true),(11,"MPKCBASE",false),
+                    (16,"MPKCOAK",true),(19,"MPKCROOF",true),(23,"MPKCIRON",true)],
+                  &[[-66.,-44.,-44.,31.],[-44.,-24.,-44.,-15.],[-26.,12.,-75.,-45.],
+                    [19.,42.,-58.,-33.],[-25.,8.,39.,75.],[58.,74.,14.,32.],[-76.,-60.,-6.,31.]], 0.),
+            1 => (&[(3,"MPFIVOR",false),(4,"MPFMOSS",false),(6,"MPFROOF",true)],
+                  &[[-47.,43.,-46.,49.]], 0.),
+            2 => (&[(3,"MPZPAVE",true),(8,"MPZPAVE",true),(9,"MPZWOOD",false),
+                    (10,"MPZIRON",true),(13,"MPZJADE",false),(18,"MPZGILT",true),(26,"MPZCOPR",true)],
+                  &[[-51.,51.,-46.,46.]], 0.3),
+            3 => (&[(13,"MPZLIME",false),(14,"MPZLIME",true),(15,"MPZDSUN",true),(16,"MPZJADE",true)],
+                  &[[-47.,48.,-20.,83.]], 0.),
+            4 => (&[(6,"MPZPAVE",true),(7,"MPZSTAR",true),(8,"MPZCOAL",true),
+                    (9,"MPZDSUN",true),(21,"MPZPAVE",true),(24,"MPZEDGE",false)],
+                  &[[-41.,52.,-43.,47.]], -14.55),
+            _ => (&[(1,"MPZWOOD",false),(2,"MPZARC",false),(3,"MPZPAVE",true),
+                    (7,"MPZWINE",false),(16,"MPZVIO",false),(17,"MPZVIO",false),(18,"MPZROOF",true)],
+                  &[[-67.,68.,-52.,49.]], -8.),
+        };
+        let source = self.room_plan_part(build.plan, SRF_VERTEX_OFFSET);
+        let source_count = self.sdf_read_unsigned_short(source);
+        let textures = self.room_plan_part(build.plan, SRF_TEXTURE_OFFSET);
+        let mut read = self.room_plan_part(build.plan, SRF_TRIANGLE_OFFSET);
+        let mut result = vec![];
+        for slot in 0..MAX_ROOM_TEXTURE as u8 {
+            let count = self.sdf_read_unsigned_short(read);
+            read += 2;
+            let texture = self.mem.slice(textures + 32 + u32::from(slot) * 8, 8);
+            let selected = materials.iter().find(|&&(s, name, _)| {
+                s == slot && texture.starts_with(name.as_bytes()) &&
+                    (name.len() == 8 || texture[name.len()] == 0)
+            });
+            let flags = self.mem[textures + u32::from(slot)];
+            if let Some(&(_, _, roofs)) = selected.filter(|_| flags & (ROOM_TEXTURE_FLAG_NODRAW |
+                ROOM_TEXTURE_FLAG_ALPHATRANS | ROOM_TEXTURE_FLAG_PAPERDOLL) == 0)
+            {
+                for i in 0..u32::from(count) {
+                    let ids = self.room_model_triangle(read + i * 12).vertices;
+                    if ids.iter().any(|&v| v >= source_count)
+                        || self.room.wizard_camera.as_ref().is_some_and(|cache| cache.is_linked_triangle(ids))
+                    {
+                        continue;
+                    }
+                    let p = ids.map(|v| self.srf_xyz(source + 2 + u32::from(v) * 6));
+                    if !regions.iter().any(|r| p.iter().all(|v| v[0] >= r[0] && v[0] <= r[1]
+                        && v[1] >= r[2] && v[1] <= r[3]))
+                    {
+                        continue;
+                    }
+                    let low: [f32; 3] = std::array::from_fn(|i| p.iter().map(|v| v[i]).fold(f32::INFINITY, f32::min));
+                    let high: [f32; 3] = std::array::from_fn(|i| p.iter().map(|v| v[i]).fold(f32::NEG_INFINITY, f32::max));
+                    let [dx,dy,dz] = minus(high, low);
+                    let cross = cross(minus(p[1],p[0]), minus(p[2],p[0]));
+                    let area2 = length(cross);
+                    if area2 < 4.0 || high[2] < floor + 3.5 {
+                        continue; // Never turn small decorative trim into an invisible camera wall.
+                    }
+                    let wall = dz >= 2.5 && dx.max(dy) >= 2.5 && cross[2].abs() / area2 < 0.85;
+                    let roof = roofs && low[2] > floor + 5.0 && dx >= 2.5 && dy >= 2.5;
+                    if wall || roof {
+                        result.push(ids.map(|v| self.mem.floats::<3>(build.vertices + u32::from(v) * VERTEX_SIZE)));
+                    }
+                }
+            }
+            read += u32::from(count) * 12;
+        }
+        (!result.is_empty()).then(|| TowerVisibility::new(result))
     }
 
     /// The next data is one of the parts that the header knows of.

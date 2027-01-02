@@ -55,9 +55,13 @@ int EnchantUsage()
 
   target = NULL
   self = FindSelf()
+  if(IndexIsLocalPlayer(FindIndex(self)) && self.class != CLASS_MYSTIC)
+    return TRUE
   if(ENCHANT.ActionOkay(self))
     item_type = SystemGet(SYS_ITEMINDEX, 0, 0)
-    min_int = SystemGet(SYS_ITEMREGISTRYINT, item_type, 0)
+    min_int = 10
+    if(self.class == CLASS_MYSTIC)
+      min_int = 0
     do_effect = TRUE
     destroy_target = FALSE
     unmorph_target = FALSE
@@ -289,9 +293,10 @@ int EnchantUsage()
 int Event()
   int self
   float dx, dy, dis
-  ENCHANT.Event(MANA_COST, "FILE:LITESPRK.RGB", "FILE:LITESPRK.RGB", 10, 0.5)
-
   self = FindSelf()
+  if(IndexIsLocalPlayer(FindIndex(self)) && self.class != CLASS_MYSTIC)
+    return 0
+  ENCHANT.Event(MANA_COST, "FILE:LITESPRK.RGB", "FILE:LITESPRK.RGB", 10, 0.5)
   dx = self.lastway - 128
   dy = self.nextway - 128
   dis = (dx*dx) + (dy*dy)
@@ -316,7 +321,9 @@ int Event()
 int Unpressed()
   int self
   self = FindSelf()
-  if((self.oflags & OTHER_FLAG_ENCHANT_MOVED) || (self.class == CLASS_WIZARD && SystemGet(SYS_ARCANE, FindIndex(self), 23)))
+  if(IndexIsLocalPlayer(FindIndex(self)) && self.class != CLASS_MYSTIC)
+    return 0
+  if(self.oflags & OTHER_FLAG_ENCHANT_MOVED)
     self.oflags = self.oflags & (255 - OTHER_FLAG_ENCHANT_MOVED)
     ENCHANT.Unpressed(MANA_COST)
   else
@@ -325,6 +332,10 @@ int Unpressed()
 //-----------------------------------------------------------------------
 // Called when right clicked in inventory...
 int DirectUsage()
+  int self
+  self = FindBinding()
+  if(IndexIsLocalPlayer(FindIndex(self)) && self.class != CLASS_MYSTIC)
+    return 0
   ENCHANT.DirectUsage(MANA_COST)
 
 

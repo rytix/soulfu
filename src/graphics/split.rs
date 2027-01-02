@@ -245,6 +245,7 @@ impl Game {
     /// Ground under the mouse in the image the player actually saw. This doesn't
     /// change any movement or interaction target by itself.
     pub fn mouse_floor_target(&self, player: usize) -> Option<[f32; 2]> {
+        if self.network.has_remote_slot(player){return self.network_remote_pointer(player);}
         if !self.input.mouse_keyboard_profile[player] || self.input.mouse_camera_active
             || self.input.mouse_last_object != NULL || self.common.roombuffer == NULL
             || self.input.input_active != 0 || self.input.global_block_keyboard_timer != 0
@@ -473,6 +474,7 @@ impl Game {
     /// Turns all cameras, so that this is where the one for everybody looks.
     pub fn turn_cameras(&mut self, turn: u16) {
         let by = turn.wrapping_sub(self.mem.u16(CAMERA_ROTATION_XY));
+        self.network_note_room_camera_turn(by);
         self.mem.set_u16(CAMERA_ROTATION_XY, turn);
         for camera in self.split.cameras() {
             camera.turn[X] = camera.turn[X].wrapping_add(by);

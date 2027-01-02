@@ -420,6 +420,9 @@ fn some_need_a_better_elf() {
     for (script, variant, level, stat, listens) in [
         ("CWUFF", 1, 4, 50, false),
         ("CWUFF", 1, 5, 20, true),
+        ("CTRANCH", 0, 1, 10, true),
+        ("CTRANCH", 1, 4, 50, false),
+        ("CTRANCH", 1, 5, 20, true),
         ("CTRANCH", 2, 7, 50, false),
         ("CTRANCH", 2, 8, 35, true),
         ("CTRANCH", 3, 10, 50, false),
@@ -507,6 +510,35 @@ fn tamed_lab_rat_follows_its_elf_in_duo() {
     room.mem.set(elf.x(), 35.0);
     room.play(120);
     assert!(room.place(rat)[X] > 5.0, "lab rat should follow its Elf, not the nearby second hero; position {:?}, target {}", room.place(rat), room.mem.get(rat.target()));
+}
+
+#[test]
+fn gray_and_white_rats_follow_either_elf_in_actual_duo_split() {
+    for variant in [0,1] {
+        for player in [0usize,1] {
+            let (mut room,elf,rat)=new_elf("CRAT",variant,1,20);
+            room.object.global_spawn_class=SOLDIER;
+            let other=room.spawn("CPLAYER",[0.,12.],TEAM_GOOD,0);
+            room.mem.set_u16(LOCAL_PLAYER_CHARACTER+u32::from((1-player)as u16)*2,other.number());
+            room.mem.set_u16(LOCAL_PLAYER_CHARACTER+u32::from(player as u16)*2,elf.number());
+            room.input.player_device_type=[PLAYER_DEVICE_KEYBOARD,PLAYER_DEVICE_JOYSTICK_1,0,0];
+            room.input.player_device_controls_active[1]=1;
+            room.mem[other.hits_max()]=80;room.mem[other.hits()]=80;room.mem.set(other.ai_timer(),0);
+            room.engine.play_game_active=true;
+            room.display.screen_x=1280;room.display.screen_y=720;
+            room.display.virtual_x=533.3333;room.display.virtual_y=300.;
+            room.split.is_wanted=true;room.split_update();
+            assert!(room.split.is_on());
+            room.tame_set(i32::from(elf.number()),1,i32::from(rat.number()));
+            room.play(40);
+            assert!(room.is_friend_of(rat,elf),"variant {variant}, player {player}: not captured");
+            let start=room.place(rat);
+            room.mem.set(elf.x(),35.);
+            room.play(120);
+            let end=room.place(rat);
+            assert!(end[0]>start[0]+5.,"variant {variant}, player {player}: {start:?} -> {end:?}, state {}, timer {}",room.mem[rat.ai_state()],room.mem.get(rat.ai_timer()));
+        }
+    }
 }
 
 #[test]
@@ -1844,20 +1876,20 @@ fn elf_selected_wuff_is_calm_during_aim_but_another_still_cancels_by_contact() {
 
 #[test]
 fn tamed_lab_rat_obeys_original_talk_commands() {
-    for (axis, expected) in [(1,5u8),(8,7),(4,6),(2,8)] {
+    for (axis, expected) in [(1,5u8),(8,7),(4,6),(2,9)] {
         let (mut room, elf, rat) = new_elf("CRAT", 1, 1, 20);
         room.mem.set(rat.ai_timer(), 0);
         room.tame(elf, 40);
         assert!(room.is_friend_of(rat, elf));
         assert!(room.mem.get(rat.ai_timer()) > 0);
-        let door = room.spawn("CDOOR", [0.0, 40.0], TEAM_NEUTRAL, 0);
+        let _door = room.spawn("CDOOR", [0.0, 40.0], TEAM_NEUTRAL, 0);
         let talk = room.file("ITALK", SDF_FILE_IS_RUN);
         room.mem[elf.action()] = ACTION_SPECIAL_4 as u8;
         room.mem[elf.button_axis()] = axis;
         room.fast_run_script(talk, FAST_FUNCTION_UNPRESSED, elf.ptr());
         assert_eq!(room.mem[rat.ai_state()], expected, "axis {axis}");
         if axis == 1 { assert_eq!(room.mem.get(rat.target()), elf.number()); }
-        if axis == 2 { assert_eq!(room.mem.get(rat.target()), door.number()); }
+        if axis == 2 { assert_eq!(room.mem.get(rat.target()), elf.number()); assert_eq!(room.mem[rat.ai_mode()],137); }
         if axis == 4 {
             let position = room.place(rat);
             room.play(90);
@@ -1885,13 +1917,13 @@ fn forest_fauna_domestication_and_orders() {
         let after=room.place(animal);
         assert!(after[0] > before[0]+3.0,"{script}: follows owner: {before:?} -> {after:?}");
         let talk=room.file("ITALK",SDF_FILE_IS_RUN);
-        for (axis,state) in [(4,6u8),(8,7),(1,5),(2,8)] {
+        for (axis,state) in [(4,6u8),(8,7),(1,5),(2,9)] {
             let door=if axis==2 { Some(room.spawn("CDOOR",[45.0,10.0],TEAM_NEUTRAL,0)) } else {None};
             room.mem[elf.action()]=ACTION_SPECIAL_4 as u8;
             room.mem[elf.button_axis()]=axis;
             room.fast_run_script(talk,FAST_FUNCTION_UNPRESSED,elf.ptr());
             assert_eq!(room.mem[animal.ai_state()],state,"{script}: command {axis}");
-            if let Some(door)=door {assert_eq!(room.mem.get(animal.target()),door.number());}
+            if door.is_some() {assert_eq!(room.mem.get(animal.target()),elf.number()); assert_eq!(room.mem[animal.ai_mode()],137);}
         }
         eprintln!("{script}: capture, physical follow and all four command entries verified");
     }
@@ -1929,7 +1961,7 @@ fn fauna_desert_and_owl_obey_orders_without_overwriting_combat_state() {
         room.run(40);
         assert!(room.is_friend_of(animal,elf),"{script} {kind}: captured");
         let native_state=room.mem[animal.ai_state()];
-        for (axis, mode) in [(4,6),(8,7),(1,5),(2,8)] {
+        for (axis, mode) in [(4,6),(8,7),(1,5),(2,9)] {
             if axis==2 {room.spawn("CDOOR",[24.,0.],TEAM_NEUTRAL,0);}
             fauna_issue_order(&mut room,elf,axis);
             assert_eq!(room.call_as(animal.ptr(),"CFOREST.PETORDERMODE",&[animal.ptr() as i32]),mode,"{script} {kind} axis={axis}");
@@ -1958,7 +1990,7 @@ fn fauna_bats_can_be_tamed_in_normal_flight() {
         assert!(room.can_tame(elf.number() as i32,bat.number() as i32),"bat variant {variant}");
         room.tame(elf,40);
         assert!(room.is_friend_of(bat,elf),"bat variant {variant} capture");
-        for (axis,mode) in [(4,6u8),(8,7),(1,5),(2,8)] {
+        for (axis,mode) in [(4,6u8),(8,7),(1,5),(2,9)] {
             if axis==2 {room.spawn("CDOOR",[24.,0.],TEAM_NEUTRAL,0);}
             fauna_issue_order(&mut room,elf,axis);
             assert_eq!(room.mem[bat.ai_state()],mode, "bat {variant} order {axis}");
@@ -1971,7 +2003,7 @@ fn fauna_bats_can_be_tamed_in_normal_flight() {
 }
 
 #[test]
-fn fauna_forest_jaguar_executes_guard_charge_and_door() {
+fn fauna_forest_jaguar_executes_guard_charge_and_survival() {
     let (mut room,elf,jaguar)=new_elf("CJPJAG",0,5,25);
     room.tame(elf,40);
     assert!(room.is_friend_of(jaguar,elf));
@@ -1988,11 +2020,476 @@ fn fauna_forest_jaguar_executes_guard_charge_and_door() {
     let attacked=room.place(jaguar);
     assert!(attacked[0]>guard[0]+5.0,"charge {guard:?}->{attacked:?}");
     assert!(room.lost(enemy)>0,"charge should hit enemy: position {attacked:?} target {:?} state {}",room.mem.get(jaguar.target()),room.mem[jaguar.ai_state()]);
-    let door=room.spawn("CDOOR",[-20.0,4.0],TEAM_NEUTRAL,0);
     fauna_issue_order(&mut room,elf,2);
-    assert_eq!(room.mem.get(jaguar.target()),door.number());
-    room.play(300);
-    let at_door=room.place(jaguar);
-    assert!(at_door[0]<attacked[0]-8.0,"door order: {attacked:?}->{at_door:?}");
-    eprintln!("Jaguar actual guard, attack damage, and door movement verified");
+    assert_eq!(room.mem[jaguar.ai_mode()],137);
+    room.play(45);
+    assert_eq!(room.mem[jaguar.ai_mode()],137);
+    fauna_issue_order(&mut room,elf,1);
+    assert_ne!(room.mem[jaguar.ai_mode()],137);
+    eprintln!("Jaguar guard, attack damage, survival and follow verified");
+}
+
+#[test]
+fn mystic_disenchant_is_exclusive_and_has_no_int_requirement(){
+    use crate::script::system::SYS_ITEMREGISTRYINT;
+    let mut r=TestRoom::new();
+    assert_eq!(r.item_registry_get(SYS_ITEMREGISTRYINT,236),0);
+    for class in 0..9u8{
+        let h=r.spawn_player([0.,0.],class);
+        let args=[h.ptr()as i32,236];
+        assert_eq!(r.call("CLASSES.CANCARRY",&args),i32::from(class==5),"class {class} carry");
+        assert_eq!(r.call("CLASSES.ISALLOWED",&args),i32::from(class==5),"class {class} use");
+        if class==1 {assert!(!r.arcane_set(i32::from(h.number()),2,236));assert_eq!(r.arcane_get(i32::from(h.number()),104),0);}
+        if class==5 {r.mem[h.intelligence()]=0;assert_eq!(r.call("CLASSES.REQUIREDINT",&args),0);}
+        r.obj_destroy(h.ptr());
+    }
+}
+
+#[test]
+fn hubbin_two_new_daggers_preserve_variants_models_and_dex_requirements(){
+    use crate::script::system::{SYS_ITEMREGISTRYSCRIPT,SYS_ITEMREGISTRYICON,SYS_ITEMREGISTRYDEX,SYS_ITEMREGISTRYPRICE};
+    let mut r=TestRoom::new();let h=r.spawn_player([0.,0.],7);
+    for (id,model,icon,script,dex,price,low,high) in [(1864,"HBSHAD","=HBSHAD","IHBSHAD",8,24,0,3),(1872,"HBECLIP","=HBECLI","IHBECL",30,820,2,5)]{
+        for v in 0..8{
+            assert_eq!(r.item.types.family(id+v),136+v as u16);
+            assert_eq!(r.item_registry_get(SYS_ITEMREGISTRYSCRIPT,id+v),r.file(script,SDF_FILE_IS_RUN)as i32);
+            assert_eq!(r.item_registry_get(SYS_ITEMREGISTRYICON,id+v),r.file(icon,SDF_FILE_IS_RGB)as i32);
+            assert_eq!(r.item_registry_get(SYS_ITEMREGISTRYDEX,id+v),dex);
+        }
+        assert_eq!(r.item_registry_get(SYS_ITEMREGISTRYPRICE,id),price);
+        assert!(r.item_get_type_name(id as u16));
+        assert_eq!((r.item.damage[1],r.item.damage[2]),(low,high));
+        r.equip(h,1,id as u16);
+        assert_eq!(r.model_slot_get_ptr(h.right_model().ptr()),r.file(model,SDF_FILE_IS_RDY));
+    }
+}
+#[test]
+fn captured_rat_wakes_after_native_transfer_and_keeps_following_real_player_input() {
+    let (mut room, elf, rat) = new_elf("CRAT", 0, 1, 20);
+    room.tame(elf, 40);
+    assert!(room.is_friend_of(rat,elf));
+    room.call("MAPGEN.SETUP",&[]);
+    room.call("MAPGEN.SETCURRENTROOM",&[0]);
+    room.run(1);
+    // A dormant timer persists across CDOOR in the legacy engine. It must not
+    // turn the companion into a static statue or make ITALK skip its orders.
+    room.mem.set(rat.ai_timer(),0);
+    room.mem[rat.last_waypoint()] = 254;
+    room.mem[rat.next_waypoint()] = 253;
+    let arena=room.file("ARENA000",SDF_FILE_IS_SRF) as i32;
+    let next=super::forest_tests::neighbors(&room,0).into_iter()
+        .find(|&n|room.map_get(n,MAP_ROOM_SRF)!=Some(arena)).unwrap();
+    assert_eq!(room.call("CDOOR.CHANGEROOM",&[next,0]),1);
+    assert!(room.is_friend_of(rat,elf));
+    room.play(3);
+    assert!(room.mem.get(rat.ai_timer())>0,"dormant rat must resume its decisions after CDOOR");
+    assert_eq!(room.tame_get(elf.number() as i32,TAME_COMPANION),rat.number() as i32);
+    // Isolate the real map's geometry from battles and keep the actual door
+    // and solid props, whose collision blocked real followers before.
+    for i in 0..MAX_CHARACTER {
+        let c=Character::nth(i as u32);
+        if room.is_alive(c) && matches!(room.mem[c.team()],TEAM_MONSTER|TEAM_EVIL) { room.obj_destroy(c.ptr()); }
+    }
+    let floor=|r:&TestRoom,p:[f32;2]|r.room_heightmap_height(r.common.roombuffer,p[0],p[1]);
+    let start=room.place(elf);
+    let z=floor(&room,start);
+    let dir=[[0.,1.],[1.,0.],[0.,-1.],[-1.,0.]].into_iter().find(|d|
+        [2.,4.,6.,8.,10.,12.].into_iter().all(|t|(floor(&room,[start[0]+d[0]*t,start[1]+d[1]*t])-z).abs()<1.0))
+        .expect("native entry has a walkable corridor");
+    let pet_start=room.place(rat);
+    room.point(dir); room.play(85); room.point([0.,0.]); room.play(75);
+    let hero_end=room.place(elf); let pet_end=room.place(rat);
+    let moved=|a:[f32;2],b:[f32;2]|(a[0]-b[0]).hypot(a[1]-b[1]);
+    println!("native transfer {} hero {start:?}->{hero_end:?} rat {pet_start:?}->{pet_end:?}, AI {} target {}",next,room.mem[rat.ai_state()],room.mem.get(rat.target()));
+    assert!(moved(start,hero_end)>4.0,"hero used real movement input");
+    assert!(moved(pet_start,pet_end)>3.0,"captured rat should actually walk after transfer");
+    assert!(room.is_friend_of(rat,elf));
+}
+
+#[test]
+fn captured_rats_follow_live_controller_in_cellar_solo_and_split_near_walls() {
+    // Great (brown/gray, subtype 0), Lab (white, 1) and Plague (2) rats.
+    for variant in [0,1,2] {
+        for player in [0usize,1] {
+            let mut r=TestRoom::new();
+            let srf=r.file("CELLR000",SDF_FILE_IS_SRF);
+            let walls=r.file("WALLSET0",SDF_FILE_IS_DDD);
+            r.map_enter_room(srf,walls,-1); r.obj_setup();
+            let floor=|r:&TestRoom,p:[f32;2]|r.room_heightmap_height(r.common.roombuffer,p[0],p[1]);
+            // Start with the proven native cellar capture corridor. Arbitrary
+            // edge sampling can select an obstructed line of sight or a raised
+            // platform (the animal factory spawns at z=0).
+            let anchor=(-10..=10).flat_map(|x|(-10..=10).map(move|y|[x as f32,y as f32])).find(|&p|{
+                let h=floor(&r,p);
+                h.abs()<10.&&[0.,4.,8.,12.,16.].into_iter().all(|d|(floor(&r,[p[0],p[1]+d])-h).abs()<0.8)
+                && (floor(&r,[p[0]+6.,p[1]])-h).abs()<0.8
+            }).expect("CELLR000 walkable start");
+            let elf=if player==1 {
+                let soldier=r.spawn_player([anchor[0]+6.,anchor[1]],SOLDIER);
+                r.mem[soldier.hits_max()]=100;r.mem[soldier.hits()]=100;
+                r.object.global_spawn_class=ELF;
+                let elf=r.spawn("CPLAYER",anchor,TEAM_GOOD,0);
+                r.mem.set_u16(LOCAL_PLAYER_CHARACTER+2,elf.number());
+                r.input.player_device_type[1]=PLAYER_DEVICE_JOYSTICK_1;
+                r.input.player_device_controls_active[1]=1;
+                elf
+            } else { r.spawn_player(anchor,ELF) };
+            r.stats(elf,5,20);r.mem[elf.hits_max()]=50;r.mem[elf.hits()]=50;
+            let rat=r.animal("CRAT",variant,[anchor[0],anchor[1]+4.]);
+            r.engine.play_game_active=true;
+            if player==1 {
+                r.display.screen_x=1280;r.display.screen_y=720;r.display.virtual_x=533.3333;r.display.virtual_y=300.;
+                r.split.is_wanted=true;r.split_update();assert!(r.split.is_on());
+            }
+            r.input.player_device_button_pressed[player][SPECIAL_2 as usize]=true;
+            r.play(30);
+            assert!(r.is_aiming(elf));
+            r.input.player_device_button_unpressed[player][SPECIAL_2 as usize]=true;
+            r.play(45);
+            assert!(r.is_friend_of(rat,elf),"actual capture variant {variant}, P{player}, anchor {anchor:?}, elf {:?}, rat {:?}",r.place(elf),r.place(rat));
+            assert!(!r.is_aiming(elf));
+            let initial=r.place(rat); let hero_start=r.place(elf);
+            let moved=|a:[f32;2],b:[f32;2]|(a[0]-b[0]).hypot(a[1]-b[1]);
+            // A direct approach toward the pet can legitimately halt
+            // inside its follow distance. Steer around it and along the
+            // existing unobstructed corridor using physical input only.
+            let walk_to=|r:&mut TestRoom,goal:[f32;2],frames:usize| {
+                for _ in 0..frames {
+                    let here=r.place(elf);
+                    let d=[goal[0]-here[0],goal[1]-here[1]];
+                    let len=d[0].hypot(d[1]);
+                    if len<0.9 {break;}
+                    let side=r.player_side(player);
+                    let d=[d[0]/len,d[1]/len];
+                    r.input.player_device_xy[player]=[d[0]*side[0]+d[1]*side[1],-d[0]*side[1]+d[1]*side[0]];
+                    r.play(8);
+                }
+                r.input.player_device_xy[player]=[0.,0.];
+            };
+            // The known capture corridor runs toward positive Y. Walking on
+            // its inner side before passing the rat avoids colliding with it.
+            for offset in [[3.,0.],[3.,8.],[3.,16.],[0.,16.]] {
+                walk_to(&mut r,[anchor[0]+offset[0],anchor[1]+offset[1]],12);
+                if moved(r.place(elf),initial)>10.0 {break;}
+            }
+            assert!(moved(r.place(elf),initial)>8.0,"hero must actually move beyond follow radius; variant {variant} P{player} hero {:?}, rat initial {initial:?}",r.place(elf));
+            r.play(90);
+            let end=r.place(rat);let hero_end=r.place(elf);
+            println!("variant {variant} P{player} native cellar anchor {anchor:?} hero {hero_start:?}->{hero_end:?}, rat {initial:?}->{end:?}, AI {} action {} timer {}",r.mem[rat.ai_state()],r.mem[rat.action()],r.mem.get(rat.ai_timer()));
+            assert!(moved(hero_start,hero_end)>4.0);
+            assert!(moved(initial,end)>2.0,"rat must actually walk");
+            assert!(moved(hero_end,end)<moved(hero_end,initial),"rat must get closer to the actual moving Elf");
+            assert!(r.is_friend_of(rat,elf));
+            // Then approach the side wall under actual controls, without
+            // changing the position or waypoint state of either actor.
+            let side=r.player_side(player);
+            r.input.player_device_xy[player]=[-side[0],side[1]];
+            r.play(65);
+            r.input.player_device_xy[player]=[0.,0.];
+            r.play(80);
+            let wall_hero=r.place(elf);let wall_rat=r.place(rat);
+            println!("side-wall approach P{player} variant {variant}: hero {hero_end:?}->{wall_hero:?}, rat {end:?}->{wall_rat:?}");
+            if moved(wall_hero,end)>6.0 {
+                assert!(moved(end,wall_rat)>1.0,"rat cannot become inert when approaching the edge");
+                assert!(moved(wall_hero,wall_rat)<moved(wall_hero,end),"rat must follow owner near the edge");
+            }
+            assert!(r.is_friend_of(rat,elf));
+        }
+    }
+}
+#[test]
+fn actual_first_cellar_player_two_captures_rat_with_physical_button_and_follows(){
+    for variant in [0,1]{
+        let mut r=TestRoom::new();
+        let srf=r.file("CELLR000",SDF_FILE_IS_SRF);
+        let walls=r.file("WALLSET0",SDF_FILE_IS_DDD);
+        r.map_enter_room(srf,walls,-1);
+        r.obj_setup();
+        let floor=|r:&TestRoom,p:[f32;2]|r.room_heightmap_height(r.common.roombuffer,p[0],p[1]);
+        let anchor=(-10..=10).flat_map(|x|(-10..=10).map(move|y|[x as f32,y as f32])).find(|&p|{
+            let h=floor(&r,p);
+            h.abs()<10.&&[0.,4.,8.,12.,16.].into_iter().all(|d|(floor(&r,[p[0],p[1]+d])-h).abs()<0.8)
+            && (floor(&r,[p[0]+6.,p[1]])-h).abs()<0.8
+        }).expect("CELLR000 walkable start");
+        let soldier=r.spawn_player([anchor[0]+6.,anchor[1]],SOLDIER);
+        r.object.global_spawn_class=ELF;
+        let elf=r.spawn("CPLAYER",anchor,TEAM_GOOD,0);
+        r.stats(elf,1,20);r.mem[elf.hits_max()]=20;r.mem[elf.hits()]=20;
+        r.mem.set_u16(LOCAL_PLAYER_CHARACTER,soldier.number());
+        r.mem.set_u16(LOCAL_PLAYER_CHARACTER+2,elf.number());
+        r.input.player_device_type[1]=PLAYER_DEVICE_JOYSTICK_1;
+        r.input.player_device_controls_active[1]=1;
+        let rat=r.animal("CRAT",variant,[anchor[0],anchor[1]+4.]);
+        r.engine.play_game_active=true;
+        r.display.screen_x=1280;r.display.screen_y=720;r.display.virtual_x=533.3333;r.display.virtual_y=300.;
+        r.split.is_wanted=true;r.split_update();assert!(r.split.is_on());
+        r.input.player_device_button_pressed[1][SPECIAL_2 as usize]=true;
+        r.play(30);
+        assert!(r.is_aiming(elf),"player 2 aim");
+        r.input.player_device_button_unpressed[1][SPECIAL_2 as usize]=true;
+        r.play(45);
+        assert!(!r.is_aiming(elf),"capture aim must clear");
+        assert!(r.is_friend_of(rat,elf),"variant {variant} captured by player2");
+        let before=r.place(rat);
+        // Other hostile creatures can be closer to player 1 than the Elf.
+        let enemy=r.foe("CRAT",[anchor[0]+6.,anchor[1]]);
+        r.mem[enemy.hits_max()]=50;
+        r.mem[enemy.hits()]=50;
+        r.mem[soldier.hits_max()]=100;
+        r.mem[soldier.hits()]=100;
+        r.mem.set(elf.y(),anchor[1]+16.);
+        let owner_start=r.place(elf);
+        let distance_before=(owner_start[0]-before[0]).hypot(owner_start[1]-before[1]);
+        r.play(180);
+        let owner_after=r.place(elf);
+        let following=r.place(rat);
+        let distance_after=(owner_after[0]-following[0]).hypot(owner_after[1]-following[1]);
+        assert!(distance_after<distance_before,"rat must close distance to player 2: {distance_before}->{distance_after}");
+        let after=r.place(rat);
+        println!("CELLR000 player2 variant {variant} rat {before:?} -> {after:?} target {} state {} timer {}",r.mem.get(rat.target()),r.mem[rat.ai_state()],r.mem.get(rat.ai_timer()));
+        assert!((after[0]-before[0]).hypot(after[1]-before[1])>1.5,"actual room rat must move after capture");
+    }
+}
+/// Optional local developer diagnosis from a copied, read-only QA save.
+/// Never writes, ships or requires the player's save for the normal suite.
+#[test]
+fn rat_qa_save_live_diagnostic() {
+    let Some(path)=std::env::var_os("SOULFU_RAT_QA_SAVE") else{return;};
+    let path=std::path::PathBuf::from(path);
+    let mut r=TestRoom::new();
+    let load=|r:&mut TestRoom|{
+        let file=r.fopen(path.to_str().unwrap(),"rb");
+        assert_ne!(file,NULL);
+        r.load_campaign_data(file,0);r.files.close(file);
+    };
+    load(&mut r);
+    let number=r.map.map_current_room;
+    r.call("MAPGEN.SETCURRENTROOM",&[number as i32]);
+    load(&mut r); // the actual WLOADER preserves the fully serialized actors
+    r.engine.play_game_active=true;
+    let elf=Character::nth(u32::from(r.mem.u16(LOCAL_PLAYER_CHARACTER)));
+    let rat=Character::nth(r.tame_get(elf.number() as i32,2)as u32);
+    assert!(r.is_friend_of(rat,elf));
+    r.input.player_device_type[0]=PLAYER_DEVICE_KEYBOARD;
+    let dump=|r:&TestRoom,label:&str|{
+        let pos=r.mem.get(rat.position());
+        let owner=r.mem.get(elf.position());
+        let floor=|x,y|r.room_heightmap_height(r.common.roombuffer,x,y);
+        let [x,y,_]=pos;
+        let dx=owner[0]-x;let dy=owner[1]-y;let dist=dx.hypot(dy);
+        println!("{label} room {} elf {:?} rat {:?} goto {:?} vel {:?} floor {} water {} action {} dact {} frame {} ai {} timer {} flags {} hold {} dist {}",
+            r.map.map_current_room,owner,pos,r.mem.get(rat.goto()),r.mem.get(rat.velocity()),r.mem.get(rat.floor_z()),r.room.room_water_level,
+            r.mem[rat.action()],r.mem[rat.default_action()],r.mem.get(rat.frame()),r.mem[rat.ai_state()],r.mem.get(rat.ai_timer()),r.mem.get(rat.flags()),r.tame_holding(rat),dist);
+        for steps in 0..=12{
+            let t=(steps as f32*0.6)/dist.max(0.01);
+            let p=[x+dx*t,y+dy*t];
+            let side=[dy/dist.max(0.01)*0.9,-dx/dist.max(0.01)*0.9];
+            println!("  s{steps} xy {p:?} center {} left {} right {}",floor(p[0],p[1]),floor(p[0]+side[0],p[1]+side[1]),floor(p[0]-side[0],p[1]-side[1]));
+        }
+    };
+    dump(&r,"loaded");
+    for n in 0..6 {
+        r.play(60);
+        dump(&r,&format!("tick {}",60*(n+1)));
+    }
+    let rooms=super::forest_tests::neighbors(&r,number as i32);
+    println!("connected rooms: {rooms:?}");
+    if let Some(next)=rooms.into_iter().find(|&n|r.map_get(n,MAP_ROOM_SRF)==Some(r.file("TOWNST0",SDF_FILE_IS_SRF)as i32)) {
+        println!("native transfer to {next} -> {}",r.call("CDOOR.CHANGEROOM",&[next,0]));
+        dump(&r,"after transfer");
+        r.play(60);
+        dump(&r,"after transfer, tick60");
+    }
+}
+/// Castle's pre-Cellar staircase (TOWNST0), with the real roster seeded by
+/// the playtest. No manufactured animal, emptied room, or teleport recovery.
+#[test]
+fn native_castle_rat_capture_ignores_stale_other_player_aim() {
+    let mut r=TestRoom::new();
+    let elf=r.spawn_player([0.,0.],ELF);
+    r.engine.play_game_active=true;
+    r.call("MAPGEN.SETUP",&[]);
+    let srf=r.file("TOWNST0",SDF_FILE_IS_SRF);
+    let n=(0..r.map.num_map_room as i32).find(|&n|r.map_get(n,MAP_ROOM_SRF)==Some(srf as i32)).unwrap();
+    r.mem[MAP_ROOM_DATA+n as u32*40+10]=114; // live QA native roster
+    r.call("MAPGEN.SETCURRENTROOM",&[n]);
+    let rat_script=r.file("CRAT",SDF_FILE_IS_RUN);
+    let rats:Vec<_>=(0..MAX_CHARACTER).map(|i|Character::nth(u32::from(i)))
+        .filter(|&ch|r.is_alive(ch) && r.mem[ch.team()]==TEAM_MONSTER
+            && r.object.main_character_script_start[ch.number() as usize]==rat_script
+            && r.mem[ch.equip_colors(0)]<128).collect();
+    assert!(!rats.is_empty(),"real Castle room has a common rat");
+    let floor=|r:&TestRoom,p:[f32;2]|r.room_heightmap_height(r.common.roombuffer,p[0],p[1]);
+    let props:Vec<_>=(0..MAX_CHARACTER).map(|i|Character::nth(u32::from(i)))
+        .filter(|&c|r.is_alive(c)&&r.mem[c.team()]==TEAM_NEUTRAL
+            && r.mem.get(c.flags())&CHAR_NO_COLLISION==0 && r.mem.get(c.box_size())>0.2)
+        .map(|c|(r.place(c),r.mem.get(c.box_size()))).collect();
+    let free=|p:[f32;2]|props.iter().all(|&(q,rad)|(p[0]-q[0]).hypot(p[1]-q[1])>rad+1.4);
+    let mut chosen=None;
+    for &rat in &rats{
+        let p=r.place(rat);let z=floor(&r,p);
+        for d in [[1.,0.],[-1.,0.],[0.,1.],[0.,-1.],[0.707,0.707],[-0.707,0.707],[0.707,-0.707],[-0.707,-0.707]] {
+            let anchor=[p[0]+d[0]*4.5,p[1]+d[1]*4.5];
+            let clear=(0..6).all(|i|{
+                let distance=4.5+i as f32*2.5;
+                let q=[p[0]+d[0]*distance,p[1]+d[1]*distance];
+                free(q) && (floor(&r,q)-z).abs()<1.1
+                    && [-1.0,1.0].into_iter().all(|side|(floor(&r,[q[0]+d[1]*side,q[1]-d[0]*side])-z).abs()<1.2)
+            });
+            if clear {chosen=Some((rat,anchor,d));break;}
+        }
+        if chosen.is_some(){break;}
+    }
+    let (rat,anchor,away)=chosen.expect("native Castle capture and retreat corridor among the actual props");
+    // This regression isolates ownership/control from combat, retaining every
+    // authored collidable prop and door. Only unrelated hostiles are removed.
+    for i in 0..MAX_CHARACTER {
+        let c=Character::nth(u32::from(i));
+        if c!=rat && r.is_alive(c) && r.mem[c.team()]==TEAM_MONSTER{r.obj_destroy(c.ptr());}
+    }
+    let z=floor(&r,anchor);
+    r.mem.set_floats(elf.ptr(),&[anchor[0],anchor[1],z,anchor[0],anchor[1]]);
+    r.mem.set(elf.floor_z(),z);r.mem.set(elf.velocity(),[0.;3]);
+    r.mem.set(elf.invincible_timer(),600);
+    r.mem.set(rat.velocity(),[0.;3]);
+    r.stats(elf,1,20);
+    r.input.player_device_type[0]=PLAYER_DEVICE_KEYBOARD;
+    let stale_p2=|r:&mut TestRoom|{
+        // Leaving a previous split game may leave an old aim slot even
+        // after the hero's actor number is reused by a fresh solo hero.
+        r.mem.set_u16(LOCAL_PLAYER_CHARACTER,MAX_CHARACTER);
+        r.mem.set_u16(LOCAL_PLAYER_CHARACTER+2,elf.number());
+        r.mem[elf.event()]=SPECIAL_2;
+        r.aim_set(elf.number() as i32,1,12000);
+        assert_eq!(r.aim_get(elf.number()as i32,0),1);
+        r.mem.set_u16(LOCAL_PLAYER_CHARACTER+2,MAX_CHARACTER);
+        r.mem.set_u16(LOCAL_PLAYER_CHARACTER,elf.number());
+        assert_eq!(r.aim_get(elf.number()as i32,0),0);
+    };
+    stale_p2(&mut r);
+    // The old aim_users enumerator returns this Elf even though P1 isn't
+    // aiming. Consequently its companion was reset to its own xy each tick.
+    assert_eq!(r.aim_users(TAME).count(),0,"stale P2 ring must not become P1's active ring");
+    r.tame(elf,45);
+    assert!(r.is_friend_of(rat,elf),"real input captures the authored Castle rat");
+    assert_eq!(r.aim_users(TAME).count(),0,"capture consumes its ring");
+    stale_p2(&mut r);
+    assert!(!r.tame_holding(rat),"stale foreign slot must not freeze the captured rat");
+    let from=r.place(rat);let hero_start=r.place(elf);
+    r.point(away);r.play(65);r.point([0.,0.]);r.play(90);
+    let to=r.place(rat);let hero_end=r.place(elf);
+    let dist=|a:[f32;2],b:[f32;2]|(a[0]-b[0]).hypot(a[1]-b[1]);
+    println!("real TOWNST0 native roster rat {:?} -> {:?}, owner {:?} -> {:?}",from,to,hero_start,hero_end);
+    assert!(dist(hero_start,hero_end)>4.0,"owner actually walked beyond resting follow distance");
+    assert!(dist(from,to)>2.0,"rat must physically move despite stale aim");
+    assert!(dist(hero_end,to)<dist(hero_end,from),"rat closes distance to its own moving Elf");
+}
+
+// The real status HUD calls WBAG.CharacterName on every visible frame, even
+// when no inventory is open. Merely obtaining the pet's name must not reset
+// its AI countdown or waypoint, which otherwise freezes it forever at timer 5.
+#[test]
+fn companion_hud_name_query_never_freezes_tamed_rat() {
+    for (species,variant) in [("CRAT",0),("CRAT",1),("CTRANCH",0)] {
+        let (mut room, elf, pet)=new_elf(species,variant,1,20);
+        room.tame(elf,45);
+        assert!(room.is_friend_of(pet,elf),"captured {species} variant {variant}");
+        let name_arg=[pet.ptr() as i32];
+        room.mem.set(pet.ai_timer(),9);
+        let [x,y]=room.mem.get(pet.goto());
+        room.mem.set(pet.goto(),[x+1.0,y+1.0]);
+        let previous=room.mem.get(pet.goto());
+        room.call("WBAG.CHARACTERNAME",&name_arg);
+        assert_eq!(room.mem.get(pet.ai_timer()),9,"name query changed {species} decision timer");
+        assert_eq!(room.mem.get(pet.goto()),previous,"name query changed {species} walking destination");
+        let before=room.place(pet);
+        let own_before=room.place(elf);
+        room.point([1.,0.]);
+        for _ in 0..180 {
+            room.play(1);
+            // WSTATUS.DrawCompanions -> WBAG.CharacterName -> GetName
+            room.call("WBAG.CHARACTERNAME",&name_arg);
+        }
+        let after=room.place(pet);
+        let own_after=room.place(elf);
+        assert!((own_after[0]-own_before[0]).hypot(own_after[1]-own_before[1])>5.0);
+        assert!((after[0]-before[0]).hypot(after[1]-before[1])>2.0,
+            "{species} variant {variant} remained at {before:?} despite the HUD and moving Elf {own_after:?}");
+    }
+}
+
+#[test]
+fn talk_companion_marker_only_on_living_tamed_fauna() {
+    let (mut room, elf, rat) = new_elf("CRAT",0,1,20);
+    let wild = room.animal("CRAT",0,[10.,5.]);
+    assert!(room.tamed_marker_characters().is_empty());
+    room.tame(elf,40);
+    assert_eq!(room.tamed_marker_characters(),vec![rat]);
+    assert!(!room.is_visible_companion(wild));
+    room.mem[rat.hits()]=0;
+    assert!(room.tamed_marker_characters().is_empty());
+    room.mem[rat.hits()]=1;
+    room.mem.set(rat.owner(),MAX_CHARACTER);
+    assert!(room.tamed_marker_characters().is_empty());
+}
+
+#[test]
+fn talk_companion_overlay_selects_only_the_five_command_icons() {
+    let mut room=TestRoom::new();
+    let hero=room.spawn_player([0.,0.],ELF);
+    let mut excluded = None;
+    for image in ["=ASK","=CHARGE","=FOLLOW","=STAND","=THROUGH","=GHEART","=EXCLAIM"] {
+        let ptr=room.call_with_floats("PEXCLAIM.EFFECT",&[1],&[0.,0.,3.,2.]) as Ptr;
+        let part=Particle::from_ptr(ptr).unwrap();
+        let data=room.file(image,SDF_FILE_IS_RGB);
+        room.model_slot_set_ptr(part.image().ptr(),data);
+        if image == "=EXCLAIM" { excluded=Some(part.number()); }
+    }
+    let overlay=room.talk_overlay_particles();
+    assert_eq!(overlay.len(),6);
+    assert!(!overlay.contains(&excluded.unwrap()));
+    room.mem[hero.action()]=ACTION_STAND;
+    room.call_for(hero,"ITALK.EVENT",&[]);
+    assert_eq!(room.talk_overlay_particles().len(),7);
+}
+#[test]
+fn survival_companion_collects_real_heart_and_returns_to_follow() {
+    let (mut room,elf,rat)=new_elf("CRAT",0,1,20);
+    room.tame(elf,40);
+    assert!(room.is_friend_of(rat,elf));
+    fauna_issue_order(&mut room,elf,4);
+    let before=room.mem[rat.hits_max()];
+    room.mem[rat.hits()]=before;
+    let p=room.place(rat);
+    let z=room.mem.get(rat.z());
+    room.call_with_floats("PHEART.EFFECT",&[0],&[p[0]+6.,p[1],z+2.,0.,0.,0.]);
+    let heart=room.particles("PHEART")[0];
+    for _ in 0..600 {
+        room.play(1);
+        if room.mem[heart.alpha()]==253 { break; }
+    }
+    assert_eq!(room.mem[heart.alpha()],253,"real heart settled");
+    room.mem[rat.hits()]=before-1;
+    room.mem[rat.hits_tapped()]=0;
+    fauna_issue_order(&mut room,elf,2);
+    assert_eq!(room.mem[rat.ai_mode()],137);
+    room.play(150);
+    assert_eq!(room.mem[rat.hits()],before,"companion should collect real heart in survival");
+    assert_eq!(room.mem[rat.ai_mode()],137);
+    fauna_issue_order(&mut room,elf,1);
+    assert_ne!(room.mem[rat.ai_mode()],137);
+}
+#[test]
+fn survival_companion_escapes_enemy_without_attacking() {
+    let (mut room,elf,rat)=new_elf("CRAT",0,1,20);
+    room.tame(elf,40);
+    let p=room.place(rat);
+    let enemy=room.foe("CSQUIRE",[p[0]+3.,p[1]]);
+    let distance=|r:&TestRoom|{let a=r.place(rat);let b=r.place(enemy);(a[0]-b[0]).hypot(a[1]-b[1])};
+    let before=distance(&room);
+    fauna_issue_order(&mut room,elf,2);
+    room.play(90);
+    assert!(distance(&room)>before+2.0,"escape should increase distance: {before} -> {}",distance(&room));
+    assert_eq!(room.lost(enemy),0,"survival does not initiate combat");
+    assert_eq!(room.mem[rat.ai_mode()],137);
 }

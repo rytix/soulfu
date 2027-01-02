@@ -8,7 +8,7 @@ use crate::script::interpreter::MODEL_LEFT_FILE;
 /// Pages that preview in Event and cast in Unpressed.
 /// Frost Nova is instant; Astral Judgment requires an enemy.
 pub fn targeted_spell(id: u16) -> bool {
-    matches!(id, 236 | 240 | 241 | 246..=254 | 375)
+    matches!(id, 240 | 241 | 246..=254 | 375)
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -96,7 +96,7 @@ impl Game {
             }
             // The last preview may have happened before the latest pointer movement.
             if let Some(player) = self.character_player(n as i32) {
-                if self.input.mouse_keyboard_profile[player] {
+                if self.effective_mouse_profile(player) {
                     if self.mouse_floor_target(player).is_none() {
                         self.arcane_target_cancel(ch);
                         return true;
@@ -159,7 +159,7 @@ impl Game {
         pending.previewed = Some(frame);
         self.arcane.0[n].targeting.pending = Some(pending);
         if let Some(player) = self.character_player(n as i32) {
-            if self.input.mouse_keyboard_profile[player] {
+            if self.effective_mouse_profile(player) {
                 let Some([x, y]) = self.mouse_floor_target(player) else {
                     // A mouse outside the owner's image cannot choose a new target.
                     // The confirmation path cancels instead of casting at the stale one.
@@ -221,7 +221,7 @@ mod tests {
     #[test]
     fn only_the_thirteen_release_based_pages_are_targeted() {
         let actual: Vec<_> = (232..=255).chain(370..=375).filter(|&id| targeted_spell(id)).collect();
-        assert_eq!(actual, [236, 240, 241, 246, 247, 248, 249, 250, 251, 252, 253, 254, 375]);
+        assert_eq!(actual, [240, 241, 246, 247, 248, 249, 250, 251, 252, 253, 254, 375]);
         assert!(!targeted_spell(360));
         assert!(!targeted_spell(365));
     }

@@ -102,7 +102,7 @@ int NumLocalPlayer()
   number = 0
   player = 0
   while(player < 4)
-    if(SystemGet(SYS_PLAYERDEVICE, player, PLAYER_DEVICE_TYPE)!=PLAYER_DEVICE_NONE)
+    if(SystemGet(SYS_PLAYERDEVICE, player, PLAYER_DEVICE_CAMPAIGN_SLOT))
       number++
     player++
   return number

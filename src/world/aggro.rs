@@ -44,7 +44,7 @@ impl Game {
     fn coop_hero(&self,slot:usize)->Option<Character> {
         let hero=self.aggro_player(slot)?;
         let action=self.mem[hero.action()];
-        (self.mem.get(hero.invincible_timer())<1000 && self.mem.get(hero.flags())&CHAR_NO_COLLISION==0
+        (!self.hubbin_hidden(hero) && self.mem.get(hero.invincible_timer())<1000 && self.mem.get(hero.flags())&CHAR_NO_COLLISION==0
             && action!=ACTION_RIDE && !(ACTION_KNOCK_OUT_BEGIN..=ACTION_KNOCK_OUT_END).contains(&action)).then_some(hero)
     }
 
@@ -105,7 +105,7 @@ impl Game {
     }
 
     fn aggro_player(&self, slot: usize) -> Option<Character> {
-        if self.input.player_device_type[slot] == 0 {
+        if !self.campaign_slot_active(slot) {
             return None;
         }
         let number = self.mem.u16(LOCAL_PLAYER_CHARACTER + 2 * slot as u32);
@@ -220,6 +220,7 @@ impl Game {
             self.damage.hostile_aggro[index] = None;
             return None;
         }
+        if self.hubbin_distracted(ch) {return Some(MAX_CHARACTER);}
         let mut state = self.damage.hostile_aggro[index]?;
         if self.coop_boss(ch) && matches!(self.mem[ch.action()],ACTION_STAND|ACTION_WALK) {
             let now=self.engine.main_game_frame;
@@ -235,14 +236,14 @@ impl Game {
                 self.damage.hostile_aggro[index]=Some(state);
             }
         }
-        let hero = if let Some(hero) = self.aggro_player(state.player) {
+        let hero = if let Some(hero) = self.aggro_player(state.player).filter(|&h|!self.hubbin_hidden(h)) {
             hero
         } else {
             let distance = |hero: Character| {
                 (self.mem.get(hero.x()) - self.mem.get(ch.x())).hypot(self.mem.get(hero.y()) - self.mem.get(ch.y()))
             };
             let fallback = (0..MAX_LOCAL_PLAYER as usize)
-                .filter_map(|slot| self.aggro_player(slot).map(|hero| (slot, hero)))
+                .filter_map(|slot| self.aggro_player(slot).filter(|&h|!self.hubbin_hidden(h)).map(|hero| (slot, hero)))
                 .min_by(|(_, a), (_, b)| distance(*a).total_cmp(&distance(*b)));
             let Some((slot, hero)) = fallback else {
                 self.damage.hostile_aggro[index] = None;

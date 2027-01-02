@@ -3,6 +3,10 @@
 
 //-----------------------------------------------------------------------
 int GetName()
+  int hero
+  hero = FindBinding()
+  if(hero && hero.class == CLASS_HUBBIN)
+    return STANDARD.ItemName(StringLanguage(TEXT_HUBBIN_NEW_TITLE),NULL,255,0,0,0,0)
   STANDARD.ItemName(StringLanguage(TEXT_LEGACY_ITEMS_HIDE), NULL, 255, 0, 0, 0, 0)
 
 //-----------------------------------------------------------------------

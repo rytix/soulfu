@@ -76,6 +76,7 @@ pub mod map;
 /// The small map that is always there while playing
 pub mod minimap;
 pub mod mystic;
+pub mod hubbin;
 #[cfg(test)]
 mod mystic_tests;
 /// Creates and removes characters, particles and windows
@@ -106,6 +107,7 @@ pub mod see_through;
 pub mod shape;
 /// Elves tame animals
 pub mod tame;
+pub mod npc_speech;
 /// Finding somebody to attack, and aiming
 pub mod targeting;
 #[cfg(test)]

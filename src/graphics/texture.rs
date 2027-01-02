@@ -197,9 +197,7 @@ impl Game {
     /// the existing ASCII font before normal texture preparation.
     pub fn prepare_startup_atlas(&mut self) {
         self.prepare_boot_texture("=KUBOOT");
-        if self.engine.user_language == 6 {
-            self.prepare_boot_texture("=ASCII");
-        }
+        self.prepare_boot_texture("=ASCII");
     }
 
     fn prepare_boot_texture(&mut self, name: &str) {
@@ -227,8 +225,7 @@ impl Game {
         let already_uploaded =
             bootstrap != NULL && self.mem[self.sdf_index_get_data(bootstrap) + 1] & TEXTURE_ON_CARD != 0;
         let ascii = self.sdf_find_filetype("=ASCII", SDF_FILE_IS_RGB);
-        let ascii_uploaded = self.engine.user_language == 6
-            && ascii != NULL && self.mem[self.sdf_index_get_data(ascii) + 1] & TEXTURE_ON_CARD != 0;
+        let ascii_uploaded = ascii != NULL && self.mem[self.sdf_index_get_data(ascii) + 1] & TEXTURE_ON_CARD != 0;
         let mut last_draw = std::time::Instant::now();
         for i in 0..self.datafile.sdf_num_files as u32 {
             let index = self.datafile.sdf_index + i * 16;

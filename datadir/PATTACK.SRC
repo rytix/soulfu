@@ -97,6 +97,8 @@ int Event()
               // the target?
               x = owner.x-(target.x-target.frontx*target.boxsize*0.5)
               y = owner.y-(target.y-target.frontx*target.boxsize*0.5)
+              if((special_flags & SPECIAL_FLAG_BACKSTAB) && owner.class == CLASS_HUBBIN)
+                y = owner.y-(target.y-target.fronty*target.boxsize*0.5)
               dot = (x*target.frontx) + (y*target.fronty)
               if(dot < 0.0)
                 // Is it a big backstab, or a little one?
@@ -334,6 +336,22 @@ int Effect(float x, float y, float z, float vx, float vy, float vz, int type, in
 
 //-----------------------------------------------------------------------
 // <ZZ> Use this function to spawn attached particles...
+// Small, player-only bonus to underperforming strength weapons.
+// Exact item IDs, not family aliases: other weapons and NPC damage stay unchanged.
+int StrengthWeaponBonus(int wielder, int item)
+  if(!wielder)
+    return 0
+  if(CharacterScriptFile(FindIndex(wielder)) != "FILE:CPLAYER.RUN")
+    return 0
+  if(item >= ITEM_PICK_AXE && item < ITEM_MACE)
+    return 1
+  if(item == ITEM_FOREST_AXE || item == ITEM_FOREST_MACE)
+    return 2
+  if(item == ITEM_DESERT_AXE)
+    return 1
+  return 0
+
+//-----------------------------------------------------------------------
 int FrameEvent(int type, int damage, int wound, int grip, int weapon_range, float weapon_radius, int flags, int enchantment)
   int self, index, child
   self = FindSelf()
@@ -361,9 +379,22 @@ int FrameEvent(int type, int damage, int wound, int grip, int weapon_range, floa
   if(enchantment == WEAPON_VARIANT_UNHOLY)
     damage = damage + 3
     flags = flags | SPECIAL_FLAG_DRAIN
-  damage = damage + (self.str/10)
+  if((SystemGet(SYS_ITEMFAMILY,SystemGet(SYS_ITEMINDEX,0,0),0) & 248) == ITEM_DAGGER)
+    if(self.class == CLASS_HUBBIN)
+      if(self.dex > 50)
+        damage = damage + 3
+      else
+        damage = damage + (self.dex/15)
+    else
+      damage = damage + (self.str/10)
+  else
+    flags = flags & (255-SPECIAL_FLAG_BACKSTAB)
+    damage = damage + (self.str/10)
 
 
+
+  // Early and regional strength weapons have a higher per-hit payoff.
+  damage = damage + StrengthWeaponBonus(self, SystemGet(SYS_ITEMINDEX, 0, 0))
 
   // Random bonus for Luck...
   if(self.team == TEAM_GOOD)

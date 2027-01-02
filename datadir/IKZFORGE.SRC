@@ -1,0 +1,82 @@
+// SoulFu: Kenzorn - Kat's approved native strength weapon models.
+int Base(int item)
+  return item & 4088
+
+int Low(int item)
+  item = Base(item)
+  if(item == ITEM_KZ_EDICT)
+    return 5
+  if(item == ITEM_KZ_RELIC)
+    return 6
+  return 7
+
+int High(int item)
+  item = Base(item)
+  if(item == ITEM_KZ_EDICT)
+    return 7
+  if(item == ITEM_KZ_RELIC)
+    return 8
+  return 10
+
+int Kind(int item)
+  if(Base(item) == ITEM_KZ_EDICT)
+    return DAMAGE_EDGE
+  return DAMAGE_BASH
+
+int WoundHigh(int item)
+  if(Base(item) == ITEM_KZ_EDICT)
+    return 3
+  return 1
+
+int GetName()
+  int item,name
+  item = SystemGet(SYS_ITEMINDEX,0,0)
+  name = TEXT_STRENGTH_WEAPONS_RUNE_VERDICT
+  if(Base(item) == ITEM_KZ_RELIC)
+    name = TEXT_STRENGTH_WEAPONS_ANCESTORS_SEAL
+  if(Base(item) == ITEM_KZ_ABYSS)
+    name = TEXT_STRENGTH_WEAPONS_ABYSS_HAMMER
+  STANDARD.ItemName(StringLanguage(name),NULL,Kind(item),Low(item),High(item),1,WoundHigh(item))
+
+int FrameEvent()
+  int item,grip,damage,wound,range
+  item = SystemGet(SYS_ITEMINDEX,0,0)
+  grip = SystemGet(SYS_WEAPONGRIP,0,0)
+  damage = Low(item)+RollDice(1,High(item)-Low(item)+1)-1
+  wound = RollDice(1,WoundHigh(item))
+  range = WEAPON_RANGE_MEDIUM
+  if(Base(item) == ITEM_KZ_RELIC)
+    range = WEAPON_RANGE_SHORT
+  if(Base(item) == ITEM_KZ_ABYSS)
+    range = WEAPON_RANGE_LONG
+  PATTACK.FrameEvent(Kind(item),damage,wound,grip,range,WEAPON_RADIUS_LARGE,0,item&7)
+  PlaySound("FILE:SWIPE.RAW",225+RollDice(1,50),255)
+
+int Event()
+  STANDARD.WeaponAttackStart(WEAPON_RELOAD_LONG, WEAPON_ATTACK_BASH)
+
+int ModelSetup()
+  int self,grip,item,model
+  grip = SystemGet(SYS_WEAPONGRIP,0,0)
+  if(grip != MODEL_LEFT_FILE && grip != MODEL_RIGHT_FILE)
+    return FALSE
+  self = FindSelf()
+  item = Base(SystemGet(SYS_ITEMINDEX,0,0))
+  model = "FILE:KZEDICT.RDY"
+  if(item == ITEM_KZ_RELIC)
+    model = "FILE:KZRELIC.RDY"
+  if(item == ITEM_KZ_ABYSS)
+    model = "FILE:KZABYSS.RDY"
+  ModelAssign(self+grip,model)
+  ModelAssign(self+grip+4,"FILE:KZFORGE.RGB")
+  ModelAssign(self+grip+8,"FILE:KZFORGE.RGB")
+  ModelAssign(self+grip+12,"FILE:LITESWIP.RGB")
+  ModelAssign(self+grip+16,"FILE:KZFORGE.RGB")
+  if(item == ITEM_KZ_ABYSS)
+    ModelAssign(self+grip+12,"FILE:KZFORGE.RGB")
+    ModelAssign(self+grip+16,"FILE:LITESWIP.RGB")
+  ModelAssign(self+grip+20,WHITE)
+  return TRUE
+
+int Refresh()
+  STANDARD.WeaponRefresh(100,1.0)

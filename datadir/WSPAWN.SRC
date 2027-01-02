@@ -16,6 +16,8 @@
 #define button2        self.stat08h
 #define button3        self.stat09l
 #define button4        self.stat09h
+#define guest_ok       self.stat10l
+#define guest_cancel   self.stat10h
 #define player         self.stat12l
 #define class_list     self.stat13w
 #define camx           self.stat14w
@@ -113,7 +115,7 @@ Spawn()
 
 
   num_class = 9
-  if(SystemGet(SYS_DEVTOOL, 0, 0))
+  if(SystemGet(SYS_DEVTOOL, 0, 0) && !SystemGet(SYS_NETWORKGAMEACTIVE, 106, 0))
     monster_mode = FileReadByte(file, 18+offset)
     if(monster_mode)
       num_class = MAX_MONSTER_CLASS
@@ -157,6 +159,17 @@ Spawn()
     ClassRandomName(character_name, class_list>>8)
 
 
+
+  if(SystemGet(SYS_NETWORKGAMEACTIVE, 106, 0))
+    monster_mode = FALSE
+    num_class = 9
+    class_list = SystemGet(SYS_NETWORKGAMEACTIVE, 107, 0)<<8
+    class_lock = FALSE
+    name_lock = FALSE
+    RVPLAYER.DefaultLook(class_list>>8)
+    ClassRandomName(character_name, class_list>>8)
+  guest_ok = 0
+  guest_cancel = 0
 
   // Set up the preview model...
   camx = RollDice(1, 200)
@@ -354,6 +367,8 @@ int MonsterSetup(int class, int getscript)
 Event()
   int self, child, class, index, scriptfile, temp
   float x, y, z
+  if(SystemGet(SYS_NETWORKGAMEACTIVE, 106, 0))
+    return 0
 
 
   self = FindSelf()
@@ -406,12 +421,16 @@ Refresh()
   int    skip
   int    slider_value
   int    read_offset, read_value
-  int    action, weapon_frame
+  int    action, weapon_frame, guest, packed
   float ratio
 
   // Allow us to save data in the window's properties...
   self = FindSelf()
 
+  guest = SystemGet(SYS_NETWORKGAMEACTIVE, 106, 0)
+  if(guest)
+    SystemSet(SYS_TOPWINDOW, 0, 0, 0)
+    SystemSet(SYS_MENU, MENU_FIRST, 0, TRUE)
   // screen aspect ratio
   ratio = SystemGet(SYS_SCREENPARAMS, 0, 2)
   ratio = ratio / SystemGet(SYS_SCREENPARAMS, 0, 3)
@@ -444,14 +463,21 @@ Refresh()
   // Title bar
   StringClear(String(0))
   StringAppend(String(0), StringLanguage(TEXT_CHARACTERS_PLAYER), 256)
-  StringAppendNumber(String(0), player+1, 256)
+  if(guest)
+    StringAppendNumber(String(0), 2, 256)
+  else
+    StringAppendNumber(String(0), player+1, 256)
   TitleBar(TRUE, 0.0, -5.5, String(0))
 
 
 
   // Main window
-  WindowBorder(FALSE, -10.0, -5.5, 10 + 7.5 * ratio, 11, BORDER_FULL)
-  WSTATUS.KUR1Panel(10.0+7.5*ratio,11.0)
+  if(guest)
+    WindowBorder(FALSE, -10.0, -5.5, 10 + 7.5 * ratio, 13, BORDER_FULL)
+    WSTATUS.KUR1Panel(10.0+7.5*ratio,13.0)
+  else
+    WindowBorder(FALSE, -10.0, -5.5, 10 + 7.5 * ratio, 11, BORDER_FULL)
+    WSTATUS.KUR1Panel(10.0+7.5*ratio,11.0)
 
 
 
@@ -715,26 +741,51 @@ Refresh()
 
 
 
-  // Save the settings...
-  file = "FILE:CONFIG.DAT"
-  offset = (player<<5) + 112
-  if(name_lock)
-    StringClear(file+offset)
-    StringAppend(file+offset, character_name, 16)
+  // Joining uses the same native sliders, seed, preview and name.
+  // It does not start a second local campaign or write the normal preset.
+  if(guest)
+    guest_ok = ButtonImage(guest_ok, 0.0, 11.0, 10.0, 1.6, StringLanguage(TEXT_COOP_JOIN))
+    guest_cancel = ButtonImage(guest_cancel, 10.5, 11.0, 9.0, 1.6, StringLanguage(TEXT_BUTTONS_GO_BACK))
+    if(guest_ok == 250)
+      CorrectString(character_name)
+      UnspaceString(character_name)
+      if(StringLength(character_name) == 0)
+        ClassRandomName(character_name, class)
+      packed = class | (rand_seed<<8) | (self.eqcol01<<16) | (self.eqcol23<<24)
+      if(SystemSet(SYS_NETWORKGAMEACTIVE, 108, packed, character_name))
+        ButtonSound()
+        GoPoof(POOF_ALL_OTHER_WINDOWS)
+        Spawn(WINDOW, SystemGet(SYS_SCREENPARAMS, 0, 2)/2, 150.0, 1.0, "FILE:WCOOP.RUN")
+        GoPoof(POOF_SELF)
+        return 0
+      else
+        BuzzerSound()
+    if(guest_cancel == 250 || SystemGet(SYS_MENU, MENU_TAKE, ACT_BACK))
+      ButtonSound()
+      SystemSet(SYS_NETWORKGAMEACTIVE, 109, 0, 0)
+      GoPoof(POOF_ALL_OTHER_WINDOWS)
+      Spawn(WINDOW, SystemGet(SYS_SCREENPARAMS, 0, 2)/2, 150.0, 1.0, "FILE:WCOOP.RUN")
+      GoPoof(POOF_SELF)
+      return 0
+    return 0
   else
-    StringClear(file+offset)
-  if(class_lock)
-    FileWriteByte(file, offset+16, self.eqcol01)
-    FileWriteByte(file, offset+17, self.eqcol23)
-    FileWriteByte(file, offset+18, monster_mode)
-    FileWriteByte(file, offset+22, rand_seed)
-    FileWriteByte(file, offset+24, (class_list>>8)+1)
-  else
-    FileWriteByte(file, offset+18, 0)
-    FileWriteByte(file, offset+24, 0)
-
-
-
+    // Save the settings...
+    file = "FILE:CONFIG.DAT"
+    offset = (player<<5) + 112
+    if(name_lock)
+      StringClear(file+offset)
+      StringAppend(file+offset, character_name, 16)
+    else
+      StringClear(file+offset)
+    if(class_lock)
+      FileWriteByte(file, offset+16, self.eqcol01)
+      FileWriteByte(file, offset+17, self.eqcol23)
+      FileWriteByte(file, offset+18, monster_mode)
+      FileWriteByte(file, offset+22, rand_seed)
+      FileWriteByte(file, offset+24, (class_list>>8)+1)
+    else
+      FileWriteByte(file, offset+18, 0)
+      FileWriteByte(file, offset+24, 0)
 
   // Team select cheat & monster cheat...
   if(SystemGet(SYS_DEVTOOL, 0, 0) && CHEAT)

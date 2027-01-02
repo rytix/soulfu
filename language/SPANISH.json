@@ -269,7 +269,7 @@
   "status": {
     "game_over": "FIN DEL JUEGO",
     "respawn_ready": "RESPAWN LISTO",
-    "buy": "Comprar 🔑 ($10)",
+    "buy": "Comprar Llave ($10)",
     "shop": "Comprar",
     "items": "Artículos",
     "cheat": "Trampa",
@@ -1205,5 +1205,31 @@
     "rytix": "Rytix - Rust engine, graphics and split-screen performance",
     "vulpes": "Vulpes Corsac - technical collaboration",
     "onlynyuu": "Special thanks: onlynyuu"
-  }
+  },
+  "coop": {
+  "title": "Cooperativo privado",
+  "local_test": "SOLO PRUEBA LOCAL",
+  "direct_test": "PRUEBA POR INTERNET",
+  "create": "Crear sala privada",
+  "host_hint": "Inicia y pausa para copiar el código",
+    "configure_player": "Configura jugador 1 en Controles",
+  "select_class": "Elige tu clase",
+  "paste": "Pegar código",
+  "join": "Entrar en sala",
+  "paste_hint": "Copia el código de tu amigo",
+  "code_ready": "Código listo",
+  "connecting": "Conectando...",
+  "error": "Falló la conexión. Revisa el código.",
+  "copy_code": "Copiar código",
+  "copied": "Código copiado",
+  "preparing": "Preparando sala...",
+  "p2p_mode": "ONLINE P2P (BETA)",
+  "copy_answer": "Copiar respuesta",
+  "send_answer": "Envía la respuesta al anfitrión",
+  "enter_answer": "Introducir respuesta",
+  "answer_hint": "Pega la respuesta de tu amigo",
+  "bad_answer": "Respuesta no válida",
+  "new_code": "Generar nuevo código"
 }
+,"hubbin_new":{"shadowfang":"COLMILLO SOMBRIO","fools_eclipse":"ECLIPSE DEL BUFON","title":"Artes del tramposo","art_names":["Daga de retorno","Caja sorpresa","Desvanecer","Salto sombrio"],"art_uses":["Lanza una daga curva que vuelve.","Coloca una caja que distrae.","Invisible durante 5 segundos.","Manten salto para teleportarte."],"choose":"Pulsa para usar; manten para elegir"}
+,"strength_weapons":{"rune_verdict":"Veredicto rúnico","ancestors_seal":"Sello de los ancestros","abyss_hammer":"Martillo del abismo"}}

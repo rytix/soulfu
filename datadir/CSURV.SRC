@@ -1,0 +1,84 @@
+// Survival order for an Elf's companion. The engine dispatches this only
+// for confirmed living tamed fauna. No attack or stat overrides.
+float Distance2(float x,float y,float a,float b)
+  return ((x-a)*(x-a)+(y-b)*(y-b))
+
+int SafeStep(float x,float y)
+  int self, last,next
+  float ox,oy
+  self = FindSelf()
+  last = self.lastway
+  next = self.nextway
+  ox = self.gotox
+  oy = self.gotoy
+  self.gotox = x
+  self.gotoy = y
+  if(FindPath() && STANDARD.RouteIsSafe(self.gotox,self.gotoy))
+    return TRUE
+  self.lastway = last
+  self.nextway = next
+  self.gotox = ox
+  self.gotoy = oy
+  return FALSE
+
+int AIScript()
+  int self,enemy,owner,heart,i
+  float dx,dy,d,x,y,c,s,oldx,oldy,goal
+  self = FindSelf()
+  self.aitimer = 8
+  if(self.hits == 0 || self.daction == ACTION_KNOCK_OUT || self.daction == ACTION_STUN || FindByIndex(self.rider) || FindByIndex(self.mount))
+    return FALSE
+  ButtonPress(BUTTON_UNPRESS,BUTTON_LEFT,0)
+  ButtonPress(BUTTON_UNPRESS,BUTTON_RIGHT,0)
+  self.gotox = self.x
+  self.gotoy = self.y
+  owner = FindByIndex(self.owner)
+  enemy = FindByIndex(AcquireTarget(ACQUIRE_SEE_BEHIND | ACQUIRE_SEE_ENEMY | ACQUIRE_STANDING_ONLY,NULL,20.0))
+  self.target = 65535
+  if(enemy)
+    d = Distance2(self.x,self.y,enemy.x,enemy.y)
+    if(d < 64.0)
+      dx = self.x-enemy.x
+      dy = self.y-enemy.y
+      d = sqrt(d)
+      if(d < 0.1)
+        dx = self.frontx
+        dy = self.fronty
+        d = 1.0
+      dx = dx/d
+      dy = dy/d
+      i = 0
+      while(i < 7)
+        if(i == 0)
+          goal = 0.0
+        else
+          goal = ((i+1)/2)*35.0
+          if(i%2 == 0)
+            goal = -goal
+        c = sin(goal+90.0)
+        s = sin(goal)
+        x = self.x+8.0*(dx*c-dy*s)
+        y = self.y+8.0*(dx*s+dy*c)
+        if(SafeStep(x,y))
+          if(Distance2(self.gotox,self.gotoy,enemy.x,enemy.y) > Distance2(self.x,self.y,enemy.x,enemy.y))
+            return TRUE
+        self.gotox = self.x
+        self.gotoy = self.y
+        i++
+      return FALSE
+  // Healing is real collision/pickup; a more injured nearby ally keeps priority.
+  if(self.hits < self.hitsmax && STANDARD.AICanSeekHeart())
+    heart = STANDARD.NearestHeart()
+    if(heart)
+      if(!enemy || Distance2(heart.x,heart.y,enemy.x,enemy.y) >= 64.0)
+        if(STANDARD.AIGoToHeart(heart,0))
+          return TRUE
+  // Without a safe heart, regroup if the Elf is not standing in danger.
+  if(owner)
+    if(Distance2(self.x,self.y,owner.x,owner.y) > 36.0)
+      if(!enemy || Distance2(owner.x,owner.y,enemy.x,enemy.y) >= 64.0)
+        if(SafeStep(owner.x,owner.y))
+          return TRUE
+  self.gotox = self.x
+  self.gotoy = self.y
+  return FALSE

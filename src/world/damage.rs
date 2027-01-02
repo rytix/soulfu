@@ -5,6 +5,7 @@
 use crate::prelude::*;
 
 pub const MAX_DAMAGE_TYPE: i32 = 7;
+pub const DAMAGE_BASH: u8 = 1;
 pub const DAMAGE_ACID: usize = 2;
 pub const DAMAGE_FIRE: u32 = 3;
 pub const DAMAGE_WOUND: u8 = 6;
@@ -308,6 +309,7 @@ impl Game {
             if self.mem[ch.hits()] == 0 {
                 self.blessing.forget(character);
                 self.mystic.forget(character);
+                self.hubbin.forget(character);
                 self.arcane.0[character as usize].shield = 0;
                 let killer = self.damage.global_attacker;
                 if start_hits > 0

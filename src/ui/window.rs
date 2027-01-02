@@ -466,6 +466,55 @@ impl Game {
         result
     }
 
+    /// Native long invitation field. The full bounded credential remains in Rust,
+    /// not script strings or logs; Ctrl+V is an explicit foreground action.
+    pub(crate) fn window_coop_invite_field(&mut self,hint:Ptr){
+        let scale=self.script.script_window_scale;
+        let (x,y)=self.window_place(1.,8.7);let (right,bottom)=(x+32.*scale,y+2.*scale);
+        let touch=self.menu_widget(Kind::Text,[x,y],[right,bottom]);
+        let confirmed=self.menu_confirm(touch);
+        if confirmed{self.menu_write();}
+        let is_over=self.mouse_is_inside(x,y,right,bottom)&&!touch.is_covered;
+        if is_over{self.mouse_on_item();}
+        if confirmed||is_over&&self.mouse_was_on_item()&&self.input.mouse_pressed[BUTTON0]{
+            self.input.last_input_object=self.script.current_object_data;
+            self.input.last_input_item=self.script.current_object_item;
+            self.input_setup_key_buffer();self.network_invite_unselect();self.promote_current_window();
+        }
+        let active=self.input.last_input_object==self.script.current_object_data&&self.input.last_input_item==self.script.current_object_item;
+        if active{
+            self.input.input_active=3;
+            let ctrl=self.input.key_down[SCANCODE_LCTRL]||self.input.key_down[SCANCODE_RCTRL];
+            if ctrl&&self.input.window_key_pressed[SCANCODE_V]{self.network_invite_paste();self.input_setup_key_buffer();}
+            else if ctrl&&self.input.window_key_pressed[SCANCODE_A]{self.network_invite_select_all();self.input_setup_key_buffer();}
+            else{
+                for _ in 0..128{
+                    let key=self.input_read_key_buffer();if key==0{break;}
+                    if key==13{self.input.last_input_object=NULL;break;}
+                    if !ctrl{self.network_invite_key(key);}
+                }
+            }
+        }
+        super::theme::field([x,y,right,bottom],active);
+        display_pick_texture(self.display.texture_ascii);self.display_color(WHITE);
+        let text=self.network_invite_draft().as_bytes().to_vec();
+        let font=scale*0.64;
+        if text.is_empty(){
+            let n=self.mem.strlen(hint).max(1)as f32;
+            self.display_string(hint,x+scale*0.65,y+scale*0.55,(30.*scale/n).min(scale*0.82));
+            if active{self.display_string("_",x+scale*0.35,y+scale*1.2,font);}
+        }else{
+            for (i,line) in text.chunks(47).enumerate(){
+                self.display_string(line,x+0.65*scale,y+(0.18+i as f32*0.85)*scale,font);
+            }
+            if active&&text.len()<94{
+                let row=text.len()/47;let column=text.len()%47;
+                self.display_string("_",x+0.65*scale+column as f32*font,y+(0.18+row as f32*0.85)*scale,font);
+            }
+        }
+        self.script.current_object_item+=1;
+    }
+
     /// Draw a deformable, blendable, colorable image...  It has 4 corners, and the texture goes from its
     /// left, top corner to its right, bottom one.  Without an image it's just the color.
     pub fn window_mega_image(

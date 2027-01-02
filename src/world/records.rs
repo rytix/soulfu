@@ -280,7 +280,7 @@ record! {
             "stat08w", "stat09w", "stat10w", "stat11w", "stat12w", "stat13w", "stat14w", "stat15w", "stat16w", "stat17w",
             "stat18w", "stat19w", "stat20w", "stat21w";
         /// What was typed in it.  It has all of the smaller strings of the scripts.
-        text: [u8; 144] = 76, "bigtext";
+        text: [u8; 144] = 76, "bigtext"; character_name: [u8; 16] = 92, "string1";
         /// What the shop has, in the inventory of who is there.  It's a part of `text`.
         shop_item[6]: ItemSlot = 140;
         /// Number of the character that it's for, `MAX_CHARACTER` for nobody

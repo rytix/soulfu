@@ -96,7 +96,7 @@ impl Game {
         if !self.character_is_free(ch) || self.mem[ch.hits()] < aim.hits {
             aim.end(State::Cancelled, frame);
         }
-        let mouse_profile = self.input.mouse_keyboard_profile[player];
+        let mouse_profile = self.effective_mouse_profile(player);
         if mouse_profile && aim.state == State::Aiming {
             // Update the cursor point even on its release frame, before confirmation.
             if let Some(point) = self.mouse_floor_target(player) {
@@ -124,21 +124,39 @@ impl Game {
             aim.moved = Some(frame);
             // Up is where the camera looks
             let [x, y] = self.input.player_device_xy[player];
-            let side = self.player_side(player);
+            let side = if self.remote_actor_valid(player){[1.,0.]}else{self.player_side(player)};
             aim.move_by([x * side[X] - y * side[Y], x * side[Y] + y * side[X]]);
         }
         self.aim.aims[player] = Some(aim);
         true
     }
 
-    /// The characters of the players who aim with this item now.
+    /// The characters that are really aiming with this item now. A pending
+    /// aim in a slot from an old local party must not freeze an animal whose
+    /// new owner happens to have inherited the old character number.
     pub fn aim_users(&self, item: u16) -> impl Iterator<Item = Character> + '_ {
-        self.aim
-            .aims
-            .iter()
-            .flatten()
-            .filter(move |aim| aim.item == item)
-            .map(|aim| Character::nth(aim.character as u32))
+        self.aim.aims.iter().enumerate().filter_map(move |(player, aim)| {
+            let aim = aim.as_ref()?;
+            let number = self.mem.u16(LOCAL_PLAYER_CHARACTER + player as u32 * 2);
+            if aim.item != item || number != aim.character || number >= MAX_CHARACTER
+                || self.object.main_character_on[number as usize] == 0
+                || aim.state == State::Cancelled
+                || (aim.state == State::Confirmed && self.engine.main_game_frame > aim.ended.saturating_add(1))
+            { return None; }
+            let ch = Character::nth(u32::from(number));
+            (self.mem[ch.hits()] > 0 && self.mem.item(ch.weapon(u32::from(aim.button))) == item).then_some(ch)
+        })
+    }
+
+    /// A consumed targeted ability cannot retain a ring in another slot or
+    /// hold a newly captured companion. Only the specified character/item
+    /// is cleared; another player's actual aim and other abilities survive.
+    pub(crate) fn aim_finish_item(&mut self, ch: Character, item: u16) {
+        for aim in &mut self.aim.aims {
+            if aim.is_some_and(|aim| aim.character == ch.number() && aim.item == item) {
+                *aim = None;
+            }
+        }
     }
 
     /// The button of the item that a player aims with.

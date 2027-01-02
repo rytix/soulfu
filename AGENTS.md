@@ -15,7 +15,7 @@ This is an independent fork. It won't be merged into the repository that it came
 
 ## Rules
 + **No `unsafe`** in this repository, not even in tests or macros. Dependencies can have it, but one without it is better.
-+ **No dependencies with a build script or a proc-macro**, including the ones that they bring. Antivirus programs delete the executables that those make while compiling. That's why there's no `serde` in our own code, and why `src/base/json.rs` exists. The owner approved three exceptions: `wgpu`, `winit` and `gilrs`, with everything that they bring, and has an exception in the antivirus program for the folder `target`. So compile only there. This list must not get longer without asking:
++ **No dependencies with a build script or a proc-macro**, including the ones that they bring. Antivirus programs delete the executables that those make while compiling. That's why there's no `serde` in our own code, and why `src/base/json.rs` exists. The owner approved `wgpu`, `winit` and `gilrs`, plus `rustls`, `ring` and `rcgen` for private cooperative TLS on 2026-12-31, with their necessary dependencies, and has an exception in the antivirus program for the folder `target`. So compile only there. This list must not get longer without asking:
   ```
   cargo tree --depth 1 --edges normal
   ```
@@ -84,3 +84,5 @@ cargo test --features devtool --target-dir target/devtool
 4. Tell the user what you checked, what you didn't, and anything in the game that is different now.
 
 Commit messages are in English: a short first line that says what the commit does ("Take the sound out of Game"), and then why, and what is different for the player. One subject for each commit.
+
+Kenzo explicit approval 2027-01-01: Quinn and its required Tokio runtime dependencies permitted for private P2P QUIC; keep network disabled until explicit user action; no paid relay or router changes.

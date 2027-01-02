@@ -5,8 +5,8 @@
 use super::test_room::TestRoom;
 use crate::prelude::*;
 
-const TARGETED: [(u16, u8); 13] = [
-    (236, 0),
+const TARGETED: [(u16, u8); 12] = [
+
     (240, 1),
     (241, 4),
     (246, 6),
@@ -57,7 +57,7 @@ fn release(room: &mut TestRoom) {
 }
 
 #[test]
-fn all_thirteen_targeted_pages_preview_cancel_and_confirm_without_double_charge() {
+fn all_twelve_wizard_targeted_pages_preview_cancel_and_confirm_without_double_charge() {
     for (spell, cost) in TARGETED {
         let mut room = TestRoom::new();
         let ch = player(&mut room, spell);

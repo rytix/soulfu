@@ -269,7 +269,7 @@
   "status": {
     "game_over": "GIOCO FINITO",
     "respawn_ready": "PRONTO PER L'USO",
-    "buy": "Acquista 🔑 ($10)",
+    "buy": "Compra chiave ($10)",
     "shop": "Negozio",
     "items": "Oggetti",
     "cheat": "Trucchi",
@@ -1205,5 +1205,31 @@
     "rytix": "Rytix - Rust engine, graphics and split-screen performance",
     "vulpes": "Vulpes Corsac - technical collaboration",
     "onlynyuu": "Special thanks: onlynyuu"
-  }
+  },
+  "coop": {
+  "title": "Coop privato",
+  "local_test": "SOLO TEST LOCALE",
+  "direct_test": "TEST INTERNET",
+  "create": "Crea stanza privata",
+  "host_hint": "Avvia e metti in pausa per il codice",
+    "configure_player": "Configura giocatore 1 nei controlli",
+  "select_class": "Scegli la classe",
+  "paste": "Incolla codice",
+  "join": "Entra nella stanza",
+  "paste_hint": "Copia il codice del tuo amico",
+  "code_ready": "Codice pronto",
+  "connecting": "Connessione...",
+  "error": "Connessione fallita. Controlla il codice.",
+  "copy_code": "Copia codice",
+  "copied": "Codice copiato",
+  "preparing": "Preparazione stanza...",
+  "p2p_mode": "ONLINE P2P (BETA)",
+  "copy_answer": "Copia risposta",
+  "send_answer": "Invia la risposta all'host",
+  "enter_answer": "Inserisci risposta",
+  "answer_hint": "Incolla la risposta del tuo amico",
+  "bad_answer": "Risposta non valida",
+  "new_code": "Genera nuovo codice"
 }
+,"hubbin_new":{"shadowfang":"ZANNA D'OMBRA","fools_eclipse":"ECLISSI DEL BUFFONE","title":"Arti del burlone","art_names":["Pugnale di ritorno","Scatola sorpresa","Svanire","Salto d'ombra"],"art_uses":["Lancia un pugnale che ritorna.","Posa una scatola diversiva.","Invisibile per 5 secondi.","Tieni premuto salto per il teletrasporto."],"choose":"Tocca per usare; tieni per scegliere"}
+,"strength_weapons":{"rune_verdict":"Verdetto runico","ancestors_seal":"Sigillo degli antenati","abyss_hammer":"Martello dell'abisso"}}

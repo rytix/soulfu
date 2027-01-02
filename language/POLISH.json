@@ -269,7 +269,7 @@
   "status": {
     "game_over": "KONIEC GRY",
     "respawn_ready": "GRASZ?",
-    "buy": "Kup 🔑 ($10)",
+    "buy": "Kup klucz ($10)",
     "shop": "Sklep",
     "items": "Rzeczy",
     "cheat": "Cheat",
@@ -1205,5 +1205,31 @@
     "rytix": "Rytix - Rust engine, graphics and split-screen performance",
     "vulpes": "Vulpes Corsac - technical collaboration",
     "onlynyuu": "Special thanks: onlynyuu"
-  }
+  },
+  "coop": {
+  "title": "Prywatna kooperacja",
+  "local_test": "TYLKO TEST LOKALNY",
+  "direct_test": "TEST INTERNETOWY",
+  "create": "Utwórz prywatny pokój",
+  "host_hint": "Uruchom grę, zapauzuj, skopiuj kod",
+    "configure_player": "Ustaw gracza 1 w sterowaniu",
+  "select_class": "Wybierz klasę",
+  "paste": "Wklej kod",
+  "join": "Dołącz do pokoju",
+  "paste_hint": "Skopiuj kod znajomego",
+  "code_ready": "Kod gotowy",
+  "connecting": "Łączenie...",
+  "error": "Brak połączenia. Sprawdź kod.",
+  "copy_code": "Kopiuj kod",
+  "copied": "Kod skopiowany",
+  "preparing": "Przygotowanie pokoju...",
+  "p2p_mode": "ONLINE P2P (BETA)",
+  "copy_answer": "Kopiuj odpowiedź",
+  "send_answer": "Wyślij odpowiedź hostowi",
+  "enter_answer": "Wpisz odpowiedź",
+  "answer_hint": "Wklej odpowiedź znajomego",
+  "bad_answer": "Nieprawidłowa odpowiedź",
+  "new_code": "Utwórz nowy kod"
 }
+,"hubbin_new":{"shadowfang":"KIEL CIENIA","fools_eclipse":"ZACMIENIE BLAZNA","title":"Sztuki oszusta","art_names":["Powracajacy sztylet","Pudelko niespodzianka","Znikniecie","Cienisty skok"],"art_uses":["Rzuca sztylet, ktory wraca.","Stawia rozpraszajace pudelko.","Niewidzialny przez 5 sekund.","Przytrzymaj skok do teleportu."],"choose":"Nacisnij, aby uzyc; przytrzymaj, by wybrac"}
+,"strength_weapons":{"rune_verdict":"Runiczny werdykt","ancestors_seal":"Pieczęć przodków","abyss_hammer":"Młot otchłani"}}

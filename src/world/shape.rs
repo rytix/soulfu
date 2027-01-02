@@ -866,8 +866,9 @@ impl Game {
         }
     }
 
-    pub(super) fn shape_visible_alpha(&self, ch: Character) -> u8 {
+    pub(crate) fn shape_visible_alpha(&self, ch: Character) -> u8 {
         let alpha = self.mem[ch.alpha()];
+        if self.hubbin_hidden(ch) {return alpha.min(48);}
         let status = self.shape.control[ch.number() as usize];
         if alpha > 0
             && self.mem[ch.team()] == TEAM_MONSTER

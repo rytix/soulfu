@@ -186,7 +186,7 @@ impl EncounterHud {
         self.total = 0;
     }
 
-    fn id(&self, slot: u16) -> CombatantId {
+    pub(crate) fn id(&self, slot: u16) -> CombatantId {
         CombatantId { slot, generation: self.generation.get(slot as usize).copied().unwrap_or(0) }
     }
 

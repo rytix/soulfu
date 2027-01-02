@@ -54,6 +54,14 @@ pub const ROOM_WORKMODE_WAYPOINT: u8 = 1;
 pub const ROOM_WORKMODE_BRIDGE: u8 = 2;
 pub const ROOM_WORKMODE_OBJECT: u8 = 3;
 
+/// Visual opening only, fitted to the inner face of the native authored gate.
+/// The original transition actor and heightmap do not use this polygon.
+#[derive(Clone, Copy)]
+pub(super) struct CastlePortal {
+    pub(super) center: [f32; 3],
+    pub(super) opening: [[f32; 3]; 19],
+}
+
 pub struct RoomState {
     pub global_room_changed: bool,
     pub global_room_active_group: u16,
@@ -87,11 +95,15 @@ pub struct RoomState {
     /// If the room belongs to the Forest
     pub forest: Option<ForestLook>,
     pub(crate) desert_passages: bool,
+    // The two authored Castle Town entrances, for the open-door visual pass only.
+    pub(super) castle_portals: Vec<CastlePortal>,
     /// WIZAPP0 supplies its own rock mouth and masonry portal. Only the actor art is redundant.
     pub(crate) wizard_approach_portals: bool,
     pub(crate) wizard_abyss_portal: bool,
     pub(crate) wizard_abyss_images: [u32; 32],
     pub(crate) wizard_camera: Option<crate::world::wizard_visibility::TowerVisibility>,
+    /// Opaque city buildings cast a view-only collision, separate from cutaway walls.
+    pub(crate) city_camera: Option<crate::world::wizard_visibility::TowerVisibility>,
     pub(crate) desert_backdrop: bool,
     pub(crate) desert_contact_shadows: bool,
     pub(super) desert_strips: Vec<(u8, Ptr)>,
@@ -318,10 +330,12 @@ impl Default for RoomState {
             room_water_level: -2.0,
             forest: None,
             desert_passages: false,
+            castle_portals: vec![],
             wizard_approach_portals: false,
             wizard_abyss_portal: false,
             wizard_abyss_images: [0; 32],
             wizard_camera: None,
+            city_camera: None,
             desert_backdrop: false,
             desert_contact_shadows: false,
             desert_strips: vec![],
@@ -1105,6 +1119,87 @@ impl Game {
         let gnome = self.sdf_find_filetype("CAVESTN0", SDF_FILE_IS_SRF);
         let is_gnome_town = gnome != NULL && self.sdf_index_get_data(gnome) == srf_file;
         Some(DenseCityLook { strips, groups, corners, depth_prepass, is_gnome_town, is_castle_town })
+    }
+
+    /// Fit the black opening to the exact rear arch border from Castle Town's
+    /// authored geometry. Keep the stone tunnel visible from the city side.
+    pub(super) fn castle_portals_for_room(&self, plan: RoomPlan) -> Vec<CastlePortal> {
+        if !self.is_castle_town(plan.srf_file) {
+            return vec![];
+        }
+        let file = plan.srf_file;
+        let vertices = file + self.sdf_read_unsigned_int(file + SRF_VERTEX_OFFSET);
+        let walls = file + self.sdf_read_unsigned_int(file + SRF_EXTERIOR_WALL_OFFSET);
+        let textures = file + self.sdf_read_unsigned_int(file + SRF_TEXTURE_OFFSET);
+        // An edited map must not accidentally use coordinates from this layout.
+        if self.sdf_read_unsigned_short(vertices) != 46878
+            || self.sdf_read_unsigned_short(walls) != 16
+            || self.mem.slice(textures + 32 + 25 * 8, 8) != b"MPKCWALL"
+            || [3, 7].iter().any(|&wall| self.mem[walls + 4 + wall * 3] & 15 != ROOM_WALL_FLAG_LOW_BOSS_DOOR)
+        {
+            return vec![];
+        }
+        let place = RoomPlace::new([0.0; 3], plan.rotation);
+        let vertex = |id: u16| self.srf_xyz(vertices + 2 + u32::from(id) * 6);
+        let mut result = Vec::with_capacity(2);
+        for (wall, edge) in [
+            (3u32, [36611u16, 36612, 36621, 36629, 36637, 36645, 36653, 36661, 36669,
+                36677, 36685, 36693, 36701, 36709, 36717, 36725, 36731]),
+            (7u32, [37753u16, 37754, 37763, 37771, 37779, 37787, 37795, 37803, 37811,
+                37819, 37827, 37835, 37843, 37851, 37859, 37867, 37873]),
+        ] {
+            let a = vertex(self.sdf_read_unsigned_short(walls + 2 + (wall - 1) * 3));
+            let b = vertex(self.sdf_read_unsigned_short(walls + 2 + wall * 3));
+            let center = std::array::from_fn(|i| (a[i] + b[i]) / 2.0);
+            let dx = b[0] - a[0];
+            let dy = b[1] - a[1];
+            let length = dx.hypot(dy);
+            if length < 10.0 {
+                return vec![];
+            }
+            // +normal faces the city. The rear trim, after the visible tunnel,
+            // is at -4.88 feet. Move the polygon 0.04 feet farther outside.
+            let normal = [-dy / length, dx / length];
+            let depth = |p: [f32; 3]| (p[0] - center[0]) * normal[0] + (p[1] - center[1]) * normal[1];
+            if edge.iter().any(|&i| (depth(vertex(i)) + 4.88).abs() > 0.02) {
+                return vec![];
+            }
+            let mut source = [[0.0; 3]; 19];
+            for (i, id) in edge.iter().enumerate() {
+                source[i + 2] = vertex(*id);
+            }
+            source[0] = [source[18][0], source[18][1], 0.0];
+            source[1] = [source[2][0], source[2][1], 0.0];
+            let opening = source.map(|p| place.apply([p[0] - normal[0] * 0.04, p[1] - normal[1] * 0.04, p[2]]));
+            result.push(CastlePortal { center: place.apply(center), opening });
+        }
+        result
+    }
+
+    pub(super) fn castle_open_portal(&self, ch: Character) -> Option<CastlePortal> {
+        if self.room.castle_portals.is_empty() || self.mem[ch.default_action()] != ACTION_KNOCK_OUT {
+            return None;
+        }
+        let model = self.model_slot_get_ptr(ch.base_model().ptr());
+        let open = self.sdf_find_filetype("OPENDOOR", SDF_FILE_IS_RDY);
+        let shutter = self.sdf_find_filetype("SHUTDOOR", SDF_FILE_IS_RDY);
+        // An arena shutter remains the ordinary visible actor until fully raised.
+        if !(open != NULL && model == self.sdf_index_get_data(open)
+            || shutter != NULL && model == self.sdf_index_get_data(shutter) && self.mem.get(ch.frame()) == 28)
+        {
+            return None;
+        }
+        let x = self.mem.get(ch.x());
+        let y = self.mem.get(ch.y());
+        self.room.castle_portals.iter().copied().find(|p| (x - p.center[0]).hypot(y - p.center[1]) < 7.0)
+    }
+
+    pub(super) fn castle_draw_open_portal(&mut self, ch: Character) -> bool {
+        let Some(portal) = self.castle_open_portal(ch) else { return false; };
+        // Rendering only: not a hitbox, heightmap, or transition position.
+        // Depth testing keeps the approaching character and stone jambs visible.
+        gl::draw_black_portal(portal.opening);
+        true
     }
 
     /// The optimized path is limited to dense forest rooms on a working GPU.

@@ -366,3 +366,124 @@ fn elf_bows_still_hurt_naturally_armored_enemies_early_middle_and_late() {
             e.requested,e.requested_wound,e.mitigated,e.mitigated_wound,e.hp_before,e.hp_after);
     }
 }
+
+#[test]
+fn strength_weapon_balance_targets_only_current_player_items() {
+    let mut r=TestRoom::new();
+    let hero=r.spawn_player([0.,0.],6);
+    let enemy=r.spawn("CPORC",[10.,0.],TEAM_MONSTER,0);
+    let pet=r.spawn("CRAT",[-10.,0.],TEAM_GOOD,0);
+    // Exact, scoped player bonuses. The high-end weapons are unchanged.
+    for (item,bonus) in [(184,0),(192,1),(193,1),(200,1),(207,1),(208,0),(216,0),
+                         (224,0),(144,0),(152,0),(176,0),(136,0),(1568,2),(1576,2),
+                         (1696,1),(1704,0),(256,0),(264,0),(272,0),(280,0)] {
+        assert_eq!(r.call("PATTACK.STRENGTHWEAPONBONUS",&[hero.ptr() as i32,item]),bonus,"hero {item}");
+        assert_eq!(r.call("PATTACK.STRENGTHWEAPONBONUS",&[enemy.ptr() as i32,item]),0,"enemy {item}");
+        assert_eq!(r.call("PATTACK.STRENGTHWEAPONBONUS",&[pet.ptr() as i32,item]),0,"companion {item}");
+    }
+}
+
+#[test]
+fn strength_weapon_balance_native_forest_axe_hits_harder() {
+    let (mut r,hero,enemy)=fight([0,1568],3.5);
+    r.mem[hero.dexterity()]=0; // no random critical
+    r.mem.set(enemy.ai_timer(),60000);
+    r.damage.balance_probe=Some(Vec::new());
+    r.tap(hero,RIGHT);
+    r.wait(120,|room|room.lost_hits(enemy)>0).expect("native Forest axe actually hits");
+    let recorded=r.damage.balance_probe.take().unwrap();
+    let hit=recorded.iter().find(|h|h.victim==enemy.number()&&h.attacker==hero.number()).expect("physical hit recorded");
+    // Base 1..2 + STR40/10 + two new points. Original damage was 5..6.
+    assert!((7..=8).contains(&hit.requested),"actual raw {}",hit.requested);
+    assert_eq!(hit.requested_wound,1);
+}
+
+#[test]
+fn kat_strength_weapons_assets_and_pure_strength_requirements() {
+    let mut r=TestRoom::new();
+    let hero=r.spawn_player([0.,0.],6);
+    r.mem[hero.dexterity()]=0;
+    r.mem[hero.intelligence()]=0;
+    for (item,req,model) in [(1880,30,"KZEDICT"),(1888,35,"KZRELIC"),(1896,40,"KZABYSS")] {
+        for variant in 0..8i32 {
+            let t=r.item.types.get(item+variant).expect("registered weapon variant");
+            assert_eq!((t.strength,t.dexterity,t.intelligence),(req,0,0),"item {item}+{variant}");
+        }
+        r.mem[hero.strength()]=req-1;
+        assert_eq!(r.call("WBAG.FITS",&[hero.ptr() as i32,item,243]),0);
+        r.mem[hero.strength()]=req;
+        assert_ne!(r.call("WBAG.FITS",&[hero.ptr() as i32,item,243]),0);
+        let model=r.file(model,SDF_FILE_IS_RDY);
+        for hand in [LEFT,RIGHT] {
+            r.equip(hero,hand,item as u16);
+            let m=if hand==LEFT{hero.left_model()}else{hero.right_model()};
+            assert_eq!(r.model_slot_get_ptr(m.ptr()),model);
+            assert_eq!(r.model_slot_texture(m.ptr(),0),r.file("KZFORGE",SDF_FILE_IS_RGB));
+        }
+    }
+    for (item,model) in [(THROWING_AXE,"THRAX1"),(GREAT_THROWING_AXE,"THRAX2"),(200,"HATCHET"),(216,"BAXE"),
+                        (1592,"FHHATCH"),(1728,"DVHATCH"),(SPEAR,"SPEAR"),(WAR_SPEAR,"LANCE")] {
+        r.equip(hero,RIGHT,item);
+        assert_eq!(r.model_slot_get_ptr(hero.right_model().ptr()),r.file(model,SDF_FILE_IS_RDY),"item {item} has own model");
+    }
+}
+
+#[test]
+fn kat_strength_weapons_thrower_retains_native_return() {
+    for (item,model) in [(THROWING_AXE,"THRAX1"),(GREAT_THROWING_AXE,"THRAX2")] {
+        let (mut r,hero,enemy)=fight([0,item],8.0);
+        let model=r.file(model,SDF_FILE_IS_RDY);
+        assert_eq!(r.model_slot_get_ptr(hero.right_model().ptr()),model);
+        r.mem.set(enemy.ai_timer(),60000);
+        r.tap(hero,RIGHT);
+        r.wait(60,|room| !room.in_the_air().is_empty()).expect("native flight");
+        assert!(r.hand_is_empty(hero,RIGHT));
+        r.wait(90,|room|room.in_the_air().is_empty()).expect("native return");
+        r.wait(80,|room|!room.hand_is_empty(hero,RIGHT)).expect("native hand restores");
+        assert_eq!(r.model_slot_get_ptr(hero.right_model().ptr()),model);
+    }
+}
+
+#[test]
+fn kat_strength_weapons_local_and_guest_merchant_shelves() {
+    use crate::world::map::MAP_ROOM_SRF;
+    let mut r=TestRoom::new();
+    r.call("MAPGEN.SETUP",&[]);
+    let h=r.spawn_player([0.,0.],6);
+    for (town,kind,expected) in [("TOWN000",1,vec![184,192,200]),("CAVESTN0",5,vec![208,256,272]),
+                                  ("MINESTN0",9,vec![1880,224,256,272,264]),
+                                  ("WIZCITY0",1,vec![1880,1888,1896,224,264,280])] {
+        let srf=r.file(town,SDF_FILE_IS_SRF)as i32;
+        let room=(0..r.map.num_map_room as i32).find(|&n|r.map_get(n,MAP_ROOM_SRF)==Some(srf)).expect("campaign town");
+        if town=="MINESTN0" {r.map.dwarf_siege=crate::world::dwarf_siege::DwarfSiege::from_saved(5);}
+        r.call("MAPGEN.SETCURRENTROOM",&[room]);
+        for script in ["WSTATUS","WCOOPINV"] {
+            let run=r.file(script,SDF_FILE_IS_RUN);
+            let ptr=r.obj_spawn(WINDOW,0.,0.,0.,run,65535);
+            let w=Window::from_ptr(ptr).unwrap();
+            r.mem.set(w.binding(),h.number());
+            r.mem.set(w.stat(5),0);
+            if script=="WCOOPINV" {
+                assert_eq!(r.call_as(ptr,"WCOOPINV.LOADSTOCK",&[kind]),4,"load {town} {script}");
+            } else {
+                r.call_as(ptr,"PSHOP.SETUPSHOPINVENTORY",&[ptr as i32,kind]);
+            }
+            let first:Vec<u16>=(0..6).map(|i|r.mem.item(w.shop_item(i))).collect();
+            if script=="WCOOPINV" {
+                assert_eq!(r.call_as(ptr,"WCOOPINV.NEXTSHELF",&[kind]),1);
+            } else {
+                assert_eq!(r.call_as(ptr,"PSHOP.STRENGTHSHELF",&[ptr as i32]),1,"shelf {town} {script}");
+            }
+            let shelf:Vec<u16>=(0..6).map(|i|r.mem.item(w.shop_item(i))).filter(|&id|id!=0).collect();
+            assert_eq!(shelf,expected,"{town} {script}");
+            if script=="WCOOPINV" {
+                assert_eq!(r.call_as(ptr,"WCOOPINV.NEXTSHELF",&[kind]),1);
+            } else {
+                assert_eq!(r.call_as(ptr,"PSHOP.STRENGTHSHELF",&[ptr as i32]),1,"shelf {town} {script}");
+            }
+            let restored:Vec<u16>=(0..6).map(|i|r.mem.item(w.shop_item(i))).collect();
+            assert_eq!(restored,first,"{town} original stock restored");
+            r.obj_destroy(w.ptr());
+        }
+    }
+}

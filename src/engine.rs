@@ -101,20 +101,124 @@ impl Game {
             self.skybox_draw();
             display_zbuffer_write_on();
         }
+        let talk = self.talk_overlay_particles();
         self.character_draw_all_prime();
         self.character_draw_all(false, false);
         if self.room.room_water_type == WATER_TYPE_WATER {
-            self.particle_draw_below_water();
+            self.particle_draw_below_water(&talk);
         }
         self.water_draw_room(self.common.roombuffer);
         self.character_draw_all(true, false);
         if self.room.room_water_type == WATER_TYPE_WATER {
-            self.particle_draw_above_water();
+            self.particle_draw_above_water(&talk);
         } else {
-            self.particle_draw_below_water();
-            self.particle_draw_above_water();
+            self.particle_draw_below_water(&talk);
+            self.particle_draw_above_water(&talk);
         }
         self.character_draw_all(false, true);
+        self.draw_tamed_markers();
+        self.particle_draw_talk_overlay(&talk);
+        self.draw_npc_speech();
+    }
+
+    fn network_draw_guest(&mut self) {
+        self.mem.slice_mut(COLOR_TEMP,3).copy_from_slice(&[0,0,0]);
+        self.display_clear_buffers();
+        // Pilot guest is slot 1. Lobby will set the assigned slot explicitly.
+        let Some(target)=self.network_guest_begin_visual(1) else{self.network_draw_guest_hud();return;};
+        let Some(camera)=self.network_guest_camera(target)else{self.network_guest_end_visual();return;};
+        self.character_bone_frame_all();
+        self.display.onscreen_draw_count=0;
+        self.display_look_from(&camera);
+        self.display.map_side_xy=[self.display.camera_side_xyz[0],self.display.camera_side_xyz[1]];self.capture_cursor_projection();
+        display_texture_off();display_blend_off();display_shade_off();display_zbuffer_on();display_cull_on();
+        self.draw_world();
+        self.network_guest_end_visual();self.network_draw_guest_hud();self.network_draw_guest_ability();self.network_draw_guest_bag();
+    }
+
+    // Read only locally compiled language labels and authenticated host stats.
+    pub(crate) fn network_guest_label(&mut self,row:i32)->Ptr{
+        let Some(place)=crate::script::compiler::function_place(self,b"WCOOP",b"HUDLABEL")else{return BAD_STRING;};
+        let index=self.sdf_find_filetype("WCOOP",SDF_FILE_IS_RUN);
+        if index==NULL{return BAD_STRING;}
+        let run=self.sdf_index_get_data(index);
+        let old=self.script.current_object_data;
+        let stack=self.mem.enter();let arg=self.mem.alloca(4);self.mem.set_i32(arg,row);
+        self.script.current_object_data=NULL;
+        let int=self.run_script(run+u32::from(place),run,1,arg,0,NULL);
+        let label=if int{self.script.return_int as Ptr}else{BAD_STRING};
+        self.script.current_object_data=old;self.mem.leave(stack);
+        label
+    }
+
+    // Read-only rendering of the same atlas regions used by WSTATUS.
+    // No native status window script, inventory mutation or local simulation.
+    fn guest_hud_region(&self,tex:u32,[x,y,w,h]:[f32;4],[px,py,pw,ph]:[f32;4]){
+        if tex==0||w<=0.||h<=0.||pw<=1.||ph<=1.{return;}
+        display_texture_on();display_blend_off();display_pick_texture(tex);self.display_color(WHITE);
+        let [l,t,r,b]=[(px+0.5)/512.,(py+0.5)/512.,(px+pw-0.5)/512.,(py+ph-0.5)/512.];
+        display_start_fan();
+        for ([sx,sy],[u,v]) in [([x,y],[l,t]),([x+w,y],[r,t]),([x+w,y+h],[r,b]),([x,y+h],[l,b])]{
+            display_texpos_xy(u,v);display_vertex_xy(sx,sy);
+        }
+        display_end();
+    }
+    fn guest_hud_panel(&mut self,tex:u32,[x,y,w,h]:[f32;4]){
+        if tex==0{display_texture_off();display_blend_trans();self.display_rectangle([16,6,4,220],[x,y,x+w,y+h]);return;}
+        let cap=7.2_f32.min(w*0.44).min(h*0.44);
+        let xw=[(x,cap,4.,36.),(x+cap,w-2.*cap,40.,42.),(x+w-cap,cap,82.,36.)];
+        let yh=[(y,cap,4.,36.),(y+cap,h-2.*cap,40.,42.),(y+h-cap,cap,82.,36.)];
+        for (xx,ww,px,pw) in xw{for (yy,hh,py,ph) in yh{self.guest_hud_region(tex,[xx,yy,ww,hh],[px,py,pw,ph]);}}
+    }
+
+    fn network_draw_guest_hud(&mut self){
+        self.gl_load_matrix(WINDOW_CAMERA_MATRIX);
+        display_zbuffer_off();display_cull_off();display_texture_off();display_blend_trans();
+        let stats=self.network_guest_stats(1);
+        let live=self.network_coop_menu_get(100)==6;
+        if let Some(s)=stats{
+            let index=self.sdf_find_filetype("=KUFIELD",SDF_FILE_IS_RGB);
+            let tex=if index==NULL{0}else{self.mem.u32(self.sdf_index_get_data(index)+2)};
+            let w=143.2;let h=if s.mana_max>0{34.}else{24.};let x=(self.display.virtual_x-w)*0.5;let y=298.-h;
+            self.guest_hud_panel(tex,[x,y,w,h]);
+            let name_len=s.name.iter().position(|&b|b==0).unwrap_or(15);
+            if name_len>0{
+                let name=std::str::from_utf8(&s.name[..name_len]).unwrap_or("");
+                let width=(name.len()as f32*7.+14.).max(32.);
+                let nx=(self.display.virtual_x-width)*0.5;
+                self.guest_hud_panel(tex,[nx,y-11.,width,12.]);
+                display_texture_on();display_blend_trans();display_pick_texture(self.display.texture_ascii);self.display_color(WHITE);
+                self.display_string(name,nx+7.,y-10.,7.);
+            }
+            let (xp,goal)=crate::world::experience::hero_display_xp(s.level,s.xp);
+            let rows=[(0,u16::from(s.hp),u16::from(s.hp_max),4.,171.,true),(1,u16::from(s.mana),u16::from(s.mana_max),122.,171.,s.mana_max>0),(2,xp,goal,4.,187.,true)];
+            let mut row_y=y+3.;
+            for (row,current,max,fillx,filly,show) in rows{
+                if !show{continue;}
+                let label=self.network_guest_label(row);
+                let bx=x+54.;let bw=84.;let bh=8.8;
+                if max>0{
+                    self.guest_hud_region(tex,[bx,row_y,bw,bh],[4.,136.,235.,30.]);
+                    let frac=(f32::from(current)/f32::from(max)).clamp(0.,1.);
+                    if frac>0.{
+                        self.guest_hud_region(tex,[bx+6.,row_y+2.4,72.*frac,4.],[fillx,filly,112.*frac,12.]);
+                    }
+                }
+                display_texture_on();display_blend_trans();display_pick_texture(self.display.texture_ascii);self.display_color(WHITE);
+                let scale=(48./self.mem.strlen(label).max(1)as f32).min(7.);
+                self.display_string(label,x+6.,row_y+0.8,scale);
+                let value=if max==0{current.to_string()}else{format!("{current}/{max}")};
+                self.display_string(value.as_str(),bx+(bw-value.len()as f32*6.5)*0.5,row_y+1.,6.5);
+                row_y+=10.;
+            }
+        }
+        if !live||stats.is_none(){
+            display_texture_on();display_pick_texture(self.display.texture_ascii);self.display_color(WHITE);
+            let label=self.network_guest_label(if live{4}else{5});
+            self.display_string(label,5.,49.,7.);
+            self.display_string("ESC",5.,59.,7.);
+        }
+        display_texture_off();display_blend_off();display_cull_on();display_zbuffer_on();
     }
 
     pub fn main_loop(&mut self) {
@@ -138,6 +242,44 @@ impl Game {
         let mut fps_playing = false;
         while self.engine.quitgame as i32 == 0 {
             self.main_timer_start(); // Game timer...
+
+            // Guest mode can only draw received state. The ordinary input,
+            // AI, collision, save-window and item script paths belong to the host.
+            self.network_tick_host();
+            self.network_tick_lobby();
+            self.network_tick_coop_menu();
+            if self.network_guest_readonly() {
+                self.network_tick_guest();
+                self.network_draw_guest();self.sound.update(&self.mem);
+                if fps_enabled {
+                    if !fps_playing {fps_start=std::time::Instant::now();fps_count=0;fps_value=None;fps_playing=true;}
+                    let label=fps_value.map_or_else(||"FPS --".to_owned(),|v|format!("FPS {:3.0}",v));
+                    self.gl_load_matrix(WINDOW_CAMERA_MATRIX);display_zbuffer_off();display_texture_on();display_blend_trans();
+                    display_pick_texture(self.display.texture_ascii);self.display_color(WHITE);
+                    self.display_string(label.as_str(),5.,5.,7.);
+                    display_blend_off();display_zbuffer_on();
+                }
+                let presented=self.display_swap();
+                if fps_enabled {
+                    fps_count+=u32::from(presented);
+                    let elapsed=fps_start.elapsed().as_secs_f64();
+                    if elapsed>=1.0{fps_value=Some(f64::from(fps_count)/elapsed);fps_count=0;fps_start=std::time::Instant::now();}
+                }
+                self.input_reset_window_key_pressed();
+                self.input_read();
+                let bag_input=self.network_guest_bag_tick();
+                if self.input.key_pressed[SCANCODE_ESCAPE]&&!bag_input{self.network_exit_guest();self.main_timer_end();continue;}
+                if !bag_input{self.network_guest_camera_controls();}
+                else {self.input.mouse_camera_active=false;}
+                self.network_guest_consume_scroll(bag_input);
+                self.network_sample_guest_input();
+                self.input.mouse_pressed.fill(false);self.input.mouse_unpressed.fill(0);
+                self.network_tick_guest();
+                self.engine.main_video_frame+=1;
+                self.common.main_timer_length=0;
+                self.main_timer_end();
+                continue;
+            }
 
             // Draw the world, if we're actually playing the game...
             self.mem[COLOR_TEMP] = 0;
@@ -188,6 +330,7 @@ impl Game {
 
                         self.common.main_timer_length -= 16;
                         self.engine.main_game_frame += 1;
+                        self.network_publish_world_frame();
                         self.engine.main_frame_skip += 1;
                     }
                 } else {

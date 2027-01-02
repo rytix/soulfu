@@ -269,6 +269,25 @@ mod tests {
     }
 
     #[test]
+    fn key_purchase_has_a_readable_label_in_every_language() {
+        let english = Language::read(include_bytes!("../../language/ENGLISH.json")).unwrap();
+        for (catalog, label, pt) in [
+            (include_bytes!("../../language/ENGLISH.json").as_slice(), "Buy Key ($10)", false),
+            (include_bytes!("../../language/PTBR.json").as_slice(), "Comprar Chave ($10)", true),
+            (include_bytes!("../../language/SPANISH.json").as_slice(), "Comprar Llave ($10)", false),
+            (include_bytes!("../../language/FRENCH.json").as_slice(), "Acheter clé (10$)", false),
+            (include_bytes!("../../language/GERMAN.json").as_slice(), "Schlüssel ($10)", false),
+            (include_bytes!("../../language/ITALIAN.json").as_slice(), "Compra chiave ($10)", false),
+            (include_bytes!("../../language/POLISH.json").as_slice(), "Kup klucz ($10)", false),
+        ] {
+            let language = Language::read(catalog).unwrap();
+            assert_eq!(language.texts("status.buy").unwrap()[0], label);
+            let data = if pt { language.convert_portuguese(&english) } else { language.convert(&english) }.unwrap().0;
+            let rendered: Vec<_> = label.chars().map(|c| if pt { portuguese_font_letter(c) } else { font_letter(c) }.unwrap()).collect();
+            assert!(data.windows(rendered.len()).any(|s| s == rendered.as_slice()));
+        }
+    }
+    #[test]
     fn mistakes_are_found() {
         assert_eq!(error(r#"{"a": {"b_c": "1"}, "a_b": {"c": "2"}}"#), "a_b.c has the same name as a.b_c");
         assert_eq!(error(r#"{"Menu": "1"}"#), "\"Menu\" can only have the letters a to z, numbers and _");

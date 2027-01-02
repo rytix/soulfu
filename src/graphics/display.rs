@@ -553,12 +553,12 @@ impl Game {
             display_texture_on();
             return;
         }
-        if self.engine.user_language == 6 && self.display.texture_ascii != 0 {
+        if self.display.texture_ascii != 0 {
             display_blend_trans();
             display_texture_on();
             display_pick_texture(self.display.texture_ascii);
             self.display_color(WHITE);
-            let label = b"CARREGANDO";
+            let label = self.startup_language_label();
             let x = (self.display.virtual_x - label.len() as f32 * 15.0) * 0.5;
             for (i, glyph) in label.iter().copied().enumerate() {
                 display_font(glyph, x + i as f32 * 15.0, 137.5, 15.0);
@@ -808,6 +808,7 @@ impl Game {
     }
 
     fn dwarf_camera_active(&mut self) -> bool {
+        if self.network_guest_readonly(){return self.network_guest_room_is(b"MINESTN0");}
         let Some(current) = self.map_get(0, MAP_ROOM_CURRENT) else { return false };
         let city = self.sdf_find_filetype("MINESTN0", SDF_FILE_IS_SRF);
         city != NULL && self.map_get(current, MAP_ROOM_SRF) == Some(self.sdf_index_get_data(city) as i32)
@@ -818,7 +819,9 @@ impl Game {
         if let Some(cache) = &mut self.room.wizard_camera {
             cache.clear_cutaway();
         }
-        if self.room.wizard_camera.is_none() || !self.engine.play_game_active {
+        if (self.room.wizard_camera.is_none() && self.room.city_camera.is_none())
+            || (!self.engine.play_game_active && !self.network_guest_readonly())
+        {
             return desired;
         }
         #[cfg(test)]
@@ -827,8 +830,11 @@ impl Game {
         }
         let shown = self.split.shown;
         let mut focus = vec![];
+        if self.network_guest_readonly() {
+            if let Some(p)=self.network_guest_visual_focus(1){focus.push([p[0],p[1],p[2]+3.2]);focus.push([p[0],p[1],p[2]+1.2]);}
+        }
         for i in 0..MAX_LOCAL_PLAYER as usize {
-            if shown.is_some_and(|player| player != i) || self.input.player_device_type[i] == 0 {
+            if self.network_guest_readonly() || shown.is_some_and(|player| player != i) || self.input.player_device_type[i] == 0 {
                 continue;
             }
             let slot = self.mem.u16(LOCAL_PLAYER_CHARACTER + i as u32 * 2);
@@ -844,14 +850,19 @@ impl Game {
             focus.push([p[0], p[1], p[2] + 1.2]);
         }
         if focus.is_empty()
-            || !focus.iter().any(|p| {
+            || (self.room.city_camera.is_none() && !focus.iter().any(|p| {
                 (p[0] - camera.target[0]).hypot(p[1] - camera.target[1]) < 28.0
                     && (p[2] - camera.target[2]).abs() < 12.0
-            })
+            }))
         {
             return desired;
         }
-        let cache = self.room.wizard_camera.as_mut().unwrap();
+        let desired = self.room.city_camera.as_mut().map_or(desired, |cache| {
+            cache.resolve_city_orbit(camera.target, desired, &focus, shown.unwrap_or(4))
+        });
+        // Existing border cutaway still uses its own mask, now evaluated from
+        // the corrected camera position; the city buildings themselves stay opaque.
+        let Some(cache) = self.room.wizard_camera.as_mut() else { return desired; };
         if cache.uses_cutaway() {
             cache.resolve_cutaway(desired, &focus)
         } else {

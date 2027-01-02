@@ -1101,6 +1101,12 @@ impl Game {
 
     /// Used to get map info...  The room number is only needed for some of the parameters...  Its top
     /// 16 bits are the number of one of its doors, or of one of its objects.
+    pub(crate) fn network_room_geometry(&self, room: u16) -> Option<([u8; 5], [u8; 8])> {
+        if room >= self.map.num_map_room { return None; }
+        let data = map_room(u32::from(room));
+        Some((self.mem.slice(data+24,5).try_into().ok()?,self.mem.slice(data+32,8).try_into().ok()?))
+    }
+
     pub fn map_get(&mut self, room: i32, parameter: i32) -> Option<i32> {
         match parameter {
             MAP_ROOM_NUMBER => return Some(self.map.num_map_room as i32),
@@ -1474,11 +1480,13 @@ impl Game {
     /// Loads a room into the roombuffer, with its walls and pillars.  Without a room of the map (-1) it's
     /// a test room, and all of its doors spawn...
     pub fn map_enter_room(&mut self, srf_file: Ptr, wall_file: Ptr, room: i32) {
+        self.network_room_boundary();
         self.map.waystone_landing_cache = None;
         let waystone_arrival = self.map.waystone_arrival.take();
         self.damage.hostile_aggro.fill(None);
         self.blessing.forget_all();
         self.mystic.forget_all();
+        self.hubbin.forget_all();
         self.shape_land_all();
         if (0..self.map.num_map_room as i32).contains(&room) {
             // Actual room...

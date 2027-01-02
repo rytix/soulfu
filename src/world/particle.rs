@@ -1230,8 +1230,36 @@ impl Game {
         self.mem.leave(stack);
     }
 
+    // Only the five ITALK expression glyphs are interface overlays. Other
+    // PEXCLAIM users (NPC reactions and item effects) keep normal depth.
+    pub(crate) fn talk_overlay_particles(&self) -> Vec<u16> {
+        let script = self.sdf_find_filetype("PEXCLAIM", SDF_FILE_IS_RUN);
+        if script == NULL { return Vec::new(); }
+        let run = self.sdf_index_get_data(script);
+        let mut candidates = (0..MAX_PARTICLE).filter(|&i| {
+            self.object.main_particle_on[i as usize] != 0
+                && self.object.main_particle_script_start[i as usize] == run
+        }).peekable();
+        if candidates.peek().is_none() { return Vec::new(); }
+        let images = ["=ASK", "=CHARGE", "=FOLLOW", "=STAND", "=THROUGH", "=GHEART"].map(|name| {
+            let index = self.sdf_find_filetype(name, SDF_FILE_IS_RGB);
+            if index == NULL { NULL } else { self.sdf_index_get_data(index) }
+        });
+        candidates.filter(|&i| {
+            let image = self.model_slot_get_ptr(Particle::nth(i as u32).image().ptr());
+            image != NULL && images.contains(&image)
+        }).collect()
+    }
+
+    pub(crate) fn particle_draw_talk_overlay(&mut self, talk: &[u16]) {
+        if talk.is_empty() { return; }
+        crate::graphics::gl::with_world_overlay(true, false, || {
+            for &i in talk { self.particle_draw(Particle::nth(i as u32)); }
+        });
+    }
+
     /// This function draws all of the particles in the room that are below the water level...
-    pub fn particle_draw_below_water(&mut self) {
+    pub fn particle_draw_below_water(&mut self, talk: &[u16]) {
         // Change some display settings...
         display_cull_off();
         display_zbuffer_write_off();
@@ -1240,7 +1268,7 @@ impl Game {
         display_blend_trans();
         for i in 0..MAX_PARTICLE {
             let part = Particle::nth(i as u32);
-            if self.object.main_particle_on[i as usize] != 0
+            if self.object.main_particle_on[i as usize] != 0 && !talk.contains(&i)
                 && self.mem.get(part.flags()) & PART_LIGHT_ON == 0
                 && self.mem.get(part.z()) <= self.room.room_water_level
                 && self.mem.get(part.flags()) & PART_AFTER_WATER == 0
@@ -1254,7 +1282,7 @@ impl Game {
         display_blend_trans();
         for i in 0..MAX_PARTICLE {
             let part = Particle::nth(i as u32);
-            if self.object.main_particle_on[i as usize] != 0
+            if self.object.main_particle_on[i as usize] != 0 && !talk.contains(&i)
                 && self.mem.get(part.flags()) & PART_LIGHT_ON == 0
                 && self.mem.get(part.z()) <= self.room.room_water_level
                 && self.mem.get(part.flags()) & PART_AFTER_WATER == 0
@@ -1268,7 +1296,7 @@ impl Game {
         display_blend_light();
         for i in 0..MAX_PARTICLE {
             let part = Particle::nth(i as u32);
-            if self.object.main_particle_on[i as usize] != 0
+            if self.object.main_particle_on[i as usize] != 0 && !talk.contains(&i)
                 && self.mem.get(part.flags()) & PART_LIGHT_ON != 0
                 && self.mem.get(part.z()) <= self.room.room_water_level
                 && self.mem.get(part.flags()) & PART_AFTER_WATER == 0
@@ -1283,7 +1311,7 @@ impl Game {
     }
 
     /// This function draws all of the particles in the room that are above the water level...
-    pub fn particle_draw_above_water(&mut self) {
+    pub fn particle_draw_above_water(&mut self, talk: &[u16]) {
         // Change some display settings...
         display_cull_off();
         display_zbuffer_write_off();
@@ -1292,7 +1320,7 @@ impl Game {
         display_blend_trans();
         for i in 0..MAX_PARTICLE {
             let part = Particle::nth(i as u32);
-            if self.object.main_particle_on[i as usize] != 0
+            if self.object.main_particle_on[i as usize] != 0 && !talk.contains(&i)
                 && self.mem.get(part.flags()) & PART_LIGHT_ON == 0
                 && (self.mem.get(part.z()) > self.room.room_water_level
                     || self.mem.get(part.flags()) & PART_AFTER_WATER != 0)
@@ -1306,7 +1334,7 @@ impl Game {
         display_blend_trans();
         for i in 0..MAX_PARTICLE {
             let part = Particle::nth(i as u32);
-            if self.object.main_particle_on[i as usize] != 0
+            if self.object.main_particle_on[i as usize] != 0 && !talk.contains(&i)
                 && self.mem.get(part.flags()) & PART_LIGHT_ON == 0
                 && (self.mem.get(part.z()) > self.room.room_water_level
                     || self.mem.get(part.flags()) & PART_AFTER_WATER != 0)
@@ -1320,7 +1348,7 @@ impl Game {
         display_blend_light();
         for i in 0..MAX_PARTICLE {
             let part = Particle::nth(i as u32);
-            if self.object.main_particle_on[i as usize] != 0
+            if self.object.main_particle_on[i as usize] != 0 && !talk.contains(&i)
                 && self.mem.get(part.flags()) & PART_LIGHT_ON != 0
                 && (self.mem.get(part.z()) > self.room.room_water_level
                     || self.mem.get(part.flags()) & PART_AFTER_WATER != 0)

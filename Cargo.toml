@@ -28,6 +28,13 @@ winit = { version = "=0.30.13", default-features = false, features = ["rwh_06"] 
 gilrs = "=0.11.2"
 # Gives lists of numbers to the graphics card as bytes.  wgpu needs it too.
 bytemuck = { version = "1.25.2", default-features = false }
+# Private cooperative TLS; explicitly approved by Kenzo on 2026-12-31.
+rustls = { version = "=0.23.49", default-features = false, features = ["std", "ring"] }
+ring = "=0.17.14"
+rcgen = { version = "=0.14.12", default-features = false, features = ["ring", "crypto"] }
+# P2P QUIC dependency explicitly approved by Kenzo 2027-01-01.
+quinn = { version = "=0.11.12", default-features = false, features = ["runtime-tokio", "rustls-ring"] }
+tokio = { version = "=1.55.1", default-features = false, features = ["rt", "time", "net", "io-util"] }
 
 # The game relies on wrapping arithmetic for counters, angles and addresses, just like the
 # original did, so overflow checks stay off in every profile.

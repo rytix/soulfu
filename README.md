@@ -18,7 +18,9 @@ Kenzorn is a new campaign built on SoulFu's Rust engine. It offers nine playable
 
 **1.0.1 hotfix:** tamed animals resume dormant AI and follow their own Elf in co-op. Druid attacks break native destructible statues and cause zero-damage friendly hit reactions. The Elf can tame more fauna, and the Gravekeeper now fights with six zombies.
 
-New campaigns culminate in the Devourer and the Hollow King. Compatible older campaigns retain their original dragon arena. Test Game remains a non-saving practice mode. Version 1.1 adds Brazilian Portuguese, illustrated class tutorials, inventory tooltips, and an optional mouse and keyboard control profile. Enable Mouse + Keyboard in settings to use mouse buttons for attacks, WASD to move, Space and Left Shift for the special slots, Q/E to rotate the camera, and the mouse wheel to zoom. Legacy keyboard and gamepad controls remain available. Online multiplayer is not yet available.
+New campaigns culminate in the Devourer and the Hollow King. Compatible older campaigns retain their original dragon arena. Test Game remains a non-saving practice mode. Version 1.1 adds Brazilian Portuguese, illustrated class tutorials, inventory tooltips, and an optional mouse and keyboard control profile. Enable Mouse + Keyboard in settings to use mouse buttons for attacks, WASD to move, Space and Left Shift for the special slots, Q/E to rotate the camera, and the mouse wheel to zoom. Legacy keyboard and gamepad controls remain available. The R71 update introduces an experimental two-player private online co-op mode. It is off until explicitly selected in the Online menu. Local co-op remains available.
+
+**R71 private online pilot.** Configure Player 1 first. Both players must run the same build and matching data file. Select P2P/Internet in Online, create a room, then copy the invitation from the pause menu. The guest pastes it, customizes a character and copies the answer; the host pastes that answer. Keep these temporary codes private. The pilot uses encrypted peer-to-peer QUIC and STUN; it does not require a paid relay, separate networking software or manual router configuration to attempt a direct connection. Restrictive NAT may prevent the connection. Local transport and native lobby tests passed; a real session between separate home networks is still unverified.
 
 Windows 10 or newer with DirectX 12 is recommended. See the existing graphics, building and testing instructions below. A portable Windows release contains the executable and its matching datafile.sdf; keep them together. Personal saves and settings are not part of the release.
 
@@ -85,7 +87,7 @@ cargo run --release -- --pack
 | `ui/` | text, messages and windows: `window.rs` and `window3d.rs` have what the scripts put in them, and `menu.rs` lets keyboards and gamepads use it, and `hints.rs` shows the buttons in the corner |
 | `sound/` | mixing the sounds and playing the music |
 | `platform/` | the window, keyboard, mouse, gamepads and the sound card |
-| `network/` | playing over the network, which was never finished |
+| `network/` | private cooperative networking, encrypted lobby and P2P transport |
 | `editor/` | the development tools: the model, room, text, music and kanji editors |
 | `playtest/` | lets the tests play the game |
 

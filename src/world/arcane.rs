@@ -42,7 +42,7 @@ pub struct Journal {
 
 pub fn page(item: u16) -> Option<u8> {
     match item {
-        232..=255 => Some((item - 232) as u8),
+        232..=235 | 237..=255 => Some((item - 232) as u8),
         370..=375 => Some((item - 346) as u8),
         355..=357 => Some((item - 325) as u8),
         _ => None,
@@ -50,14 +50,14 @@ pub fn page(item: u16) -> Option<u8> {
 }
 fn item(p: u8) -> u16 {
     match p {
-        0..=23 => 232 + p as u16,
+        0..=3 | 5..=23 => 232 + p as u16,
         24..=29 => 346 + p as u16,
         30..=32 => 325 + p as u16,
         _ => 0,
     }
 }
 const PAGE_COUNT: u8 = 33;
-const PAGE_MASK: u64 = (1u64 << PAGE_COUNT) - 1;
+const PAGE_MASK: u64 = ((1u64 << PAGE_COUNT) - 1) & !(1u64<<4); // Disenchant stays reserved for Mystic; do not renumber saves.
 fn required_book(p: u8) -> u8 {
     if p >= 30 {
         4
@@ -66,7 +66,7 @@ fn required_book(p: u8) -> u8 {
     }
 }
 fn available_pages(book: u8) -> u64 {
-    (0..PAGE_COUNT).filter(|&p| required_book(p) <= book).fold(0, |mask, p| mask | (1u64 << p))
+    (0..PAGE_COUNT).filter(|&p| p!=4 && required_book(p) <= book).fold(0, |mask, p| mask | (1u64 << p))
 }
 fn tier(id: u16, first: u16) -> u8 {
     if (first..first + 5).contains(&id) {
@@ -104,7 +104,7 @@ impl Journal {
     }
 
     fn status(&self, p: u8, book: u8) -> i32 {
-        if p >= PAGE_COUNT || self.seen & (1 << p) == 0 {
+        if p >= PAGE_COUNT || p==4 || self.seen & (1 << p) == 0 {
             0
         } else if self.learned & (1 << p) != 0 {
             3
@@ -115,7 +115,7 @@ impl Journal {
         }
     }
     fn write(&mut self, op: i32, p: u8, book: u8) -> bool {
-        if p >= PAGE_COUNT {
+        if p >= PAGE_COUNT || p==4 {
             return false;
         }
         let state = self.status(p, book);
@@ -231,9 +231,9 @@ impl Game {
         let equipped = [0, 1, 2, 3].map(|i| self.mem.item(ch.weapon(i)));
         let both = equipped.iter().any(|&id| tier(id, 360) != 0) && equipped.iter().any(|&id| tier(id, 365) != 0);
         let changed_room = self.arcane.0[n as usize].room_seen.replace(room).is_some_and(|prior| prior != room);
-        let allowed = self.input.player_device_controls_active[player] != 0
+        let allowed = (self.remote_actor_valid(player)||(self.input.player_device_controls_active[player] != 0&&self.input.input_active == 0))
             && !self.menu.is_busy(player)
-            && self.input.input_active == 0
+            // A host text field cannot suppress the remote wizard.
             && self.mem[ch.hits()] != 0
             && self.mem.get(ch.mount()) >= MAX_CHARACTER
             && self.mem.get(ch.petrify_timer()) == 0;
@@ -534,6 +534,7 @@ mod tests {
     fn sealed_pages_duplicates_and_shortcuts() {
         let mut j = Journal::default();
         for p in 0..30 {
+            if p==4 {assert!(!j.write(2,p,0));assert_eq!(item(p),0);continue;}
             assert_eq!(page(item(p)), Some(p));
             assert!(j.write(0, p, 0));
             assert!(!j.write(0, p, 5));
@@ -543,11 +544,11 @@ mod tests {
             assert_eq!(j.status(p, 0), 3);
         }
         for i in 0..9 {
-            assert!(j.write(10 + i, i as u8, 0))
+            assert_eq!(j.write(10 + i, i as u8, 0),i!=4)
         }
         assert_eq!(Journal::decode(j.encode()), j);
         assert!(j.write(15, 29, 0));
-        assert_eq!(j.slots, [1, 2, 3, 4, 5, 30, 7, 8, 9]);
+        assert_eq!(j.slots, [1, 2, 3, 4, 0, 30, 7, 8, 9]);
     }
     #[test]
     fn swapping_never_stacks() {
@@ -1236,7 +1237,7 @@ mod tests {
                 let known: Vec<u16> =
                     (0..33).filter(|i| room.arcane_get(n, 100 + i) == 3).map(|i| item(i as u8)).collect();
                 assert_eq!(known.len(), 3);
-                assert!(known.iter().all(|&id| (232..=237).contains(&id)));
+                assert!(known.iter().all(|&id| (232..=237).contains(&id)&&id!=236));assert!(!room.arcane_set(n,2,236));
                 assert!(known.iter().any(|&id| id == 232 || id == 233));
                 assert!(known.iter().any(|&id| (234..=237).contains(&id)));
                 for i in 0..3 {
@@ -1251,7 +1252,7 @@ mod tests {
             let int = room.mem[h.intelligence()];
             min = min.min(int);
             max = max.max(int);
-            assert_eq!(room.arcane_get(h.number() as i32, 3), 3);
+            assert_eq!(room.arcane_get(h.number() as i32, 3), 3);assert_eq!(room.arcane_get(h.number() as i32,104),0);
             for i in 6..33 {
                 assert_eq!(room.arcane_get(h.number() as i32, 100 + i), 0);
             }
@@ -2048,12 +2049,13 @@ mod regional_page_tests {
     fn regional_pages_are_tier_four_and_legacy_roundtrip_remains_valid() {
         let mut j = Journal::default();
         for p in 0..PAGE_COUNT {
+            if p==4 {assert!(!j.write(2,p,0));continue;}
             assert_eq!(page(item(p)), Some(p));
             assert!(j.write(0, p, 0));
             assert!(!j.write(1, p, required_book(p) - 1));
             assert!(j.write(1, p, required_book(p)));
         }
-        assert_eq!(j.seen.count_ones(), 33);
+        assert_eq!(j.seen.count_ones(), 32);
         assert_eq!(required_book(30), 4);
         assert_eq!(required_book(31), 4);
         assert_eq!(required_book(32), 4);
@@ -2073,9 +2075,9 @@ mod regional_page_tests {
         assert_eq!(converted.learned, original.learned);
         assert_eq!(converted.slots, original.slots);
         assert_eq!(converted.status(30, 4), 0);
-        assert_eq!(available_pages(3).count_ones(), 18);
-        assert_eq!(available_pages(4).count_ones(), 27);
-        assert_eq!(available_pages(5).count_ones(), 33);
+        assert_eq!(available_pages(3).count_ones(), 17);
+        assert_eq!(available_pages(4).count_ones(), 26);
+        assert_eq!(available_pages(5).count_ones(), 32);
     }
 
     #[test]

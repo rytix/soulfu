@@ -134,22 +134,22 @@ const EXPECTED: [[[&str; 8]; 16]; 9] = [
         ["LKDWAH1", "LKDWAE1", "RVDWAM", "LKDWAC5", "RVDWAT", "RVDWAA", "RVDWAL", "RVDWAF"],
     ],
     [
-        ["RVHUBH", "RVHUBE", "RVHUBM", "RVHUBC", "RVHUBT", "RVHUBA", "RVHUBL", "RVHUBF"],
-        ["RVHUBH", "RVHUBE", "RVHUBM", "RVHUBC", "RVHUBT", "RVHUBA", "RVHUBL", "RVHUBF"],
-        ["RVHUBH", "RVHUBE", "RVHUBM", "RVHUBC", "RVHUBT", "RVHUBA", "RVHUBL", "RVHUBF"],
-        ["RVHUBH", "RVHUBE", "RVHUBM", "RVHUBC", "RVHUBT", "RVHUBA", "RVHUBL", "RVHUBF"],
-        ["LKHUBH1", "LKHUBE1", "RVHUBM", "LKHUBC4", "RVHUBT", "RVHUBA", "RVHUBL", "RVHUBF"],
-        ["LKHUBH1", "LKHUBE1", "RVHUBM", "LKHUBC4", "RVHUBT", "RVHUBA", "RVHUBL", "RVHUBF"],
-        ["LKHUBH2", "LKHUBE2", "RVHUBM", "LKHUBC4", "RVHUBT", "RVHUBA", "RVHUBL", "RVHUBF"],
-        ["LKHUBH2", "LKHUBE2", "RVHUBM", "LKHUBC4", "RVHUBT", "RVHUBA", "RVHUBL", "RVHUBF"],
-        ["RVHUBH", "RVHUBE", "RVHUBM", "RVHUBC", "RVHUBT", "RVHUBA", "RVHUBL", "RVHUBF"],
-        ["RVHUBH", "RVHUBE", "RVHUBM", "RVHUBC", "RVHUBT", "RVHUBA", "RVHUBL", "RVHUBF"],
-        ["RVHUBH", "RVHUBE", "RVHUBM", "RVHUBC", "RVHUBT", "RVHUBA", "RVHUBL", "RVHUBF"],
-        ["RVHUBH", "RVHUBE", "RVHUBM", "RVHUBC", "RVHUBT", "RVHUBA", "RVHUBL", "RVHUBF"],
-        ["LKHUBH1", "LKHUBE1", "RVHUBM", "LKHUBC4", "RVHUBT", "RVHUBA", "RVHUBL", "RVHUBF"],
-        ["LKHUBH1", "LKHUBE1", "RVHUBM", "LKHUBC4", "RVHUBT", "RVHUBA", "RVHUBL", "RVHUBF"],
-        ["LKHUBH2", "LKHUBE2", "RVHUBM", "LKHUBC4", "RVHUBT", "RVHUBA", "RVHUBL", "RVHUBF"],
-        ["LKHUBH2", "LKHUBE2", "RVHUBM", "LKHUBC4", "RVHUBT", "RVHUBA", "RVHUBL", "RVHUBF"],
+        ["RVHUBH", "RVHUBE", "RVHUBM", "HBCAP0", "HBTOP", "RVHUBA", "RVHUBL", "HBBOOT"],
+        ["RVHUBH", "RVHUBE", "RVHUBM", "HBCAP1", "HBTOP", "RVHUBA", "RVHUBL", "HBBOOT"],
+        ["RVHUBH", "RVHUBE", "RVHUBM", "HBCAP2", "HBTOP", "RVHUBA", "RVHUBL", "HBBOOT"],
+        ["RVHUBH", "RVHUBE", "RVHUBM", "HBCAP3", "HBTOP", "RVHUBA", "RVHUBL", "HBBOOT"],
+        ["LKHUBH1", "LKHUBE1", "RVHUBM", "HBCAP4", "HBTOP", "RVHUBA", "RVHUBL", "HBBOOT"],
+        ["LKHUBH1", "LKHUBE1", "RVHUBM", "HBCAP5", "HBTOP", "RVHUBA", "RVHUBL", "HBBOOT"],
+        ["LKHUBH2", "LKHUBE2", "RVHUBM", "HBCAP6", "HBTOP", "RVHUBA", "RVHUBL", "HBBOOT"],
+        ["LKHUBH2", "LKHUBE2", "RVHUBM", "HBCAP7", "HBTOP", "RVHUBA", "RVHUBL", "HBBOOT"],
+        ["RVHUBH", "RVHUBE", "RVHUBM", "HBCAP0", "HBTOP", "RVHUBA", "RVHUBL", "HBBOOT"],
+        ["RVHUBH", "RVHUBE", "RVHUBM", "HBCAP1", "HBTOP", "RVHUBA", "RVHUBL", "HBBOOT"],
+        ["RVHUBH", "RVHUBE", "RVHUBM", "HBCAP2", "HBTOP", "RVHUBA", "RVHUBL", "HBBOOT"],
+        ["RVHUBH", "RVHUBE", "RVHUBM", "HBCAP3", "HBTOP", "RVHUBA", "RVHUBL", "HBBOOT"],
+        ["LKHUBH1", "LKHUBE1", "RVHUBM", "HBCAP4", "HBTOP", "RVHUBA", "RVHUBL", "HBBOOT"],
+        ["LKHUBH1", "LKHUBE1", "RVHUBM", "HBCAP5", "HBTOP", "RVHUBA", "RVHUBL", "HBBOOT"],
+        ["LKHUBH2", "LKHUBE2", "RVHUBM", "HBCAP6", "HBTOP", "RVHUBA", "RVHUBL", "HBBOOT"],
+        ["LKHUBH2", "LKHUBE2", "RVHUBM", "HBCAP7", "HBTOP", "RVHUBA", "RVHUBL", "HBBOOT"],
     ],
     [
         ["RVDRUH", "RVDRUE", "RVDRUM", "RVDRUC", "RVDRUT", "RVDRUA", "RVDRUL", "RVDRUF"],
@@ -207,7 +207,7 @@ fn assert_appearance(r: &TestRoom, h: Character, class: u8, variant: u8) {
             && [1, 4, 5, 7].contains(&class)
             && r.mem[h.equip_colors(1)] >> 4 != DEFAULT_TUNIC[class as usize]
         {
-            format!("LK{}B", &original[2..])
+            if class==7 {"HBTOPB".to_string()}else{format!("LK{}B", &original[2..])}
         } else {
             original.to_owned()
         };
@@ -218,7 +218,7 @@ fn assert_appearance(r: &TestRoom, h: Character, class: u8, variant: u8) {
         assert_eq!((marker >> 16) & 15, u32::from(variant));
         assert_eq!((marker >> 12) & 7, part as u32);
         assert_eq!(marker & 255, u32::from(r.mem[h.equip_colors(1)]));
-        let bank = format!("LK{}", &CLASSES[class as usize][2..]);
+        let bank = if class==7&&part>=3{format!("HBSILK{}",((variant&3)+u8::from(variant>=8))&3)}else{format!("LK{}", &CLASSES[class as usize][2..])};
         assert_eq!(r.model_slot_texture(h.model(slot).ptr(), 3), r.file(&bank, SDF_FILE_IS_RGB));
     }
 }

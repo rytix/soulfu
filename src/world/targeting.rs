@@ -36,6 +36,7 @@ impl Game {
         let wants = |flag: i32| flags & flag != 0;
         let object = self.current_object();
         let object_team = self.mem[object.team()];
+        if wants(ACQUIRE_SEE_ENEMY) && self.current_character().is_some_and(|ch|self.hubbin_distracted(ch)) {return MAX_CHARACTER;}
 
         if wants(ACQUIRE_COOP_BOSS_THREAT) {
             return self.current_character().and_then(|ch|self.coop_boss_threat_target(ch,radius))
@@ -68,6 +69,7 @@ impl Game {
             }
             let target = Character::nth(i as u32);
             let team = self.mem[target.team()];
+            if matches!(object_team,TEAM_MONSTER|TEAM_EVIL) && self.hubbin_hidden(target) {continue;}
             if !((team == TEAM_NEUTRAL && wants(ACQUIRE_SEE_NEUTRAL))
                 || (team > TEAM_NEUTRAL && team != object_team && wants(ACQUIRE_SEE_ENEMY))
                 || (team == object_team && wants(ACQUIRE_SEE_FRIENDLY)))

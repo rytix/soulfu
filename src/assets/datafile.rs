@@ -722,7 +722,7 @@ impl Game {
                             && mask == SDF_ALL
                             && (self.mem.str(filename) == "=KUBOOT"
                                 && self.sdf_find_filetype("=KUBOOT", SDF_FILE_IS_RGB) != NULL
-                                || self.engine.user_language == 6 && self.mem.str(filename) == "=ASCII"
+                                || self.mem.str(filename) == "=ASCII"
                                 && self.sdf_find_filetype("=ASCII", SDF_FILE_IS_RGB) != NULL))
                         {
                             lastoneworked = self.decode_pcx(index, filename);

@@ -1,0 +1,48 @@
+// The three native Trickster Arts. Hold to select; tap to cast.
+int Icon(int art)
+  if(art == 2)
+    return "FILE:=HBBOX.RGB"
+  if(art == 3)
+    return "FILE:=HBVAN.RGB"
+  if(art == 4)
+    return "FILE:=HBJMP.RGB"
+  return "FILE:=HBRET.RGB"
+
+int Chosen(int hero)
+  if(hero.chosen >= 1 && hero.chosen <= 3)
+    return hero.chosen
+  return 1
+
+int RestTime(int hero,int art)
+  return ((SystemGet(SYS_MYSTIC,FindIndex(hero),100+art)+59)/60)
+
+int Draw(int panel,int hero,int player)
+  int scale,picked,art,color,seconds,index
+  float angle,x,y
+  index = FindIndex(hero)
+  picked = SystemGet(SYS_WHEEL,index,WHEEL_PICKED)
+  scale = WWHEEL.Begin(panel,index)
+  WindowMegaImage(-10.0,-10.0,10.0,-10.0,10.0,10.0,-10.0,10.0,0.0,0.0,1.0,1.0,WHITE,ALPHA_TRANS+200,"FILE:=SHPFACE.RGB")
+  art = 1
+  while(art <= 3)
+    angle = (art-1)*120.0
+    x = sin(angle)*7.1
+    y = 0.0-sin(angle+90.0)*7.1
+    seconds = WHUBBIN.RestTime(hero,art)
+    color = WHITE
+    if(seconds)
+      color = 8947848
+    WWHEEL.ArtSocket(x,y,2.65,(art == picked || (picked == 0 && Chosen(hero) == art)))
+    WWHEEL.Picture(Icon(art),x,y,2.05,color)
+    if(seconds)
+      StringClear(String(0))
+      StringAppendNumber(String(0),seconds,8)
+      StringAppend(String(0),"s",8)
+      WindowString(WHITE,x-1.0,y+0.2,String(0))
+    art++
+  if(!picked)
+    picked = Chosen(hero)
+  WWHEEL.Caption(16768921,10.3,StringLanguage(TEXT_HUBBIN_NEW_ART_NAMES+picked-1))
+  WWHEEL.Caption(WHITE,11.8,StringLanguage(TEXT_HUBBIN_NEW_ART_USES+picked-1))
+  WWHEEL.Caption(16768921,13.1,StringLanguage(TEXT_HUBBIN_NEW_CHOOSE))
+  SystemSet(SYS_WINDOWSCALE,0,0,scale)

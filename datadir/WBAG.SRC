@@ -191,7 +191,7 @@ int Helper(int binding, int n)
   while(i < MAX_CHARACTER)
     target = FindByIndex(i)
     if(target)
-      if(target.owner == index && target.hits > 0 && !IndexIsLocalPlayer(i))
+      if(target.owner == index && target.hits > 0 && !IndexIsLocalPlayer(i) && SystemGet(SYS_CHARACTERSCRIPTFILE, 0, i) != "FILE:CHBBOX.RUN")
         if(n == 0)
           return target
         n--

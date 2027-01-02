@@ -45,7 +45,7 @@ int Cover(int self)
   return TRUE
 
 int Apply(int hair_index)
-  int self,kind,preset,atlas,bank,key,head,eyes,mouth,hair,chest,arms,legs,feet,ammo_on_back
+  int self,kind,preset,atlas,bank,key,head,eyes,mouth,hair,chest,arms,legs,feet,ammo_on_back,hbsilk,hbstyle
   self = FindSelf()
   kind = self.class
   if(kind > 8)
@@ -679,12 +679,12 @@ int Apply(int hair_index)
   if(kind == 7)
     atlas = "FILE:RVHUB.RGB"
     bank = "FILE:LKHUB.RGB"
-    chest = "FILE:RVHUBT.RDY"
+    chest = "FILE:HBTOP.RDY"
     arms = "FILE:RVHUBA.RDY"
     legs = "FILE:RVHUBL.RDY"
-    feet = "FILE:RVHUBF.RDY"
+    feet = "FILE:HBBOOT.RDY"
     if((self.eqcol23 >> 4) != 13)
-      chest = "FILE:LKHUBTB.RDY"
+      chest = "FILE:HBTOPB.RDY"
     if(preset == 0)
       head = "FILE:RVHUBH.RDY"
       eyes = "FILE:RVHUBE.RDY"
@@ -765,6 +765,34 @@ int Apply(int hair_index)
       eyes = "FILE:LKHUBE2.RDY"
       mouth = "FILE:RVHUBM.RDY"
       hair = "FILE:LKHUBC4.RDY"
+    // Original head, eyes and mouth are retained. No veil/mask.
+    hbstyle = preset & 3
+    if(preset >= 8)
+      hbstyle = (hbstyle+1)&3
+    if(hbstyle == 0)
+      hbsilk = "FILE:HBSILK0.RGB"
+    if(hbstyle == 1)
+      hbsilk = "FILE:HBSILK1.RGB"
+    if(hbstyle == 2)
+      hbsilk = "FILE:HBSILK2.RGB"
+    if(hbstyle == 3)
+      hbsilk = "FILE:HBSILK3.RGB"
+    if((preset & 7) == 0)
+      hair = "FILE:HBCAP0.RDY"
+    if((preset & 7) == 1)
+      hair = "FILE:HBCAP1.RDY"
+    if((preset & 7) == 2)
+      hair = "FILE:HBCAP2.RDY"
+    if((preset & 7) == 3)
+      hair = "FILE:HBCAP3.RDY"
+    if((preset & 7) == 4)
+      hair = "FILE:HBCAP4.RDY"
+    if((preset & 7) == 5)
+      hair = "FILE:HBCAP5.RDY"
+    if((preset & 7) == 6)
+      hair = "FILE:HBCAP6.RDY"
+    if((preset & 7) == 7)
+      hair = "FILE:HBCAP7.RDY"
   if(kind == 8)
     atlas = "FILE:RVDRU.RGB"
     bank = "FILE:LKDRU.RGB"
@@ -858,8 +886,12 @@ int Apply(int hair_index)
     SetPart(self+MODEL_HEAD_FILE,head,atlas,bank,key+0)
   SetPart(self+MODEL_EYES_FILE,eyes,atlas,bank,key+4096)
   SetPart(self+MODEL_MOUTH_FILE,mouth,atlas,bank,key+8192)
+  if(kind == CLASS_HUBBIN)
+    bank = hbsilk
   if(!Cover(self))
     SetPart(self+MODEL_HAIR_FILE,hair,atlas,bank,key+12288)
+  if(kind == CLASS_HUBBIN)
+    atlas = hbsilk
   if(self.eqbody == ITEM_NONE)
     SetPart(self+MODEL_CHEST_FILE,chest,atlas,bank,key+16384)
     SetPart(self+MODEL_ARMS_FILE,arms,atlas,bank,key+20480)

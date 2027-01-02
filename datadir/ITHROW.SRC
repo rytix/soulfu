@@ -288,6 +288,15 @@ int ModelSetup()
     ModelAssign(self+grip+8, texture)
     ModelAssign(self+grip+12, texture)
     ModelAssign(self+grip+16, texture)
+  // Only these original throwers get Kat's distinct models. Other axes keep their art.
+  if(item == ITEM_THROWING_AXE || item == ITEM_GREAT_THROWING_AXE)
+    file = "FILE:THRAX1.RDY"
+    if(item == ITEM_GREAT_THROWING_AXE)
+      file = "FILE:THRAX2.RDY"
+    ModelAssign(self+grip+4, "FILE:KZFORGE.RGB")
+    ModelAssign(self+grip+8, "FILE:KZFORGE.RGB")
+    ModelAssign(self+grip+12, "FILE:LITESWIP.RGB")
+    ModelAssign(self+grip+16, "FILE:KZFORGE.RGB")
   ModelAssign(self+grip, file)
   ModelAssign(self+grip+20, WHITE)
   return TRUE

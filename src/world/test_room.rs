@@ -12,7 +12,7 @@ use std::path::{Path, PathBuf};
 use std::sync::OnceLock;
 
 /// The archive with everything that's in `datadir` now.  All tests use the same one.
-fn archive() -> &'static str {
+pub(crate) fn archive() -> &'static str {
     static ARCHIVE: OnceLock<PathBuf> = OnceLock::new();
     let archive = ARCHIVE.get_or_init(|| {
         let project = Path::new(env!("CARGO_MANIFEST_DIR"));

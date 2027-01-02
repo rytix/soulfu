@@ -47,6 +47,15 @@ fn level_goal(level: u8, is_hero: bool) -> Option<u16> {
     Some(next + ((next - start) * percent + 50) / 100)
 }
 
+/// Read-only native hero progress for a remote HUD. At level cap, the
+/// second value is zero and the first is the native accumulated score.
+pub(crate) fn hero_display_xp(level:u8,xp:u16)->(u16,u16){
+    match (level_start(level),level_goal(level,true)){
+        (Some(start),Some(goal))=>(xp.saturating_sub(start),goal-start),
+        _=>(earned(level,xp),0),
+    }
+}
+
 /// What a character gets out of some experience, which is more for clever ones.
 fn learned(amount: i16, intelligence: u8, is_hero: bool) -> i32 {
     let (amount, intelligence) = (amount as i32, intelligence.min(50) as i32);
@@ -185,7 +194,7 @@ mod tests {
         let goals = |is_hero| (1..=MAX_LEVEL).map_while(|level| level_goal(level, is_hero)).collect::<Vec<_>>();
         assert_eq!(goals(false), LEVEL_START[1..]);
         assert_eq!(goals(true), [200, 400, 1038, 1980, 2850, 4300, 5955, 8000, 10345]);
-        assert_eq!(level_goal(0, true), None);
+        assert_eq!(level_goal(0, true), None); assert_eq!(hero_display_xp(2,120),(20,300));assert_eq!(hero_display_xp(1,18),(18,200));assert_eq!(hero_display_xp(10,10000).1,0);
         assert_eq!(level_goal(255, true), None);
     }
 

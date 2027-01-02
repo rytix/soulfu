@@ -1024,7 +1024,7 @@ fn tooltip_hints_requirements_and_hover_are_read_only() {
 }
 
 #[test]
-fn controller_shop_automatically_focuses_inventory_and_allows_navigation() {
+fn controller_shop_requires_inventory_button_and_allows_navigation() {
     let (mut room, hero, window) = player_with(SHORT_SWORD);
     let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("target/shop-focus-native");
     std::fs::create_dir_all(&dir).unwrap();
@@ -1052,14 +1052,22 @@ fn controller_shop_automatically_focuses_inventory_and_allows_navigation() {
     room.mem.set(window.x(), 100.0);
     room.mem.set(window.y(), 20.0);
     room.call_as(window.ptr(), "PSHOP.SETUPSHOPINVENTORY", &[window.ptr() as i32, 1]);
-    assert_ne!(room.mem.get(window.stat(5)) >> 8, 0, "native merchant opened");
+    assert_ne!(room.mem.get(window.stat(5)) >> 8, 0, "native merchant available");
     room.windows_update();
     room.input_update();
     room.windows_update();
     room.input_update();
     room.windows_update();
     room.input_update();
-    assert_eq!(room.mem.get(window.stat(15)) >> 8, 1, "the shop itself opens gamepad inventory focus");
+    assert_eq!(room.mem.get(window.stat(15)) >> 8, 0, "proximity does not open inventory");
+    assert_ne!(room.input.player_device_controls_active[0],0);
+    room.input.player_device_inventory_toggle[0]=true;
+    room.windows_update();
+    room.input.player_device_inventory_toggle[0]=false;
+    room.input_update();
+    room.windows_update();
+    room.input_update();
+    assert_eq!(room.mem.get(window.stat(15)) >> 8, 1, "explicit inventory button opens focus");
     assert_eq!(room.input.player_device_controls_active[0], 0, "player can navigate without moving character");
     assert!(!room.menu.is_open(), "no global menu is open");
     let first = room.focused_item_for_test(0, window.ptr()).expect("automatic native focus");

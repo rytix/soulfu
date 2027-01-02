@@ -1,0 +1,47 @@
+#define connect_button self.stat00l
+#define back_button self.stat00h
+
+Spawn()
+  int self
+  self = FindSelf()
+  connect_button = 0
+  back_button = 0
+
+Back()
+  float screenx
+  screenx = SystemGet(SYS_SCREENPARAMS, 0, 2)
+  SystemSet(SYS_NETWORKGAMEACTIVE, 114, 0, 0)
+  Spawn(WINDOW, screenx / 2, 150.0, 1.0, "FILE:WPAUSE.RUN")
+  GoPoof(POOF_SELF)
+
+Refresh()
+  int self, text
+  self = FindSelf()
+  self.x = SystemGet(SYS_SCREENPARAMS, 0, 2) / 2
+  self.y = 150.0
+  SystemSet(SYS_TOPWINDOW, 0, 0, 0)
+  SystemSet(SYS_BACKDROP, 0, 0, TRUE)
+  TitleBar(FALSE, 0.0, -9.0, StringLanguage(TEXT_COOP_ENTER_ANSWER))
+  WindowBorder(FALSE, -17.0, -8.0, 34, 16, BORDER_FULL)
+  WSTATUS.KUR1Panel(34.0,16.0)
+  SystemSet(SYS_MENU, MENU_FIRST, 0, TRUE)
+  CenterString(WHITE, 17.0, 3.0, StringLanguage(TEXT_COOP_ANSWER_HINT))
+  text = StringLanguage(TEXT_COOP_PASTE_HINT)
+  if(SystemGet(SYS_NETWORKGAMEACTIVE, 114, 0))
+    text = StringLanguage(TEXT_COOP_BAD_ANSWER)
+  if(SystemGet(SYS_NETWORKGAMEACTIVE, 113, 0))
+    text = StringLanguage(TEXT_COOP_CODE_READY)
+  CenterString(WHITE, 17.0, 6.0, text)
+  SystemSet(SYS_NETWORKGAMEACTIVE, 105, 0, StringLanguage(TEXT_COOP_ANSWER_HINT))
+  connect_button = ButtonImage(connect_button, 1.0, 11.0, 32.0, 2.0, StringLanguage(TEXT_COOP_JOIN))
+  back_button = ButtonImage(back_button, 1.0, 13.5, 32.0, 2.0, StringLanguage(TEXT_BUTTONS_GO_BACK))
+  if(connect_button == 250)
+    if(SystemSet(SYS_NETWORKGAMEACTIVE, 113, 0, 0))
+      ButtonSound()
+      Back()
+      return 0
+    else
+      BuzzerSound()
+  if(back_button == 250 || SystemGet(SYS_MENU, MENU_TAKE, ACT_BACK))
+    ButtonSound()
+    Back()

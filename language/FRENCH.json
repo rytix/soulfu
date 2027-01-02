@@ -269,7 +269,7 @@
   "status": {
     "game_over": "JEU TERMINÉ",
     "respawn_ready": "RESPAWN PRÊT",
-    "buy": "Acheter 🔑 (10$)",
+    "buy": "Acheter clé (10$)",
     "shop": "Boutique",
     "items": "Articles",
     "cheat": "Tricher",
@@ -1205,5 +1205,31 @@
     "rytix": "Rytix - Rust engine, graphics and split-screen performance",
     "vulpes": "Vulpes Corsac - technical collaboration",
     "onlynyuu": "Special thanks: onlynyuu"
-  }
+  },
+  "coop": {
+  "title": "Coop privé",
+  "local_test": "TEST LOCAL UNIQUEMENT",
+  "direct_test": "TEST INTERNET",
+  "create": "Créer une salle privée",
+  "host_hint": "Lancez puis pausez pour copier le code",
+    "configure_player": "Configurer joueur 1 dans Commandes",
+  "select_class": "Choisissez votre classe",
+  "paste": "Coller le code",
+  "join": "Rejoindre la salle",
+  "paste_hint": "Copiez le code de votre ami",
+  "code_ready": "Code prêt",
+  "connecting": "Connexion...",
+  "error": "Connexion échouée. Vérifiez le code.",
+  "copy_code": "Copier le code",
+  "copied": "Code copié",
+  "preparing": "Préparation de la salle...",
+  "p2p_mode": "P2P EN LIGNE (BETA)",
+  "copy_answer": "Copier la réponse",
+  "send_answer": "Envoyez la réponse à l'hôte",
+  "enter_answer": "Saisir la réponse",
+  "answer_hint": "Collez la réponse de votre ami",
+  "bad_answer": "Réponse incorrecte",
+  "new_code": "Créer un nouveau code"
 }
+,"hubbin_new":{"shadowfang":"CROC D'OMBRE","fools_eclipse":"ECLIPSE DU FOU","title":"Arts du farceur","art_names":["Dague de retour","Boite surprise","Disparition","Saut d'ombre"],"art_uses":["Lance une dague qui revient.","Pose une boite qui distrait.","Invisible pendant 5 secondes.","Maintiens le saut pour te deplacer."],"choose":"Appuie pour utiliser; maintiens pour choisir"}
+,"strength_weapons":{"rune_verdict":"Verdict runique","ancestors_seal":"Sceau des ancêtres","abyss_hammer":"Marteau des abysses"}}

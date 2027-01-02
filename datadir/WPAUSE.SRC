@@ -9,6 +9,8 @@
 #define button_stay   self.stat03h
 #define button_small  self.stat04l
 #define button_view   self.stat04h
+#define button_coop   self.stat05l
+#define button_answer self.stat05h
 
 #define VIEW_MENU     0
 #define VIEW_MAP      1  // The map is another window
@@ -30,6 +32,8 @@ Spawn()
   button_stay = 0
   button_small = 0
   button_view = 0
+  button_coop = 0
+  button_answer = 0
   SystemSet(SYS_PAUSE, 0, 0, TRUE)
 
 
@@ -79,7 +83,7 @@ Leave()
 
 //-----------------------------------------------------------------------
 DrawMenu()
-  int self, text, y
+  int self, text, y, coop, extra
   self = FindSelf()
 
   if(SystemGet(SYS_MENU, MENU_TAKE, ACT_BACK))
@@ -91,8 +95,14 @@ DrawMenu()
   y = 6
   if(CanSplit())
     y = 8
-  WindowBorder(FALSE, -9.0, -7.0, 18, y+6, BORDER_FULL)
-  WSTATUS.KUR1Panel(18.0,y+6.0)
+  coop = SystemGet(SYS_NETWORKGAMEACTIVE, 100, 0)
+  extra = 0
+  if(coop > 0)
+    extra = 2
+  if(SystemGet(SYS_NETWORKGAMEACTIVE, 112, 0))
+    extra = 4
+  WindowBorder(FALSE, -9.0, -7.0, 18, y+6+extra, BORDER_FULL)
+  WSTATUS.KUR1Panel(18.0,y+6.0+extra)
   SystemSet(SYS_MENU, MENU_FIRST, 0, TRUE)
   button_resume = ButtonImage(button_resume, 0.0, 0.0, 18.0, 2.0, StringLanguage(TEXT_PAUSE_RESUME))
   button_map = ButtonImage(button_map, 0.0, 2.0, 18.0, 2.0, StringLanguage(TEXT_WINDOWS_MAP))
@@ -114,6 +124,36 @@ DrawMenu()
     text = StringLanguage(TEXT_GAME_CANT_SAVE)
   button_save = ButtonImage(button_save, 0.0, y+2.0, 18.0, 2.0, text)
   button_exit = ButtonImage(button_exit, 0.0, y+4.0, 18.0, 2.0, StringLanguage(TEXT_GAME_EXIT_GAME))
+  if(coop > 0)
+    text = StringLanguage(TEXT_COOP_PREPARING)
+    if(coop == 4)
+      text = StringLanguage(TEXT_COOP_ERROR)
+    if(SystemGet(SYS_NETWORKGAMEACTIVE, 102, 0) > 0)
+      text = StringLanguage(TEXT_COOP_COPY_CODE)
+      if(SystemGet(SYS_NETWORKGAMEACTIVE, 103, 0))
+        text = StringLanguage(TEXT_COOP_COPIED)
+    if(SystemGet(SYS_NETWORKGAMEACTIVE, 116, 0))
+      text = StringLanguage(TEXT_COOP_NEW_CODE)
+    button_coop = ButtonImage(button_coop, 0.0, y+6.0, 18.0, 2.0, text)
+    if(button_coop == 250)
+      if(SystemSet(SYS_NETWORKGAMEACTIVE, 104, 0, 0))
+        ButtonSound()
+      else
+        BuzzerSound()
+
+  if(SystemGet(SYS_NETWORKGAMEACTIVE, 112, 0))
+    text = StringLanguage(TEXT_COOP_ENTER_ANSWER)
+    if(SystemGet(SYS_NETWORKGAMEACTIVE, 114, 0))
+      text = StringLanguage(TEXT_COOP_BAD_ANSWER)
+    button_answer = ButtonImage(button_answer, 0.0, y+8.0, 18.0, 2.0, text)
+    if(button_answer == 250)
+      if(SystemSet(SYS_NETWORKGAMEACTIVE, 112, 0, 0))
+        ButtonSound()
+        Spawn(WINDOW, SystemGet(SYS_SCREENPARAMS, 0, 2)/2, 150.0, 1.0, "FILE:WPCODE.RUN")
+        GoPoof(POOF_SELF)
+        return 0
+      else
+        BuzzerSound()
 
   if(button_resume == 250)
     ButtonSound()

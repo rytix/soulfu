@@ -1286,7 +1286,7 @@ impl Game {
     /// Figures out if the cursor is over the character that's being drawn, with the joints that are on the
     /// screen...
     fn render_character_under_mouse(&mut self) {
-        if self.input.mouse_is_elsewhere {
+        if self.network_guest_readonly() || self.input.mouse_is_elsewhere {
             return;
         }
         // Was this mouse over this character last time?

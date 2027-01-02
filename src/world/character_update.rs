@@ -133,6 +133,7 @@ impl Game {
     fn character_update(&mut self, ch: Character) {
         self.arcane_tick(ch);
         self.mystic_tick(ch);
+        self.hubbin_tick(ch);
         self.grimoire_pose_update(ch);
         self.character_update_eyes(ch);
         self.character_update_mouth(ch);
@@ -145,7 +146,7 @@ impl Game {
             self.character_move(&now);
         }
 
-        if now.events & 15 != 0 {
+        if now.events & 15 != 0 && !self.hubbin_throw_frame(ch,now.action,now.events) {
             self.mem[ch.event()] = now.events;
             self.character_run(ch, FAST_FUNCTION_FRAMEEVENT);
         }
@@ -628,6 +629,19 @@ impl Game {
                 }
             }
 
+            if self.hubbin_arts_input(ch,button,self.mem[ch.button_flags()]&pressed!=0,self.mem[ch.button_flags()]&released!=0) {
+                self.mem[ch.button_flags()] &= !(pressed|released); continue;
+            }
+            if self.hubbin_attack_button_locked(ch,button) {
+                self.mem[ch.button_flags()] &= !(pressed|released); continue;
+            }
+            use crate::world::hubbin::JumpInput;
+            match self.hubbin_jump_input(ch, button, self.mem[ch.button_flags()] & pressed != 0, self.mem[ch.button_flags()] & released != 0) {
+                JumpInput::Waiting => continue,
+                JumpInput::Shadow => { self.mem[ch.button_flags()] &= !(pressed | released); continue; }
+                JumpInput::Tap => { self.mem[ch.button_flags()] |= pressed; }
+                JumpInput::Native => {}
+            }
             self.engine.global_button_handled = false;
             if self.mem[ch.button_flags()] & pressed != 0 {
                 self.mem[ch.event()] = button as u8;
@@ -1177,8 +1191,11 @@ impl Game {
         self.character_count_down(ch.reload_left_timer());
         self.character_count_down(ch.reload_right_timer());
         if self.character_count_down(ch.ai_timer()) {
-            self.character_run(ch, FAST_FUNCTION_AISCRIPT);
-            self.late_hostile_decision(ch);
+            if !self.tame_survival_decision(ch) {
+                self.character_run(ch, FAST_FUNCTION_AISCRIPT);
+                self.tame_rat_navigate(ch);
+                self.late_hostile_decision(ch);
+            }
         }
     }
 
@@ -1256,6 +1273,7 @@ impl Game {
     fn character_killed_by(&mut self, ch: Character, attacker: u16) {
         self.blessing.forget(ch.number());
         self.mystic.forget(ch.number());
+        self.hubbin.forget(ch.number());
         self.damage.global_attacker = attacker;
         self.damage.global_attack_spin = self.mem.get(ch.spin()).wrapping_add(32768);
         self.character_event(ch, EVENT_DAMAGED);

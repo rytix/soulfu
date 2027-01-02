@@ -69,6 +69,7 @@ int TowerStock(int wstatus_data, int kind)
     SystemSet(SYS_ITEMSLOT, wstatus_data, 141, ITEM_TW_MACE)
     SystemSet(SYS_ITEMSLOT, wstatus_data, 142, ITEM_TW_AEGIS)
     SystemSet(SYS_ITEMSLOT, wstatus_data, 143, ITEM_TW_BLADE)
+    SystemSet(SYS_ITEMSLOT, wstatus_data, 144, ITEM_HB_ECLIPSE)
   if(kind == 2)
     // The final tome first; previous editions allow recovery after a missed shop.
     i = 0
@@ -218,6 +219,9 @@ SetupShopInventory(int wstatus_data, int shop_type)
         SystemSet(SYS_ITEMSLOT, wstatus_data, 143, ITEM_DAGGER)
         SystemSet(SYS_ITEMSLOT, wstatus_data, 144, ITEM_SHORT_SWORD)
         SystemSet(SYS_ITEMSLOT, wstatus_data, 145, ITEM_SWORD)
+        // Hubbin keeps the classic dagger offer and receives a Tier II option.
+        if(binding.class == CLASS_HUBBIN && !IsForestShop() && !IsDesertShop())
+          SystemSet(SYS_ITEMSLOT, wstatus_data, 145, ITEM_HB_SHADOW)
 
       if(shop_type == SHOP_TYPE_ARMOR)
         PlayCenterSound("FILE:SHOPARM.RAW", 256, 255)
@@ -436,19 +440,9 @@ SetupShopInventory(int wstatus_data, int shop_type)
           SystemSet(SYS_ITEMSLOT, wstatus_data, 144, ITEM_NONE)
           SystemSet(SYS_ITEMSLOT, wstatus_data, 145, ITEM_NONE)
 
-      // Open the window...
+      // Stock is available in range; only the inventory button opens the panel.
       shop_on = TRUE
-      // Register a one-shot request to focus a newly entered gamepad shop.
-      // The status window handles it in its own view, not the shop particle.
-      if(SystemGet(SYS_PLAYERDEVICE, wstatus_data.stat02h, PLAYER_DEVICE_TYPE) > PLAYER_DEVICE_KEYBOARD)
-        shop_on = 2
       bag_step = 0  // Nothing was picked yet
-      if(mouse_shop)
-        gem0 = FALSE
-        gem1 = FALSE
-        gem2 = TRUE
-        gem3 = TRUE
-        WSTATUS.CenterVertical(wstatus_data)
      
 //-----------------------------------------------------------------------
 int Event()
@@ -611,6 +605,57 @@ int DesertWeaponShelf(int wstatus_data)
   else
     SystemSet(SYS_ITEMSLOT, wstatus_data, 140, ITEM_DESERT_SPEAR)
     SystemSet(SYS_ITEMSLOT, wstatus_data, 141, ITEM_DESERT_HATCHET)
+  return TRUE
+
+// Additional physical weapons shelf; original stock and merchant favors remain.
+int StrengthShelfAvailable(int kind)
+  if(IsTowerShop())
+    return (kind == SHOP_TYPE_WEAPON)
+  if(kind == SHOP_TYPE_WEAPON && SystemGet(SYS_MAPROOM,MAPGEN.GetCurrentRoom(),MAP_ROOM_SRF) == "FILE:TOWN000.SRF")
+    return TRUE
+  if(kind == SHOP_TYPE_GNOME_WEAPON && MAPGEN.GetCurrentArea() == AREA_CAVES)
+    return TRUE
+  if(kind == SHOP_TYPE_DWARF_WEAPON && MAPGEN.GetCurrentArea() == AREA_MINES)
+    return TRUE
+  return FALSE
+
+int StrengthShelf(int wstatus_data)
+  int i,marker
+  if(!StrengthShelfAvailable(shop_kind))
+    return FALSE
+  marker = ITEM_HAMMER
+  if(shop_kind == SHOP_TYPE_GNOME_WEAPON)
+    marker = ITEM_MACE
+  if(shop_kind == SHOP_TYPE_DWARF_WEAPON || IsTowerShop())
+    marker = ITEM_KZ_EDICT
+  if(SystemGet(SYS_ITEMSLOT,wstatus_data,140) == marker)
+    shop_on = FALSE
+    SetupShopInventory(wstatus_data,shop_kind)
+    return TRUE
+  i = 0
+  while(i < 6)
+    SystemSet(SYS_ITEMSLOT,wstatus_data,140+i,ITEM_NONE)
+    i++
+  SystemSet(SYS_ITEMSLOT,wstatus_data,140,marker)
+  if(IsTowerShop())
+    SystemSet(SYS_ITEMSLOT,wstatus_data,141,ITEM_KZ_RELIC)
+    SystemSet(SYS_ITEMSLOT,wstatus_data,142,ITEM_KZ_ABYSS)
+    SystemSet(SYS_ITEMSLOT,wstatus_data,143,ITEM_WAR_HAMMER)
+    SystemSet(SYS_ITEMSLOT,wstatus_data,144,ITEM_GREAT_THROWING_AXE)
+    SystemSet(SYS_ITEMSLOT,wstatus_data,145,ITEM_WAR_SPEAR)
+  else
+    if(shop_kind == SHOP_TYPE_DWARF_WEAPON)
+      SystemSet(SYS_ITEMSLOT,wstatus_data,141,ITEM_WAR_HAMMER)
+      SystemSet(SYS_ITEMSLOT,wstatus_data,142,ITEM_THROWING_AXE)
+      SystemSet(SYS_ITEMSLOT,wstatus_data,143,ITEM_SPEAR)
+      SystemSet(SYS_ITEMSLOT,wstatus_data,144,ITEM_GREAT_THROWING_AXE)
+    else
+      if(shop_kind == SHOP_TYPE_GNOME_WEAPON)
+        SystemSet(SYS_ITEMSLOT,wstatus_data,141,ITEM_THROWING_AXE)
+        SystemSet(SYS_ITEMSLOT,wstatus_data,142,ITEM_SPEAR)
+      else
+        SystemSet(SYS_ITEMSLOT,wstatus_data,141,ITEM_PICK_AXE)
+        SystemSet(SYS_ITEMSLOT,wstatus_data,142,ITEM_HATCHET)
   return TRUE
 
 int Shelf(int wstatus_data, int tier)

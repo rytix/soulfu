@@ -65,6 +65,7 @@ pub(crate) struct Campaign {
     objects: crate::world::object::ObjectState,
     blessing: BlessingState,
     mystic: crate::world::mystic::MysticState,
+    hubbin: crate::world::hubbin::HubbinState,
     shape: ShapeState,
     tame: TameState,
     thrown: ThrownState,
@@ -124,6 +125,7 @@ impl Campaign {
             objects: game.object.clone(),
             blessing: game.blessing.clone(),
             mystic: game.mystic.clone(),
+            hubbin: game.hubbin.clone(),
             shape: game.shape.clone(),
             tame: game.tame.clone(),
             thrown: game.thrown.clone(),
@@ -148,6 +150,7 @@ impl Campaign {
         std::mem::swap(&mut self.objects, &mut game.object);
         std::mem::swap(&mut self.blessing, &mut game.blessing);
         std::mem::swap(&mut self.mystic, &mut game.mystic);
+        std::mem::swap(&mut self.hubbin, &mut game.hubbin);
         std::mem::swap(&mut self.shape, &mut game.shape);
         std::mem::swap(&mut self.tame, &mut game.tame);
         std::mem::swap(&mut self.thrown, &mut game.thrown);
@@ -304,6 +307,7 @@ impl Game {
         checkpoint.swap(self);
         self.blessing.delay_for_practice(elapsed);
         self.mystic.delay_for_practice(elapsed);
+        self.hubbin.delay_for_practice(elapsed);
         self.shape.delay_for_practice(elapsed);
         self.tame.delay_for_practice(elapsed);
         self.arena_training.exit = false;

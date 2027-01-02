@@ -1,0 +1,146 @@
+// Host-only transient inventory context. No window Refresh, no local input changes.
+#define bag_step self.stat15h
+#define bag_slot self.stat16l
+#define bag_item self.stat10w
+#define icon_from self.stat11w
+#define shop_on self.stat05l
+#define shop_pet self.stat20l
+#define gem3 self.stat01h
+
+Spawn()
+  int self
+  self = FindSelf()
+  bag_step = 0
+  bag_slot = 0
+  bag_item = 0
+  icon_from = 65535
+  shop_on = FALSE
+  shop_pet = FALSE
+  gem3 = FALSE
+  self.stat02h = 1
+  self.stat20h = FALSE
+
+int LoadStock(int kind)
+  int self
+  self = FindSelf()
+  PSHOP.SetupShopInventory(self, kind)
+  if(!shop_on || shop_pet)
+    return 0
+  return (1+ShelfType(kind))
+
+int ShelfType(int kind)
+  int binding
+  binding = FindBinding()
+  if(!binding)
+    return 0
+  if(binding.class == CLASS_WIZARD && PSHOP.ArcaneTier(kind,MAPGEN.GetCurrentArea()))
+    return 1
+  if(binding.class == CLASS_MYSTIC && PSHOP.MysticShelfAvailable(kind))
+    return 2
+  if(PSHOP.IsForestWeaponShop(kind) || PSHOP.IsDesertWeaponShop(kind) || PSHOP.StrengthShelfAvailable(kind))
+    return 3
+  return 0
+
+int NextShelf(int kind)
+  int self, type, tier
+  self = FindSelf()
+  self.stat08l = kind
+  shop_on = TRUE
+  gem3 = TRUE
+  type = ShelfType(kind)
+  if(type == 1)
+    tier = PSHOP.ArcaneTier(kind,MAPGEN.GetCurrentArea())
+    return PSHOP.Shelf(self,tier)
+  if(type == 2)
+    return PSHOP.MysticShelf(self)
+  if(type == 3)
+    if(PSHOP.IsForestWeaponShop(kind))
+      return PSHOP.ForestWeaponShelf(self)
+    if(PSHOP.IsDesertWeaponShop(kind))
+      return PSHOP.DesertWeaponShelf(self)
+    if(PSHOP.StrengthShelfAvailable(kind))
+      return PSHOP.StrengthShelf(self)
+  return FALSE
+
+int Apply(int slot, int action, int target, int expected, int trade)
+  int self, binding
+  self = FindSelf()
+  binding = FindBinding()
+  if(!binding)
+    return FALSE
+  if(action == 11)
+    if(trade || target != 0)
+      return FALSE
+    return SpendPoint(binding, slot, expected)
+  if(trade)
+    shop_on = TRUE
+    gem3 = TRUE
+  if(action == 0)
+    if(!trade || slot < 140 || slot > 145)
+      return FALSE
+  else
+    if((slot < 224 || slot > 239) && (slot < 242 || slot > 248))
+      return FALSE
+  if(expected <= 0 || WBAG.ItemIn(slot) != expected)
+    return FALSE
+  bag_step = 0
+  bag_slot = slot
+  bag_item = expected
+  if(action == 9)
+    if(slot < 224 || slot > 239 || target < 224 || target > 239 || slot == target)
+      return FALSE
+    return WBAG.Swap(slot, target)
+  if(action < 0 || action > 8)
+    return FALSE
+  if(action == 1 && !trade)
+    return FALSE
+  if(action == 2 && !WBAG.QuickConsumable(expected))
+    return FALSE
+  if(!WBAG.IsAllowed(binding, action))
+    return FALSE
+  if(action == 1)
+    return WBAG.Swap(slot, 140)
+  return WBAG.Do(binding, action)
+
+int SpendPoint(int binding, int slot, int expected)
+  // Same caps and mana rule as the native character status window.
+  int self
+  self = FindSelf()
+  if(binding.statpts <= 0 || binding.statpts != expected)
+    return FALSE
+  if(slot == 0)
+    if(binding.hitsmax <= 0 || binding.hitsmax >= 50)
+      return FALSE
+    binding.hits++
+    binding.hitsmax++
+    return FinishPoint(binding)
+  if(slot == 1)
+    if(binding.class == CLASS_DRUID || binding.manamax-SystemGet(SYS_ARCANE, self.binding, 9) >= 50)
+      return FALSE
+    if(binding.manamax == 0 && binding.manacst > 1)
+      binding.manacst--
+    else
+      binding.mana++
+      binding.manamax++
+    return FinishPoint(binding)
+  if(slot == 2)
+    if(binding.str >= 50)
+      return FALSE
+    binding.str++
+    return FinishPoint(binding)
+  if(slot == 3)
+    if(binding.dex >= 50)
+      return FALSE
+    binding.dex++
+    return FinishPoint(binding)
+  if(slot == 4)
+    if(binding.int >= 50)
+      return FALSE
+    binding.int++
+    return FinishPoint(binding)
+  return FALSE
+
+int FinishPoint(int binding)
+  binding.statpts--
+  ButtonSound()
+  return TRUE
